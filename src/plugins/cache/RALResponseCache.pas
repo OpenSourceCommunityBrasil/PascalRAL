@@ -17,9 +17,9 @@ const
   /// Priority of the response cache: after authentication, before the routes.
   RALPriorityResponseCache = 150;
   /// Default TRALResponseCachePlugin.MaxEntries.
-  RALCacheDefaultMaxEntries = 0;
-  /// Default TRALResponseCachePlugin.MaxCacheSize: no limit.
-  RALCacheDefaultMaxSize = 0;
+  RALCacheDefaultMaxEntries = 10000;
+  /// Default TRALResponseCachePlugin.MaxCacheSize: 64 MB.
+  RALCacheDefaultMaxSize = 67108864;
 
 type
   /// The routes under Path are cached for TTL seconds.
@@ -144,11 +144,11 @@ type
     property DynamicETag: boolean read FDynamicETag write FDynamicETag default True;
     /// Bytes of a body the cache keeps and the ETag hashes; larger ones are left alone.
     property MaxBodySize: IntegerRAL read FMaxBodySize write FMaxBodySize default 1048576;
-    { Bytes of the answers this process keeps at once; past it the
+    { Bytes of the answers this process keeps at once (64 MB); past it the
       oldest go. 0 is no limit }
     property MaxCacheSize: Int64RAL read FMaxCacheSize write FMaxCacheSize
       default RALCacheDefaultMaxSize;
-    { Answers this process keeps at once; past it the oldest go. 0 is
+    { Answers this process keeps at once (10000); past it the oldest go. 0 is
       no limit }
     property MaxEntries: IntegerRAL read FMaxEntries write FMaxEntries
       default RALCacheDefaultMaxEntries;
