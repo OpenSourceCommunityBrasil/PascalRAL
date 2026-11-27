@@ -115,9 +115,10 @@ type
   published
     /// Listen backlog.
     property ListenQueue: IntegerRAL read GetListenQueue write SetListenQueue;
-    { Most connections open at once; past it a new connection is refused, no open
-      one is dropped. 0 is no limit. }
-    property MaxConnections: IntegerRAL read GetMaxConnections write SetMaxConnections;
+    { Most connections open at once, 1000 by default (each holds a thread); past
+      it a new connection is refused, no open one is dropped. 0 is no limit. }
+    property MaxConnections: IntegerRAL read GetMaxConnections write SetMaxConnections
+      default RALDefaultMaxConnections;
     /// TLS settings.
     property SSL: TRALIndySSL read GetSSL write SetSSL;
   end;
@@ -373,9 +374,9 @@ begin
   TIdSchedulerOfThreadPool(FHttp.Scheduler).PoolSize := 2 * RALCPUCount;
 {$ENDIF}
 
-  { 0, not -1: Indy reads anything <= 0 as "no ceiling" all the same, and 0 is
-    what the other three RAL servers publish under this name }
-  MaxConnections := 0;
+  { a ceiling by default: each connection holds a thread. 0 is none, and Indy
+    reads anything <= 0 as none all the same }
+  MaxConnections := RALDefaultMaxConnections;
   ListenQueue := -1;
   FHandlerSSL := TRALIdServerIOHandlerSSL.Create(nil);
 

@@ -100,6 +100,9 @@ const
   RALTHREADREQUESTTIMEOUT = 1800000;
   /// Port of a server when none is set, and of a QUIC BaseURL without one.
   DEFAULTSERVERPORT = 8000;
+  { Default MaxConnections of the engines with a thread per connection (Indy,
+    fpHTTP): each one open holds a thread. }
+  RALDefaultMaxConnections = 1000;
   /// ALPN of the QUIC engines; client and server must offer the same value.
   RALQUICALPN = 'ralq1';
   /// Milliseconds a QUIC connection may stay idle before it is closed.

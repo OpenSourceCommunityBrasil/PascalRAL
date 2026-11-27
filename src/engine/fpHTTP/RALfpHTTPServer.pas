@@ -243,9 +243,10 @@ type
     class function SupportsWebSocket: boolean; override;
     function TLSProvisioning: TRALTLSProvisioning; override;
   published
-    { Most connections open at once; past it a new connection is refused, no open
-      one is dropped. 0 is no limit. }
-    property MaxConnections: IntegerRAL read FMaxConnections write SetMaxConnections default 0;
+    { Most connections open at once, 1000 by default (each holds a worker thread);
+      past it a new connection is refused, no open one is dropped. 0 is no limit. }
+    property MaxConnections: IntegerRAL read FMaxConnections write SetMaxConnections
+      default RALDefaultMaxConnections;
     /// Listen backlog (SOMAXCONN by default).
     property QueueSize : Word read GetQueueSize write SetQueueSize;
     /// TLS settings.
@@ -1584,6 +1585,8 @@ begin
   SetEngine('fpHTTP ' + {$I %FPCVERSION%});
   FHttpThread := TRALfpHttpServerThread.Create(Self);
   FHttpThread.Port := Port;
+  // a ceiling by default: each connection holds a worker thread
+  MaxConnections := RALDefaultMaxConnections;
 end;
 
 procedure TRALfpHttpServer.SetMaxConnections(const AValue: IntegerRAL);
