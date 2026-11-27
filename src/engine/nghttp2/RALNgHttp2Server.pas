@@ -115,6 +115,9 @@ type
     FOut: TMemoryStream;
     /// Where nghttp2 reads FOut next.
     FOutPos: Int64RAL;
+    { The body passed RALRequestBodyLimit: it was dropped, the request answers
+      413 and the rest of the body is ignored }
+    FOversized: boolean;
     /// :path.
     FPath: StringRAL;
     /// Already in the link's ready list.
@@ -443,11 +446,16 @@ begin
   if (vStream = nil) or vStream.FStarted then
     Exit;
   Inc(vStream.FBodySize, len);
-  // RALRequestBodyLimit, before the bytes are kept
+  { RALRequestBodyLimit, before the bytes are kept: past it the request starts
+    now and answers 413 (never with the part that came - and no
+    REFUSED_STREAM, which tells the client it may send it again), and what
+    comes after is ignored }
   vLimit := RALRequestBodyLimit(vConn.FServer);
   if (vLimit > 0) and (vStream.FBodySize > vLimit) then
   begin
-    nghttp2_submit_rst_stream(session, 0, stream_id, NGHTTP2_REFUSED_STREAM);
+    vStream.FOversized := True;
+    vStream.FBody.Clear;
+    vConn.StartRequest(vStream);
     Exit;
   end;
   vStream.FBody.WriteBuffer(data^, len);
@@ -1438,9 +1446,12 @@ begin
       end;
       if vCookies <> '' then
         vRequest.AddCookies(vCookies);
-      vRequest.ContentSize := AStream.FBody.Size;
+      // what came, the dropped part of an oversized body included
+      vRequest.ContentSize := AStream.FBodySize;
       DecodeAuth(vRequest);
       ValidateRequest(vRequest, vResponse);
+      if AStream.FOversized and (vResponse.StatusCode < HTTP_BadRequest) then
+        vResponse.Answer(HTTP_RequestEntityTooLarge);
       if vResponse.StatusCode < HTTP_BadRequest then
       begin
         AStream.FBody.Position := 0;
