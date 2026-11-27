@@ -346,6 +346,14 @@ begin
   while (AIndex <= vLast) and IsTokenChar(AValue[AIndex]) do
     Inc(AIndex);
   APiece.Name := Copy(AValue, vStart - POSINISTR + 1, AIndex - vStart);
+  { a byte that starts no token nor '=' (a stray '"' or ';') is skipped as a
+    piece with no name: the callers always move on }
+  if (AIndex = vStart) and (AValue[AIndex] <> '=') then
+  begin
+    Inc(AIndex);
+    Result := True;
+    Exit;
+  end;
 
   { a token68 (Basic's credentials) may end in '=' padding: '=' followed by
     another '=', a ',' or the end is padding, not a pair }
@@ -408,6 +416,8 @@ begin
   vFirst := True;
   while NextPiece(AValue, vIndex, vPiece) do
   begin
+    if (not vPiece.IsPair) and (vPiece.Name = '') then
+      Continue; // a stray byte
     if vPiece.IsPair then
       AList.Add(LowerCase(vPiece.Name) + '=' + vPiece.Value)
     else if vFirst then
@@ -442,6 +452,8 @@ begin
   vIndex := POSINISTR;
   while NextPiece(AValue, vIndex, vPiece) do
   begin
+    if (not vPiece.IsPair) and (vPiece.Name = '') then
+      Continue; // a stray byte: never a scheme
     { a bare token right after a scheme is its token68, not a new scheme }
     if (not vPiece.IsPair) and ((vStart < 0) or (Pos('=', vPiece.Name) = 0)) then
     begin

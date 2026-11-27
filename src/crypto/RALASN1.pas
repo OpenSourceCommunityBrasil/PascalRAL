@@ -571,7 +571,9 @@ begin
     end;
   end;
 
-  if (vLen < 0) or (APos + vLen > ALimit) then
+  { against what is left, never APos + vLen: with a 4-byte length near 2^31
+    the sum overflows Integer and passed the check }
+  if (vLen < 0) or (vLen > ALimit - APos) then
     raise ERALASN1.Create(ecASN1Truncated);
 
   Result.ContentStart := APos;
