@@ -1,4 +1,4 @@
-/// AES (CBC and ECB) through OpenSSL's EVP API.
+/// AES-CBC with a random IV and an HMAC through OpenSSL's EVP API.
 unit RALCriptoOpenSSL;
 
 { Delphi mode on FPC, for the reason RALOpenSSL gives: the OpenSSL entry points
@@ -17,33 +17,48 @@ uses
   RALExceptions, RALErrorCodes, RALCripto, RALTypes, RALConsts, RALTools, RALOpenSSL;
 
 type
-  /// Key size and chaining mode of the OpenSSL AES cipher.
-  TRALCriptoOpenSSLTypes = (cotAES128_CBC, cotAES192_CBC, cotAES256_CBC,
-                            cotAES128_ECB, cotAES192_ECB, cotAES256_ECB);
+  /// Key size of the OpenSSL AES cipher (always CBC).
+  TRALCriptoOpenSSLTypes = (cotAES128_CBC, cotAES192_CBC, cotAES256_CBC);
 
-  /// AES cipher through OpenSSL, as an alternative to the Pascal TRALCriptoAES.
+  { AES through OpenSSL in the format of TRALCriptoAES: a random IV per message,
+    the ciphertext (PKCS#7) and an HMAC-SHA256 over both under SHA-256(key ||
+    'ral-mac'), checked in constant time before anything is decrypted. Key is
+    the raw key, of exactly the AES size; with the same key, a TRALCriptoAES
+    under rkdNone and without AuthData reads what this writes, and the other
+    way round. Raw AES with an IV of your own is TRALOpenSSL.EncryptAESStream. }
   TRALCriptoOpenSSL = class(TRALCripto)
   private
-    FAESType : TRALCriptoOpenSSLTypes;
-    FIV : StringRAL;
+    FAESType: TRALCriptoOpenSSLTypes;
 
-    /// Encrypts or decrypts AValue into a new stream, owned by the caller.
-    function CryptAsStream(AValue: TStream; Encrypting: Boolean): TStream;
+    /// The key bytes, refused unless of the AES size.
+    function KeyBytes: TBytes;
+    /// HMAC-SHA256 of AData under the MAC key of AKey.
+    function Mac(const AKey: TBytes; AData: TStream): TBytes;
   protected
-    function CanCript : boolean; override;
+    function CanCript: boolean; override;
   public
     constructor Create;
 
+    { The plaintext of AValue (IV, ciphertext, MAC); raises ecCryptInvalidMAC
+      for a body altered or under another key. }
     function DecryptAsStream(AValue: TStream): TStream; override;
+    /// IV, ciphertext and MAC of AValue, in a new stream owned by the caller.
     function EncryptAsStream(AValue: TStream): TStream; override;
   published
-    /// Key size and chaining mode.
+    /// Key size.
     property AESType: TRALCriptoOpenSSLTypes read FAESType write FAESType;
-    /// Initialization vector; empty means 16 zero bytes.
-    property IV: StringRAL read FIV write FIV;
   end;
 
 implementation
+
+uses
+  RALHashBase, RALSHA2_32, RALStream;
+
+const
+  /// Bytes of the IV ahead of the ciphertext.
+  cIVSize = 16;
+  /// Bytes of the HMAC-SHA256 after it.
+  cMacSize = 32;
 
 { TRALCriptoOpenSSL }
 
@@ -62,48 +77,64 @@ begin
   TRALOpenSSL.GetInstance;
 end;
 
-function TRALCriptoOpenSSL.CryptAsStream(
-  AValue: TStream;
-  Encrypting: Boolean
-): TStream;
-var
-  Crypto: TRALOpenSSL;
-  KeyBytes: TBytes;
-  IVBytes: TBytes;
-  Mode: TRALOpenSSLAESMode;
+function TRALCriptoOpenSSL.KeyBytes: TBytes;
+const
+  cBytes: array[TRALCriptoOpenSSLTypes] of IntegerRAL = (16, 24, 32);
+  cBits: array[TRALCriptoOpenSSLTypes] of IntegerRAL = (128, 192, 256);
 begin
-  Crypto := TRALOpenSSL.GetInstance;
-  KeyBytes := StringToBytesUTF8(Key);
-  if FAESType in [cotAES128_ECB, cotAES192_ECB, cotAES256_ECB] then
-  begin
-    Mode := aesECB;
-    IVBytes := nil;
-  end
-  else
-  begin
-    Mode := aesCBC;
-    IVBytes := StringToBytesUTF8(FIV);
-    if Length(IVBytes) = 0 then
-      SetLength(IVBytes, 16);
+  Result := StringToBytesUTF8(Key);
+  if Length(Result) <> cBytes[FAESType] then
+    raise ERALException.CreateFmt(ecAESKeySize, [cBits[FAESType], cBytes[FAESType]]);
+end;
+
+function TRALCriptoOpenSSL.Mac(const AKey: TBytes; AData: TStream): TBytes;
+var
+  vHash: TRALSHA2_32;
+  vMacKey, vSalt, vBuf: TBytes;
+  vRead: IntegerRAL;
+begin
+  // the MAC key of TRALCriptoAES: SHA-256(key || 'ral-mac')
+  vSalt := StringToBytesUTF8('ral-mac');
+  SetLength(vMacKey, Length(AKey) + Length(vSalt));
+  Move(AKey[0], vMacKey[0], Length(AKey));
+  Move(vSalt[0], vMacKey[Length(AKey)], Length(vSalt));
+  vHash := TRALSHA2_32.Create;
+  try
+    vHash.Version := rsv256;
+    vHash.HashBegin;
+    vHash.HashUpdate(@vMacKey[0], Length(vMacKey));
+    vMacKey := vHash.HashEnd;
+    vHash.HMACBegin(vMacKey);
+    SetLength(vBuf, RALWorkBufferSize(AData));
+    AData.Position := 0;
+    repeat
+      vRead := AData.Read(vBuf[0], Length(vBuf));
+      if vRead > 0 then
+        vHash.HMACUpdate(@vBuf[0], vRead);
+    until vRead <= 0;
+    Result := vHash.HMACEnd;
+  finally
+    vHash.Free;
   end;
-  case FAESType of
-    cotAES128_CBC, cotAES128_ECB:
-      if Length(KeyBytes) <> 16 then
-        raise ERALException.CreateFmt(ecAESKeySize, [128, 16]);
-    cotAES192_CBC, cotAES192_ECB:
-      if Length(KeyBytes) <> 24 then
-        raise ERALException.CreateFmt(ecAESKeySize, [192, 24]);
-    cotAES256_CBC, cotAES256_ECB:
-      if Length(KeyBytes) <> 32 then
-        raise ERALException.CreateFmt(ecAESKeySize, [256, 32]);
-  end;
+end;
+
+function TRALCriptoOpenSSL.EncryptAsStream(AValue: TStream): TStream;
+var
+  vKey, vIV, vMac: TBytes;
+begin
+  vKey := KeyBytes;
+  { a new IV per message, sent ahead of the ciphertext: two equal messages
+    never cipher alike }
+  vIV := RandomBytes(cIVSize);
   AValue.Position := 0;
   Result := TMemoryStream.Create;
   try
-    if Encrypting then
-      Crypto.EncryptAESStream(AValue, Result, KeyBytes, IVBytes, Mode)
-    else
-      Crypto.DecryptAESStream(AValue, Result, KeyBytes, IVBytes, Mode);
+    Result.WriteBuffer(vIV[0], cIVSize);
+    TRALOpenSSL.GetInstance.EncryptAESStream(AValue, Result, vKey, vIV, aesCBC);
+    // encrypt-then-MAC: a byte flipped on the way fails the check
+    vMac := Mac(vKey, Result);
+    Result.Position := Result.Size;
+    Result.WriteBuffer(vMac[0], cMacSize);
     Result.Position := 0;
   except
     Result.Free;
@@ -112,13 +143,43 @@ begin
 end;
 
 function TRALCriptoOpenSSL.DecryptAsStream(AValue: TStream): TStream;
+var
+  vKey, vIV, vTag, vMac: TBytes;
+  vData, vCipher: TMemoryStream;
+  vSize: Int64RAL;
 begin
-  Result := CryptAsStream(AValue, False);
-end;
-
-function TRALCriptoOpenSSL.EncryptAsStream(AValue: TStream): TStream;
-begin
-  Result := CryptAsStream(AValue, True);
+  vKey := KeyBytes;
+  vSize := AValue.Size;
+  if (vSize < cIVSize + 16 + cMacSize) or ((vSize - cIVSize - cMacSize) mod 16 <> 0) then
+    raise ERALException.Create(ecCryptInvalidLength);
+  vData := TMemoryStream.Create;
+  vCipher := TMemoryStream.Create;
+  try
+    AValue.Position := 0;
+    vData.CopyFrom(AValue, vSize - cMacSize);
+    SetLength(vTag, cMacSize);
+    AValue.ReadBuffer(vTag[0], cMacSize);
+    vMac := Mac(vKey, vData);
+    // in constant time, and before a single block is decrypted
+    if not RALSameBytes(vMac, vTag) then
+      raise ERALException.Create(ecCryptInvalidMAC);
+    SetLength(vIV, cIVSize);
+    Move(vData.Memory^, vIV[0], cIVSize);
+    vData.Position := cIVSize;
+    vCipher.CopyFrom(vData, vData.Size - cIVSize);
+    vCipher.Position := 0;
+    Result := TMemoryStream.Create;
+    try
+      TRALOpenSSL.GetInstance.DecryptAESStream(vCipher, Result, vKey, vIV, aesCBC);
+      Result.Position := 0;
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    vCipher.Free;
+    vData.Free;
+  end;
 end;
 
 end.

@@ -67,7 +67,10 @@ type
     property WordKeysLen: IntegerRAL read FWordKeysLen write FWordKeysLen;
   end;
 
-  /// AES Criptography class
+  { AES Criptography class. Pascal, with no library: its rounds look up tables
+    by bytes of the key and the data, which a process sharing the CPU cache can
+    time (cache-timing). Where neighbours are not trusted, rely on TLS or use
+    TRALCriptoOpenSSL, the same format on OpenSSL's AES }
   TRALCriptoAES = class(TRALCripto)
   private
     FAESType: TRALAESType;

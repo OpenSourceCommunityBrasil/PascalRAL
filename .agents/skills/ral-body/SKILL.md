@@ -102,7 +102,10 @@ Obj, AOwns)` answers by `Accept` (JSON, YAML, CSV, form; 406). Standalone:
   PBKDF2 (`RALCriptoKeySalt`: the same on **both** sides). With a key the server
   requires it (`Required`: 415/406 in clear) and refuses a replay within
   `ReplayWindow` (the two clocks must agree within it); the client refuses a success
-  answered in clear. HTTPS is still the transport protection (`ral-https`).
+  answered in clear. HTTPS is still the transport protection (`ral-https`), and the
+  one to rely on where other tenants share the machine: the Pascal AES uses lookup
+  tables, which leak through the CPU cache (`TRALCriptoOpenSSL` is the same format
+  on OpenSSL's AES).
 
 Guides (Portuguese): wiki
 [pedido-resposta](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/pedido-resposta),

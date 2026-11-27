@@ -1,4 +1,6 @@
-/// AES-GCM (NIST SP 800-38D) authenticated encryption with 128, 192 and 256-bit keys.
+{ AES-GCM (NIST SP 800-38D) authenticated encryption with 128, 192 and 256-bit
+  keys. Pascal, by lookup tables indexed by secret bytes: not constant time
+  against a process that shares the CPU cache }
 unit RALAESGCM;
 
 {$I ..\..\core\PascalRAL.inc}
