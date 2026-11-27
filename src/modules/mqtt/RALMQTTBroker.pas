@@ -375,6 +375,9 @@ type
     FOutLock: TCriticalSection;
     /// CONNECT waiting for the enhanced authentication to end.
     FPendingConnect: TRALMQTTConnectPacket;
+    { Address it counts under among the connections waiting for their CONNECT
+      (MaxPendingPerAddress); empty when it does not count }
+    FPendingKey: StringRAL;
     { Where the connection is: TLS, WebSocket, CONNECT, authentication, connected,
       closed. }
     FPhase: TRALMQTTBrokerPhase;
@@ -451,6 +454,7 @@ type
     FAuthMethods: TStrings;
     /// Module of the internal CONNECT route.
     FConnectModule: TRALModuleRoutes;
+    FConnectTimeout: IntegerRAL;
     FDataFolder: StringRAL;
     /// Extensions linked (the MQTT-SN gateway).
     FExtensions: TList;
@@ -461,8 +465,10 @@ type
     /// The socket loop that runs every connection.
     FLoop: TRALSocketLoop;
     FMaxConnections: IntegerRAL;
+    FMaxConnectSize: Cardinal;
     FMaximumQoS: TRALMQTTQoS;
     FMaxPacketSize: Cardinal;
+    FMaxPendingPerAddress: IntegerRAL;
     FMaxQueuedMessages: IntegerRAL;
     FMaxSessionExpiry: Cardinal;
     FOnAuthChallenge: TRALMQTTBrokerAuthEvent;
@@ -473,6 +479,9 @@ type
     FOnSCRAMCredential: TRALMQTTBrokerSCRAMEvent;
     FOnSubscribe: TRALMQTTBrokerSubscribeEvent;
     FPasswordIsToken: boolean;
+    { Connections waiting for their CONNECT by address (MaxPendingPerAddress),
+      the count in the object; under FLock }
+    FPending: TStringList;
     FPermissions: TRALMQTTPermissions;
     FQueueQoS0: boolean;
     FReceiveMaximum: Word;
@@ -525,6 +534,9 @@ type
     procedure ConnectionClosed(AConnection: TRALMQTTBrokerConnection);
     /// Handler of the internal CONNECT route: accepts what passed the plugins.
     procedure ConnectRoute(ARequest: TRALRequest; AResponse: TRALResponse);
+    { Counts AConnection among the ones of its address waiting for their CONNECT;
+      False, counting nothing, when MaxPendingPerAddress are waiting. Under FLock }
+    function CountPending(AConnection: TRALMQTTBrokerConnection): boolean;
     /// A message read back from the journal.
     function DecodeMessage(const AData: TBytes): TRALMQTTBrokerMessage;
     /// Queues AMessage for ASession and sends what the window allows.
@@ -585,6 +597,8 @@ type
     procedure PublishSys;
     /// Publishes the will of ASession.
     procedure PublishWill(ASession: TRALMQTTBrokerSession);
+    /// AConnection waits for its CONNECT no more (CountPending); under FLock.
+    procedure ReleasePending(AConnection: TRALMQTTBrokerConnection);
     /// Answers a CONNACK with a refusal and closes.
     procedure RefuseConnect(AConnection: TRALMQTTBrokerConnection; AVersion: TRALMQTTVersion;
       AReasonCode: Byte; const AReason: StringRAL = '');
@@ -708,9 +722,11 @@ type
     function TLSProvisioning: TRALTLSProvisioning; override;
     /// For an extension: drop a subscription.
     procedure UnsubscribeSession(ASession: TRALMQTTBrokerSession; const AFilter: StringRAL);
-    { For an extension: the security plugins of the server about an address
-      (lists, flood); 0 when it may go on, else a reason code }
-    function ValidateAddress(const AAddress: StringRAL; APort: IntegerRAL): Byte;
+    { The security plugins of the server about an address (lists, flood, brute
+      force), AAgent its User-Agent; 0 when it may go on, else a reason code. The
+      broker asks it of every connection it accepts, an extension of its clients }
+    function ValidateAddress(const AAddress: StringRAL; APort: IntegerRAL;
+      const AAgent: StringRAL = 'MQTT-SN'): Byte;
   published
     { Connections without user name and password are accepted. False, the
       default, as in Mosquitto 2: refused unless an authenticator, Users or
@@ -723,14 +739,31 @@ type
       SCRAM-SHA-256, SCRAM-SHA-512 come ready (users from Users or
       OnSCRAMCredential); any other goes to OnAuthChallenge }
     property AuthMethods: TStrings read FAuthMethods write SetAuthMethods;
+    { Milliseconds a connection has, from its accept, to be accepted by its
+      CONNECT (enhanced authentication included); then it closes. 30 s by
+      default, 0 for no deadline }
+    property ConnectTimeout: IntegerRAL read FConnectTimeout write FConnectTimeout
+      default RALMQTTDefaultConnectTimeout;
     /// Folder of the journal; empty is the application's data folder.
     property DataFolder: StringRAL read FDataFolder write FDataFolder;
     /// Connections at most; past it a CONNECT gets "Server busy".
     property MaxConnections: IntegerRAL read FMaxConnections write FMaxConnections default 10000;
+    { Largest packet read before a CONNECT is accepted (the CONNECT, the AUTH of
+      its exchange), in bytes: a larger one closes the connection, so nobody
+      unauthenticated makes the broker hold MaxPacketSize. 256 KB by default
+      (more than every field of a CONNECT at its largest), 0 for MaxPacketSize }
+    property MaxConnectSize: Cardinal read FMaxConnectSize write FMaxConnectSize
+      default RALMQTTDefaultMaxConnect;
     /// Highest QoS taken.
     property MaximumQoS: TRALMQTTQoS read FMaximumQoS write FMaximumQoS default mqQoS2;
     /// Largest packet taken, announced in the CONNACK.
     property MaxPacketSize: Cardinal read FMaxPacketSize write FMaxPacketSize default RALMQTTDefaultMaxPacket;
+    { Connections of one address (an IPv4 address, an IPv6 /64) that may wait for
+      their CONNECT at once; one more is closed when accepted, so idle sockets
+      of one client cannot take every slot of MaxConnections. 256 by default, 0
+      for no limit }
+    property MaxPendingPerAddress: IntegerRAL read FMaxPendingPerAddress
+      write FMaxPendingPerAddress default RALMQTTDefaultMaxPending;
     /// Messages kept per session while the client is away; the oldest goes.
     property MaxQueuedMessages: IntegerRAL read FMaxQueuedMessages write FMaxQueuedMessages default 1000;
     { Longest session expiry granted, in seconds, in the CONNECT, the DISCONNECT
@@ -821,6 +854,9 @@ const
   RALMQTTStatDropped = 6;
 
 implementation
+
+uses
+  RALSecurity;
 
 const
   /// Tag of the MQTT listener.
@@ -1246,6 +1282,8 @@ end;
 
 constructor TRALMQTTBrokerConnection.Create(ABroker: TRALMQTTBroker;
   ASocket: TRALSocket; AListener: IntegerRAL);
+var
+  vLimit: Cardinal;
 begin
   inherited Create;
   FBroker := ABroker;
@@ -1253,7 +1291,11 @@ begin
   FListener := AListener;
   FChannel := TRALSocketChannel.Create(ASocket);
   FFrames := TRALMQTTFrameReader.Create;
-  FFrames.MaxPacketSize := ABroker.MaxPacketSize;
+  // until a CONNECT is accepted, MaxConnectSize (FinishConnect lifts it)
+  vLimit := ABroker.FMaxPacketSize;
+  if (ABroker.FMaxConnectSize > 0) and ((vLimit = 0) or (ABroker.FMaxConnectSize < vLimit)) then
+    vLimit := ABroker.FMaxConnectSize;
+  FFrames.MaxPacketSize := vLimit;
   FOutbox := TRALMQTTWriter.Create;
   FOutLock := TCriticalSection.Create;
   FAliasIn := TRALMQTTAliasIn.Create;
@@ -1279,7 +1321,7 @@ begin
   begin
     FWebSocket := TRALWebSocketChannel.Create(FChannel, mwrServer);
     FWebSocket.Protocol := RALMQTTWSProtocol;
-    FWebSocket.MaxFrame := ABroker.MaxPacketSize;
+    FWebSocket.MaxFrame := vLimit;
     FChannel := FWebSocket;
   end;
 end;
@@ -1573,7 +1615,8 @@ begin
     CloseAfterFlush := True;
   end;
   // a connection that never sends its CONNECT does not hold a slot forever
-  if (FPhase in [mbpConnect, mbpAuth]) and (ANow - FConnectedAt > 30000) then
+  if (FPhase in [mbpConnect, mbpAuth]) and (FBroker.FConnectTimeout > 0) and
+     (ANow - FConnectedAt > FBroker.FConnectTimeout) then
     Close;
 end;
 
@@ -1596,8 +1639,11 @@ begin
   SetEngine('MQTT ' + StringRAL(RALVERSION));
   FAllowedVersions := [mv311, mv50];
   FAuthMethods := TStringList.Create;
+  FConnectTimeout := RALMQTTDefaultConnectTimeout;
   FMaxConnections := 10000;
+  FMaxConnectSize := RALMQTTDefaultMaxConnect;
   FMaxPacketSize := RALMQTTDefaultMaxPacket;
+  FMaxPendingPerAddress := RALMQTTDefaultMaxPending;
   FMaxQueuedMessages := 1000;
   FMaximumQoS := mqQoS2;
   FPermissions := TRALMQTTPermissions.Create(Self, TRALMQTTPermissionItem);
@@ -1628,6 +1674,9 @@ begin
   FShares := TStringList.Create;
   FShares.CaseSensitive := True;
   FShares.Sorted := True;
+  FPending := TStringList.Create;
+  FPending.CaseSensitive := True;
+  FPending.Sorted := True;
   FTree := TRALMQTTTopicTree.Create;
   { the internal route every CONNECT goes through: the plugins and the
     authenticators of the server see it as a request (D13) }
@@ -1653,6 +1702,7 @@ begin
   for vInt := 0 to FShares.Count - 1 do
     FShares.Objects[vInt].Free;
   FreeAndNil(FShares);
+  FreeAndNil(FPending);
   FreeAndNil(FTree);
   FreeAndNil(FStore);
   for vInt := 0 to FRetiredContexts.Count - 1 do
@@ -1936,6 +1986,13 @@ begin
   for vInt := 0 to FListeners.Count - 1 do
     TObject(FListeners[vInt]).Free;
   FListeners.Clear;
+  // the connections are gone: nobody waits for a CONNECT
+  FLock.Acquire;
+  try
+    FPending.Clear;
+  finally
+    FLock.Release;
+  end;
   FRunning := False;
   if FStore <> nil then
     FStore.Flush;
@@ -1969,9 +2026,11 @@ procedure TRALMQTTBroker.Accepted(ASocket: TRALSocket; AListener: IntegerRAL);
 var
   vConn: TRALMQTTBrokerConnection;
 begin
-  if ConnectionCount >= FMaxConnections + 16 then
+  { far past the limit, or an address the plugins refuse (lists, brute force,
+    flood): not even a CONNACK, and no slot held until a CONNECT }
+  if (ConnectionCount >= FMaxConnections + 16) or
+     (ValidateAddress(ASocket.PeerAddress, ASocket.PeerPort, 'MQTT') <> MQTTRC_Success) then
   begin
-    // far past the limit: not even a CONNACK
     ASocket.Free;
     Stat(RALMQTTStatRefused);
     Exit;
@@ -1980,6 +2039,9 @@ begin
     FLock.Acquire;
     try
       vConn := TRALMQTTBrokerConnection.Create(Self, ASocket, AListener);
+      // its address has MaxPendingPerAddress waiting already: it goes (the socket with it)
+      if not CountPending(vConn) then
+        FreeAndNil(vConn);
     finally
       FLock.Release;
     end;
@@ -1987,8 +2049,59 @@ begin
     ASocket.Free;
     Exit;
   end;
+  if vConn = nil then
+  begin
+    Stat(RALMQTTStatRefused);
+    Exit;
+  end;
   // the thread with the fewest connections takes it
   FLoop.Adopt(vConn);
+end;
+
+function TRALMQTTBroker.CountPending(AConnection: TRALMQTTBrokerConnection): boolean;
+var
+  vKey: StringRAL;
+  vIndex: IntegerRAL;
+  vCount: NativeInt;
+begin
+  Result := True;
+  if FMaxPendingPerAddress <= 0 then
+    Exit;
+  // by prefix, as brute force counts: a client does not get past by rotating its IPv6
+  vKey := RALClientPrefix(AConnection.FClient.Address, 32, 64);
+  vIndex := FPending.IndexOf(string(vKey));
+  if vIndex < 0 then
+    vCount := 0
+  else
+    vCount := NativeInt(FPending.Objects[vIndex]);
+  if vCount >= FMaxPendingPerAddress then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if vIndex < 0 then
+    FPending.AddObject(string(vKey), TObject(Pointer(vCount + 1)))
+  else
+    FPending.Objects[vIndex] := TObject(Pointer(vCount + 1));
+  AConnection.FPendingKey := vKey;
+end;
+
+procedure TRALMQTTBroker.ReleasePending(AConnection: TRALMQTTBrokerConnection);
+var
+  vIndex: IntegerRAL;
+  vCount: NativeInt;
+begin
+  if AConnection.FPendingKey = '' then
+    Exit;
+  vIndex := FPending.IndexOf(string(AConnection.FPendingKey));
+  AConnection.FPendingKey := '';
+  if vIndex < 0 then
+    Exit;
+  vCount := NativeInt(FPending.Objects[vIndex]) - 1;
+  if vCount <= 0 then
+    FPending.Delete(vIndex)
+  else
+    FPending.Objects[vIndex] := TObject(Pointer(vCount));
 end;
 
 function TRALMQTTBroker.ConnectionCount: IntegerRAL;
@@ -2415,6 +2528,11 @@ begin
     AConnection.FPhase := mbpConnected;
     AConnection.FConnectedAt := RALMQTTNow;
     AConnection.FIncomingQuota := 0;
+    // accepted: it waits no more, and the packet limit is MaxPacketSize from here
+    ReleasePending(AConnection);
+    AConnection.FFrames.MaxPacketSize := FMaxPacketSize;
+    if AConnection.FWebSocket <> nil then
+      AConnection.FWebSocket.MaxFrame := FMaxPacketSize;
 
     // keep alive: the client's, or the one this broker imposes [MQTT-3.2.2-21]
     vKeepAlive := APacket.KeepAlive;
@@ -3100,6 +3218,7 @@ var
 begin
   FLock.Acquire;
   try
+    ReleasePending(AConnection);
     vSession := AConnection.FSession;
     AConnection.FSession := nil;
     if (vSession <> nil) and (vSession.FConnection = AConnection) then
@@ -4145,12 +4264,13 @@ begin
   end;
 end;
 
-function TRALMQTTBroker.ValidateAddress(const AAddress: StringRAL; APort: IntegerRAL): Byte;
+function TRALMQTTBroker.ValidateAddress(const AAddress: StringRAL; APort: IntegerRAL;
+  const AAgent: StringRAL): Byte;
 var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
 begin
-  vRequest := NewLoginRequest(AAddress, APort, 'MQTT-SN');
+  vRequest := NewLoginRequest(AAddress, APort, AAgent);
   vResponse := CreateResponse;
   try
     ValidateRequest(vRequest, vResponse);

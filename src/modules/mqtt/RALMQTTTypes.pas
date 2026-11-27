@@ -37,6 +37,13 @@ const
   RALMQTTMaxRemaining = 268435455;
   /// Default limit of a received packet: 16 MB.
   RALMQTTDefaultMaxPacket = 16 * 1024 * 1024;
+  { Default limit of what a broker reads before a CONNECT is accepted: 256 KB, more
+    than every length-prefixed field of a CONNECT at its largest }
+  RALMQTTDefaultMaxConnect = 256 * 1024;
+  /// Default connections of one address a broker keeps waiting for their CONNECT.
+  RALMQTTDefaultMaxPending = 256;
+  /// Default time a broker gives a connection to be accepted by its CONNECT, in ms.
+  RALMQTTDefaultConnectTimeout = 30000;
   /// Largest Subscription Identifier.
   RALMQTTMaxSubscriptionId = 268435455;
 

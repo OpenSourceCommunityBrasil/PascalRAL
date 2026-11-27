@@ -80,6 +80,11 @@ are hidden in the IDE (`IsPropertyRelevant`).
 
 - Ports: `Port` (TCP), `TLSPort` (needs `SSL.Enabled` and a certificate),
   `WebSocketPort` (`WebSocketTLS` for wss, `WebSocketPath`).
+- Before its CONNECT is accepted a connection is judged by its address when accepted
+  (`ValidateAddress`: lists, brute force, flood - so a flood or rate limit counts a
+  connection twice, at the accept and at the CONNECT), reads at most `MaxConnectSize`
+  (256 KB) per packet, has `ConnectTimeout` (30 s) and counts among the
+  `MaxPendingPerAddress` (256) of its address (IPv6 by /64); past these it closes.
 - Users: an authenticator linked to the server, else `Users` (`name=password`, also the
   SCRAM users; names are case-sensitive), else `OnConnect`. `AllowAnonymous` is False by
   default, as in Mosquitto 2.
