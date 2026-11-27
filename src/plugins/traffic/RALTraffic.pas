@@ -29,8 +29,12 @@ type
     Limit per Window, one per request). }
   TRALRateLimitAlgorithm = (rlFixedWindow, rlSlidingWindow, rlTokenBucket);
 
-  { What a client is: its IP, the user it claims (Basic), a header (KeyHeader),
-    or the route itself (one limit for all clients of the route). }
+  { What a client is: its IP, the user it claims (Basic) from its address, a
+    header (KeyHeader), or the route itself (one limit for all clients of the
+    route). The limit runs before authentication, so rkUser counts the name
+    with the address it came from: a request with someone else's name and a
+    wrong password cannot spend that user's quota from elsewhere. It is no
+    defence against guessing: that is TRALBruteForcePlugin's. }
   TRALRateLimitKey = (rkIP, rkUser, rkHeader, rkRoute);
 
   /// Sets AKey, the client of ARequest; '' leaves the request out of the limit.
@@ -74,7 +78,8 @@ type
     Store: a TRALMemoryStore of the plugin when empty, a shared store (a
     TRALFileStore, or Redis) for several servers to share one limit. The fixed
     and the sliding window count with the store's atomic Increment; the token
-    bucket keeps its state per key under the plugin's lock (one process). }
+    bucket keeps its state per key under one of 16 locks of the plugin, picked
+    by the key (atomic within one process). }
   TRALRateLimitPlugin = class(TRALPlugin)
   private
     FAlgorithm: TRALRateLimitAlgorithm;
@@ -83,8 +88,10 @@ type
     FKey: TRALRateLimitKey;
     FKeyHeader: StringRAL;
     FLimit: IntegerRAL;
-    /// Serialises the read and write of a token bucket.
-    FLock: TCriticalSection;
+    { Serialise the read and write of a token bucket, one lock per key (by a
+      hash of it): clients on different locks never wait for each other,
+      even while a store as Redis answers }
+    FLocks: array[0..15] of TCriticalSection;
     FOnGetKey: TRALOnRateLimitKey;
     /// Store used when Store is not assigned.
     FOwnStore: TRALMemoryStore;
@@ -203,10 +210,13 @@ type
     property RetryAfter: IntegerRAL read FRetryAfter write FRetryAfter default 300;
   end;
 
-  { Lets a client that can only send GET and POST (a form, an old proxy) say the
-    method in X-HTTP-Method-Override or in the _method query param of a POST:
-    the request becomes that method before its route is looked up. Only the
-    methods in Methods are taken. }
+  { Lets a client that can only send GET and POST (an old proxy, a form) say the
+    method in X-HTTP-Method-Override or, with QueryParam set, in a query param
+    of a POST: the request becomes that method before its route is looked up.
+    Only the methods in Methods are taken. The header forces a CORS preflight;
+    a query param does not, so a page of another site could post a form that
+    turns into a DELETE with the user's cookies: set QueryParam only with CSRF
+    protection (TRALCSRFPlugin) on those routes. }
   TRALMethodOverridePlugin = class(TRALPlugin)
   private
     FMethods: TRALMethods;
@@ -221,7 +231,8 @@ type
   published
     /// Methods a POST may become.
     property Methods: TRALMethods read FMethods write FMethods default [amPUT, amPATCH, amDELETE];
-    /// Query param that may carry the method; empty = only the header.
+    { Query param that may carry the method ('_method'); empty, the default,
+      takes only the header (see the class) }
     property QueryParam: StringRAL read FQueryParam write FQueryParam;
   end;
 
@@ -301,9 +312,12 @@ end;
 { TRALRateLimitPlugin }
 
 constructor TRALRateLimitPlugin.Create(AOwner: TComponent);
+var
+  vInt: IntegerRAL;
 begin
   inherited Create(AOwner);
-  FLock := TCriticalSection.Create;
+  for vInt := 0 to High(FLocks) do
+    FLocks[vInt] := TCriticalSection.Create;
   FOwnStore := TRALMemoryStore.Create(nil);
   FRules := TRALRateLimitRules.Create(Self, TRALRateLimitRule);
   FAlgorithm := rlFixedWindow;
@@ -316,10 +330,13 @@ begin
 end;
 
 destructor TRALRateLimitPlugin.Destroy;
+var
+  vInt: IntegerRAL;
 begin
   FreeAndNil(FRules);
   FreeAndNil(FOwnStore);
-  FreeAndNil(FLock);
+  for vInt := 0 to High(FLocks) do
+    FreeAndNil(FLocks[vInt]);
   inherited Destroy;
 end;
 
@@ -372,7 +389,9 @@ begin
            (ARequest.Authorization.AsAuthBasic <> nil) then
           Result := 'u:' + ARequest.Authorization.AsAuthBasic.UserName;
         if Result = 'u:' then
-          Result := '';
+          Result := ''
+        else
+          Result := Result + '@' + RALClientPrefix(ARequest.ClientInfo.IP, FIPv4Prefix, FIPv6Prefix);
       end;
     rkHeader:
       begin
@@ -398,6 +417,8 @@ var
   vValue: RawByteString;
   vPos: IntegerRAL;
   vKey: StringRAL;
+  vHash: Cardinal;
+  vLock: TCriticalSection;
 begin
   vStore := ActiveStore;
   if AWindow <= 0 then
@@ -421,7 +442,11 @@ begin
       end;
     rlTokenBucket:
       begin
-        FLock.Enter;
+        vHash := 0;
+        for vPos := POSINISTR to RALHighStr(vKey) do
+          vHash := (vHash * 31 + Ord(vKey[vPos])) and $FFFFFF;
+        vLock := FLocks[vHash mod Cardinal(Length(FLocks))];
+        vLock.Enter;
         try
           // the state is "tokens;last ms"
           vTokens := ALimit;
@@ -449,7 +474,7 @@ begin
           else
             AReset := Trunc((1 - vTokens) * AWindow / ALimit / 1000) + 1;
         finally
-          FLock.Leave;
+          vLock.Leave;
         end;
       end;
   else
@@ -666,7 +691,6 @@ constructor TRALMethodOverridePlugin.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FMethods := [amPUT, amPATCH, amDELETE];
-  FQueryParam := '_method';
 end;
 
 class function TRALMethodOverridePlugin.DefaultPriority: IntegerRAL;
