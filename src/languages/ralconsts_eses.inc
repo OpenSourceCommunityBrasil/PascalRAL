@@ -811,6 +811,7 @@
   emContainerBadClass = 'La clase %s no es TRALService ni TComponent.';
   emContainerNoFactory = 'Nada crea el servicio %s: indique ServiceClass u OnCreate.';
   emContainerNeedsRequest = 'El servicio %s vive por petición y se pidió fuera de una.';
+  emContainerRequestFinished = 'El servicio %s vive por petición y se pidió después de que la petición terminó.';
   emContainerNoInterface = 'El servicio %s no tiene interfaz: use ResolveObject.';
   emContainerTooDeep = 'Los servicios se piden unos a otros en círculo (en %s).';
   // end of Service container

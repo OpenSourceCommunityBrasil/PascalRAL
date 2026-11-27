@@ -811,6 +811,7 @@
   emContainerBadClass = 'The class %s is neither a TRALService nor a TComponent.';
   emContainerNoFactory = 'Nothing makes the service %s: give it a ServiceClass or an OnCreate.';
   emContainerNeedsRequest = 'The service %s lives per request and was asked for outside one.';
+  emContainerRequestFinished = 'The service %s lives per request and was asked for after the request finished.';
   emContainerNoInterface = 'The service %s has no interface: use ResolveObject.';
   emContainerTooDeep = 'The services ask for each other in a circle (at %s).';
   // end of Service container

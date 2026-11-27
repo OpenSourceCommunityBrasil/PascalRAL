@@ -23,7 +23,9 @@ type
   TRALServiceLifetime = (
     /// One instance for the whole program, made on first use, freed with the container.
     slSingleton,
-    /// One instance per request, freed when the server is done with the request.
+    { One instance per request, freed when the server is done with the request:
+      asked for while it runs (its handler, threads the handler waits for); after
+      it finished the ask raises. }
     slPerRequest,
     /// A new instance each time it is asked for.
     slTransient
@@ -110,6 +112,9 @@ type
     FContainer: TRALServiceContainer;
     /// Interfaces kept alive (TRALService instances).
     FInterfaces: array of IInterface;
+    { Held while an instance is looked for and made: threads of one request get
+      one instance; re-entered by a service that asks for another as it is made. }
+    FLock: TCriticalSection;
     /// The names of the instances, the object in Objects.
     FNames: TStringList;
     /// The request it belongs to.
@@ -390,6 +395,7 @@ begin
   FContainer := AContainer;
   FRequest := ARequest;
   FNames := TStringList.Create;
+  FLock := TCriticalSection.Create;
 end;
 
 destructor TRALServiceScope.Destroy;
@@ -404,6 +410,7 @@ begin
     FInterfaces[vIdx] := nil;
   FInterfaces := nil;
   FNames.Free;
+  FLock.Free;
   inherited Destroy;
 end;
 
@@ -538,12 +545,20 @@ begin
     begin
       if ARequest = nil then
         raise ERALException.CreateFmt(emContainerNeedsRequest, [AItem.Name]);
+      // the scope is freed as the request finishes: a later ask would reach it freed
+      if ARequest.Finished then
+        raise ERALException.CreateFmt(emContainerRequestFinished, [AItem.Name]);
       vScope := ScopeOf(ARequest, True);
-      Result := vScope.Find(AItem.Name);
-      if Result = nil then
-      begin
-        Result := CreateInstance(AItem, ARequest);
-        vScope.Add(AItem.Name, Result);
+      vScope.FLock.Enter;
+      try
+        Result := vScope.Find(AItem.Name);
+        if Result = nil then
+        begin
+          Result := CreateInstance(AItem, ARequest);
+          vScope.Add(AItem.Name, Result);
+        end;
+      finally
+        vScope.FLock.Leave;
       end;
     end;
   else
