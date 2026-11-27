@@ -602,6 +602,8 @@ begin
 
       vPosition := vPosition + vBytesRead;
     end;
+    // what was encoded, when the stream held less than its Size said
+    Result.Size := Result.Position;
     Result.Position := 0;
   except
     Result.Free;
