@@ -739,7 +739,10 @@ without copies and transforms happen at the edge, writing into the stream that g
   with `TRALServerOAuth2`; linked, every token gets `jti` and `iat`.
 - `TRALOIDCLogin` (priority 600, its own routes, `SkipAuthMethods = [amALL]`) keeps
   state/nonce/PKCE single-use in a `TRALKeyValueStore`; `RALOAuth2Fetch` is the shared
-  outbound request (picks a linked client engine). Password hashes
+  outbound request (picks a linked client engine, netHTTP first; a failure is status 0,
+  never an exception). Its certificate rule is the component's `FetchSSL` (TLS required,
+  `svAlways`) and `OnValidateFetchCert`: those requests bring keys and verdicts, so they
+  never go unverified by default; no redirect is followed with a secret. Password hashes
   (`RALCryptoPasswordPackage`) and TOTP (`RALOTP`) are pure Pascal; the unit is
   `RALPassword`, never `RALPasswordHash` (a unit named like a function breaks calls).
 - **JSON, BSON, errors, libraries** (`src/common`): `RALJson` is RAL's own parser and

@@ -12,7 +12,7 @@ uses
   RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools, RALBase64, RALJson,
   RALToken, RALJWS, RALHashBase, RALSHA2_32, RALMIMETypes, RALUrlCoder, RALRoutes,
   RALRequest, RALResponse, RALParams, RALCustomObjects, RALPlugin, RALAuthBase, RALServer,
-  RALKeyValueStore;
+  RALKeyValueStore, RALClient;
 
 type
   { How a client proves itself to the token endpoint: HTTP Basic
@@ -112,6 +112,20 @@ type
   TRALOnOAuth2Token = procedure(ARequest: TRALRequest; AResponse: TRALResponse;
     AClaims: TRALJWTParams; var AValid: boolean) of object;
 
+  { The server certificate rule of the requests an authenticator makes itself
+    (discovery, JWK set, introspection, token endpoint): they bring the keys and
+    verdicts tokens are judged by, so TLS is required and verified by default. }
+  TRALOAuth2FetchSSL = class(TRALClientSSL)
+  public
+    constructor Create;
+  published
+    /// Refuses a plain http URL; True by default.
+    property Required default True;
+    { What the engine does about the certificate without a pin or an event;
+      svAlways by default, so Indy and fpHTTP verify too. }
+    property Verify default svAlways;
+  end;
+
   /// OAuth2 authorization server and resource server
   TRALServerOAuth2 = class(TRALAuthServer)
   private
@@ -124,6 +138,7 @@ type
     FClockSkew: IntegerRAL;
     FCodeLifetime: IntegerRAL;
     FFetchEngine: StringRAL;
+    FFetchSSL: TRALOAuth2FetchSSL;
     FGrants: TRALOAuth2Grants;
     /// Introspection answers reused for IntrospectionCache seconds.
     FIntrospectCache: TStringList;
@@ -150,6 +165,7 @@ type
     FOnAuthorize: TRALOnOAuth2Authorize;
     FOnClaims: TRALOnOAuth2Claims;
     FOnValidateClient: TRALOnOAuth2Client;
+    FOnValidateFetchCert: TRALOnValidateCert;
     FOnValidateRedirect: TRALOnOAuth2Redirect;
     FOnValidateScope: TRALOnOAuth2Scope;
     FOnValidateToken: TRALOnOAuth2Token;
@@ -217,6 +233,7 @@ type
     function RemoteKey(const AKeyID: StringRAL): TRALJWSKey;
     /// Scopes RouteScopes asks for the route of ARequest.
     function RequiredScope(ARequest: TRALRequest): StringRAL;
+    procedure SetFetchSSL(AValue: TRALOAuth2FetchSSL);
     procedure SetPath(AIndex: IntegerRAL; const AValue: StringRAL);
     procedure SetPrivateKey(AValue: TStrings);
     procedure SetRedirectURIs(AValue: TStrings);
@@ -285,6 +302,9 @@ type
     { The client engine of the requests the plugin makes itself (JWK set,
       introspection). Empty takes the first HTTP engine linked. }
     property FetchEngine: StringRAL read FFetchEngine write FFetchEngine;
+    { The certificate rule of those requests: TLS required and verified by
+      default; Pins accept a self-signed issuer. }
+    property FetchSSL: TRALOAuth2FetchSSL read FFetchSSL write SetFetchSSL;
     /// Grant types the token endpoint accepts.
     property Grants: TRALOAuth2Grants read FGrants write FGrants
       default [ogClientCredentials, ogAuthorizationCode, ogRefreshToken];
@@ -324,6 +344,10 @@ type
       client in the authorization_code flow. Unassigned, no client is valid. }
     property OnValidateClient: TRALOnOAuth2Client read FOnValidateClient
       write FOnValidateClient;
+    { Decides on the server certificate of the plugin's own requests (JWK set,
+      introspection), over FetchSSL: the OnValidateServerCert of their client. }
+    property OnValidateFetchCert: TRALOnValidateCert read FOnValidateFetchCert
+      write FOnValidateFetchCert;
     /// Says whether a redirect URI is allowed; unassigned, RedirectURIs decides.
     property OnValidateRedirect: TRALOnOAuth2Redirect read FOnValidateRedirect
       write FOnValidateRedirect;
@@ -503,16 +527,19 @@ type
   end;
 
 { A request of the authenticators' own, outside any client the application
-  configured: GET AURL, or POST AFields as a form; AUser/APassword go as Basic.
-  AEngine empty picks Indy, Synopse, netHTTP or fpHTTP, the first linked.
-  AStatus is the HTTP status, 0 when no answer came. }
+  configured: GET AURL, or POST AFields as a form; AUser/APassword go as Basic,
+  and then no redirect is followed. AEngine empty picks netHTTP, Synopse, Indy
+  or fpHTTP, the first linked. ASSL and AOnCert are the certificate rule of the
+  request; ASSL nil requires TLS and verifies the certificate (svAlways).
+  AStatus is the HTTP status, 0 when no answer came: the result is then why. }
 function RALOAuth2Fetch(const AURL: StringRAL; AFields: TStrings;
-  const AUser, APassword, AEngine: StringRAL; out AStatus: IntegerRAL): StringRAL;
+  const AUser, APassword, AEngine: StringRAL; ASSL: TRALClientSSL;
+  AOnCert: TRALOnValidateCert; out AStatus: IntegerRAL): StringRAL; overload;
+/// RALOAuth2Fetch with the default certificate rule: TLS required and verified.
+function RALOAuth2Fetch(const AURL: StringRAL; AFields: TStrings;
+  const AUser, APassword, AEngine: StringRAL; out AStatus: IntegerRAL): StringRAL; overload;
 
 implementation
-
-uses
-  RALClient;
 
 const
   /// Default paths: token, authorize, introspect, JWKS, metadata, revoke.
@@ -578,6 +605,15 @@ begin
   finally
     vHash.Free;
   end;
+end;
+
+{ TRALOAuth2FetchSSL }
+
+constructor TRALOAuth2FetchSSL.Create;
+begin
+  inherited Create;
+  Required := True;
+  Verify := svAlways;
 end;
 
 { TRALOAuth2Ticket }
@@ -766,6 +802,7 @@ begin
   FValidation := ovLocal;
 
   FLock := TCriticalSection.Create;
+  FFetchSSL := TRALOAuth2FetchSSL.Create;
   FIntrospectCache := TStringList.Create;
   FIntrospectCache.Sorted := True;
   FPrivateKey := TStringList.Create;
@@ -820,6 +857,7 @@ begin
   FreeAndNil(FPrivateKey);
   FreeAndNil(FRedirectURIs);
   FreeAndNil(FRouteScopes);
+  FreeAndNil(FFetchSSL);
   FreeAndNil(FLock);
   inherited Destroy;
 end;
@@ -1405,13 +1443,23 @@ end;
 function TRALServerOAuth2.Fetch(const AURL: StringRAL; AFields: TStrings;
   const AUser, APassword: StringRAL; out AStatus: IntegerRAL): StringRAL;
 begin
-  Result := RALOAuth2Fetch(AURL, AFields, AUser, APassword, FFetchEngine, AStatus);
+  Result := RALOAuth2Fetch(AURL, AFields, AUser, APassword, FFetchEngine, FFetchSSL,
+    FOnValidateFetchCert, AStatus);
 end;
 
 function RALOAuth2Fetch(const AURL: StringRAL; AFields: TStrings;
   const AUser, APassword, AEngine: StringRAL; out AStatus: IntegerRAL): StringRAL;
+begin
+  Result := RALOAuth2Fetch(AURL, AFields, AUser, APassword, AEngine, nil, nil, AStatus);
+end;
+
+function RALOAuth2Fetch(const AURL: StringRAL; AFields: TStrings;
+  const AUser, APassword, AEngine: StringRAL; ASSL: TRALClientSSL;
+  AOnCert: TRALOnValidateCert; out AStatus: IntegerRAL): StringRAL;
 const
-  cPreferred: array[0..3] of StringRAL = (ENGINEINDY, ENGINESYNOPSE, ENGINENETHTTP,
+  { the engines that verify against the system's store first: with svAlways,
+    Indy and fpHTTP on Windows find no store and refuse a public CA }
+  cPreferred: array[0..3] of StringRAL = (ENGINENETHTTP, ENGINESYNOPSE, ENGINEINDY,
     ENGINEFPHTTP);
 var
   vClient: TRALClient;
@@ -1445,18 +1493,42 @@ begin
   vResponse := nil;
   try
     vClient.EngineType := vEngine;
+    { what comes back here is trust itself (keys, a verdict on a token): never
+      over a connection whose server nobody checked }
+    if ASSL <> nil then
+      vClient.SSL.Assign(ASSL)
+    else
+    begin
+      vClient.SSL.Required := True;
+      vClient.SSL.Verify := svAlways;
+    end;
+    vClient.OnValidateServerCert := AOnCert;
     if AUser <> '' then
+    begin
       vClient.Request.AddHeader('Authorization', 'Basic ' + TRALBase64.Encode(
         TRALHTTPCoder.EncodeURL(AUser) + ':' + TRALHTTPCoder.EncodeURL(APassword)));
-    if AFields <> nil then
-    begin
-      for vInt := 0 to Pred(AFields.Count) do
-        vClient.Request.Params.AddParam(AFields.Names[vInt], AFields.ValueFromIndex[vInt],
-          rpkFIELD);
-      vClient.Post(AURL, vResponse);
-    end
-    else
-      vClient.Get(AURL, vResponse);
+      // the secret goes to this URL only, never to where a redirect points
+      vClient.MaxRedirects := 0;
+    end;
+    try
+      if AFields <> nil then
+      begin
+        for vInt := 0 to Pred(AFields.Count) do
+          vClient.Request.Params.AddParam(AFields.Names[vInt],
+            AFields.ValueFromIndex[vInt], rpkFIELD);
+        vClient.Post(AURL, vResponse);
+      end
+      else
+        vClient.Get(AURL, vResponse);
+    except
+      { a transport failure, a refused certificate or plain http: no answer,
+        and the reason for whoever logs it }
+      on E: Exception do
+      begin
+        Result := StringRAL(E.Message);
+        Exit;
+      end;
+    end;
     if vResponse <> nil then
     begin
       AStatus := vResponse.StatusCode;
@@ -1717,6 +1789,11 @@ begin
   for vInt := 0 to Pred(FRoutes.Count) do
     if RALSameName(FixRoute(TRALRoute(FRoutes.Items[vInt]).Route), vQuery) then
       Exit(TRALRoute(FRoutes.Items[vInt]));
+end;
+
+procedure TRALServerOAuth2.SetFetchSSL(AValue: TRALOAuth2FetchSSL);
+begin
+  FFetchSSL.Assign(AValue);
 end;
 
 procedure TRALServerOAuth2.SetPath(AIndex: IntegerRAL; const AValue: StringRAL);

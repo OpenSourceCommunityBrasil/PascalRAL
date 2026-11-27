@@ -99,6 +99,10 @@ and `TRALSOAPClient.Security`, in the SOAP package; see `ral-xml-soap`.
 - **check tokens** (`Validation`): `ovLocal`, `ovJWKS` (`JWKSURL`), `ovIntrospection`
   (`IntrospectionURL`). `RouteScopes` (`route=scopes` per line) answers 403 without
   the scope.
+- The requests the plugin (and `TRALOIDCLogin`, `TRALClientOIDCAuth`) makes itself
+  follow `FetchSSL`: https only and the certificate verified (`svAlways`) by default; a
+  self-signed issuer takes `FetchSSL.Pins` or `OnValidateFetchCert`, a local http one
+  `FetchSSL.Required := False`.
 
 Client `TRALClientOAuth2`: `TokenURL`, `ClientID`, `ClientSecret`, `Scope`; it renews
 ahead of expiry. Desktop login through a browser: `TRALOAuth2Loopback`.

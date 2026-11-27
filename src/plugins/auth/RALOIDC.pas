@@ -17,7 +17,7 @@ uses
   Classes, SysUtils, DateUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALBase64, RALJson, RALToken, RALJWS, RALUrlCoder,
   RALMIMETypes, RALRoutes, RALRequest, RALResponse, RALParams, RALCustomObjects,
-  RALPlugin, RALAuthBase, RALKeyValueStore, RALAuthentication, RALOAuth2;
+  RALPlugin, RALAuthBase, RALKeyValueStore, RALAuthentication, RALOAuth2, RALClient;
 
 type
   /// Known identity providers: they differ in the issuer and the roles claim.
@@ -49,11 +49,15 @@ type
     destructor Destroy; override;
 
     { The key of the issuer named AKeyID, from its JWK set (fetched again for an
-      unknown kid, at most once a minute); nil when there is none. }
-    function Key(const AKeyID, AEngine: StringRAL): TRALJWSKey;
+      unknown kid, at most once a minute); nil when there is none. ASSL and
+      AOnCert are the certificate rule of the fetch (see RALOAuth2Fetch). }
+    function Key(const AKeyID, AEngine: StringRAL; ASSL: TRALClientSSL = nil;
+      AOnCert: TRALOnValidateCert = nil): TRALJWSKey;
     { Reads the discovery document of AIssuer (or AURL when given) unless it was
-      read less than ACacheMinutes ago; False when it could not be read. }
-    function Load(const AIssuer, AURL, AEngine: StringRAL; ACacheMinutes: IntegerRAL): boolean;
+      read less than ACacheMinutes ago; False when it could not be read. ASSL and
+      AOnCert are the certificate rule of the fetch (see RALOAuth2Fetch). }
+    function Load(const AIssuer, AURL, AEngine: StringRAL; ACacheMinutes: IntegerRAL;
+      ASSL: TRALClientSSL = nil; AOnCert: TRALOnValidateCert = nil): boolean;
     /// Fills the endpoints from a discovery document.
     procedure LoadFromJSON(const AJSON: StringRAL);
 
@@ -107,6 +111,7 @@ type
     FDiscovery: TRALOIDCDiscovery;
     FDiscoveryURL: StringRAL;
     FFetchEngine: StringRAL;
+    FFetchSSL: TRALOAuth2FetchSSL;
     FIssuer: StringRAL;
     /// Route that starts the login.
     FLoginRoute: TRALRoute;
@@ -114,6 +119,7 @@ type
     FLogoutRoute: TRALRoute;
     FOnError: TRALOnOIDCError;
     FOnLogin: TRALOnOIDCLogin;
+    FOnValidateFetchCert: TRALOnValidateCert;
     /// Store used when Store is not assigned.
     FOwnStore: TRALMemoryStore;
     FPostLoginRedirect: StringRAL;
@@ -139,6 +145,7 @@ type
     function GetPath(AIndex: IntegerRAL): StringRAL;
     /// The redirect_uri: RedirectURI, else the callback on the host the browser used.
     function RedirectFor(ARequest: TRALRequest): StringRAL;
+    procedure SetFetchSSL(AValue: TRALOAuth2FetchSSL);
     procedure SetPath(AIndex: IntegerRAL; const AValue: StringRAL);
     procedure SetProvider(AValue: TRALOIDCProvider);
     procedure SetSession(const AValue: TRALServerJWTAuth);
@@ -179,6 +186,9 @@ type
     property DiscoveryURL: StringRAL read FDiscoveryURL write FDiscoveryURL;
     /// Client engine of the requests to the provider; empty = the first linked.
     property FetchEngine: StringRAL read FFetchEngine write FFetchEngine;
+    { The certificate rule of the requests to the provider: TLS required and
+      verified by default; Pins accept a self-signed provider. }
+    property FetchSSL: TRALOAuth2FetchSSL read FFetchSSL write SetFetchSSL;
     { The issuer (https://accounts.google.com, https://login.microsoftonline.com/
       <tenant>/v2.0, https://<host>/realms/<realm>...). }
     property Issuer: StringRAL read FIssuer write FIssuer;
@@ -190,6 +200,10 @@ type
     property OnError: TRALOnOIDCError read FOnError write FOnError;
     /// A user logged in; may refuse or change the page to go to.
     property OnLogin: TRALOnOIDCLogin read FOnLogin write FOnLogin;
+    { Decides on the provider's certificate in the requests to it, over FetchSSL:
+      the OnValidateServerCert of their client. }
+    property OnValidateFetchCert: TRALOnValidateCert read FOnValidateFetchCert
+      write FOnValidateFetchCert;
     /// Where the browser goes after the login when it brought no return.
     property PostLoginRedirect: StringRAL read FPostLoginRedirect write FPostLoginRedirect;
     /// Where the provider sends the browser after the logout (absolute URL); empty: none.
@@ -234,9 +248,16 @@ type
   private
     FDiscovery: TRALOIDCDiscovery;
     FFetchEngine: StringRAL;
+    FFetchSSL: TRALOAuth2FetchSSL;
     FIdClaims: TRALJWTParams;
     FIdToken: StringRAL;
     FIssuer: StringRAL;
+    FOnValidateFetchCert: TRALOnValidateCert;
+
+    { RALOAuth2Fetch with FetchEngine and the certificate rule of this client; the
+      secret goes as Basic when there is one. }
+    function Fetch(const AURL: StringRAL; AFields: TStrings; out AStatus: IntegerRAL): StringRAL;
+    procedure SetFetchSSL(AValue: TRALOAuth2FetchSSL);
   protected
     procedure TokenReceived(AJson: TRALJSONObject); override;
   public
@@ -265,8 +286,15 @@ type
   published
     /// Client engine of the discovery and device requests; empty = the first linked.
     property FetchEngine: StringRAL read FFetchEngine write FFetchEngine;
+    { The certificate rule of the discovery and device requests: TLS required
+      and verified by default; Pins accept a self-signed provider. }
+    property FetchSSL: TRALOAuth2FetchSSL read FFetchSSL write SetFetchSSL;
     /// The issuer, whose discovery document gives the endpoints.
     property Issuer: StringRAL read FIssuer write FIssuer;
+    { Decides on the provider's certificate in the discovery and device
+      requests, over FetchSSL. }
+    property OnValidateFetchCert: TRALOnValidateCert read FOnValidateFetchCert
+      write FOnValidateFetchCert;
   end;
 
 /// The roles claim each provider uses.
@@ -471,7 +499,7 @@ begin
 end;
 
 function TRALOIDCDiscovery.Load(const AIssuer, AURL, AEngine: StringRAL;
-  ACacheMinutes: IntegerRAL): boolean;
+  ACacheMinutes: IntegerRAL; ASSL: TRALClientSSL; AOnCert: TRALOnValidateCert): boolean;
 var
   vURL, vText: StringRAL;
   vStatus: IntegerRAL;
@@ -493,7 +521,7 @@ begin
       Delete(vURL, RALHighStr(vURL), 1);
     vURL := vURL + '/.well-known/openid-configuration';
   end;
-  vText := RALOAuth2Fetch(vURL, nil, '', '', AEngine, vStatus);
+  vText := RALOAuth2Fetch(vURL, nil, '', '', AEngine, ASSL, AOnCert, vStatus);
   Result := vStatus = HTTP_OK;
   if not Result then
     Exit;
@@ -510,7 +538,8 @@ begin
   end;
 end;
 
-function TRALOIDCDiscovery.Key(const AKeyID, AEngine: StringRAL): TRALJWSKey;
+function TRALOIDCDiscovery.Key(const AKeyID, AEngine: StringRAL; ASSL: TRALClientSSL;
+  AOnCert: TRALOnValidateCert): TRALJWSKey;
 var
   vText: StringRAL;
   vStatus: IntegerRAL;
@@ -531,7 +560,7 @@ begin
     FLock.Release;
   end;
 
-  vText := RALOAuth2Fetch(FJwksURI, nil, '', '', AEngine, vStatus);
+  vText := RALOAuth2Fetch(FJwksURI, nil, '', '', AEngine, ASSL, AOnCert, vStatus);
   if vStatus <> HTTP_OK then
     Exit;
   vNew := TRALJWKSet.Create;
@@ -573,6 +602,7 @@ begin
   FCallbackRoute := NewRoute('oidc_callback', '/oidc/callback');
   FLogoutRoute := NewRoute('oidc_logout', '/oidc/logout');
   FDiscovery := TRALOIDCDiscovery.Create;
+  FFetchSSL := TRALOAuth2FetchSSL.Create;
   FCacheMinutes := 60;
   FScope := 'openid profile email';
   FPostLoginRedirect := '/';
@@ -584,6 +614,7 @@ destructor TRALOIDCLogin.Destroy;
 begin
   FreeAndNil(FRoutes);
   FreeAndNil(FDiscovery);
+  FreeAndNil(FFetchSSL);
   FreeAndNil(FOwnStore);
   inherited;
 end;
@@ -631,6 +662,11 @@ begin
   FStore := AValue;
   if FStore <> nil then
     FStore.FreeNotification(Self);
+end;
+
+procedure TRALOIDCLogin.SetFetchSSL(AValue: TRALOAuth2FetchSSL);
+begin
+  FFetchSSL.Assign(AValue);
 end;
 
 procedure TRALOIDCLogin.SetProvider(AValue: TRALOIDCProvider);
@@ -689,7 +725,8 @@ end;
 
 function TRALOIDCLogin.Discover: boolean;
 begin
-  Result := FDiscovery.Load(FIssuer, FDiscoveryURL, FFetchEngine, FCacheMinutes);
+  Result := FDiscovery.Load(FIssuer, FDiscoveryURL, FFetchEngine, FCacheMinutes, FFetchSSL,
+    FOnValidateFetchCert);
 end;
 
 function TRALOIDCLogin.ResolveRoute(ARequest: TRALRequest;
@@ -810,7 +847,8 @@ begin
     end
     else
     begin
-      vKey := FDiscovery.Key(JSONMember(vHeader, 'kid'), FFetchEngine);
+      vKey := FDiscovery.Key(JSONMember(vHeader, 'kid'), FFetchEngine, FFetchSSL,
+        FOnValidateFetchCert);
       if vKey = nil then
         Exit;
       if ((vAlg in [tjaRS256, tjaRS384, tjaRS512]) and (vKey.KeyType <> jktRSA)) or
@@ -903,10 +941,10 @@ begin
     vFields.Add('client_id=' + string(FClientID));
     if FClientSecret <> '' then
       vText := RALOAuth2Fetch(FDiscovery.TokenEndpoint, vFields, FClientID, FClientSecret,
-        FFetchEngine, vStatus)
+        FFetchEngine, FFetchSSL, FOnValidateFetchCert, vStatus)
     else
       vText := RALOAuth2Fetch(FDiscovery.TokenEndpoint, vFields, '', '', FFetchEngine,
-        vStatus);
+        FFetchSSL, FOnValidateFetchCert, vStatus);
     try
       vJson := TRALJSON.ParseJSON(vText);
     except
@@ -1019,6 +1057,7 @@ constructor TRALClientOIDCAuth.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FDiscovery := TRALOIDCDiscovery.Create;
+  FFetchSSL := TRALOAuth2FetchSSL.Create;
   FIdClaims := TRALJWTParams.Create;
   Scope := 'openid profile email offline_access';
   GrantType := ogtAuthorizationCode;
@@ -1027,8 +1066,25 @@ end;
 destructor TRALClientOIDCAuth.Destroy;
 begin
   FreeAndNil(FDiscovery);
+  FreeAndNil(FFetchSSL);
   FreeAndNil(FIdClaims);
   inherited;
+end;
+
+function TRALClientOIDCAuth.Fetch(const AURL: StringRAL; AFields: TStrings;
+  out AStatus: IntegerRAL): StringRAL;
+begin
+  if ClientSecret <> '' then
+    Result := RALOAuth2Fetch(AURL, AFields, ClientID, ClientSecret, FFetchEngine,
+      FFetchSSL, FOnValidateFetchCert, AStatus)
+  else
+    Result := RALOAuth2Fetch(AURL, AFields, '', '', FFetchEngine, FFetchSSL,
+      FOnValidateFetchCert, AStatus);
+end;
+
+procedure TRALClientOIDCAuth.SetFetchSSL(AValue: TRALOAuth2FetchSSL);
+begin
+  FFetchSSL.Assign(AValue);
 end;
 
 procedure TRALClientOIDCAuth.TokenReceived(AJson: TRALJSONObject);
@@ -1051,7 +1107,7 @@ end;
 
 function TRALClientOIDCAuth.Discover: boolean;
 begin
-  Result := FDiscovery.Load(FIssuer, '', FFetchEngine, 60);
+  Result := FDiscovery.Load(FIssuer, '', FFetchEngine, 60, FFetchSSL, FOnValidateFetchCert);
   if Result and (FDiscovery.TokenEndpoint <> '') then
     TokenURL := FDiscovery.TokenEndpoint;
 end;
@@ -1092,12 +1148,7 @@ begin
   try
     vFields.Add('client_id=' + string(ClientID));
     vFields.Add('scope=' + string(Scope));
-    if ClientSecret <> '' then
-      vText := RALOAuth2Fetch(FDiscovery.DeviceEndpoint, vFields, ClientID, ClientSecret,
-        FFetchEngine, vStatus)
-    else
-      vText := RALOAuth2Fetch(FDiscovery.DeviceEndpoint, vFields, '', '', FFetchEngine,
-        vStatus);
+    vText := Fetch(FDiscovery.DeviceEndpoint, vFields, vStatus);
     try
       vJson := TRALJSON.ParseJSON(vText);
     except
@@ -1149,11 +1200,7 @@ begin
     vFields.Add('client_id=' + string(ClientID));
     while Now < vEnd do
     begin
-      if ClientSecret <> '' then
-        vText := RALOAuth2Fetch(TokenURL, vFields, ClientID, ClientSecret, FFetchEngine,
-          vStatus)
-      else
-        vText := RALOAuth2Fetch(TokenURL, vFields, '', '', FFetchEngine, vStatus);
+      vText := Fetch(TokenURL, vFields, vStatus);
       vJson := nil;
       try
         try
