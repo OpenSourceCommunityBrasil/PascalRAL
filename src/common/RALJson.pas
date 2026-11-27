@@ -403,8 +403,22 @@ type
     Count: Integer;
     /// Appends Value.
     procedure Append(const Value: StringRAL);
-    /// The text appended.
+    /// Appends Size bytes of Source.
+    procedure AppendBuffer(const Source; Size: Integer);
+    /// Appends one byte.
+    procedure AppendByte(Value: Byte);
+    /// The text appended; the buffer is left empty.
     function Finish: StringRAL;
+    /// Makes room for Needed bytes in all.
+    procedure Grow(Needed: Integer);
+  end;
+
+  /// A container being written and the index of its next child.
+  TRALJSONWriteFrame = record
+    /// The container.
+    Container: TRALJSON;
+    /// The child to write next.
+    Index: Integer;
   end;
 
   /// Reads the tokens of a JSON text held whole.
@@ -574,127 +588,182 @@ begin
   Result := DecodeUTF8(RawByteString(Text));
 end;
 
-procedure TRALJSONTextBuffer.Append(const Value: StringRAL);
+procedure TRALJSONTextBuffer.Grow(Needed: Integer);
 var
-  Needed: Integer;
   Capacity: Integer;
 begin
-  if Length(Value) > MaxInt - Count then
+  Capacity := Length(Text);
+  if Capacity < 256 then
+    Capacity := 256;
+  while Capacity < Needed do
+    if Capacity > MaxInt div 2 then
+      Capacity := Needed
+    else
+      Capacity := Capacity * 2;
+  SetLength(Text, Capacity);
+end;
+
+procedure TRALJSONTextBuffer.AppendBuffer(const Source; Size: Integer);
+begin
+  if Size <= 0 then
+    Exit;
+  if Size > MaxInt - Count then
     raise EIntOverflow.Create('JSON output is too large.');
-  Needed := Count + Length(Value);
-  if NativeInt(Needed) > High(NativeInt) div SizeOf(AnsiChar) then
-    raise EIntOverflow.Create('JSON output exceeds the native buffer capacity.');
-  if Needed > Length(Text) then
-  begin
-    Capacity := Length(Text);
-    if Capacity < 256 then
-      Capacity := 256;
-    while Capacity < Needed do
-      if Capacity > MaxInt div 2 then
-        Capacity := Needed
-      else
-        Capacity := Capacity * 2;
-    if NativeInt(Capacity) > High(NativeInt) div SizeOf(AnsiChar) then
-      Capacity := Needed;
-    SetLength(Text, Capacity);
-  end;
-  if Length(Value) > 0 then
-    Move(Value[1], Text[Count + 1], NativeInt(Length(Value)) * SizeOf(AnsiChar));
-  Count := Needed;
+  if Count + Size > Length(Text) then
+    Grow(Count + Size);
+  { through the pointer: the buffer owns Text alone until Finish hands it over }
+  Move(Source, (PAnsiChar(Pointer(Text)) + Count)^, Size);
+  Inc(Count, Size);
+end;
+
+procedure TRALJSONTextBuffer.Append(const Value: StringRAL);
+begin
+  if Value <> '' then
+    AppendBuffer(Pointer(Value)^, Length(Value));
+end;
+
+procedure TRALJSONTextBuffer.AppendByte(Value: Byte);
+begin
+  if Count = MaxInt then
+    raise EIntOverflow.Create('JSON output is too large.');
+  if Count = Length(Text) then
+    Grow(Count + 1);
+  (PAnsiChar(Pointer(Text)) + Count)^ := AnsiChar(Value);
+  Inc(Count);
 end;
 
 function TRALJSONTextBuffer.Finish: StringRAL;
 begin
   SetLength(Text, Count);
   Result := Text;
+  Text := '';
+  Count := 0;
+end;
+
+{ The position after the UTF-8 sequence that starts at Index (a byte of $80 or
+  more), never past Last; raises for invalid UTF-8, as DecodeUTF8Range does. }
+function UTF8SequenceEnd(
+  const Bytes: RawByteString;
+  Index: Integer;
+  Last: Integer
+): Integer;
+var
+  J: Integer;
+  Count: Integer;
+  First: Cardinal;
+  CodePoint: Cardinal;
+  Minimum: Cardinal;
+  NextByte: Cardinal;
+begin
+  First := Ord(Bytes[Index]);
+  Inc(Index);
+  if (First >= $C2) and (First <= $DF) then
+  begin
+    Count := 1;
+    CodePoint := First and $1F;
+    Minimum := $80;
+  end
+  else if (First >= $E0) and (First <= $EF) then
+  begin
+    Count := 2;
+    CodePoint := First and $0F;
+    Minimum := $800;
+  end
+  else if (First >= $F0) and (First <= $F4) then
+  begin
+    Count := 3;
+    CodePoint := First and $07;
+    Minimum := $10000;
+  end
+  else
+    raise ERALException.Create(ecUTF8InvalidLeadingByte);
+  for J := 1 to Count do
+  begin
+    if Index > Last then
+      raise ERALException.Create(ecUTF8IncompleteSequence);
+    NextByte := Ord(Bytes[Index]);
+    Inc(Index);
+    if (NextByte < $80) or (NextByte > $BF) then
+      raise ERALException.Create(ecUTF8InvalidContinuationByte);
+    CodePoint := (CodePoint shl 6) or (NextByte and $3F);
+  end;
+  if (CodePoint < Minimum) or (CodePoint > $10FFFF) or
+     ((CodePoint >= $D800) and (CodePoint <= $DFFF)) then
+    raise ERALException.Create(ecUTF8InvalidCodePoint);
+  Result := Index;
+end;
+
+{ Appends Text as a quoted, escaped JSON string, straight over its UTF-8 bytes:
+  only '"', '\' and the controls are escaped, and they are ASCII. Raises for
+  invalid UTF-8. }
+procedure AppendQuoted(var Buffer: TRALJSONTextBuffer; const Text: StringRAL);
+const
+  HexDigits: array[0..15] of AnsiChar = '0123456789ABCDEF';
+var
+  Source: PAnsiChar;
+  I: Integer;
+  Last: Integer;
+  Run: Integer;
+  Value: Byte;
+  Escape: array[0..5] of AnsiChar;
+begin
+  Source := PAnsiChar(Pointer(Text));
+  Last := Length(Text);
+  Buffer.AppendByte(Ord('"'));
+  Run := 1;
+  I := 1;
+  while I <= Last do
+  begin
+    Value := Ord(Text[I]);
+    if Value >= $80 then
+      I := UTF8SequenceEnd(Text, I, Last)
+    else if (Value < 32) or (Value = Ord('"')) or (Value = Ord('\')) then
+    begin
+      if I > Run then
+        Buffer.AppendBuffer(Source[Run - 1], I - Run);
+      Escape[0] := '\';
+      if Value < 32 then
+      begin
+        Escape[1] := 'u';
+        Escape[2] := '0';
+        Escape[3] := '0';
+        Escape[4] := HexDigits[Value shr 4];
+        Escape[5] := HexDigits[Value and 15];
+        Buffer.AppendBuffer(Escape[0], 6);
+      end
+      else
+      begin
+        Escape[1] := AnsiChar(Value);
+        Buffer.AppendBuffer(Escape[0], 2);
+      end;
+      Inc(I);
+      Run := I;
+    end
+    else
+      Inc(I);
+  end;
+  if Last >= Run then
+    Buffer.AppendBuffer(Source[Run - 1], Last - Run + 1);
+  Buffer.AppendByte(Ord('"'));
 end;
 
 /// Text as a quoted, escaped JSON string.
 function QuoteText(const Text: StringRAL): StringRAL;
-const
-  HexDigits: StringRAL = '0123456789ABCDEF';
 var
-  Source: UnicodeString;
-  Encoded: UnicodeString;
   I: Integer;
-  Written: Integer;
-  Required: Integer;
-  Code: Word;
-  PlainASCII: Boolean;
+  Buffer: TRALJSONTextBuffer;
 begin
-  if Length(Text) > MaxInt - 2 then
-    raise EIntOverflow.Create('JSON string is too large.');
-  PlainASCII := True;
   for I := 1 to Length(Text) do
     if (Ord(Text[I]) < 32) or (Ord(Text[I]) >= 128) or
        (Text[I] = '"') or (Text[I] = '\') then
     begin
-      PlainASCII := False;
-      Break;
+      Buffer.Count := 0;
+      Buffer.Grow(Length(Text) + 16);
+      AppendQuoted(Buffer, Text);
+      Result := Buffer.Finish;
+      Exit;
     end;
-  if PlainASCII then
-  begin
-    Result := '"' + Text + '"';
-    Exit;
-  end;
-  Source := UnicodeText(Text);
-  Required := 2;
-  I := 1;
-  while I <= Length(Source) do
-  begin
-    Code := Ord(Source[I]);
-    if Required > MaxInt - 6 then
-      raise EIntOverflow.Create('JSON string is too large.');
-    case Code of
-      0..31: Inc(Required, 6);
-      34, 92: Inc(Required, 2);
-      $D800..$DBFF:
-        begin
-          if I = Length(Source) then
-            raise ERALException.Create(ecUTF16UnpairedSurrogate);
-          if (Ord(Source[I + 1]) < $DC00) or (Ord(Source[I + 1]) > $DFFF) then
-            raise ERALException.Create(ecUTF16UnpairedSurrogate);
-          Inc(I);
-          Inc(Required, 2);
-        end;
-      $DC00..$DFFF:
-        raise ERALException.Create(ecUTF16UnpairedSurrogate);
-    else
-      Inc(Required);
-    end;
-    Inc(I);
-  end;
-  if NativeInt(Required) > High(NativeInt) div SizeOf(WideChar) then
-    raise EIntOverflow.Create('JSON string exceeds the native buffer capacity.');
-  SetLength(Encoded, Required);
-  Encoded[1] := '"';
-  Written := 1;
-  for I := 1 to Length(Source) do
-  begin
-    Code := Ord(Source[I]);
-    if Code < 32 then
-    begin
-      Encoded[Written + 1] := '\';
-      Encoded[Written + 2] := 'u';
-      Encoded[Written + 3] := '0';
-      Encoded[Written + 4] := '0';
-      Encoded[Written + 5] := WideChar(HexDigits[(Code shr 4) + 1]);
-      Encoded[Written + 6] := WideChar(HexDigits[(Code and 15) + 1]);
-      Inc(Written, 6);
-    end
-    else
-    begin
-      if (Code = 34) or (Code = 92) then
-      begin
-        Inc(Written);
-        Encoded[Written] := '\';
-      end;
-      Inc(Written);
-      Encoded[Written] := Source[I];
-    end;
-  end;
-  Encoded[Written + 1] := '"';
-  Result := NativeText(Encoded);
+  Result := '"' + Text + '"';
 end;
 
 class function TRALJSON.DecodeUTF8(const Bytes: RawByteString): StringRAL;
@@ -1178,6 +1247,149 @@ begin
     Result := Items[Index];
 end;
 
+/// The values of a container, or nil for any other value.
+function ChildrenOf(Value: TObject): TObjectList;
+begin
+  if Value is TRALJSONObject then
+    Result := TRALJSONObject(Value).FValues
+  else if Value is TRALJSONArray then
+    Result := TRALJSONArray(Value).FValues
+  else
+    Result := nil;
+end;
+
+/// Moves the values of List to the end of Pending, leaving List empty and unowning.
+procedure TakeChildren(List: TObjectList; Pending: TList);
+var
+  I: Integer;
+begin
+  if (List = nil) or (List.Count = 0) then
+    Exit;
+  for I := 0 to List.Count - 1 do
+    Pending.Add(List[I]);
+  List.OwnsObjects := False;
+  List.Clear;
+end;
+
+{ Frees List and the values it owns, the containers among them taken apart
+  first so that no destructor recurses: a document nested a million levels
+  deep is freed on a list, not on the stack. }
+procedure FreeJSONValues(List: TObjectList);
+var
+  Pending: TList;
+  Item: TObject;
+  I: Integer;
+begin
+  if List = nil then
+    Exit;
+  for I := 0 to List.Count - 1 do
+    if ChildrenOf(List[I]) <> nil then
+    begin
+      Pending := TList.Create;
+      try
+        TakeChildren(List, Pending);
+        while Pending.Count > 0 do
+        begin
+          Item := TObject(Pending[Pending.Count - 1]);
+          Pending.Delete(Pending.Count - 1);
+          TakeChildren(ChildrenOf(Item), Pending);
+          Item.Free;
+        end;
+      finally
+        Pending.Free;
+      end;
+      Break;
+    end;
+  List.Free;
+end;
+
+{ Appends the JSON of Root to Buffer, walking the containers with a stack of
+  its own instead of recursion: no depth overflows the thread's stack, and
+  every value is written once, into the one buffer. }
+procedure AppendJSON(Root: TRALJSON; var Buffer: TRALJSONTextBuffer);
+const
+  TrueText: StringRAL = 'true';
+  FalseText: StringRAL = 'false';
+  NullText: StringRAL = 'null';
+var
+  Frames: array of TRALJSONWriteFrame;
+  Depth: Integer;
+  Value: TRALJSON;
+  Children: TObjectList;
+  Index: Integer;
+begin
+  Depth := 0;
+  Value := Root;
+  repeat
+    Children := ChildrenOf(Value);
+    if Children <> nil then
+    begin
+      if Value is TRALJSONObject then
+        Buffer.AppendByte(Ord('{'))
+      else
+        Buffer.AppendByte(Ord('['));
+      if Children.Count = 0 then
+      begin
+        if Value is TRALJSONObject then
+          Buffer.AppendByte(Ord('}'))
+        else
+          Buffer.AppendByte(Ord(']'));
+      end
+      else
+      begin
+        if Depth = Length(Frames) then
+          SetLength(Frames, Depth * 2 + 16);
+        Frames[Depth].Container := Value;
+        Frames[Depth].Index := 0;
+        Inc(Depth);
+      end;
+    end
+    else if Value.ClassType = TRALJSONString then
+      AppendQuoted(Buffer, TRALJSONString(Value).FValue)
+    else if Value.ClassType = TRALJSONNumber then
+      Buffer.Append(TRALJSONNumber(Value).FValue)
+    else if Value.ClassType = TRALJSONBoolean then
+    begin
+      if TRALJSONBoolean(Value).FValue then
+        Buffer.Append(TrueText)
+      else
+        Buffer.Append(FalseText);
+    end
+    else if Value.ClassType = TRALJSONNull then
+      Buffer.Append(NullText)
+    else
+      Buffer.Append(Value.ToJSON);
+
+    { the next value: the next child of the innermost open container, closing
+      every container that has none left }
+    Value := nil;
+    while Depth > 0 do
+    begin
+      Children := ChildrenOf(Frames[Depth - 1].Container);
+      Index := Frames[Depth - 1].Index;
+      if Index < Children.Count then
+      begin
+        if Index > 0 then
+          Buffer.AppendByte(Ord(','));
+        if Frames[Depth - 1].Container is TRALJSONObject then
+        begin
+          AppendQuoted(Buffer, TRALJSONObject(Frames[Depth - 1].Container).FNames[Index]);
+          Buffer.AppendByte(Ord(':'));
+        end;
+        Value := TRALJSON(Children[Index]);
+        Frames[Depth - 1].Index := Index + 1;
+        Break;
+      end;
+      if Frames[Depth - 1].Container is TRALJSONObject then
+        Buffer.AppendByte(Ord('}'))
+      else
+        Buffer.AppendByte(Ord(']'));
+      Frames[Depth - 1].Container := nil;
+      Dec(Depth);
+    end;
+  until Value = nil;
+end;
+
 constructor TRALJSONObject.Create;
 begin
   inherited Create;
@@ -1187,7 +1399,7 @@ end;
 
 destructor TRALJSONObject.Destroy;
 begin
-  FValues.Free;
+  FreeJSONValues(FValues);
   FNames.Free;
   inherited;
 end;
@@ -1284,20 +1496,10 @@ end;
 
 function TRALJSONObject.ToJSON: StringRAL;
 var
-  I: Integer;
   Buffer: TRALJSONTextBuffer;
 begin
   Buffer.Count := 0;
-  Buffer.Append('{');
-  for I := 0 to Count - 1 do
-  begin
-    if I > 0 then
-      Buffer.Append(',');
-    Buffer.Append(QuoteText(Names[I]));
-    Buffer.Append(':');
-    Buffer.Append(Items[I].ToJSON);
-  end;
-  Buffer.Append('}');
+  AppendJSON(Self, Buffer);
   Result := Buffer.Finish;
 end;
 
@@ -1309,7 +1511,7 @@ end;
 
 destructor TRALJSONArray.Destroy;
 begin
-  FValues.Free;
+  FreeJSONValues(FValues);
   inherited;
 end;
 
@@ -1346,18 +1548,10 @@ end;
 
 function TRALJSONArray.ToJSON: StringRAL;
 var
-  I: Integer;
   Buffer: TRALJSONTextBuffer;
 begin
   Buffer.Count := 0;
-  Buffer.Append('[');
-  for I := 0 to Count - 1 do
-  begin
-    if I > 0 then
-      Buffer.Append(',');
-    Buffer.Append(Items[I].ToJSON);
-  end;
-  Buffer.Append(']');
+  AppendJSON(Self, Buffer);
   Result := Buffer.Finish;
 end;
 
