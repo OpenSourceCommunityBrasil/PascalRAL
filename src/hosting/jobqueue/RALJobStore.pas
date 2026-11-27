@@ -134,18 +134,37 @@ type
   end;
 
   { The jobs in memory: fast, shared by the threads of one process, lost when it
-    ends. }
+    ends. A claim, a lookup by Id and a change of state cost O(log n) at most. }
   TRALJobMemoryStore = class(TRALJobStore)
   private
-    /// The jobs, as TRALJob objects it owns.
-    FJobs: TList;
-    /// Guards FJobs.
+    /// The index by Id: chains of jobs by the hash of their Id; a power of two long.
+    FBuckets: array of TRALJob;
+    /// The jobs in each state.
+    FCounts: array[TRALJobState] of IntegerRAL;
+    /// The first job in arrival order; the store owns every job of the chain.
+    FFirst: TRALJob;
+    /// The last job in arrival order.
+    FLast: TRALJob;
+    /// The leased jobs as a binary heap, the earliest end of lease first.
+    FLeased: TList;
+    /// Guards every field.
     FLock: TCriticalSection;
+    /// The ready jobs as a binary heap, the earliest due first.
+    FReady: TList;
+    /// The arrival number of the next job: of two equal times, the first in goes first.
+    FSeq: Int64RAL;
+    /// The jobs kept, in every state.
+    FTotal: IntegerRAL;
 
-    /// Index of the job AId in FJobs; -1 when missing.
-    function IndexOf(const AId: StringRAL): IntegerRAL;
+    /// Forgets the kept AJob and frees it.
+    procedure Drop(AJob: TRALJob);
+    /// The kept job AId; nil when missing.
+    function Find(const AId: StringRAL): TRALJob;
     /// The kept copy of the leased AJob, when its lease is still AJob's.
     function Leased(AJob: TRALJob): TRALJob;
+    { Puts the kept AJob in AState, in the heap of that state; AWhen is its Due
+      (ready) or LeaseUntil (leased), unused for a dead job. }
+    procedure Place(AJob: TRALJob; AState: TRALJobState; AWhen: Int64RAL);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -442,58 +461,249 @@ begin
   // nothing to prepare by default
 end;
 
+{ TRALMemoryJob }
+
+type
+  /// A job TRALJobMemoryStore keeps, with its places in the store's indexes.
+  TRALMemoryJob = class(TRALJob)
+  private
+    /// Its place in the heap of its state; -1 when in none.
+    FHeapIndex: IntegerRAL;
+    /// The next job in arrival order.
+    FNext: TRALMemoryJob;
+    /// The next job of its chain in the index by Id.
+    FNextById: TRALMemoryJob;
+    /// The previous job in arrival order.
+    FPrev: TRALMemoryJob;
+    /// Its arrival number.
+    FSeq: Int64RAL;
+  end;
+
+/// Whether A, in the same heap as B, is claimed first: the earlier time, then the first in.
+function JobBefore(A, B: TRALMemoryJob): boolean;
+var
+  vA, vB: Int64RAL;
+begin
+  if A.State = jsReady then
+  begin
+    vA := A.Due;
+    vB := B.Due;
+  end
+  else
+  begin
+    vA := A.LeaseUntil;
+    vB := B.LeaseUntil;
+  end;
+  Result := (vA < vB) or ((vA = vB) and (A.FSeq < B.FSeq));
+end;
+
+/// Puts AJob at AIndex of the heap AHeap.
+procedure HeapSet(AHeap: TList; AIndex: IntegerRAL; AJob: TRALMemoryJob);
+begin
+  AHeap[AIndex] := AJob;
+  AJob.FHeapIndex := AIndex;
+end;
+
+/// Moves the job at AIndex of the heap AHeap up or down to its place.
+procedure HeapSift(AHeap: TList; AIndex: IntegerRAL);
+var
+  vJob, vOther: TRALMemoryJob;
+  vChild: IntegerRAL;
+begin
+  vJob := TRALMemoryJob(AHeap[AIndex]);
+  while AIndex > 0 do
+  begin
+    vOther := TRALMemoryJob(AHeap[(AIndex - 1) div 2]);
+    if not JobBefore(vJob, vOther) then
+      Break;
+    HeapSet(AHeap, AIndex, vOther);
+    AIndex := (AIndex - 1) div 2;
+  end;
+  repeat
+    vChild := AIndex * 2 + 1;
+    if vChild >= AHeap.Count then
+      Break;
+    if (vChild + 1 < AHeap.Count) and
+      JobBefore(TRALMemoryJob(AHeap[vChild + 1]), TRALMemoryJob(AHeap[vChild])) then
+      Inc(vChild);
+    vOther := TRALMemoryJob(AHeap[vChild]);
+    if not JobBefore(vOther, vJob) then
+      Break;
+    HeapSet(AHeap, AIndex, vOther);
+    AIndex := vChild;
+  until False;
+  HeapSet(AHeap, AIndex, vJob);
+end;
+
+/// Adds AJob to the heap AHeap.
+procedure HeapPush(AHeap: TList; AJob: TRALMemoryJob);
+begin
+  AJob.FHeapIndex := AHeap.Add(AJob);
+  HeapSift(AHeap, AJob.FHeapIndex);
+end;
+
+/// Takes AJob out of the heap AHeap.
+procedure HeapRemove(AHeap: TList; AJob: TRALMemoryJob);
+var
+  vIndex, vLast: IntegerRAL;
+begin
+  vIndex := AJob.FHeapIndex;
+  vLast := AHeap.Count - 1;
+  AJob.FHeapIndex := -1;
+  if vIndex < vLast then
+  begin
+    HeapSet(AHeap, vIndex, TRALMemoryJob(AHeap[vLast]));
+    AHeap.Delete(vLast);
+    HeapSift(AHeap, vIndex);
+  end
+  else
+    AHeap.Delete(vLast);
+end;
+
 { TRALJobMemoryStore }
 
 constructor TRALJobMemoryStore.Create(AOwner: TComponent);
 begin
   inherited;
-  FJobs := TList.Create;
+  FLeased := TList.Create;
   FLock := TCriticalSection.Create;
+  FReady := TList.Create;
+  SetLength(FBuckets, 64);
 end;
 
 destructor TRALJobMemoryStore.Destroy;
+var
+  vJob, vNext: TRALMemoryJob;
 begin
-  Purge(jsReady);
-  Purge(jsLeased);
-  Purge(jsDead);
-  FreeAndNil(FJobs);
+  vJob := TRALMemoryJob(FFirst);
+  while vJob <> nil do
+  begin
+    vNext := vJob.FNext;
+    vJob.Free;
+    vJob := vNext;
+  end;
+  FreeAndNil(FLeased);
   FreeAndNil(FLock);
+  FreeAndNil(FReady);
   inherited;
 end;
 
-function TRALJobMemoryStore.IndexOf(const AId: StringRAL): IntegerRAL;
+procedure TRALJobMemoryStore.Drop(AJob: TRALJob);
+var
+  vJob, vPrev: TRALMemoryJob;
+  vSlot: Cardinal;
 begin
-  for Result := 0 to FJobs.Count - 1 do
-    if TRALJob(FJobs[Result]).Id = AId then
-      Exit;
-  Result := -1;
+  vJob := TRALMemoryJob(AJob);
+  if vJob.FHeapIndex >= 0 then
+    if vJob.State = jsReady then
+      HeapRemove(FReady, vJob)
+    else
+      HeapRemove(FLeased, vJob);
+  Dec(FCounts[vJob.State]);
+  Dec(FTotal);
+  vSlot := RALKeyedHash(vJob.Id, False) and Cardinal(High(FBuckets));
+  if FBuckets[vSlot] = vJob then
+    FBuckets[vSlot] := vJob.FNextById
+  else
+  begin
+    vPrev := TRALMemoryJob(FBuckets[vSlot]);
+    while vPrev.FNextById <> vJob do
+      vPrev := vPrev.FNextById;
+    vPrev.FNextById := vJob.FNextById;
+  end;
+  if vJob.FPrev <> nil then
+    vJob.FPrev.FNext := vJob.FNext
+  else
+    FFirst := vJob.FNext;
+  if vJob.FNext <> nil then
+    vJob.FNext.FPrev := vJob.FPrev
+  else
+    FLast := vJob.FPrev;
+  vJob.Free;
+end;
+
+function TRALJobMemoryStore.Find(const AId: StringRAL): TRALJob;
+begin
+  Result := FBuckets[RALKeyedHash(AId, False) and Cardinal(High(FBuckets))];
+  while (Result <> nil) and (Result.Id <> AId) do
+    Result := TRALMemoryJob(Result).FNextById;
 end;
 
 function TRALJobMemoryStore.Leased(AJob: TRALJob): TRALJob;
-var
-  vIndex: IntegerRAL;
 begin
   // the lease is AJob's while its Tag (the claim's mark) is still the kept one
-  Result := nil;
-  vIndex := IndexOf(AJob.Id);
-  if vIndex < 0 then
-    Exit;
-  Result := TRALJob(FJobs[vIndex]);
-  if (Result.State <> jsLeased) or (Result.Tag <> AJob.Tag) then
+  Result := Find(AJob.Id);
+  if (Result <> nil) and ((Result.State <> jsLeased) or (Result.Tag <> AJob.Tag)) then
     Result := nil;
+end;
+
+procedure TRALJobMemoryStore.Place(AJob: TRALJob; AState: TRALJobState; AWhen: Int64RAL);
+var
+  vJob: TRALMemoryJob;
+begin
+  vJob := TRALMemoryJob(AJob);
+  if vJob.FHeapIndex >= 0 then
+    if vJob.State = jsReady then
+      HeapRemove(FReady, vJob)
+    else
+      HeapRemove(FLeased, vJob);
+  Dec(FCounts[vJob.State]);
+  vJob.State := AState;
+  Inc(FCounts[AState]);
+  case AState of
+    jsReady:
+      begin
+        vJob.Due := AWhen;
+        HeapPush(FReady, vJob);
+      end;
+    jsLeased:
+      begin
+        vJob.LeaseUntil := AWhen;
+        HeapPush(FLeased, vJob);
+      end;
+  end;
 end;
 
 procedure TRALJobMemoryStore.Add(AJob: TRALJob);
 var
-  vJob: TRALJob;
+  vJob, vEach: TRALMemoryJob;
+  vSlot: Cardinal;
+  vLength: IntegerRAL;
 begin
-  vJob := TRALJob.Create;
+  vJob := TRALMemoryJob.Create;
   vJob.Assign(AJob);
   vJob.State := jsReady;
   vJob.Tag := '';
+  vJob.FHeapIndex := -1;
   FLock.Acquire;
   try
-    FJobs.Add(vJob);
+    vJob.FSeq := FSeq;
+    Inc(FSeq);
+    vJob.FPrev := TRALMemoryJob(FLast);
+    if FLast <> nil then
+      TRALMemoryJob(FLast).FNext := vJob
+    else
+      FFirst := vJob;
+    FLast := vJob;
+    Inc(FTotal);
+    Inc(FCounts[jsReady]);
+    HeapPush(FReady, vJob);
+    // into the index by Id; past one job per chain, twice the chains and every job again
+    vEach := vJob;
+    if FTotal > Length(FBuckets) then
+    begin
+      vLength := Length(FBuckets) * 2;
+      FBuckets := nil;
+      SetLength(FBuckets, vLength);
+      vEach := TRALMemoryJob(FFirst);
+    end;
+    while vEach <> nil do
+    begin
+      vSlot := RALKeyedHash(vEach.Id, False) and Cardinal(High(FBuckets));
+      vEach.FNextById := TRALMemoryJob(FBuckets[vSlot]);
+      FBuckets[vSlot] := vEach;
+      vEach := vEach.FNext;
+    end;
   finally
     FLock.Release;
   end;
@@ -509,7 +719,7 @@ begin
     Result := vJob <> nil;
     if Result then
     begin
-      vJob.State := jsDead;
+      Place(vJob, jsDead, 0);
       vJob.LastError := AJob.LastError;
       vJob.Tag := '';
       AJob.State := jsDead;
@@ -522,36 +732,27 @@ end;
 function TRALJobMemoryStore.Claim(const AOwner: StringRAL; ALease: Int64RAL;
   AJob: TRALJob): boolean;
 var
-  vInt: IntegerRAL;
-  vNow, vWhen, vBestWhen: Int64RAL;
-  vJob, vBest: TRALJob;
+  vNow: Int64RAL;
+  vBest, vLease: TRALMemoryJob;
 begin
   vNow := Current;
   FLock.Acquire;
   try
+    // the first of each heap when its time came; of the two the earlier, then the first in
     vBest := nil;
-    vBestWhen := 0;
-    for vInt := 0 to FJobs.Count - 1 do
-    begin
-      vJob := TRALJob(FJobs[vInt]);
-      case vJob.State of
-        jsReady: vWhen := vJob.Due;
-        jsLeased: vWhen := vJob.LeaseUntil;
-      else
-        Continue;
-      end;
-      if (vWhen <= vNow) and ((vBest = nil) or (vWhen < vBestWhen)) then
-      begin
-        vBest := vJob;
-        vBestWhen := vWhen;
-      end;
-    end;
+    if (FReady.Count > 0) and (TRALMemoryJob(FReady[0]).Due <= vNow) then
+      vBest := TRALMemoryJob(FReady[0]);
+    vLease := nil;
+    if (FLeased.Count > 0) and (TRALMemoryJob(FLeased[0]).LeaseUntil <= vNow) then
+      vLease := TRALMemoryJob(FLeased[0]);
+    if (vLease <> nil) and ((vBest = nil) or (vLease.LeaseUntil < vBest.Due) or
+      ((vLease.LeaseUntil = vBest.Due) and (vLease.FSeq < vBest.FSeq))) then
+      vBest := vLease;
     Result := vBest <> nil;
     if Result then
     begin
-      vBest.State := jsLeased;
+      Place(vBest, jsLeased, vNow + ALease);
       vBest.Attempts := vBest.Attempts + 1;
-      vBest.LeaseUntil := vNow + ALease;
       vBest.Tag := string(AOwner) + '.' + string(RALNewJobId);
       AJob.Assign(vBest);
       AJob.ResetOutcome;
@@ -570,25 +771,17 @@ begin
     vJob := Leased(AJob);
     Result := vJob <> nil;
     if Result then
-    begin
-      FJobs.Remove(vJob);
-      vJob.Free;
-    end;
+      Drop(vJob);
   finally
     FLock.Release;
   end;
 end;
 
 function TRALJobMemoryStore.Count(AState: TRALJobState): IntegerRAL;
-var
-  vInt: IntegerRAL;
 begin
-  Result := 0;
   FLock.Acquire;
   try
-    for vInt := 0 to FJobs.Count - 1 do
-      if TRALJob(FJobs[vInt]).State = AState then
-        Inc(Result);
+    Result := FCounts[AState];
   finally
     FLock.Release;
   end;
@@ -596,33 +789,31 @@ end;
 
 procedure TRALJobMemoryStore.List(AState: TRALJobState; AIds: TStrings);
 var
-  vInt: IntegerRAL;
+  vJob: TRALMemoryJob;
 begin
   AIds.Clear;
   FLock.Acquire;
   try
-    for vInt := 0 to FJobs.Count - 1 do
-      if TRALJob(FJobs[vInt]).State = AState then
-        AIds.Add(string(TRALJob(FJobs[vInt]).Id));
+    vJob := TRALMemoryJob(FFirst);
+    while vJob <> nil do
+    begin
+      if vJob.State = AState then
+        AIds.Add(string(vJob.Id));
+      vJob := vJob.FNext;
+    end;
   finally
     FLock.Release;
   end;
 end;
 
 function TRALJobMemoryStore.NextDue: Int64RAL;
-var
-  vInt: IntegerRAL;
-  vJob: TRALJob;
 begin
-  Result := -1;
   FLock.Acquire;
   try
-    for vInt := 0 to FJobs.Count - 1 do
-    begin
-      vJob := TRALJob(FJobs[vInt]);
-      if (vJob.State = jsReady) and ((Result < 0) or (vJob.Due < Result)) then
-        Result := vJob.Due;
-    end;
+    if FReady.Count = 0 then
+      Result := -1
+    else
+      Result := TRALMemoryJob(FReady[0]).Due;
   finally
     FLock.Release;
   end;
@@ -630,22 +821,17 @@ end;
 
 procedure TRALJobMemoryStore.Open(AExclusive: boolean);
 var
-  vInt: IntegerRAL;
   vJob: TRALJob;
 begin
   if not AExclusive then
     Exit;
   FLock.Acquire;
   try
-    for vInt := 0 to FJobs.Count - 1 do
+    while FLeased.Count > 0 do
     begin
-      vJob := TRALJob(FJobs[vInt]);
-      if vJob.State = jsLeased then
-      begin
-        vJob.State := jsReady;
-        vJob.Due := Current;
-        vJob.Tag := '';
-      end;
+      vJob := TRALJob(FLeased[0]);
+      vJob.Tag := '';
+      Place(vJob, jsReady, Current);
     end;
   finally
     FLock.Release;
@@ -654,16 +840,18 @@ end;
 
 procedure TRALJobMemoryStore.Purge(AState: TRALJobState);
 var
-  vInt: IntegerRAL;
+  vJob, vNext: TRALMemoryJob;
 begin
   FLock.Acquire;
   try
-    for vInt := FJobs.Count - 1 downto 0 do
-      if TRALJob(FJobs[vInt]).State = AState then
-      begin
-        TRALJob(FJobs[vInt]).Free;
-        FJobs.Delete(vInt);
-      end;
+    vJob := TRALMemoryJob(FFirst);
+    while vJob <> nil do
+    begin
+      vNext := vJob.FNext;
+      if vJob.State = AState then
+        Drop(vJob);
+      vJob := vNext;
+    end;
   finally
     FLock.Release;
   end;
@@ -671,14 +859,14 @@ end;
 
 function TRALJobMemoryStore.Read(const AId: StringRAL; AJob: TRALJob): boolean;
 var
-  vIndex: IntegerRAL;
+  vJob: TRALJob;
 begin
   FLock.Acquire;
   try
-    vIndex := IndexOf(AId);
-    Result := vIndex >= 0;
+    vJob := Find(AId);
+    Result := vJob <> nil;
     if Result then
-      AJob.Assign(TRALJob(FJobs[vIndex]));
+      AJob.Assign(vJob);
   finally
     FLock.Release;
   end;
@@ -696,7 +884,7 @@ begin
     Result := vJob <> nil;
     if Result then
     begin
-      vJob.LeaseUntil := vNow + ALease;
+      Place(vJob, jsLeased, vNow + ALease);
       AJob.LeaseUntil := vJob.LeaseUntil;
     end;
   finally
@@ -706,21 +894,18 @@ end;
 
 function TRALJobMemoryStore.Requeue(const AId: StringRAL): boolean;
 var
-  vIndex: IntegerRAL;
   vJob: TRALJob;
   vNow: Int64RAL;
 begin
   vNow := Current;
   FLock.Acquire;
   try
-    vIndex := IndexOf(AId);
-    Result := (vIndex >= 0) and (TRALJob(FJobs[vIndex]).State = jsDead);
+    vJob := Find(AId);
+    Result := (vJob <> nil) and (vJob.State = jsDead);
     if Result then
     begin
-      vJob := TRALJob(FJobs[vIndex]);
-      vJob.State := jsReady;
       vJob.Attempts := 0;
-      vJob.Due := vNow;
+      Place(vJob, jsReady, vNow);
     end;
   finally
     FLock.Release;
@@ -737,10 +922,9 @@ begin
     Result := vJob <> nil;
     if Result then
     begin
-      vJob.State := jsReady;
-      vJob.Due := AJob.Due;
       vJob.LastError := AJob.LastError;
       vJob.Tag := '';
+      Place(vJob, jsReady, AJob.Due);
       AJob.State := jsReady;
     end;
   finally
