@@ -363,29 +363,44 @@ from Apache's table). Apache on Delphi needs `Web.HTTPD24Impl` (not in XE2 here)
 **Hosting** (`src/hosting`, `RALHostingPackage`): `TRALServiceHost` speaks the SCM API
 itself (no `SvcMgr`), and on Linux is the foreground process of a `Type=notify` unit
 (`sd_notify` over the `NOTIFY_SOCKET` datagram socket; SIGTERM/SIGINT stop with
-`Shutdown`, SIGHUP is `OnReload`; the handlers only set flags). FPC reads the
+`Shutdown`, SIGHUP is `OnReload`; the handlers only set a flag of their own each and
+write() a byte to a pipe of the process the host polls - no lock, no `TEvent` - and a
+stop wins over a reload asked with it). FPC reads the
 environment it started with: libc's `setenv` does not reach `GetEnvironmentVariable`.
 `TRALSystemLog` is syslog (journal under systemd) or `ReportEvent`. Errors of these
 units and of the new engines are `ERALException` with codes 6400-6407
 (`RALErrorCodes`, texts in the three `ralconsts_*`). `TRALConfig` layers
-defaults < file (JSON/INI/.env) < environment (`RAL_A__B` is `A.B`) < command line
+defaults < file (JSON/INI/.env; UTF-8 without a byte order mark, ANSI only with
+`FileANSI`) < environment (`RAL_A__B` is `A.B`) < command line
 (`--A.B=v`, `--config=`); numbers from JSON go through `RALJSONNumberText` (one short
 form with '.', whatever the locale). `TRALScheduler` is a plugin with no phase: it starts in
-`ServerActivating` and `ServerDeactivating` (so `Shutdown`) waits for running jobs.
+`ServerActivating` and `ServerDeactivating` (so `Shutdown`) waits for running jobs; its
+health check names a job's error only where the server has `HideErrorDetails` off.
+`TRALServiceContainer`: a per-request service lives in a scope freed by the request's
+finish handler, so asking for one after `Finish` raises; the scope's lock makes threads
+of one request share one instance.
 
 **Job queue** (`src/hosting/jobqueue`, `RALHostingJobQueuePackage`; database store in
 `db/`, `RALHostingJobQueueDBPackage`): `TRALJobQueue` is a plugin with no phase, like the
 scheduler. Delivery is at least once: a claim is a lease (`LeaseTime`) that a keeper thread
 renews while the job runs; a lease that ends makes the job claimable again, so a killed
 process loses nothing and a handler that must not repeat checks `AJob.Id`. Stores
-(`TRALJobStore`): memory; spool folder (`TRALJobFileStore`: data in `data/`, an empty
+(`TRALJobStore`): memory (binary heaps of ready and leased jobs by time, then arrival,
+and a hash index by Id: a claim is O(log n)); spool folder (`TRALJobFileStore`: data in `data/`, an empty
 marker in `ready/`/`leased/`/`dead/` whose name carries time, id, attempts and owner,
 and every change of state is one rename - the rename is the claim, so processes share
-the folder; `Exclusive` puts leftover leases back at start); database (`TRALJobDBStore`:
+the folder; `Exclusive` puts leftover leases back at start, and only then are data files
+without a marker removed: shared, a marker may be mid-rename when listed; data open
+elsewhere sends the job back to `ready/`, missing or damaged data to `dead/`, and Claim
+raises 6445/6446 into `OnError`; ids reach a mask and a path, so `Read`/`Requeue` take
+only `RALIsJobId`); database (`TRALJobDBStore`:
 a claim is one `UPDATE ... WHERE` with the lease token, payload in base64). Times are
 Unix milliseconds read straight from the system clock (no time zone conversion), and
 `EnqueueAt` turns a local time into a delay. The outcome of a job is written outside
 the queue's lock, retried 5 times (a locked SQLite table, a deadlock) before `OnError`.
+The keeper extends leases one at a time outside that lock too, under a lock of its own
+(`FRenewLock`) that a worker ending a job takes first, so it files the outcome with the
+lease the store holds.
 Binary goes through `TBytes` (`TRALBase64.Encode(TBytes)`), never through a `StringRAL`
 and the ANSI code page: `StringToBytes`/`BytesToString` copy the bytes as they are only
 where that page is UTF-8.
