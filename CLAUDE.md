@@ -153,8 +153,8 @@ Routing details (`RALRoutes`):
   force 850, rate limit 845, flood 840, path traversal 830, CORS 700, authentication
   500, JSON body 400, response cache 150, default 100, concurrency 50 (last validator,
   so a refused request takes no slot). A server that judges requests on its socket loop
-  (balancer, MQTT broker, mail servers) answers `RunsOnEventLoop`: no plugin may wait
-  there (the concurrency gate answers 503 at once).
+  (balancer, MQTT broker, mail servers, NgHttp2 with `ExecuteInPollThread`) answers
+  `RunsOnEventLoop`: no plugin may wait there (the concurrency gate answers 503 at once).
 - **Plugins that need the finished answer** (log, metrics, trace, cache; packages
   `RALPluginObservabilityPackage`, `RALPluginTrafficPackage`, `RALPluginCachePackage`)
   register `TRALRequest.AddFinishHandler` or `TRALResponse.AddWireHandler` (once, at the
@@ -169,8 +169,11 @@ Routing details (`RALRoutes`):
   `TRALFileStore` for several processes). `TRALMemoryStore` is 16 hash tables keyed by
   `RALKeyedHash` (keys come from clients), entries in write order: past `MaxKeys` (a
   million by default) a new key pushes the oldest out.
-- What became what: `TRALLimitsPlugin.MaxRequestSize` (MsQuic reads it through
-  `FindPlugin` while receiving), `TRALCompressPlugin.CompressType` (`ctNone` follows the
+- What became what: `TRALLimitsPlugin.MaxRequestSize` (the engines that hold a body
+  before RAL sees it - fpHTTP, Sagui, FastCGI, SCGI/uwsgi, XSocket, NgHttp2, MsQuic -
+  stop at `RALRequestBodyLimit`: it, else the process-wide `RALMaxRequestBody`, 1 GB,
+  so they are bounded with no plugin too; 413, Sagui's library just closes),
+  `TRALCompressPlugin.CompressType` (`ctNone` follows the
   client; it owns the 415/406 checks), `TRALCriptoPlugin.Key` (handed to
   `ARequest.Params.CriptoOptions` in `ValidateRequest`, before the engine decodes),
   `TRALJSONBodyPlugin`, `TRALCORSPlugin.Options` (`TRALCORSOptions` in `RALCORS`), one
@@ -271,8 +274,11 @@ is Delphi-only, client-only, without `.dcr`; `ralokhttp.jar` is rebuilt whenever
 
 **Sagui**: `ThreadPerConnection` (default True) - in pool mode a libmicrohttpd thread
 owns its connections and one blocking route stalls the others; the pool size is 0 in
-that mode. Request body and upload limits are opened before listening; the limit is
-`TRALLimitsPlugin.MaxRequestSize`. A wire stream that is a `TRALFileStream` (what `TRALWebModule`
+that mode. libsagui's body and upload limits are `RALRequestBodyLimit`, set before
+listening: past them the library closes the connection without an answer. Its callbacks
+are called from C: nothing may raise out of them (`RaiseError` does nothing here), and
+the context of a `Streaming` route is counted by reference (callback and handler
+thread). A wire stream that is a `TRALFileStream` (what `TRALWebModule`
 answers) goes out by `sg_httpres_sendfile2` (offset and size of the window): the file
 reaches the socket by the system's `sendfile` (not over TLS) - ~40x less CPU than
 reading it in pieces.
@@ -415,7 +421,9 @@ the machine store via `netsh http add sslcert`, URL reserved with `netsh http ad
 urlacl`; raises off Windows). Assigning `Mode`, `Port` or `PoolCount` on a running server
 restarts it. RAL works around three mORMot2 behaviours in `smAsync`
 (`TRALAsyncHttpServer`, marked `MORMOT2`): options reset per request, `AcceptEncoding`
-kept between requests, no `SO_UPDATE_ACCEPT_CONTEXT`.
+kept between requests, no `SO_UPDATE_ACCEPT_CONTEXT`. mORMot2 reports a loopback peer
+as '' (`RemoteIPLocalHostAsVoidInServers`, process-wide, never changed by RAL): each mode
+asks the address itself, and an address still unknown stays empty, never 127.0.0.1.
 
 ### HTTP/2
 
@@ -433,15 +441,18 @@ nghttp2 >= 1.59 loaded at run time): HTTP/2 only (h2 by ALPN, h2c by prior knowl
 HTTP/1.1, no upgrade). One poll thread of a `TRALSocketLoop` owns a connection and its
 nghttp2 session - nothing else may touch the session; requests run on a worker pool (or
 on the poll thread with `ExecuteInPollThread`, ~1.8x faster, a slow handler stalls its
-thread) and hand the answer back through a refcounted link (lock + ready list + `Wake`;
+thread; nothing waits there: no live writer, so `Send` goes out whole and `Detach` raises)
+and hand the answer back through a refcounted link (lock + ready list + `Wake`;
 a worker finding the connection gone drops its answer). A body is read in place by the
 data provider (deferred while a live writer has nothing, resumed on notify);
 `TRALResponse.AddTrailer`/`Trailers` (core) go out as HTTP/2 trailers, which gRPC needs;
 an empty body keeps the content type its handler set (a trailers-only gRPC answer). The
 client engine shares one connection per scheme/host/port/certificate policy
 (`ShareConnection`), a call waits on its own thread and is fed the pieces there. Floods:
-nghttp2's reset-rate and CONTINUATION limits are set when the library exports them;
-`TRALLimitsPlugin.MaxRequestSize` resets the stream. In a C callback named after a C
+nghttp2's reset-rate and CONTINUATION limits are set when the library exports them; a
+body past `RALRequestBodyLimit` answers 413 at once (never REFUSED_STREAM, which invites
+a resend) and the rest is ignored; `MaxHeaderListSize` (64 KB, RFC 9113 count, on what
+HPACK decoded) answers 431 without the plugins. In a C callback named after a C
 parameter (`length`), `Length` is the parameter: write `System.Length`. `ClientInfo.ConnectionID` tells
 which connection carried a request (http.sys keys it on peer address and port).
 `ShareConnection` (default on) shares a transport only between clients that judge
@@ -461,7 +472,9 @@ package. Requests run on `PoolCount` workers (0 = four per processor) or, with
 thread). The library only pulls response chunks, so a live stream parks a pump on an IO
 thread: at most `IoThreads - 1` live at once, the rest answered whole. HEAD is written raw
 with the GET's length and closes the connection; the library closes after a status >= 400
-and pre-parses form/multipart/gzip bodies, which the engine rebuilds raw for RAL. The
+and pre-parses form/multipart/gzip bodies, which the engine rebuilds raw for RAL; its
+`MaxPostDataSize` is `RALRequestBodyLimit` on the bytes received, and it inflates a gzip
+body itself, outside `RALMaxDecompressedSize`. The
 client verifies no certificate (`SupportsCertPin` False: `svAlways`, a pin or the event
 raise `rteCertificate` before sending), follows no redirect and has no response streaming.
 
@@ -486,6 +499,11 @@ fields, guarded by an `SO_TYPE` check.
   `scheme://host:port`; `ShareConnection` shares transports; both on is fine. Each thread
   has its own `Request` (a copy of the creator's on first read), told apart by
   `ThreadToken`, never the OS thread id.
+- **`MaxResponseSize`** (1 GB, the body as it came, before decoding): an engine receives
+  into `NewResponseBody`, which raises past it (Indy, fpHTTP, netHTTP, mORMot2 in pieces,
+  NgHttp2; MsQuic aborts the stream); a body a library hands over whole is dropped by
+  `TRALClientResponse.SetWireBody` (`WireTooLarge`) and `SendAttempts` fails the call -
+  rteOther, 6408 either way. Pieces handed over without `KeepStreamBody` do not count.
 - **Resend** (`TRALClientHTTP.BeforeSendUrl`, the single funnel): `TransportError`
   (`rteNone`, `rteConnect`, `rteTimeout`, `rteCertificate`, `rteCancelled`, `rteOther`)
   decides; `StatusCode` is 0 when no answer came. A connect failure tries the next
@@ -719,7 +737,9 @@ without copies and transforms happen at the edge, writing into the stream that g
   always sent; `Content-Encoding` only on a compressed body. `Compress`/`Decompress`
   rewind the stream themselves. `ctDeflate` is raw deflate on both compilers (reading
   accepts zlib too). A coding whose unit is not linked is never written.
-- Limits are opt-in: `TRALLimitsPlugin.MaxRequestSize` (413);
+- Limits: `TRALLimitsPlugin.MaxRequestSize` (413) is opt-in, but the engines that hold
+  a body stop at `RALMaxRequestBody` (1 GB) without it, and a client at
+  `MaxResponseSize` (1 GB);
   `TRALBinaryWriter` refuses a size the stream cannot hold. `RALMaxDecompressedSize`
   is on (1 GB, 0 = none): one global every decompression checks, request bodies
   included, which any server inflates by `Content-Encoding` before authentication.
