@@ -363,8 +363,10 @@ begin
     // flags
     vFlags[vInt] := ReadByte(AStream);
 
-    // size
+    // size - checked like the type: a memtable reserves a text's size per record
     vSize := ReadInteger(AStream);
+    if not RALIsFieldSize(FFieldTypes[vInt], vSize) then
+      raise ERALException.Create(ecStorageInvalidBinary);
 
     vField := ADataset.FieldDefs.AddFieldDef;
     vField.Name := vName;

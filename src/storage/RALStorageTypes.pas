@@ -222,6 +222,10 @@ function RALFieldTypeName(AFieldType: TRALFieldType): StringRAL; overload;
 function RALNameToFieldType(const AName: StringRAL): TFieldType;
 /// True when AValue is a TRALFieldType ordinal; check a wire value before the cast.
 function RALIsFieldTypeOrdinal(AValue: Int64RAL): boolean;
+{ True when ASize, read off the wire, is a Size a field of AType may have: a
+  text up to RALMaxStringFieldSize, a decimal's scale up to 64, any Integer of
+  0 or more for the other types. Memtables reserve a text's Size in every record. }
+function RALIsFieldSize(AType: TRALFieldType; ASize: Int64RAL): boolean;
 
 /// Type an exact decimal travels as: sftBCD, or sftDouble under RALLegacyWire.
 function RALDecimalFieldType: TRALFieldType;
@@ -246,6 +250,11 @@ function RALDateTimeKindType(AKind: IntegerRAL): TFieldType;
 
 /// Error message of a failed database answer; never empty.
 function RALDBResponseError(AResponse: TRALResponse): StringRAL;
+
+const
+  { Largest Size a stored dataset may give a text field (1 MB): a longer text
+    travels as a memo. RALIsFieldSize refuses more. }
+  RALMaxStringFieldSize = 1048576;
 
 var
   { True writes decimals as doubles and dates in whole seconds, as older RAL
@@ -315,6 +324,18 @@ end;
 function RALIsFieldTypeOrdinal(AValue: Int64RAL): boolean;
 begin
   Result := (AValue >= 0) and (AValue <= Ord(High(TRALFieldType)));
+end;
+
+function RALIsFieldSize(AType: TRALFieldType; ASize: Int64RAL): boolean;
+begin
+  case AType of
+    sftString:
+      Result := (ASize >= 0) and (ASize <= RALMaxStringFieldSize);
+    sftBCD:
+      Result := (ASize >= 0) and (ASize <= 64);
+  else
+    Result := (ASize >= 0) and (ASize <= MaxInt);
+  end;
 end;
 
 function RALDecimalFieldType: TRALFieldType;

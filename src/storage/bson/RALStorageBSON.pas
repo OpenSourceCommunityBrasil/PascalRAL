@@ -6,7 +6,7 @@ interface
 uses
   Classes, SysUtils, DB, DateUtils, Math,
   RALBSON, RALJson, RALExceptions, RALErrorCodes, RALTypes, RALStorage,
-  RALTools, RALMIMETypes, RALDBTypes, RALBase64, RALConsts;
+  RALTools, RALMIMETypes, RALStorageTypes, RALBase64, RALConsts;
 
 type
 
@@ -233,6 +233,7 @@ var
   vName: StringRAL;
   vType: TFieldType;
   vTypeOrd: IntegerRAL;
+  vSizeValue: Int64RAL;
   vFlags: TBytes;
   vField: TFieldDef;
 begin
@@ -269,7 +270,11 @@ begin
     vType := TRALDB.RALFieldTypeToFieldType(FFieldTypes[vInt]);
 
     vFlags[vInt] := vItemField[2].AsInt64;
-    vSize := vItemField[3].AsInt64;
+    // the size too, before a memtable reserves it in every record
+    vSizeValue := vItemField[3].AsInt64;
+    if not RALIsFieldSize(FFieldTypes[vInt], vSizeValue) then
+      raise ERALException.Create(ecStorageInvalidBinary);
+    vSize := vSizeValue;
 
     vField := ADataset.FieldDefs.AddFieldDef;
     vField.Name := vName;

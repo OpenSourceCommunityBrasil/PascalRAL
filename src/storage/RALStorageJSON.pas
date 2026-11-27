@@ -869,7 +869,7 @@ var
   vInt, vSize: IntegerRAL;
   vName: StringRAL;
   vType: TFieldType;
-  vTypeOrd: Int64RAL;
+  vTypeOrd, vSizeValue: Int64RAL;
   vFlags: TBytes;
   vjValue: TRALJSONValue;
   vjArr1, vjArr2: TRALJSONArray;
@@ -912,8 +912,11 @@ begin
       // flags
       vFlags[vInt] := vjArr2.Get(2).AsInteger;
 
-      // size
-      vSize := vjArr2.Get(3).AsInteger;
+      // size - checked whole, as the type (see RALStorageBIN)
+      vSizeValue := vjArr2.Get(3).AsInt64;
+      if not RALIsFieldSize(FFieldTypes[vInt], vSizeValue) then
+        raise ERALException.Create(ecInvalidJSONFormat);
+      vSize := vSizeValue;
 
       vField := ADataset.FieldDefs.AddFieldDef;
       vField.Name := vName;
