@@ -663,8 +663,10 @@ without copies and transforms happen at the edge, writing into the stream that g
   always sent; `Content-Encoding` only on a compressed body. `Compress`/`Decompress`
   rewind the stream themselves. `ctDeflate` is raw deflate on both compilers (reading
   accepts zlib too). A coding whose unit is not linked is never written.
-- Limits are opt-in: `TRALLimitsPlugin.MaxRequestSize` (413), `RALMaxDecompressedSize`;
-  `TRALBinaryWriter` refuses a size the stream cannot hold.
+- Limits are opt-in: `TRALLimitsPlugin.MaxRequestSize` (413);
+  `TRALBinaryWriter` refuses a size the stream cannot hold. `RALMaxDecompressedSize`
+  is on (1 GB, 0 = none): one global every decompression checks, request bodies
+  included, which any server inflates by `Content-Encoding` before authentication.
 - **Cookies**: a response cookie is an `rpkCOOKIE` param; one named `Set-Cookie` holds a
   whole line (`AddCookie(TRALCookie)`), each on its own header, plain ones get `Path=/`
   and `Expires` from `CookieLife` (minutes). A received cookie is a param named after

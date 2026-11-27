@@ -108,8 +108,8 @@ type
     gives 'gzip' and 0.5. The name comes lowercase; with no q, the quality is 1. }
   procedure RALSplitCoding(const AToken: StringRAL; out AName: StringRAL;
     out AQuality: Double);
-  { Raises emDecompressLimit when ACurrent passes RALMaxDecompressedSize;
-    every compressor calls it from its decompression loop. }
+  { Raises emDecompressLimit when ACurrent passes RALMaxDecompressedSize (when it
+    is not 0); every compressor calls it from its decompression loop. }
   procedure RALCheckDecompressedSize(ACurrent: Int64);
   { Whether a body of AContentType is already compressed, so compressing it
     again gains nothing: images (not SVG), audio, video, zip, gzip, 7z, rar,
@@ -132,11 +132,16 @@ type
     stream makes, and on FPC the quarter of slack each of them reserves }
   function RALInflatedSizeHint(ASource: TStream; AFormat: TRALCompressType): Int64RAL;
 
+const
+  /// The ceiling RALMaxDecompressedSize starts with: 1 GB.
+  RALDefaultMaxDecompressedSize = 1073741824;
+
 var
-  { Ceiling, in bytes, for what one Decompress may produce (a 1 MB gzip of
-    zeros inflates to 1 GB). Zero, the default, sets no limit; 512 MB suits a
-    server }
-  RALMaxDecompressedSize: Int64 = 0;
+  { Ceiling, in bytes, for what one decompression may produce: a body, a message,
+    or all a stream decoder gives (an answer read in pieces counts whole). A 1 MB
+    gzip of zeros inflates to 1 GB. One value for the process, server and client
+    alike; RALDefaultMaxDecompressedSize unless changed, 0 for no limit. }
+  RALMaxDecompressedSize: Int64 = RALDefaultMaxDecompressedSize;
 
 implementation
 
