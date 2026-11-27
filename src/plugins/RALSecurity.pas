@@ -21,10 +21,10 @@ uses
   RALTypes, RALConsts, RALTools, RALThreadSafe, RALPlugin, RALRequest, RALResponse;
 
 const
-  /// Default MaxEntries of the brute force and flood protections.
-  RALSecurityDefaultMaxEntries = 0;
-  /// Default IPv6Prefix of the protections that count per address.
-  RALSecurityDefaultIPv6Prefix = 128;
+  /// Default MaxEntries of the brute force and flood protections: 100000 clients.
+  RALSecurityDefaultMaxEntries = 100000;
+  /// Default IPv6Prefix of the protections that count per address: a /64.
+  RALSecurityDefaultIPv6Prefix = 64;
 
 type
   /// An address as 16 bytes; an IPv4 one as ::ffff:a.b.c.d.
