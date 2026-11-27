@@ -1057,19 +1057,20 @@ var
   vInfo: TRALDBTableInfo;
   vDialect: TRALDBDialect;
   vTenant, vKeyText, vWhere, vSQL, vCols, vSet, vValues, vETag, vMatch: StringRAL;
+  vKeyList, vAuto: StringRAL;
   vKeys, vKeyValues, vQueryParams: TStringList;
   vParams: TParams;
   vQuery: TDataSet;
   vQuerySpec: TRALDBQuery;
   vList: TRALJSONArray;
-  vBody: TRALJSON;
+  vBody, vKeyJSON: TRALJSON;
   vValuesObj, vRecord: TRALJSONObject;
   vColumn: TRALDBColumnInfo;
-  vInt, vCount: IntegerRAL;
+  vInt, vCount, vMissing: IntegerRAL;
   vLimit, vOffset: Int64RAL;
   vRows, vLastId: Int64RAL;
   vMethod: TRALMethod;
-  vHasKey, vAllow, vForce: Boolean;
+  vHasKey, vAllow, vForce, vKnown: Boolean;
   vOp: TRALDBCrudOperation;
   vStream: TStream;
   vParam: TRALParam;
@@ -1116,6 +1117,31 @@ var
       Result := Result + vDialect.Quote(vColumn.Name) + ' = :ral_k' + StringRAL(IntToStr(vIdx));
       vKeyParam := vParams.CreateParam(ftString, 'ral_k' + IntToStr(vIdx), ptInput);
       RALDBSetParamValue(vKeyParam, vColumn, ToRAL(vKeyValues[vIdx]));
+    end;
+  end;
+
+  { The key columns of the first row of AQuery, in key order, into vKeyValues;
+    False when there is no row or a key is null. }
+  function ReadKeys(AQuery: TDataSet): Boolean;
+  var
+    vIdx: IntegerRAL;
+    vJSON: TRALJSON;
+  begin
+    Result := not AQuery.EOF;
+    for vIdx := 0 to vKeys.Count - 1 do
+    begin
+      if not Result or AQuery.Fields[vIdx].IsNull then
+      begin
+        Result := False;
+        Exit;
+      end;
+      // the text a key of the URL is: what the record answers for it
+      vJSON := FieldJSON(AQuery.Fields[vIdx]);
+      try
+        vKeyValues[vIdx] := FromRAL(vJSON.AsString);
+      finally
+        vJSON.Free;
+      end;
     end;
   end;
 
@@ -1452,15 +1478,34 @@ begin
 
           if vOp = roInsert then
           begin
-            // A key sent that exists already is a conflict.
+            { the key the body sends, one line per key column ('' where the
+              database generates it), and the key columns as RETURNING or a
+              select of them writes them }
             vCount := 0;
+            vMissing := -1;
             vKeyValues.Clear;
+            vKeyList := '';
             for vInt := 0 to vKeys.Count - 1 do
-              if vValuesObj.Find(ToRAL(vKeys[vInt])) <> nil then
+            begin
+              vColumn := vInfo.FindColumn(ToRAL(vKeys[vInt]));
+              if vColumn = nil then
+                raise ERALDBFilterError.CreateFmt('Unknown key field %s', [vKeys[vInt]]);
+              if vKeyList <> '' then
+                vKeyList := vKeyList + ', ';
+              vKeyList := vKeyList + vDialect.Quote(vColumn.Name);
+              vKeyJSON := vValuesObj.Find(vColumn.Name);
+              if vKeyJSON <> nil then
               begin
-                vKeyValues.Add(FromRAL(vValuesObj.Find(ToRAL(vKeys[vInt])).AsString));
+                vKeyValues.Add(FromRAL(vKeyJSON.AsString));
                 Inc(vCount);
+              end
+              else
+              begin
+                vKeyValues.Add('');
+                vMissing := vInt;
               end;
+            end;
+            // A key sent that exists already is a conflict.
             if (vCount = vKeys.Count) and (vCount > 0) then
             begin
               vRecord := ReadRecord;
@@ -1513,36 +1558,52 @@ begin
             vLastId := 0;
             vSQL := 'insert into ' + vResource.TableName + ' (' + vCols + ') values (' +
               vValues + ')';
-            if (vCount < vKeys.Count) and (vKeys.Count = 1) and
-              (vDialect.LastInsertIdSQL = '') then
+            vKnown := (vKeys.Count > 0) and (vCount = vKeys.Count);
+            if vKnown or (vKeys.Count = 0) then
+              vDB.ExecSQL(vSQL, vParams, vRows, vLastId)
+            else if vDialect.InsertReturning then
             begin
-              // Firebird gives the generated key through RETURNING.
-              vQuery := vDB.OpenCompatible(vSQL + ' returning ' +
-                vDialect.Quote(ToRAL(vKeys[0])), vParams);
+              // every key column, whatever filled it: identity, sequence, default, trigger
+              vQuery := vDB.OpenCompatible(vSQL + ' returning ' + vKeyList, vParams);
               try
-                vLastId := vQuery.Fields[0].AsLargeInt;
+                vKnown := ReadKeys(vQuery);
               finally
                 vQuery.Free;
               end;
             end
             else
-              vDB.ExecSQL(vSQL, vParams, vRows, vLastId);
-            if vCount < vKeys.Count then
             begin
-              // The generated key: what the insert of this connection made.
-              if (vLastId = 0) and (vDialect.LastInsertIdSQL <> '') then
+              vDB.ExecSQL(vSQL, vParams, vRows, vLastId);
+              { the id the driver read (MySQL) is the key when the one key column
+                missing is the auto-increment one, which a body never writes }
+              if (vLastId > 0) and (vCount = vKeys.Count - 1) and
+                vInfo.FindColumn(ToRAL(vKeys[vMissing])).AutoIncrement then
               begin
-                vQuery := vDB.OpenCompatible(vDialect.LastInsertIdSQL, nil);
-                try
-                  vLastId := vQuery.Fields[0].AsLargeInt;
-                finally
-                  vQuery.Free;
+                vKeyValues[vMissing] := IntToStr(vLastId);
+                vKnown := True;
+              end
+              else
+              begin
+                vAuto := '';
+                for vInt := 0 to vInfo.ColumnCount - 1 do
+                  if vInfo[vInt].AutoIncrement then
+                    vAuto := vDialect.Quote(vInfo[vInt].Name);
+                vSQL := vDialect.InsertedKeysSQL(vResource.TableName, vKeyList, vAuto);
+                if vSQL <> '' then
+                begin
+                  vQuery := vDB.OpenCompatible(vSQL, nil);
+                  try
+                    vKnown := ReadKeys(vQuery);
+                  finally
+                    vQuery.Free;
+                  end;
                 end;
               end;
-              vKeyValues.Clear;
-              vKeyValues.Add(IntToStr(vLastId));
             end;
-            vRecord := ReadRecord;
+            // the row went in: a key that cannot be told answers 201 without it
+            vRecord := nil;
+            if vKnown then
+              vRecord := ReadRecord;
             if vRecord = nil then
             begin
               AResponse.Answer(HTTP_Created, '', rctAPPLICATIONJSON);

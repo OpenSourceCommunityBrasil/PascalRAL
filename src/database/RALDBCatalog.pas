@@ -85,9 +85,14 @@ type
     identifiers, paging and case-insensitive matching. }
   TRALDBDialect = class
   public
-    { The select that reads the key the last insert of the connection generated;
-      '' when the database answers it through RETURNING instead. }
-    function LastInsertIdSQL: StringRAL; virtual;
+    { For a database without InsertReturning, the select of the columns AKeys
+      (quoted, separated by commas) of the row the last insert of the connection
+      put into ATable: by its rowid (SQLite), or by AAutoIncrement (the quoted
+      auto-increment column, '' for none) and last_insert_id() (MySQL); '' when
+      it cannot tell. An insert a trigger makes does not change what it reads. }
+    function InsertedKeysSQL(const ATable, AKeys, AAutoIncrement: StringRAL): StringRAL; virtual;
+    /// Whether INSERT ... RETURNING answers the columns the database filled.
+    function InsertReturning: Boolean; virtual;
     /// A condition that AColumn (already quoted) contains AParam ignoring case.
     function LikeNoCase(const AColumn, AParam: StringRAL): StringRAL; virtual;
     /// The SQL of ASQL (a select) limited to ALimit rows from AOffset; ALimit 0 = all.
@@ -99,21 +104,21 @@ type
   /// Firebird: ROWS for paging.
   TRALDBDialectFirebird = class(TRALDBDialect)
   public
-    function LastInsertIdSQL: StringRAL; override;
+    function InsertReturning: Boolean; override;
     function Page(const ASQL: StringRAL; ALimit, AOffset: Int64RAL): StringRAL; override;
   end;
 
   /// MySQL and MariaDB: backtick identifiers.
   TRALDBDialectMySQL = class(TRALDBDialect)
   public
-    function LastInsertIdSQL: StringRAL; override;
+    function InsertedKeysSQL(const ATable, AKeys, AAutoIncrement: StringRAL): StringRAL; override;
     function Quote(const AName: StringRAL): StringRAL; override;
   end;
 
   /// PostgreSQL: ILIKE.
   TRALDBDialectPostgreSQL = class(TRALDBDialect)
   public
-    function LastInsertIdSQL: StringRAL; override;
+    function InsertReturning: Boolean; override;
     function LikeNoCase(const AColumn, AParam: StringRAL): StringRAL; override;
   end;
 
@@ -572,9 +577,16 @@ end;
 
 { TRALDBDialect }
 
-function TRALDBDialect.LastInsertIdSQL: StringRAL;
+function TRALDBDialect.InsertedKeysSQL(const ATable, AKeys, AAutoIncrement: StringRAL): StringRAL;
 begin
-  Result := 'select last_insert_rowid()';
+  // the rowid of the row, whatever its key is: exact for every table that has one
+  Result := 'select ' + AKeys + ' from ' + ATable + ' where rowid = last_insert_rowid()';
+end;
+
+function TRALDBDialect.InsertReturning: Boolean;
+begin
+  // SQLite has it only from 3.35, and the library an application ships may be older
+  Result := False;
 end;
 
 function TRALDBDialect.LikeNoCase(const AColumn, AParam: StringRAL): StringRAL;
@@ -612,16 +624,22 @@ begin
     Result := Result + ' rows ' + StringRAL(IntToStr(AOffset + 1)) + ' to 9223372036854775807';
 end;
 
-function TRALDBDialectFirebird.LastInsertIdSQL: StringRAL;
+function TRALDBDialectFirebird.InsertReturning: Boolean;
 begin
-  Result := '';
+  Result := True;
 end;
 
 { TRALDBDialectMySQL }
 
-function TRALDBDialectMySQL.LastInsertIdSQL: StringRAL;
+function TRALDBDialectMySQL.InsertedKeysSQL(const ATable, AKeys, AAutoIncrement: StringRAL): StringRAL;
 begin
-  Result := 'select last_insert_id()';
+  { MariaDB has RETURNING and MySQL has not, and both are dtMySQL: the one
+    auto-increment column a table may have finds the row }
+  if AAutoIncrement = '' then
+    Result := ''
+  else
+    Result := 'select ' + AKeys + ' from ' + ATable + ' where ' + AAutoIncrement +
+      ' = last_insert_id()';
 end;
 
 function TRALDBDialectMySQL.Quote(const AName: StringRAL): StringRAL;
@@ -631,9 +649,10 @@ end;
 
 { TRALDBDialectPostgreSQL }
 
-function TRALDBDialectPostgreSQL.LastInsertIdSQL: StringRAL;
+function TRALDBDialectPostgreSQL.InsertReturning: Boolean;
 begin
-  Result := 'select lastval()';
+  // lastval() answers the last sequence of the session, which may be a trigger's
+  Result := True;
 end;
 
 function TRALDBDialectPostgreSQL.LikeNoCase(const AColumn, AParam: StringRAL): StringRAL;
