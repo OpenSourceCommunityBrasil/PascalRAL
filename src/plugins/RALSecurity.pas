@@ -27,9 +27,6 @@ const
   RALSecurityDefaultIPv6Prefix = 64;
 
 type
-  /// An address as 16 bytes; an IPv4 one as ::ffff:a.b.c.d.
-  TRALIPBytes = array[0..15] of Byte;
-
   /// When an address was last seen, per address, by the flood protection
   TRALClientList = class
   private
@@ -277,9 +274,6 @@ type
     property Headers: TRALSecurityHeaders read FHeaders write FHeaders default [];
   end;
 
-{ AIP as 16 bytes (IPv4 as ::ffff:a.b.c.d); brackets and a zone ('%eth0') are
-  left out. False when it is not an address. }
-function RALParseIP(const AIP: StringRAL; out ABytes: TRALIPBytes): boolean;
 { The client key of AIP for a protection that counts per client: the address
   cut to its first AIPv4Prefix (IPv4) or AIPv6Prefix (IPv6) bits, so every
   address of one /64 is one client. AIP itself when nothing is cut or it is
@@ -288,9 +282,13 @@ function RALClientPrefix(const AIP: StringRAL; AIPv4Prefix, AIPv6Prefix: Integer
 
 implementation
 
+type
+  /// An address as 16 bytes; an IPv4 one as ::ffff:a.b.c.d.
+  TRALAddressBytes = array[0..15] of Byte;
+
 /// AText[AFrom..ATo] as the four bytes of an IPv4 address, at ABytes[AAt].
 function ParseIPv4At(const AText: StringRAL; AFrom, ATo: IntegerRAL;
-  var ABytes: TRALIPBytes; AAt: IntegerRAL): boolean;
+  var ABytes: TRALAddressBytes; AAt: IntegerRAL): boolean;
 var
   vInt, vPart, vNum, vDigits: IntegerRAL;
 begin
@@ -320,11 +318,13 @@ begin
   Result := vPart = 4;
 end;
 
-function RALParseIP(const AIP: StringRAL; out ABytes: TRALIPBytes): boolean;
+{ AIP as 16 bytes (IPv4 as ::ffff:a.b.c.d); brackets and a zone ('%eth0') are
+  left out. False when it is not an address. }
+function ParseAddress(const AIP: StringRAL; out ABytes: TRALAddressBytes): boolean;
 var
   vFrom, vTo, vInt, vStart, vCount, vGap, vTail, vDigit: IntegerRAL;
   vWords: array[0..7] of IntegerRAL;
-  vV4: TRALIPBytes;
+  vV4: TRALAddressBytes;
   vHasColon, vHasDot: boolean;
 begin
   Result := False;
@@ -437,7 +437,7 @@ function RALClientPrefix(const AIP: StringRAL; AIPv4Prefix, AIPv6Prefix: Integer
 const
   cHex: array[0..15] of AnsiChar = '0123456789abcdef';
 var
-  vBytes: TRALIPBytes;
+  vBytes: TRALAddressBytes;
   vInt, vBits: IntegerRAL;
   vV4: boolean;
 begin
@@ -445,7 +445,7 @@ begin
   { the common case costs one scan: an IPv4 address counted whole }
   if (AIPv4Prefix >= 32) and (Pos(StringRAL(':'), AIP) = 0) then
     Exit;
-  if not RALParseIP(AIP, vBytes) then
+  if not ParseAddress(AIP, vBytes) then
     Exit;
   vV4 := (vBytes[10] = $FF) and (vBytes[11] = $FF);
   for vInt := 0 to 9 do
