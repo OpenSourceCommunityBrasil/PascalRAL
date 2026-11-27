@@ -21,6 +21,12 @@ uses
   Classes, SysUtils,
   RALExceptions, RALTypes;
 
+const
+  /// Default TRALSCRAMClient.MaxIterations.
+  RALSCRAMMaxIterations = 1000000;
+  /// Default TRALSCRAMClient.MinIterations (RFC 7677 asks at least 4096).
+  RALSCRAMMinIterations = 4096;
+
 type
   /// Hash under SCRAM, HMAC and PBKDF2.
   TRALSCRAMAlg = (rsaSHA1, rsaSHA256, rsaSHA512);
@@ -54,6 +60,8 @@ type
     FAlg: TRALSCRAMAlg;
     /// The client-first-message without the GS2 header.
     FClientFirstBare: StringRAL;
+    FMaxIterations: IntegerRAL;
+    FMinIterations: IntegerRAL;
     FNonce: StringRAL;
     /// The password the proof is computed from.
     FPassword: StringRAL;
@@ -78,6 +86,13 @@ type
 
     /// Hash of the mechanism.
     property Alg: TRALSCRAMAlg read FAlg;
+    { Most PBKDF2 iterations a server may ask (ClientFinal raises past it): a
+      server, or a man in the middle, asking billions holds the client.
+      Default RALSCRAMMaxIterations; 0 = no limit. }
+    property MaxIterations: IntegerRAL read FMaxIterations write FMaxIterations;
+    { Fewest iterations a server may ask: one asking i=1 gets a proof that tests
+      passwords offline almost for free. Default RALSCRAMMinIterations. }
+    property MinIterations: IntegerRAL read FMinIterations write FMinIterations;
     /// Client nonce.
     property Nonce: StringRAL read FNonce;
   end;
@@ -165,6 +180,11 @@ const
   cSaltSize = 16;
   /// Random bytes of a nonce, before base64.
   cNonceSize = 18;
+
+var
+  { Key of the salt an unknown user is answered with: random per process, so
+    the salt is stable for a name and tells nothing }
+  gFakeSaltKey: TBytes;
 
 /// A hash object of AAlg, owned by the caller.
 function NewHash(AAlg: TRALSCRAMAlg): TRALHashBase;
@@ -387,6 +407,8 @@ begin
   FNonce := AClientNonce;
   if FNonce = '' then
     FNonce := TRALBase64.Encode(RandomBytes(cNonceSize));
+  FMaxIterations := RALSCRAMMaxIterations;
+  FMinIterations := RALSCRAMMinIterations;
 end;
 
 function TRALSCRAMClient.ClientFirst: StringRAL;
@@ -412,6 +434,10 @@ begin
   if (Copy(vNonce, 1, Length(FNonce)) <> FNonce) or (Length(vNonce) <= Length(FNonce)) or
      (vSalt = '') or (vIter < 1) then
     Fail('server-first-message');
+  { the server sets the cost of the proof: too few iterations hand out a
+    proof cheap to attack offline, too many hold this client in PBKDF2 }
+  if (vIter < FMinIterations) or ((FMaxIterations > 0) and (vIter > FMaxIterations)) then
+    Fail('server-first-message: ' + IntToStr(vIter) + ' iterations');
   vSalted := RALSCRAMPBKDF2(FAlg, RALSCRAMBytes(FPassword), TRALBase64.DecodeAsBytes(vSalt),
     vIter, RALSCRAMHashLength(FAlg));
   vClientKey := RALSCRAMHMAC(FAlg, vSalted, RALSCRAMBytes('Client Key'));
@@ -468,7 +494,10 @@ begin
       vKnown := Assigned(FLookup) and FLookup(FUserName, FCredential);
       if not vKnown then
       begin
-        FCredential.Salt := RandomBytes(cSaltSize);
+        { the same salt for the same name, as a real user has (RFC 5802 9): a
+          new one on every try told the names that do not exist }
+        FCredential.Salt := Copy(RALSCRAMHMAC(rsaSHA256, gFakeSaltKey,
+          RALSCRAMBytes(FUserName)), 0, cSaltSize);
         FCredential.Iterations := cIterations;
         FCredential.StoredKey := RandomBytes(RALSCRAMHashLength(FAlg));
         FCredential.ServerKey := RandomBytes(RALSCRAMHashLength(FAlg));
@@ -517,5 +546,8 @@ begin
     Fail('exchange already over');
   end;
 end;
+
+initialization
+  gFakeSaltKey := RandomBytes(32);
 
 end.
