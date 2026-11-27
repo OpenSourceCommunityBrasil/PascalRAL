@@ -74,7 +74,9 @@ type
     property DTLSPort: IntegerRAL read FDTLSPort write FDTLSPort default 0;
     /// Gateway id in GWINFO and ADVERTISE.
     property GatewayId: Byte read FGatewayId write FGatewayId default 1;
-    /// MQTT-SN clients at most.
+    { MQTT-SN clients connected at most; records of addresses still connecting, or
+      lost and about to go, are kept up to as many again, and past that a new
+      address is ignored until some go }
     property MaxClients: IntegerRAL read FMaxClients write FMaxClients default 1000;
     /// UDP port; 0 turns it off.
     property Port: IntegerRAL read FPort write FPort default RALMQTTSNPort;
@@ -134,6 +136,9 @@ type
     procedure FinishConnect(APeer: TObject);
     /// Acts on a packet from APeer.
     procedure Handle(APeer: TObject; APacket: TRALMQTTSNPacket);
+    { Whether a new address may get a record: fewer than twice MaxClients are kept
+      (connected, connecting, or lost and about to go) }
+    function HasRoom: boolean;
     { The broker judges the CONNECT APacket of APeer (AEnhanced: SCRAM proves the
       user later) and fills its User; 0 accepts, else a 5.0 reason code }
     function Login(APeer: TObject; APacket: TRALMQTTSNPacket; AEnhanced: boolean): Byte;
@@ -524,8 +529,14 @@ var
   vInt: IntegerRAL;
   vVersion: TRALMQTTSNVersion;
 begin
+  { the sessions stay in the broker, which must not wake this thread once it is
+    freed: each is let go (no will), as when its client is lost }
   for vInt := 0 to FPeers.Count - 1 do
+  begin
+    if TRALMQTTSNPeer(FPeers.Objects[vInt]).Session <> nil then
+      Lost(FPeers.Objects[vInt], False);
     FPeers.Objects[vInt].Free;
+  end;
   FreeAndNil(FPeers);
   FreeAndNil(FByClient);
   for vVersion := Low(TRALMQTTSNVersion) to High(TRALMQTTSNVersion) do
@@ -566,6 +577,11 @@ procedure TRALMQTTSNGatewayThread.WakeSession(Sender: TObject);
 begin
   // under the broker's lock: only a wake, the thread takes the messages
   Wake;
+end;
+
+function TRALMQTTSNGatewayThread.HasRoom: boolean;
+begin
+  Result := FPeers.Count div 2 < FGateway.MaxClients;
 end;
 
 function TRALMQTTSNGatewayThread.PeerOf(ASocket: TRALSocket;
@@ -716,7 +732,20 @@ begin
         ASocket.SendTo(vOut[0], Length(vOut), vFrom);
       if vSession = nil then
         Continue;
-      vPeer := TRALMQTTSNPeer(PeerOf(ASocket, vFrom, True, True));
+      { the cookie proved the source: now the server's address lists judge it,
+        and a record is kept only while there is room }
+      if (FBroker.ValidateAddress(RALAddressText(vFrom), RALAddressPort(vFrom)) <> MQTTRC_Success) or
+         not HasRoom then
+      begin
+        vSession.Free;
+        Continue;
+      end;
+      FLock.Acquire;
+      try
+        vPeer := TRALMQTTSNPeer(PeerOf(ASocket, vFrom, True, True));
+      finally
+        FLock.Release;
+      end;
       vPeer.DTLS := vSession;
       vData := nil; // the ClientHello is in the session already
     end;
@@ -812,8 +841,9 @@ begin
     begin
       if (vPacket.Kind <> snkCONNECT) or not (vVersion in FGateway.Versions) then
         Exit; // nobody connected from there
-      // the address lists and flood of the server
-      if FBroker.ValidateAddress(RALAddressText(AFrom), RALAddressPort(AFrom)) <> 0 then
+      // the address lists and flood of the server, and room for one more record
+      if (FBroker.ValidateAddress(RALAddressText(AFrom), RALAddressPort(AFrom)) <> 0) or
+         not HasRoom then
         Exit;
       FLock.Acquire;
       try

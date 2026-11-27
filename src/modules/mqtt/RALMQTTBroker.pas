@@ -666,7 +666,8 @@ type
     procedure Clients(AList: TStrings; AConnected: boolean = True);
     /// Connections open now.
     function ConnectionCount: IntegerRAL;
-    /// For an extension: the session goes away (clean) or stays (expiry).
+    { For an extension: the session goes away (clean) or stays (expiry), with no
+      wake callback until it is attached again }
     procedure DetachSession(ASession: TRALMQTTBrokerSession; AClean: boolean);
     { Ends the connection of AClientID with AReasonCode (5.0); False when it is not
       connected. }
@@ -4113,7 +4114,12 @@ begin
     if AClean or ASession.FTakenOver then
       RemoveSession(ASession)
     else
+    begin
       ASession.FDisconnectedAt := RALMQTTNow;
+      { nobody to wake until the client attaches again (SetExternal): what comes
+        waits in the queue, and an extension that stopped may be freed }
+      ASession.FWake := nil;
+    end;
   finally
     FLock.Release;
   end;
