@@ -33,8 +33,15 @@ function RALIsAnyAddress(const AAddress: StringRAL): boolean;
   numbers, or IPv6 hex groups (brackets and a %zone allowed). A host name,
   'localhost' included, is not. }
 function RALIsIPAddress(const AValue: StringRAL; AMode: TRALIpMode): boolean;
+{ True for a loopback address: 127.0.0.0/8, '::1', and a 127 address mapped
+  into IPv6 ('::ffff:127.0.0.1'). }
+function RALIsLoopbackAddress(const AAddress: StringRAL): boolean;
 /// The loopback of the family: '127.0.0.1' or '::1'
 function RALLoopbackAddress(AMode: TRALIpMode): StringRAL;
+{ True when the peer AAddress may connect: it is in APeers, one address per
+  line ('*' is any address, 'loopback' any loopback one), or APeers is empty
+  and AAddress is a loopback address. }
+function RALPeerAllowed(const AAddress: StringRAL; APeers: TStrings): boolean;
 { A TCP port the system says is free now (a socket bound to port 0, read and
   closed): what a server with Port 0 listens on. Another program may take it
   before the server binds; 0 when the system gave none }
@@ -1018,6 +1025,46 @@ begin
     Result := '::1'
   else
     Result := '127.0.0.1';
+end;
+
+/// AAddress without brackets and blanks; an IPv4 address mapped into IPv6 as the IPv4 one.
+function PlainAddress(const AAddress: StringRAL): string;
+begin
+  Result := CleanAddress(AAddress);
+  if (Length(Result) > 7) and SameText(Copy(Result, 1, 7), '::ffff:') and
+     (Pos('.', Result) > 0) then
+    Delete(Result, 1, 7);
+end;
+
+function RALIsLoopbackAddress(const AAddress: StringRAL): boolean;
+var
+  vText: string;
+begin
+  vText := PlainAddress(AAddress);
+  Result := (vText = '::1') or
+    ((Copy(vText, 1, 4) = '127.') and RALIsIPAddress(StringRAL(vText), rimIPv4));
+end;
+
+function RALPeerAllowed(const AAddress: StringRAL; APeers: TStrings): boolean;
+var
+  vText, vLine: string;
+  vInt: Integer;
+begin
+  if (APeers = nil) or (APeers.Count = 0) then
+  begin
+    Result := RALIsLoopbackAddress(AAddress);
+    Exit;
+  end;
+  vText := LowerCase(PlainAddress(AAddress));
+  Result := True;
+  for vInt := 0 to APeers.Count - 1 do
+  begin
+    vLine := LowerCase(PlainAddress(StringRAL(APeers[vInt])));
+    if (vLine = '*') or ((vLine <> '') and (vLine = vText)) or
+       ((vLine = 'loopback') and RALIsLoopbackAddress(AAddress)) then
+      Exit;
+  end;
+  Result := False;
 end;
 
 end.

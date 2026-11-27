@@ -11,7 +11,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs, DateUtils,
   RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALParams,
-  RALCustomObjects, RALResponseStream, RALResponsePages, RALSocket;
+  RALCustomObjects, RALResponseStream, RALResponsePages, RALStream, RALSocket, RALNetwork;
 
 const
   /// FastCGI record types (the specification, section 8).
@@ -51,10 +51,22 @@ type
   private
     /// Socket to the web server.
     FChannel: TRALSocketChannel;
+    /// Records built and not sent yet.
+    FOut: TBytes;
+    /// Bytes of FOut in use.
+    FOutSize: IntegerRAL;
     /// The RAL server.
     FServer: TRALFastCGIServer;
     /// Serialises the records written.
     FWriteLock: TCriticalSection;
+
+    /// Appends one record to the output; the caller holds FWriteLock.
+    procedure AddRecord(AType: Byte; ARequestId: Word; AData: PByte; ASize: IntegerRAL);
+    { Appends ASize bytes as STDOUT records, sending whenever a whole record
+      no longer fits; the caller holds FWriteLock. }
+    function AddStdout(ARequestId: Word; AData: PByte; ASize: IntegerRAL): boolean;
+    /// Sends what was appended; the caller holds FWriteLock. False when the connection broke.
+    function SendOut: boolean;
   protected
     procedure Execute; override;
   public
@@ -62,20 +74,25 @@ type
     constructor Create(AServer: TRALFastCGIServer; ASocket: TRALSocket);
     destructor Destroy; override;
 
-    /// Writes END_REQUEST with the application status.
-    function WriteEnd(ARequestId: Word; AAppStatus: Integer): boolean;
-    /// Writes one record of AType for ARequestId (empty content allowed).
+    { Ends ARequestId: the empty STDOUT that closes the body (when
+      ACloseStdout) and END_REQUEST with AAppStatus, sent with what waits. }
+    function WriteEnd(ARequestId: Word; AAppStatus: Integer; ACloseStdout: boolean): boolean;
+    /// Writes one record of AType for ARequestId (empty content allowed), with what waits.
     function WriteRecord(AType: Byte; ARequestId: Word; const AData; ASize: IntegerRAL): boolean;
-    /// Writes ASize bytes as as many STDOUT records as needed.
-    function WriteStdout(ARequestId: Word; const AData; ASize: IntegerRAL): boolean;
+    { Writes ASize bytes as STDOUT records; with AFlush they go now, else they
+      wait for the next write that sends. }
+    function WriteStdout(ARequestId: Word; const AData; ASize: IntegerRAL;
+      AFlush: boolean): boolean;
   end;
 
   { The listener: accepts the web server's connections and gives each a
-    thread. Port is the TCP port nginx's fastcgi_pass points at. }
+    thread. Port is the TCP port nginx's fastcgi_pass points at; it listens
+    on 127.0.0.1 unless IPConfig.IPv4Bind says otherwise. }
   TRALFastCGIServer = class(TRALServer)
   private
     /// Thread that accepts connections.
     FAcceptThread: TThread;
+    FAllowedPeers: TStrings;
     /// Open connections.
     FConnections: TList;
     /// Guards FConnections.
@@ -83,10 +100,13 @@ type
     /// Listening socket.
     FListener: TRALSocket;
     FMaxConnections: IntegerRAL;
+    /// AllowedPeers as the server started, read by the accept thread.
+    FPeers: TStringList;
     FReadTimeout: IntegerRAL;
 
     /// Takes AConnection out of the list.
     procedure ConnectionDone(AConnection: TRALFastCGIConnection);
+    procedure SetAllowedPeers(const AValue: TStrings);
   protected
     function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
     procedure SetActive(const AValue: boolean); override;
@@ -98,6 +118,10 @@ type
     function ResponseHead(AResponse: TRALResponse; AStatusCode: IntegerRAL): RawByteString;
     class function SupportsLiveStream: boolean; override;
   published
+    { Addresses of the web servers that may connect, one per line ('*' is any
+      address, 'loopback' any loopback one); empty, only this machine. The
+      peer is trusted with REMOTE_ADDR and HTTPS. Read when the server starts. }
+    property AllowedPeers: TStrings read FAllowedPeers write SetAllowedPeers;
     /// Most connections from the web server at once; 0 is no limit.
     property MaxConnections: IntegerRAL read FMaxConnections write FMaxConnections default 0;
     /// Milliseconds a connection may stay silent in the middle of a request.
@@ -169,23 +193,18 @@ var
 begin
   vHead := FContext.Server.ResponseHead(TRALResponse(AResponse), AStatusCode);
   FContext.HeadSent := True;
-  FContext.Connection.WriteStdout(FContext.RequestId, Pointer(vHead)^, Length(vHead));
+  FContext.Connection.WriteStdout(FContext.RequestId, Pointer(vHead)^, Length(vHead), True);
 end;
 
 function TRALFastCGIStreamWriter.WriteRaw(const ABuffer; ASize: IntegerRAL): boolean;
 begin
-  Result := FContext.Connection.WriteStdout(FContext.RequestId, ABuffer, ASize);
+  Result := FContext.Connection.WriteStdout(FContext.RequestId, ABuffer, ASize, True);
 end;
 
 procedure TRALFastCGIStreamWriter.WriteEnd(AAborted: boolean);
 begin
   FContext.Ended := True;
-  { the empty STDOUT closes the stream; END_REQUEST ends the request }
-  FContext.Connection.WriteRecord(FCGI_STDOUT, FContext.RequestId, FContext.RequestId, 0);
-  if AAborted then
-    FContext.Connection.WriteEnd(FContext.RequestId, 1)
-  else
-    FContext.Connection.WriteEnd(FContext.RequestId, 0);
+  FContext.Connection.WriteEnd(FContext.RequestId, Ord(AAborted), True);
 end;
 
 { TRALFastCGIAccept }
@@ -209,6 +228,12 @@ begin
       vSocket := FServer.FListener.Accept;
       if vSocket = nil then
         Continue;
+      // the peer vouches for REMOTE_ADDR and HTTPS: only the web servers allowed
+      if not RALPeerAllowed(vSocket.PeerAddress, FServer.FPeers) then
+      begin
+        vSocket.Free;
+        Continue;
+      end;
       FServer.FConnLock.Acquire;
       try
         if (FServer.FMaxConnections > 0) and
@@ -250,59 +275,111 @@ begin
   inherited;
 end;
 
-function TRALFastCGIConnection.WriteRecord(AType: Byte; ARequestId: Word; const AData;
-  ASize: IntegerRAL): boolean;
+const
+  /// The most content one record carries: a multiple of 8, so it needs no padding.
+  cRecordMax = 65528;
+  /// What the output holds before it is sent: one whole record.
+  cOutMax = cRecordMax + 8;
+
+procedure TRALFastCGIConnection.AddRecord(AType: Byte; ARequestId: Word; AData: PByte;
+  ASize: IntegerRAL);
 var
-  vHead: array[0..7] of Byte;
-  vPad: IntegerRAL;
-  vZero: array[0..7] of Byte;
+  vPad, vNeed, vRoom: IntegerRAL;
+  vPtr: PByte;
 begin
   vPad := (8 - (ASize mod 8)) mod 8;
-  vHead[0] := 1; // version
-  vHead[1] := AType;
-  vHead[2] := Byte(ARequestId shr 8);
-  vHead[3] := Byte(ARequestId);
-  vHead[4] := Byte(ASize shr 8);
-  vHead[5] := Byte(ASize);
-  vHead[6] := Byte(vPad);
-  vHead[7] := 0;
-  FillChar(vZero, SizeOf(vZero), 0);
+  vNeed := FOutSize + 8 + ASize + vPad;
+  if vNeed > Length(FOut) then
+  begin
+    // doubles from 4 KB up to a whole record and the two that end a request
+    vRoom := 2 * vNeed;
+    if vRoom < 4096 then
+      vRoom := 4096
+    else if vRoom > cOutMax + 32 then
+      vRoom := cOutMax + 32;
+    if vRoom < vNeed then
+      vRoom := vNeed;
+    SetLength(FOut, vRoom);
+  end;
+  vPtr := @FOut[FOutSize];
+  vPtr[0] := 1; // version
+  vPtr[1] := AType;
+  vPtr[2] := Byte(ARequestId shr 8);
+  vPtr[3] := Byte(ARequestId);
+  vPtr[4] := Byte(ASize shr 8);
+  vPtr[5] := Byte(ASize);
+  vPtr[6] := Byte(vPad);
+  vPtr[7] := 0;
+  if ASize > 0 then
+    Move(AData^, vPtr[8], ASize);
+  if vPad > 0 then
+    FillChar(vPtr[8 + ASize], vPad, 0);
+  FOutSize := vNeed;
+end;
+
+function TRALFastCGIConnection.AddStdout(ARequestId: Word; AData: PByte;
+  ASize: IntegerRAL): boolean;
+var
+  vPiece: IntegerRAL;
+begin
+  Result := True;
+  while Result and (ASize > 0) do
+  begin
+    vPiece := ASize;
+    if vPiece > cRecordMax then
+      vPiece := cRecordMax;
+    if FOutSize + 8 + vPiece + 7 > cOutMax then
+    begin
+      Result := SendOut;
+      if not Result then
+        Exit;
+    end;
+    AddRecord(FCGI_STDOUT, ARequestId, AData, vPiece);
+    Inc(AData, vPiece);
+    Dec(ASize, vPiece);
+  end;
+end;
+
+function TRALFastCGIConnection.SendOut: boolean;
+begin
+  Result := True;
+  if FOutSize = 0 then
+    Exit;
+  try
+    FChannel.WriteAll(FOut[0], FOutSize, FServer.ReadTimeout);
+  except
+    Result := False;
+  end;
+  FOutSize := 0;
+end;
+
+function TRALFastCGIConnection.WriteRecord(AType: Byte; ARequestId: Word; const AData;
+  ASize: IntegerRAL): boolean;
+begin
   FWriteLock.Acquire;
   try
-    try
-      FChannel.WriteAll(vHead, 8, FServer.ReadTimeout);
-      if ASize > 0 then
-        FChannel.WriteAll(AData, ASize, FServer.ReadTimeout);
-      if vPad > 0 then
-        FChannel.WriteAll(vZero, vPad, FServer.ReadTimeout);
-      Result := True;
-    except
-      Result := False;
-    end;
+    AddRecord(AType, ARequestId, @AData, ASize);
+    Result := SendOut;
   finally
     FWriteLock.Release;
   end;
 end;
 
-function TRALFastCGIConnection.WriteStdout(ARequestId: Word; const AData; ASize: IntegerRAL): boolean;
-var
-  vPtr: PByte;
-  vPiece: IntegerRAL;
+function TRALFastCGIConnection.WriteStdout(ARequestId: Word; const AData; ASize: IntegerRAL;
+  AFlush: boolean): boolean;
 begin
-  Result := True;
-  vPtr := @AData;
-  while Result and (ASize > 0) do
-  begin
-    vPiece := ASize;
-    if vPiece > 65528 then
-      vPiece := 65528;
-    Result := WriteRecord(FCGI_STDOUT, ARequestId, vPtr^, vPiece);
-    Inc(vPtr, vPiece);
-    Dec(ASize, vPiece);
+  FWriteLock.Acquire;
+  try
+    Result := AddStdout(ARequestId, @AData, ASize);
+    if Result and AFlush then
+      Result := SendOut;
+  finally
+    FWriteLock.Release;
   end;
 end;
 
-function TRALFastCGIConnection.WriteEnd(ARequestId: Word; AAppStatus: Integer): boolean;
+function TRALFastCGIConnection.WriteEnd(ARequestId: Word; AAppStatus: Integer;
+  ACloseStdout: boolean): boolean;
 var
   vBody: array[0..7] of Byte;
 begin
@@ -312,7 +389,15 @@ begin
   vBody[2] := Byte(AAppStatus shr 8);
   vBody[3] := Byte(AAppStatus);
   vBody[4] := 0; // FCGI_REQUEST_COMPLETE
-  Result := WriteRecord(FCGI_END_REQUEST, ARequestId, vBody, 8);
+  FWriteLock.Acquire;
+  try
+    if ACloseStdout then
+      AddRecord(FCGI_STDOUT, ARequestId, nil, 0);
+    AddRecord(FCGI_END_REQUEST, ARequestId, @vBody[0], 8);
+    Result := SendOut;
+  finally
+    FWriteLock.Release;
+  end;
 end;
 
 /// Reads a name-value length: one byte below 128, else four.
@@ -337,20 +422,23 @@ begin
   Result := True;
 end;
 
-/// Reads the name-value pairs of FCGI_PARAMS into AList.
-procedure ParseParams(const AData: RawByteString; AList: TStrings);
+/// Reads the name-value pairs of FCGI_PARAMS into AVars, as the bytes they are.
+procedure ParseParams(const AData: RawByteString; AVars: TRALCGIVariables);
 var
-  vPos, vNameLen, vValueLen: IntegerRAL;
+  vPos, vNameLen, vValueLen, vLeft: IntegerRAL;
+  vData: PAnsiChar;
 begin
+  vData := PAnsiChar(Pointer(AData));
   vPos := 1;
   while vPos <= Length(AData) do
   begin
     if not ReadLength(AData, vPos, vNameLen) or not ReadLength(AData, vPos, vValueLen) then
       Exit;
-    if vPos + vNameLen + vValueLen - 1 > Length(AData) then
+    // each length against what is left, never their sum: two of 2^30 overflow it
+    vLeft := Length(AData) - vPos + 1;
+    if (vNameLen > vLeft) or (vValueLen > vLeft - vNameLen) then
       Exit;
-    AList.Add(string(Copy(AData, vPos, vNameLen)) + '=' +
-      string(Copy(AData, vPos + vNameLen, vValueLen)));
+    AVars.Add(vData + vPos - 1, vNameLen, vData + vPos - 1 + vNameLen, vValueLen);
     Inc(vPos, vNameLen + vValueLen);
   end;
 end;
@@ -360,13 +448,12 @@ var
   vHead: array[0..7] of Byte;
   vType: Byte;
   vId, vActiveId: Word;
-  vLen, vPad, vInt, vPos: IntegerRAL;
+  vLen, vPad, vPos: IntegerRAL;
   vContent, vParams, vBody, vScratch: RawByteString;
   vKeep, vKeepAfter, vInRequest, vParamsDone: boolean;
-  vEnv: TStringList;
+  vEnv: TRALCGIVariables;
   vRequest: TRALRequest;
   vResponse: TRALResponse;
-  vName, vValue, vPath: string;
   vContext: TRALFastCGIContext;
   vStream: TStream;
   vHeadText: RawByteString;
@@ -398,7 +485,7 @@ var
   end;
 
 begin
-  vEnv := TStringList.Create;
+  vEnv := TRALCGIVariables.Create;
   vKeep := True;
   vKeepAfter := True;
   vInRequest := False;
@@ -455,7 +542,7 @@ begin
           if vInRequest and (vId = vActiveId) then
           begin
             vInRequest := False;
-            WriteEnd(vId, 0);
+            WriteEnd(vId, 0, False);
             vKeep := vKeepAfter;
           end;
         end;
@@ -483,47 +570,7 @@ begin
               vResponse := FServer.CreateResponse;
               vContext := TRALFastCGIContext.Create;
               try
-                vPath := vEnv.Values['REQUEST_URI'];
-                if vPath <> '' then
-                  vRequest.Query := StringRAL(vPath)
-                else
-                begin
-                  { the CGI variables come decoded: the path as it is (a '?' in
-                    it was a %3F), the query string apart }
-                  vRequest.SetDecodedPath(StringRAL(vEnv.Values['SCRIPT_NAME'] +
-                    vEnv.Values['PATH_INFO']));
-                  vRequest.Params.AppendParamsText(StringRAL(vEnv.Values['QUERY_STRING']),
-                    rpkQUERY);
-                end;
-                vRequest.Method := HTTPMethodToRALMethod(StringRAL(vEnv.Values['REQUEST_METHOD']));
-                vRequest.Protocol := StringRAL(vEnv.Values['SERVER_PROTOCOL']);
-                vRequest.Host := StringRAL(vEnv.Values['HTTP_HOST']);
-                if SameText(vEnv.Values['HTTPS'], 'on') or (vEnv.Values['REQUEST_SCHEME'] = 'https') then
-                  vRequest.HttpVersion := 'HTTPS'
-                else
-                  vRequest.HttpVersion := 'HTTP';
-                vRequest.ClientInfo.IP := StringRAL(vEnv.Values['REMOTE_ADDR']);
-                vRequest.ClientInfo.Port := StrToIntDef(vEnv.Values['REMOTE_PORT'], 0);
-                vRequest.ClientInfo.UserAgent := StringRAL(vEnv.Values['HTTP_USER_AGENT']);
-                vRequest.ContentType := StringRAL(vEnv.Values['CONTENT_TYPE']);
-                vRequest.ContentSize := StrToInt64Def(vEnv.Values['CONTENT_LENGTH'], 0);
-                vRequest.AcceptEncoding := StringRAL(vEnv.Values['HTTP_ACCEPT_ENCODING']);
-                vRequest.ContentEncoding := StringRAL(vEnv.Values['HTTP_CONTENT_ENCODING']);
-                vRequest.AcceptEncription := StringRAL(vEnv.Values['HTTP_ACCEPT_ENCRIPTION']);
-                vRequest.ContentEncription := StringRAL(vEnv.Values['HTTP_CONTENT_ENCRIPTION']);
-                { the headers alone, as CGI names them (HTTP_X_Y = X-Y) }
-                for vInt := 0 to vEnv.Count - 1 do
-                begin
-                  vName := vEnv.Names[vInt];
-                  vValue := vEnv.ValueFromIndex[vInt];
-                  if Copy(vName, 1, 5) = 'HTTP_' then
-                    Delete(vName, 1, 5)
-                  else if (vName <> 'CONTENT_TYPE') and (vName <> 'CONTENT_LENGTH') then
-                    Continue;
-                  vRequest.Params.AddParam(StringRAL(StringReplace(vName, '_', '-', [rfReplaceAll])),
-                    StringRAL(vValue), rpkHEADER);
-                end;
-                vRequest.AddCookies(vRequest.Params.GetKind['Cookie', rpkHEADER].AsString);
+                vEnv.FillRequest(vRequest);
                 FServer.DecodeAuth(vRequest);
 
                 FServer.ValidateRequest(vRequest, vResponse);
@@ -540,29 +587,26 @@ begin
                   vStream := vResponse.TakeWireStream;
                   try
                     vRequest.Finish;
+                    { head, body and the two records that end the request go
+                      out together, a whole record at a time }
                     vHeadText := FServer.ResponseHead(vResponse, vResponse.StatusCode);
-                    WriteStdout(vActiveId, Pointer(vHeadText)^, Length(vHeadText));
+                    vContext.HeadSent := True;
+                    WriteStdout(vActiveId, Pointer(vHeadText)^, Length(vHeadText), False);
                     if (vStream <> nil) and (vRequest.Method <> amHEAD) then
                     begin
                       vStream.Position := 0;
-                      SetLength(vScratch, 65528);
+                      SetLength(vScratch, RALWorkBufferSize(vStream));
                       repeat
-                        vPos := vStream.Read(vScratch[1], 65528);
-                        if vPos > 0 then
-                          WriteRecord(FCGI_STDOUT, vActiveId, vScratch[1], vPos);
-                      until vPos <= 0;
+                        vPos := vStream.Read(vScratch[1], Length(vScratch));
+                      until (vPos <= 0) or not WriteStdout(vActiveId, vScratch[1], vPos, False);
                     end;
                   finally
                     vStream.Free;
                   end;
-                  WriteRecord(FCGI_STDOUT, vActiveId, vHead, 0);
-                  WriteEnd(vActiveId, 0);
+                  WriteEnd(vActiveId, 0, True);
                 end
                 else if not vContext.Ended then
-                begin
-                  WriteRecord(FCGI_STDOUT, vActiveId, vHead, 0);
-                  WriteEnd(vActiveId, 0);
-                end;
+                  WriteEnd(vActiveId, 0, True);
                 except
                   on E: Exception do
                   begin
@@ -570,13 +614,10 @@ begin
                     if not vContext.HeadSent then
                     begin
                       vHeadText := 'Status: 500'#13#10'Content-Type: text/plain'#13#10#13#10;
-                      WriteStdout(vActiveId, Pointer(vHeadText)^, Length(vHeadText));
+                      WriteStdout(vActiveId, Pointer(vHeadText)^, Length(vHeadText), False);
                     end;
                     if not vContext.Ended then
-                    begin
-                      WriteRecord(FCGI_STDOUT, vActiveId, vHead, 0);
-                      WriteEnd(vActiveId, 1);
-                    end;
+                      WriteEnd(vActiveId, 1, True);
                   end;
                 end;
               finally
@@ -608,9 +649,14 @@ end;
 constructor TRALFastCGIServer.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FAllowedPeers := TStringList.Create;
   FConnections := TList.Create;
   FConnLock := TCriticalSection.Create;
+  FPeers := TStringList.Create;
   FReadTimeout := 30000;
+  { the web server tells who the client is and whether it came over TLS:
+    only this machine reaches the port unless the bind says otherwise }
+  IPConfig.IPv4Bind := '127.0.0.1';
   Port := 9000;
   SetEngine('FastCGI');
 end;
@@ -620,7 +666,14 @@ begin
   Active := False;
   FreeAndNil(FConnections);
   FreeAndNil(FConnLock);
+  FreeAndNil(FPeers);
+  FreeAndNil(FAllowedPeers);
   inherited;
+end;
+
+procedure TRALFastCGIServer.SetAllowedPeers(const AValue: TStrings);
+begin
+  FAllowedPeers.Assign(AValue);
 end;
 
 class function TRALFastCGIServer.SupportsLiveStream: boolean;
@@ -671,7 +724,7 @@ begin
   begin
     vParam := AResponse.Params.Index[vInt];
     if (vParam.Kind = rpkHEADER) and (vParam.ParamName <> '') then
-      Result := Result + RawByteString(vParam.ParamName) + ': ' +
+      Result := Result + RawByteString(RALSafeHeaderText(vParam.ParamName)) + ': ' +
         RawByteString(RALSafeHeaderText(vParam.AsString)) + #13#10;
   end;
   vCookies := TStringList.Create;
@@ -694,6 +747,7 @@ begin
   inherited;
   if AValue then
   begin
+    FPeers.Assign(FAllowedPeers);
     FListener := TRALSocket.Create;
     try
       if IPConfig.IPv4Bind <> '' then
@@ -728,12 +782,19 @@ begin
     finally
       FConnLock.Release;
     end;
-    vInt := 0;
-    while (FConnections.Count > 0) and (vInt < 500) do
-    begin
-      Sleep(10);
-      Inc(vInt);
-    end;
+    { until the last one is gone, however long its handler takes: each uses
+      the server until it leaves the list, and the server may be freed next.
+      Read under the lock, so the one leaving has released it }
+    repeat
+      FConnLock.Acquire;
+      try
+        vInt := FConnections.Count;
+      finally
+        FConnLock.Release;
+      end;
+      if vInt > 0 then
+        Sleep(10);
+    until vInt = 0;
   end;
 end;
 

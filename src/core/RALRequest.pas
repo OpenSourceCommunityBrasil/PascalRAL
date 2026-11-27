@@ -320,6 +320,40 @@ type
     function GetRequestEncText(const AEncode: boolean = true): StringRAL; override;
   end;
 
+  { The CGI variables of one request (RFC 3875) as a gateway protocol hands
+    them over (FastCGI, SCGI, uwsgi): names and values are the bytes that came,
+    never decoded through a code page. }
+  TRALCGIVariables = class
+  private
+    FCount: IntegerRAL;
+    FNames: array of StringRAL;
+    FValues: array of StringRAL;
+
+    function GetName(AIndex: IntegerRAL): StringRAL;
+    function GetValue(AIndex: IntegerRAL): StringRAL;
+  public
+    /// Adds the variable AName with the value AValue.
+    procedure Add(const AName, AValue: StringRAL); overload;
+    /// Adds the variable of the ANameSize bytes at AName with the AValueSize bytes at AValue.
+    procedure Add(AName: Pointer; ANameSize: IntegerRAL; AValue: Pointer;
+      AValueSize: IntegerRAL); overload;
+    /// Forgets every variable.
+    procedure Clear;
+    { Fills ARequest: path and query, method, protocol, scheme, host, the
+      client's address and port, and the headers (HTTP_X_Y as X-Y, plus
+      CONTENT_TYPE and CONTENT_LENGTH) with their cookies. }
+    procedure FillRequest(ARequest: TRALRequest);
+    /// Value of the variable AName (exact case, as CGI names are); empty when it is not there.
+    function Find(const AName: StringRAL): StringRAL;
+
+    /// Variables held.
+    property Count: IntegerRAL read FCount;
+    /// Name of the variable AIndex.
+    property Names[AIndex: IntegerRAL]: StringRAL read GetName;
+    /// Value of the variable AIndex.
+    property Values[AIndex: IntegerRAL]: StringRAL read GetValue;
+  end;
+
 implementation
 
 { TRALIdentity }
@@ -935,6 +969,163 @@ begin
   vDest.MACAddress := Self.MACAddress;
   vDest.Port := Self.Port;
   vDest.UserAgent := Self.UserAgent;
+end;
+
+{ TRALCGIVariables }
+
+procedure TRALCGIVariables.Add(const AName, AValue: StringRAL);
+begin
+  if FCount = Length(FNames) then
+  begin
+    SetLength(FNames, FCount * 2 + 32);
+    SetLength(FValues, Length(FNames));
+  end;
+  FNames[FCount] := AName;
+  FValues[FCount] := AValue;
+  Inc(FCount);
+end;
+
+procedure TRALCGIVariables.Add(AName: Pointer; ANameSize: IntegerRAL; AValue: Pointer;
+  AValueSize: IntegerRAL);
+var
+  vName, vValue: StringRAL;
+begin
+  SetLength(vName, ANameSize);
+  if ANameSize > 0 then
+    Move(AName^, Pointer(vName)^, ANameSize);
+  SetLength(vValue, AValueSize);
+  if AValueSize > 0 then
+    Move(AValue^, Pointer(vValue)^, AValueSize);
+  Add(vName, vValue);
+end;
+
+procedure TRALCGIVariables.Clear;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to FCount - 1 do
+  begin
+    FNames[vInt] := '';
+    FValues[vInt] := '';
+  end;
+  FCount := 0;
+end;
+
+function TRALCGIVariables.Find(const AName: StringRAL): StringRAL;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to FCount - 1 do
+    if FNames[vInt] = AName then
+    begin
+      Result := FValues[vInt];
+      Exit;
+    end;
+  Result := '';
+end;
+
+procedure TRALCGIVariables.FillRequest(ARequest: TRALRequest);
+const
+  cPrefix: StringRAL = 'HTTP_';
+var
+  vInt, vChar: IntegerRAL;
+  vName, vValue, vHeader, vURI, vScript, vPathInfo, vQuery, vCookie: StringRAL;
+  vTLS: boolean;
+  vText: PAnsiChar;
+begin
+  vURI := '';
+  vScript := '';
+  vPathInfo := '';
+  vQuery := '';
+  vCookie := '';
+  vTLS := False;
+  { one pass: the path variables are put together after it, whatever order
+    the web server sent them in }
+  for vInt := 0 to FCount - 1 do
+  begin
+    vName := FNames[vInt];
+    vValue := FValues[vInt];
+    if (Length(vName) > Length(cPrefix)) and
+       CompareMem(Pointer(vName), Pointer(cPrefix), Length(cPrefix)) then
+    begin
+      // the headers as CGI names them: HTTP_X_Y is X-Y
+      vHeader := Copy(vName, Length(cPrefix) + 1, MaxInt);
+      vText := PAnsiChar(Pointer(vHeader));
+      for vChar := 0 to Length(vHeader) - 1 do
+        if vText[vChar] = '_' then
+          vText[vChar] := '-';
+      ARequest.Params.AddParam(vHeader, vValue, rpkHEADER);
+      if vName = 'HTTP_HOST' then
+        ARequest.Host := vValue
+      else if vName = 'HTTP_USER_AGENT' then
+        ARequest.ClientInfo.UserAgent := vValue
+      else if vName = 'HTTP_ACCEPT_ENCODING' then
+        ARequest.AcceptEncoding := vValue
+      else if vName = 'HTTP_CONTENT_ENCODING' then
+        ARequest.ContentEncoding := vValue
+      else if vName = 'HTTP_ACCEPT_ENCRIPTION' then
+        ARequest.AcceptEncription := vValue
+      else if vName = 'HTTP_CONTENT_ENCRIPTION' then
+        ARequest.ContentEncription := vValue
+      else if (vName = 'HTTP_COOKIE') and (vCookie = '') then
+        vCookie := vValue;
+    end
+    else if vName = 'CONTENT_TYPE' then
+    begin
+      ARequest.ContentType := vValue;
+      ARequest.Params.AddParam('CONTENT-TYPE', vValue, rpkHEADER);
+    end
+    else if vName = 'CONTENT_LENGTH' then
+    begin
+      ARequest.ContentSize := StrToInt64Def(string(vValue), 0);
+      ARequest.Params.AddParam('CONTENT-LENGTH', vValue, rpkHEADER);
+    end
+    else if vName = 'REQUEST_URI' then
+      vURI := vValue
+    else if vName = 'SCRIPT_NAME' then
+      vScript := vValue
+    else if vName = 'PATH_INFO' then
+      vPathInfo := vValue
+    else if vName = 'QUERY_STRING' then
+      vQuery := vValue
+    else if vName = 'REQUEST_METHOD' then
+      ARequest.Method := HTTPMethodToRALMethod(vValue)
+    else if vName = 'SERVER_PROTOCOL' then
+      ARequest.Protocol := vValue
+    else if vName = 'REMOTE_ADDR' then
+      ARequest.ClientInfo.IP := vValue
+    else if vName = 'REMOTE_PORT' then
+      ARequest.ClientInfo.Port := StrToIntDef(string(vValue), 0)
+    else if ((vName = 'HTTPS') and RALSameName(vValue, 'on')) or
+            ((vName = 'REQUEST_SCHEME') and RALSameName(vValue, 'https')) then
+      vTLS := True;
+  end;
+
+  if vURI <> '' then
+    ARequest.Query := vURI
+  else
+  begin
+    { the CGI variables come decoded: the path as it is (a '?' in it was a
+      %3F), the query string apart }
+    ARequest.SetDecodedPath(vScript + vPathInfo);
+    ARequest.Params.AppendParamsText(vQuery, rpkQUERY);
+  end;
+  if vTLS then
+    ARequest.HttpVersion := 'HTTPS'
+  else
+    ARequest.HttpVersion := 'HTTP';
+  if vCookie <> '' then
+    ARequest.AddCookies(vCookie);
+end;
+
+function TRALCGIVariables.GetName(AIndex: IntegerRAL): StringRAL;
+begin
+  Result := FNames[AIndex];
+end;
+
+function TRALCGIVariables.GetValue(AIndex: IntegerRAL): StringRAL;
+begin
+  Result := FValues[AIndex];
 end;
 
 end.

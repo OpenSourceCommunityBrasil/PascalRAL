@@ -8,14 +8,15 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALGatewayServer;
+  RALTypes, RALRequest, RALGatewayServer;
 
 type
   { The uwsgi engine: nginx (uwsgi_pass) sends each request on its own connection and
     Port is the TCP port it points at. }
   TRALUwsgiServer = class(TRALGatewayServer)
   protected
-    function ReadEnvironment(AConnection: TRALGatewayConnection; AEnv: TStrings): boolean; override;
+    function ReadEnvironment(AConnection: TRALGatewayConnection;
+      AVars: TRALCGIVariables): boolean; override;
     function StatusLine(AStatusCode: IntegerRAL): RawByteString; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -33,7 +34,7 @@ begin
 end;
 
 function TRALUwsgiServer.ReadEnvironment(AConnection: TRALGatewayConnection;
-  AEnv: TStrings): boolean;
+  AVars: TRALCGIVariables): boolean;
 var
   vHead: array[0..3] of Byte;
   vSize, vPos, vNameLen, vValueLen: IntegerRAL;
@@ -63,11 +64,12 @@ begin
     vValueLen := Ord(vBlock[vPos + vNameLen]) or (Ord(vBlock[vPos + vNameLen + 1]) shl 8);
     if vPos + vNameLen + 2 + vValueLen - 1 > vSize then
       Exit;
-    AEnv.Add(string(Copy(vBlock, vPos, vNameLen)) + '=' +
-      string(Copy(vBlock, vPos + vNameLen + 2, vValueLen)));
+    // by pointer: an empty value at the end has no index in the string
+    AVars.Add(PAnsiChar(Pointer(vBlock)) + vPos - 1, vNameLen,
+      PAnsiChar(Pointer(vBlock)) + vPos + vNameLen + 1, vValueLen);
     Inc(vPos, vNameLen + 2 + vValueLen);
   end;
-  Result := AEnv.Count > 0;
+  Result := AVars.Count > 0;
 end;
 
 function TRALUwsgiServer.StatusLine(AStatusCode: IntegerRAL): RawByteString;

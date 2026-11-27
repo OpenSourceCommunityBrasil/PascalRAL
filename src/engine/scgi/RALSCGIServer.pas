@@ -8,14 +8,15 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALGatewayServer;
+  RALTypes, RALRequest, RALGatewayServer;
 
 type
   { The SCGI engine: nginx (scgi_pass) sends each request on its own connection and
     Port is the TCP port it points at. }
   TRALSCGIServer = class(TRALGatewayServer)
   protected
-    function ReadEnvironment(AConnection: TRALGatewayConnection; AEnv: TStrings): boolean; override;
+    function ReadEnvironment(AConnection: TRALGatewayConnection;
+      AVars: TRALCGIVariables): boolean; override;
     function StatusLine(AStatusCode: IntegerRAL): RawByteString; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -33,7 +34,7 @@ begin
 end;
 
 function TRALSCGIServer.ReadEnvironment(AConnection: TRALGatewayConnection;
-  AEnv: TStrings): boolean;
+  AVars: TRALCGIVariables): boolean;
 var
   vChar: AnsiChar;
   vDigits, vLen, vPos, vZero, vValueEnd: IntegerRAL;
@@ -74,13 +75,13 @@ begin
       Inc(vValueEnd);
     if vValueEnd > vLen then
       Exit;
-    AEnv.Add(string(Copy(vBlock, vPos, vZero - vPos)) + '=' +
-      string(Copy(vBlock, vZero + 1, vValueEnd - vZero - 1)));
+    AVars.Add(PAnsiChar(Pointer(vBlock)) + vPos - 1, vZero - vPos,
+      PAnsiChar(Pointer(vBlock)) + vZero, vValueEnd - vZero - 1);
     vPos := vValueEnd + 1;
   end;
   // the specification: CONTENT_LENGTH comes first and SCGI=1 is there
-  Result := (AEnv.Count > 0) and (AEnv.Names[0] = 'CONTENT_LENGTH') and
-    (AEnv.Values['SCGI'] = '1');
+  Result := (AVars.Count > 0) and (AVars.Names[0] = 'CONTENT_LENGTH') and
+    (AVars.Find('SCGI') = '1');
 end;
 
 function TRALSCGIServer.StatusLine(AStatusCode: IntegerRAL): RawByteString;

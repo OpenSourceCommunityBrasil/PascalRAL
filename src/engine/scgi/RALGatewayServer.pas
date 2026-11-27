@@ -9,7 +9,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs, DateUtils,
   RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALParams,
-  RALCustomObjects, RALResponseStream, RALResponsePages, RALStream, RALSocket;
+  RALCustomObjects, RALResponseStream, RALResponsePages, RALStream, RALSocket, RALNetwork;
 
 type
   TRALGatewayServer = class;
@@ -39,11 +39,13 @@ type
   end;
 
   { The listener of a gateway engine: accepts the web server's connections
-    and gives each a thread }
+    and gives each a thread. It listens on 127.0.0.1 unless IPConfig.IPv4Bind
+    says otherwise. }
   TRALGatewayServer = class(TRALServer)
   private
     /// Thread that accepts connections.
     FAcceptThread: TThread;
+    FAllowedPeers: TStrings;
     /// Open connections.
     FConnections: TList;
     /// Guards FConnections.
@@ -52,16 +54,20 @@ type
     FListener: TRALSocket;
     FMaxConnections: IntegerRAL;
     FMaxHeaderSize: IntegerRAL;
+    /// AllowedPeers as the server started, read by the accept thread.
+    FPeers: TStringList;
     FReadTimeout: IntegerRAL;
 
     /// Takes AConnection out of the list.
     procedure ConnectionDone(AConnection: TRALGatewayConnection);
+    procedure SetAllowedPeers(const AValue: TStrings);
   protected
     function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
     { Reads the block of CGI variables of the protocol from AConnection into
-      AEnv (NAME=value lines); False when it is malformed or the connection
-      closed }
-    function ReadEnvironment(AConnection: TRALGatewayConnection; AEnv: TStrings): boolean; virtual; abstract;
+      AVars, as the bytes they are; False when it is malformed or the
+      connection closed }
+    function ReadEnvironment(AConnection: TRALGatewayConnection;
+      AVars: TRALCGIVariables): boolean; virtual; abstract;
     procedure SetActive(const AValue: boolean); override;
     /// The first line of the answer, without the line break.
     function StatusLine(AStatusCode: IntegerRAL): RawByteString; virtual; abstract;
@@ -78,6 +84,10 @@ type
       ALength: Int64RAL): RawByteString;
     class function SupportsLiveStream: boolean; override;
   published
+    { Addresses of the web servers that may connect, one per line ('*' is any
+      address, 'loopback' any loopback one); empty, only this machine. The
+      peer is trusted with REMOTE_ADDR and HTTPS. Read when the server starts. }
+    property AllowedPeers: TStrings read FAllowedPeers write SetAllowedPeers;
     /// Most connections from the web server at once; 0 is no limit.
     property MaxConnections: IntegerRAL read FMaxConnections write FMaxConnections default 0;
     /// Largest block of CGI variables accepted, in bytes.
@@ -184,6 +194,12 @@ begin
       vSocket := FServer.FListener.Accept;
       if vSocket = nil then
         Continue;
+      // the peer vouches for REMOTE_ADDR and HTTPS: only the web servers allowed
+      if not RALPeerAllowed(vSocket.PeerAddress, FServer.FPeers) then
+      begin
+        vSocket.Free;
+        Continue;
+      end;
       FServer.FConnLock.Acquire;
       try
         if (FServer.FMaxConnections > 0) and
@@ -254,69 +270,27 @@ end;
 
 procedure TRALGatewayConnection.Execute;
 var
-  vEnv: TStringList;
+  vEnv: TRALCGIVariables;
   vRequest: TRALRequest;
   vResponse: TRALResponse;
   vContext: TRALGatewayContext;
-  vName, vValue, vPath: string;
-  vInt: IntegerRAL;
   vLength: Int64RAL;
   vBody, vHeadText, vScratch: RawByteString;
   vStream: TStream;
   vRead: IntegerRAL;
   vSize: Int64RAL;
 begin
-  vEnv := TStringList.Create;
+  vEnv := TRALCGIVariables.Create;
   try
     try
       if not FServer.ReadEnvironment(Self, vEnv) then
         Exit;
-      vLength := StrToInt64Def(vEnv.Values['CONTENT_LENGTH'], 0);
       vRequest := FServer.CreateRequest;
       vResponse := FServer.CreateResponse;
       vContext := TRALGatewayContext.Create;
       try
-        vPath := vEnv.Values['REQUEST_URI'];
-        if vPath <> '' then
-          vRequest.Query := StringRAL(vPath)
-        else
-        begin
-          { the CGI variables come decoded: the path as it is (a '?' in it was
-            a %3F), the query string apart }
-          vRequest.SetDecodedPath(StringRAL(vEnv.Values['SCRIPT_NAME'] +
-            vEnv.Values['PATH_INFO']));
-          vRequest.Params.AppendParamsText(StringRAL(vEnv.Values['QUERY_STRING']),
-            rpkQUERY);
-        end;
-        vRequest.Method := HTTPMethodToRALMethod(StringRAL(vEnv.Values['REQUEST_METHOD']));
-        vRequest.Protocol := StringRAL(vEnv.Values['SERVER_PROTOCOL']);
-        vRequest.Host := StringRAL(vEnv.Values['HTTP_HOST']);
-        if SameText(vEnv.Values['HTTPS'], 'on') or (vEnv.Values['REQUEST_SCHEME'] = 'https') then
-          vRequest.HttpVersion := 'HTTPS'
-        else
-          vRequest.HttpVersion := 'HTTP';
-        vRequest.ClientInfo.IP := StringRAL(vEnv.Values['REMOTE_ADDR']);
-        vRequest.ClientInfo.Port := StrToIntDef(vEnv.Values['REMOTE_PORT'], 0);
-        vRequest.ClientInfo.UserAgent := StringRAL(vEnv.Values['HTTP_USER_AGENT']);
-        vRequest.ContentType := StringRAL(vEnv.Values['CONTENT_TYPE']);
-        vRequest.ContentSize := vLength;
-        vRequest.AcceptEncoding := StringRAL(vEnv.Values['HTTP_ACCEPT_ENCODING']);
-        vRequest.ContentEncoding := StringRAL(vEnv.Values['HTTP_CONTENT_ENCODING']);
-        vRequest.AcceptEncription := StringRAL(vEnv.Values['HTTP_ACCEPT_ENCRIPTION']);
-        vRequest.ContentEncription := StringRAL(vEnv.Values['HTTP_CONTENT_ENCRIPTION']);
-        { the headers alone, as CGI names them (HTTP_X_Y = X-Y) }
-        for vInt := 0 to vEnv.Count - 1 do
-        begin
-          vName := vEnv.Names[vInt];
-          vValue := vEnv.ValueFromIndex[vInt];
-          if Copy(vName, 1, 5) = 'HTTP_' then
-            Delete(vName, 1, 5)
-          else if (vName <> 'CONTENT_TYPE') and (vName <> 'CONTENT_LENGTH') then
-            Continue;
-          vRequest.Params.AddParam(StringRAL(StringReplace(vName, '_', '-', [rfReplaceAll])),
-            StringRAL(vValue), rpkHEADER);
-        end;
-        vRequest.AddCookies(vRequest.Params.GetKind['Cookie', rpkHEADER].AsString);
+        vEnv.FillRequest(vRequest);
+        vLength := vRequest.ContentSize;
         FServer.DecodeAuth(vRequest);
 
         { judged before the body is read: a refused request (size, address)
@@ -391,10 +365,15 @@ end;
 constructor TRALGatewayServer.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FAllowedPeers := TStringList.Create;
   FConnections := TList.Create;
   FConnLock := TCriticalSection.Create;
   FMaxHeaderSize := 65536;
+  FPeers := TStringList.Create;
   FReadTimeout := 30000;
+  { the web server tells who the client is and whether it came over TLS:
+    only this machine reaches the port unless the bind says otherwise }
+  IPConfig.IPv4Bind := '127.0.0.1';
 end;
 
 destructor TRALGatewayServer.Destroy;
@@ -402,7 +381,14 @@ begin
   Active := False;
   FreeAndNil(FConnections);
   FreeAndNil(FConnLock);
+  FreeAndNil(FPeers);
+  FreeAndNil(FAllowedPeers);
   inherited;
+end;
+
+procedure TRALGatewayServer.SetAllowedPeers(const AValue: TStrings);
+begin
+  FAllowedPeers.Assign(AValue);
 end;
 
 class function TRALGatewayServer.ReasonPhrase(AStatusCode: IntegerRAL): string;
@@ -460,7 +446,7 @@ begin
   begin
     vParam := AResponse.Params.Index[vInt];
     if (vParam.Kind = rpkHEADER) and (vParam.ParamName <> '') then
-      Result := Result + RawByteString(vParam.ParamName) + ': ' +
+      Result := Result + RawByteString(RALSafeHeaderText(vParam.ParamName)) + ': ' +
         RawByteString(RALSafeHeaderText(vParam.AsString)) + #13#10;
   end;
   vCookies := TStringList.Create;
@@ -483,6 +469,7 @@ begin
   inherited;
   if AValue then
   begin
+    FPeers.Assign(FAllowedPeers);
     FListener := TRALSocket.Create;
     try
       if IPConfig.IPv4Bind <> '' then
@@ -517,12 +504,19 @@ begin
     finally
       FConnLock.Release;
     end;
-    vInt := 0;
-    while (FConnections.Count > 0) and (vInt < 500) do
-    begin
-      Sleep(10);
-      Inc(vInt);
-    end;
+    { until the last one is gone, however long its handler takes: each uses
+      the server until it leaves the list, and the server may be freed next.
+      Read under the lock, so the one leaving has released it }
+    repeat
+      FConnLock.Acquire;
+      try
+        vInt := FConnections.Count;
+      finally
+        FConnLock.Release;
+      end;
+      if vInt > 0 then
+        Sleep(10);
+    until vInt = 0;
   end;
 end;
 
