@@ -281,7 +281,11 @@ reading it in pieces.
 a worker pool (`TRALfpHttpWorker`); on fcl-web 3.3 the pool sits behind a connection
 handler (`RALFPHTTPHANDLER`, conditions by `DECLARED(...)`, not by version), and 3.3's
 new limits are set off so it serves what 3.2 served. `MaxConnections` maps to
-`MaxLiveConnectionCount`. The thread's destructor terminates and waits; `Active := False`
+`MaxLiveConnectionCount`. `SessionTimeout` is the accepted socket's `IOTimeout` (Indy:
+the IOHandler's `ReadTimeout`, in `OnConnect`). The body is read by `TRALfpHttpConnection`
+(fcl-web's object turned into it, no field added): it grows as bytes arrive, and a
+declared length past `MaxRequestSize` is not read; on 3.2 it reaches fcl-web's private
+`FBuffer` through a mirror of the fields, checked first. The thread's destructor terminates and waits; `Active := False`
 wakes `accept()` itself. fcl-web parses the headers it knows (Host, User-Agent,
 Referer...) into fields: they are filed as headers before `ValidateRequest`, as every
 engine does. `Active := True` returns only once the port listens: the thread's first
@@ -327,6 +331,14 @@ the connection closes; SCGI answers `Status: 200 OK`, uwsgi `HTTP/1.1 200 OK`. R
 fixed size loop over `ReadWait`, which returns what is there (FastCGI read a record split
 across TCP segments as a closed connection until this was fixed). `RALHTTPReason` knows
 the 1xx-3xx phrases too.
+
+**The three gateway engines trust their peer** (REMOTE_ADDR, HTTPS are the web server's
+word): they bind `127.0.0.1` by default and accept only `AllowedPeers` (empty: loopback
+only, `RALPeerAllowed`), read when the server starts. The CGI variables are bytes in a
+`TRALCGIVariables` (core, `RALRequest`), whose `FillRequest` builds the request for all
+three; never `string` (Delphi would decode them through the ANSI page). `Active := False`
+waits for every connection thread, however long its handler runs. FastCGI builds records
+into one output buffer per connection: a small answer is one send.
 
 **InProc** (`src/engine/inproc`): `TRALInProcServer` registers its `ServerName` while
 active; the `InProc` client engine hands `inproc://name/path` straight to it, through
@@ -544,9 +556,11 @@ fields, guarded by an `SO_TYPE` check.
 verdict**; with a pin or the event the host name stops mattering (`src/engine/SSL.md`).
 Engines only translate their callback into `TRALCertInfo`. `SupportsCertPin`: Indy,
 netHTTP on Windows, OkHttp on Android, MsQuic; elsewhere pins raise. A refusal is
-`rteCertificate`. Indy and fpHTTP verify nothing by default; their `Trusted` covers chain
-and dates only. Per engine: Indy `OnVerifyPeer` (leaf trusted only when `AOk and (AError
-= 0)`); fpHTTP `OnVerifyCertificate`, never `VerifyPeerCert`; mORMot2 resets its TLS
+`rteCertificate`. Indy and fpHTTP verify nothing by default; their `Trusted` (pin, event
+or `svAlways`) adds the host name through OpenSSL's `X509_check_host`/`X509_check_ip_asc`,
+Kwik's through `RalKwik.hostMatches`. A redirect to another origin carries no
+`Authorization` and only the jar's cookies (`SameOrigin`, `DropCredentials`). Per engine:
+Indy `OnVerifyPeer` (leaf trusted only when `AOk and (AError = 0)`); fpHTTP `OnVerifyCertificate`, never `VerifyPeerCert`; mORMot2 resets its TLS
 context per connection, ANDs the chain verdict, sets `HostNamesCsv` and
 `CASystemStores` on Windows; netHTTP assigns its handler only when the client judges;
 MsQuic defers validation and uses OpenSSL off Windows. A redirect never leaves TLS where

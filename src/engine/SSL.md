@@ -846,7 +846,7 @@ OnValidateServerCert assigned?
 | Value | Meaning |
 |---|---|
 | `svEngine` | **default** - whatever that engine has always done, which is not the same everywhere |
-| `svAlways` | turn validation on where it is off |
+| `svAlways` | turn validation on where it is off: the chain, the dates **and the host name** |
 | `svNever` | accept any certificate, on every engine |
 
 The default is the honest one and not the safe-sounding one, because the engines
@@ -1002,12 +1002,12 @@ Fields an engine cannot produce come back **empty, never invented**. Returning `
 closes the connection before one byte of the request - the token included - has been
 sent.
 
-**`Trusted` covers the host name everywhere except Indy and fpHTTP**, which never check
-one: there it is the chain and the dates only, so a handler answering `ACert.Trusted` on
-those two accepts a valid certificate issued for another name - pin those hosts instead.
-On OkHttp, mORMot2 with OpenSSL and the Indy chain this was not true before 02/10/2026:
-OkHttp's `Trusted` was the chain alone, mORMot2's came out True for any chain, and Indy's
-ignored an error OpenSSL had found higher up the chain.
+**`Trusted` covers the host name on every engine.** Indy and fpHTTP ask OpenSSL
+(`X509_check_host`, `X509_check_ip_asc`, 1.0.2 or later) about the name of the URL being
+connected, since neither library checks one itself: an OpenSSL without those functions
+makes `Trusted` False. Kwik checks the certificate's DNS and IP names in `RalKwik`, as
+agent15's own verifier is off in the mode that judges. An IP address in the URL is matched
+against the IP entries of the certificate, never against a DNS name.
 
 ---
 
