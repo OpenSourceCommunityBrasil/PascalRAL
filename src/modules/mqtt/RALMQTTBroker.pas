@@ -724,7 +724,8 @@ type
     property MaxPacketSize: Cardinal read FMaxPacketSize write FMaxPacketSize default RALMQTTDefaultMaxPacket;
     /// Messages kept per session while the client is away; the oldest goes.
     property MaxQueuedMessages: IntegerRAL read FMaxQueuedMessages write FMaxQueuedMessages default 1000;
-    /// Longest session expiry granted, in seconds; 0 is what the client asks.
+    { Longest session expiry granted, in seconds, in the CONNECT, the DISCONNECT
+      and to an MQTT-SN client; 0 is what the client asks }
     property MaxSessionExpiry: Cardinal read FMaxSessionExpiry write FMaxSessionExpiry default 0;
     { Answers a step of a custom enhanced authentication; the handler sets
       AClient.User to the user it proved }
@@ -2197,6 +2198,25 @@ begin
     RefuseConnect(AConnection, APacket.Version, MQTTRC_ClientIdNotValid);
     Exit;
   end;
+  { the Will Topic is a Topic Name the client publishes to: no wildcard, and not
+    the broker's $ topics (a will retained there would be a message every
+    subscriber's decoder refuses, or a forged $SYS value) }
+  if (APacket.Will <> nil) and ((not RALMQTTValidTopicName(APacket.Will.Topic)) or
+     (Pos(StringRAL('$'), APacket.Will.Topic) = 1)) then
+  begin
+    if APacket.Version = mv50 then
+      RefuseConnect(AConnection, mv50, MQTTRC_TopicNameInvalid,
+        StringRAL(Format(emMQTTInvalidTopic, [string(APacket.Will.Topic)])))
+    else
+    begin
+      // 3.1.1 has no code for it: the connection closes without a CONNACK
+      Stat(RALMQTTStatRefused);
+      AConnection.CloseAfterFlush := True;
+      AConnection.FPhase := mbpAuth;
+      AConnection.FFrames.Reset;
+    end;
+    Exit;
+  end;
   if ConnectionCount > FMaxConnections then
   begin
     RefuseConnect(AConnection, APacket.Version, MQTTRC_ServerBusy);
@@ -2321,6 +2341,13 @@ begin
     begin
       RefuseConnect(AConnection, APacket.Version, MQTTRC_ClientIdNotValid,
         StringRAL(emMQTTClientIdOwned));
+      Exit;
+    end;
+    // the will is a publication of this user: refused now, not dropped when it is due
+    if (APacket.Will <> nil) and
+       not FPermissions.Allowed(vUser, vClientID, APacket.Will.Topic, maWrite) then
+    begin
+      RefuseConnect(AConnection, APacket.Version, MQTTRC_NotAuthorized);
       Exit;
     end;
 
@@ -3023,6 +3050,9 @@ begin
         if (vSession.FExpiry = 0) and (APacket.Properties.SessionExpiry > 0) then
           RALMQTTMalformed(emMQTTSessionExpiryChange, MQTTRC_ProtocolError);
         vSession.FExpiry := APacket.Properties.SessionExpiry;
+        // the broker's ceiling holds here as in the CONNECT
+        if (FMaxSessionExpiry > 0) and (vSession.FExpiry > FMaxSessionExpiry) then
+          vSession.FExpiry := FMaxSessionExpiry;
         vSession.FPersistent := vSession.FExpiry > 0;
         // the new expiry is what a restart must see (0: the session goes at the close)
         if (FStore <> nil) and vSession.FJournaled and vSession.FPersistent then
@@ -3909,6 +3939,9 @@ begin
       Result.FClaimable := False;
       DropUnreadable(Result);
     end;
+    // the broker's ceiling holds for an extension's client too
+    if (FMaxSessionExpiry > 0) and (AExpiry > FMaxSessionExpiry) then
+      AExpiry := FMaxSessionExpiry;
     Result.FExpiry := AExpiry;
     Result.FPersistent := False; // an SN client's session lives in memory
     if (FStore <> nil) and Result.FJournaled then
