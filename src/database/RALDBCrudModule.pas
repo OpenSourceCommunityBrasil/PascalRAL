@@ -227,7 +227,8 @@ type
       AFresh: Boolean = False): TRALDBCrudCatalog;
     /// The key columns of AResource.
     function KeyColumns(AResource: TRALDBCrudResource; AInfo: TRALDBTableInfo): TStringList;
-    /// Gives back ADatabase taken by AcquireFor.
+    { Gives back ADatabase taken by AcquireFor; one whose tenant schema could not
+      be undone is closed, never handed to another request. }
     procedure ReleaseFor(ADatabase: TRALDBBase; const ATenant: StringRAL);
     /// Answers a request of a resource.
     procedure Reply(ARequest: TRALRequest; AResponse: TRALResponse);
@@ -997,9 +998,11 @@ var
   vIndex: IntegerRAL;
   vRows, vLast: Int64RAL;
   vPool: TRALDBTenantPool;
+  vBroken: Boolean;
 begin
   if FTenantMode <> tmDatabase then
   begin
+    vBroken := False;
     if FTenantMode = tmSchema then
     begin
       vRows := 0;
@@ -1009,12 +1012,16 @@ begin
           ADatabase.ExecSQL('reset search_path', nil, vRows, vLast)
         else if FDBModule.Database <> '' then
           ADatabase.ExecSQL('use ' + RALDBDialect(dtMySQL).Quote(FDBModule.Database), nil,
-            vRows, vLast);
+            vRows, vLast)
+        else
+          // MySQL with no database of its own has nothing to go back to
+          vBroken := True;
       except
-        // The pool drops a connection that fails its next validation.
+        // the schema of the tenant may still be set: closed, never handed on
+        vBroken := True;
       end;
     end;
-    FDBModule.ReleaseDatabase(ADatabase);
+    FDBModule.ReleaseDatabase(ADatabase, vBroken);
     Exit;
   end;
   vPool := nil;

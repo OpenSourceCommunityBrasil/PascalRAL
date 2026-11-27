@@ -257,8 +257,9 @@ type
       const ADescription: StringRAL = ''): TRALDBRoute;
     /// Forgets what the catalog said: the next call asks the database again
     procedure RefreshProcedures;
-    /// Gives a connection taken by AcquireDatabase back to the pool
-    procedure ReleaseDatabase(ADatabase: TRALDBBase);
+    { Gives a connection taken by AcquireDatabase back to the pool; with ABroken
+      (its session state is unknown) the pool closes it instead }
+    procedure ReleaseDatabase(ADatabase: TRALDBBase; ABroken: boolean = False);
 
     { Live pool, for statistics and for opening the initial connections through
       Pool.Prepare once the server is up }
@@ -824,9 +825,9 @@ begin
   Result := FPool.Acquire(ARequest, AResponse);
 end;
 
-procedure TRALDBModule.ReleaseDatabase(ADatabase: TRALDBBase);
+procedure TRALDBModule.ReleaseDatabase(ADatabase: TRALDBBase; ABroken: boolean);
 begin
-  FPool.Release(ADatabase);
+  FPool.Release(ADatabase, ABroken);
 end;
 
 procedure TRALDBModule.SetProcOptions(AValue: TRALDBProcOptions);

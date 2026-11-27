@@ -183,9 +183,10 @@ type
     { Opens MinSize connections up front. Call it once the server is up so the
       first requests do not pay for connecting }
     procedure Prepare;
-    { Gives a connection back. Connections that did not come from the pool, and
-      pooled ones that expired, are destroyed here }
-    procedure Release(ADatabase: TRALDBBase);
+    { Gives a connection back. Connections that did not come from the pool, pooled
+      ones that expired and, with ABroken, one whose session state is unknown (a
+      statement that undoes what the request set failed) are destroyed here }
+    procedure Release(ADatabase: TRALDBBase; ABroken: boolean = False);
 
     /// connections free to be handed out right now
     property AvailableCount: IntegerRAL read GetAvailableCount;
@@ -712,7 +713,7 @@ begin
   Result := PrepareItem(vItem, ARequest, AResponse);
 end;
 
-procedure TRALDBConnectionPool.Release(ADatabase: TRALDBBase);
+procedure TRALDBConnectionPool.Release(ADatabase: TRALDBBase; ABroken: boolean);
 var
   vItem: TRALDBPoolItem;
   vBroken: boolean;
@@ -720,13 +721,15 @@ begin
   if ADatabase = nil then
     Exit;
 
-  // undo whatever the request left behind before anyone else gets this connection
-  vBroken := False;
-  try
-    ADatabase.ResetSession;
-  except
-    vBroken := True;
-  end;
+  { undo whatever the request left behind before anyone else gets this
+    connection; a broken one is closed instead, which undoes it all }
+  vBroken := ABroken;
+  if not vBroken then
+    try
+      ADatabase.ResetSession;
+    except
+      vBroken := True;
+    end;
 
   ADatabase.Request := nil;
   ADatabase.Response := nil;
