@@ -11,6 +11,11 @@ uses
   Classes, SysUtils, DB, Contnrs,
   RALTypes, RALTools, RALDBCatalog;
 
+const
+  { Deepest nesting of and, or and not an RQL filter may have: deeper is refused
+    (ERALDBFilterError), so reading it cannot run out of stack. }
+  RALDBFilterMaxNesting = 64;
+
 type
   /// The operation of a filter node.
   TRALDBFilterOp = (fopEq, fopNe, fopLt, fopLe, fopGt, fopGe, fopLike, fopContains,
@@ -59,8 +64,10 @@ type
     FOffset: Int64RAL;
     FSort: TStringList;
 
-    /// Reads the RQL expression starting at APos of AText.
-    function ParseRQLNode(const AText: StringRAL; var APos: IntegerRAL): TRALDBFilterNode;
+    { Reads the RQL expression starting at APos of AText, ANesting groups deep
+      (see RALDBFilterMaxNesting). }
+    function ParseRQLNode(const AText: StringRAL; var APos: IntegerRAL;
+      ANesting: IntegerRAL): TRALDBFilterNode;
   public
     constructor Create;
     destructor Destroy; override;
@@ -348,7 +355,7 @@ begin
   vPos := 1;
   while vPos <= Length(AText) do
   begin
-    vNode := ParseRQLNode(AText, vPos);
+    vNode := ParseRQLNode(AText, vPos, 0);
     // sort() and limit() fill the query and leave no node.
     if vNode <> nil then
       FFilter.Add(vNode);
@@ -357,7 +364,8 @@ begin
   end;
 end;
 
-function TRALDBQuery.ParseRQLNode(const AText: StringRAL; var APos: IntegerRAL): TRALDBFilterNode;
+function TRALDBQuery.ParseRQLNode(const AText: StringRAL; var APos: IntegerRAL;
+  ANesting: IntegerRAL): TRALDBFilterNode;
 var
   vName: StringRAL;
   vArgs: TStringList;
@@ -407,13 +415,15 @@ begin
     Fail;
   Inc(APos);
   vIsGroup := RALSameName(vName, 'and') or RALSameName(vName, 'or') or RALSameName(vName, 'not');
+  if vIsGroup and (ANesting >= RALDBFilterMaxNesting) then
+    raise ERALDBFilterError.CreateFmt('RQL nests deeper than %d levels', [RALDBFilterMaxNesting]);
   vArgs := TStringList.Create;
   vChildren := TObjectList.Create(False);
   try
     while (APos <= Length(AText)) and (AText[APos] <> ')') do
     begin
       if vIsGroup then
-        vChildren.Add(ParseRQLNode(AText, APos))
+        vChildren.Add(ParseRQLNode(AText, APos, ANesting + 1))
       else
         vArgs.Add(FromRAL(Literal));
       while (APos <= Length(AText)) and (AText[APos] = ' ') do

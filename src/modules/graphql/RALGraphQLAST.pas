@@ -11,6 +11,12 @@ uses
   Classes, SysUtils, Contnrs,
   RALTypes;
 
+const
+  { Deepest nesting of selection sets, list and object values and list types:
+    a document nested deeper is a syntax error, so no recursion over it can run
+    out of stack. }
+  RALGraphQLMaxNesting = 256;
+
 type
   /// A syntax error, with where it happened.
   ERALGraphQLSyntax = class(Exception)
@@ -280,6 +286,8 @@ type
     FLine: IntegerRAL;
     /// Start of the current line (byte index), for columns.
     FLineStart: IntegerRAL;
+    /// Levels open around the current token (see RALGraphQLMaxNesting).
+    FNesting: IntegerRAL;
     /// Current byte position in the source.
     FPos: IntegerRAL;
     /// True while parsing a type system document.
@@ -291,6 +299,8 @@ type
     /// Line and column where the current token starts.
     FTokLine, FTokCol: IntegerRAL;
 
+    /// Opens a level of nesting; a syntax error past RALGraphQLMaxNesting.
+    procedure Enter;
     /// Raises a syntax error at the current token.
     procedure Error(const AMessage: string);
     /// Consumes the punctuator or reports an error; false on failure.
@@ -655,6 +665,13 @@ begin
   // a byte order mark is ignored
   if Copy(FSource, 1, 3) = #$EF#$BB#$BF then
     FPos := 4;
+end;
+
+procedure TRALGQLParser.Enter;
+begin
+  Inc(FNesting);
+  if FNesting > RALGraphQLMaxNesting then
+    Error('Document nests deeper than ' + IntToStr(RALGraphQLMaxNesting) + ' levels.');
 end;
 
 procedure TRALGQLParser.Error(const AMessage: string);
@@ -1024,6 +1041,7 @@ begin
     end
     else if IsPunct('[') then
     begin
+      Enter;
       Next;
       Result := TRALGQLValue.Create(gvList);
       while not Skip(']') do
@@ -1032,9 +1050,11 @@ begin
           Error('Expected "]", found <EOF>.');
         Result.Items.Add(ParseValue(AConst));
       end;
+      Dec(FNesting);
     end
     else if IsPunct('{') then
     begin
+      Enter;
       Next;
       Result := TRALGQLValue.Create(gvObject);
       while not Skip('}') do
@@ -1047,6 +1067,7 @@ begin
         Expect(':');
         vField.Value := ParseValue(AConst);
       end;
+      Dec(FNesting);
     end
     else
       case FKind of
@@ -1150,6 +1171,7 @@ begin
   vCol := FTokCol;
   if Skip('[') then
   begin
+    Enter;
     vInner := ParseType(); // () : the name alone is the result variable on FPC
     try
       Expect(']');
@@ -1157,6 +1179,7 @@ begin
       vInner.Free;
       raise;
     end;
+    Dec(FNesting);
     Result := TRALGQLTypeRef.Create;
     Result.Kind := gtList;
     Result.OfType := vInner;
@@ -1295,11 +1318,13 @@ begin
   Result := TObjectList.Create(True);
   try
     Expect('{');
+    Enter;
     repeat
       if FKind = tkEOF then
         Error('Expected Name, found <EOF>.');
       Result.Add(ParseSelection);
     until Skip('}');
+    Dec(FNesting);
   except
     Result.Free;
     raise;
