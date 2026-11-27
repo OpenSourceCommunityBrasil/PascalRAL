@@ -293,6 +293,14 @@ type
 function RALIsHopHeader(const AName: StringRAL): boolean;
 /// FNV-1a of AText (32 bits): the hash of the ring.
 function RALHashFNV(const AText: StringRAL): Cardinal;
+{ ALocation, a Location of a server behind, made relative to ABase (its
+  scheme://host:port, maybe with a path, no '/' at the end) in ARelative: only
+  when ABase is followed by '/', '?', '#' or the end ('http://b:80' is not the
+  start of 'http://b:8080/x'). The result starts with exactly one '/', so it
+  never reads as another host ('//evil.example'). False when it does not start
+  with ABase. }
+function RALRelativeLocation(const ALocation, ABase: StringRAL;
+  out ARelative: StringRAL): boolean;
 
 implementation
 
@@ -310,6 +318,31 @@ begin
     RALSameName(AName, 'Transfer-Encoding') or RALSameName(AName, 'Upgrade') or
     RALSameName(AName, 'Proxy-Connection') or RALSameName(AName, 'Proxy-Authenticate') or
     RALSameName(AName, 'Proxy-Authorization');
+end;
+
+function RALRelativeLocation(const ALocation, ABase: StringRAL;
+  out ARelative: StringRAL): boolean;
+var
+  vLen, vSlashes: IntegerRAL;
+begin
+  Result := False;
+  ARelative := '';
+  vLen := Length(ABase);
+  if (vLen = 0) or (Length(ALocation) < vLen) or
+     not RALSameName(Copy(ALocation, 1, vLen), ABase) then
+    Exit;
+  if (Length(ALocation) > vLen) and
+     not (ALocation[POSINISTR + vLen] in ['/', '?', '#']) then
+    Exit;
+  ARelative := Copy(ALocation, vLen + 1, MaxInt);
+  vSlashes := 0;
+  while (vSlashes < Length(ARelative)) and (ARelative[POSINISTR + vSlashes] = '/') do
+    Inc(vSlashes);
+  if vSlashes > 1 then
+    Delete(ARelative, 1, vSlashes - 1)
+  else if vSlashes = 0 then
+    ARelative := '/' + ARelative;
+  Result := True;
 end;
 
 function RALHashFNV(const AText: StringRAL): Cardinal;

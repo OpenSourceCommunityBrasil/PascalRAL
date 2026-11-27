@@ -253,6 +253,8 @@ type
     FRoutes: TRALBalancerRoutes;
     /// Routes and upstreams the threads route by.
     FRouting: TRALBalancerRouting;
+    /// Refreshes the addresses of FTargets, off the poll threads.
+    FResolver: TThread;
     /// The listeners are open.
     FRunning: boolean;
     FServerTimeout: IntegerRAL;
@@ -279,6 +281,8 @@ type
     procedure SetRoutes(const AValue: TRALBalancerRoutes);
     procedure SetSSL(const AValue: TRALBalancerSSL);
     procedure SetUpstream(const AValue: TRALUpstream);
+    /// Resolves the servers of ARouting now, so no poll thread waits for a name.
+    procedure ResolveTargets(ARouting: TRALBalancerRouting);
     /// Opens the listeners of Port, plain or TLS.
     procedure StartListeners;
     /// Closes the listeners and the connections.
@@ -408,7 +412,7 @@ type
   /// Where a target (the URL of a server behind) is.
   TRALBalancerTarget = class
   public
-    /// Resolved address.
+    /// Resolved address; read and written under TRALBalancer.FConnectionsLock.
     Address: TRALSocketAddress;
     /// Path of the server URL, prefixed to the request.
     BasePath: StringRAL;
@@ -1239,7 +1243,10 @@ end;
 
 { ---------------------------------------------------------------- targets }
 
-/// Where the server AServer is (resolved again every 30 s).
+{ Where the server AServer is. A server seen before is answered from FTargets
+  at once (the resolver thread refreshes its address every 30 s); only one
+  never seen - added to an upstream while running - is resolved here, on the
+  calling thread }
 function TargetOf(ABalancer: TRALBalancer; AServer: TRALUpstreamServer): TRALBalancerTarget;
 var
   vIndex, vPos, vPort: IntegerRAL;
@@ -1256,11 +1263,8 @@ begin
     if vIndex >= 0 then
     begin
       Result := TRALBalancerTarget(ABalancer.FTargets.Objects[vIndex]);
-      if vNow - Result.Resolved < 30000 then
-        Exit;
-    end
-    else
-      Result := nil;
+      Exit;
+    end;
   finally
     ABalancer.FConnectionsLock.Release;
   end;
@@ -1318,12 +1322,7 @@ begin
     else
       vTarget.Origin := 'http://' + vTarget.HostHeader;
     if not RALResolve(vHost, vPort, mifAny, vAddress) then
-    begin
-      // a name that stopped resolving keeps the last address it had
-      if Result <> nil then
-        Exit;
       raise ERALSocketError.CreateCode(0, Format(emSocketResolveFailed, [string(vHost)]));
-    end;
     vTarget.Address := vAddress;
     vTarget.Resolved := vNow;
   except
@@ -1335,10 +1334,8 @@ begin
     vIndex := ABalancer.FTargets.IndexOf(string(vURL));
     if vIndex >= 0 then
     begin
-      // a connection may be using this target: its fields are refreshed in place
+      // another thread got here first
       Result := TRALBalancerTarget(ABalancer.FTargets.Objects[vIndex]);
-      Result.Address := vTarget.Address;
-      Result.Resolved := vNow;
       vTarget.Free;
     end
     else
@@ -1348,6 +1345,107 @@ begin
     end;
   finally
     ABalancer.FConnectionsLock.Release;
+  end;
+end;
+
+type
+  { Every second, resolves again the targets resolved 30 s ago or more, so a
+    name that moves is followed without a poll thread waiting for the DNS; a
+    name that stops resolving keeps the last address it had }
+  TRALBalancerResolver = class(TThread)
+  private
+    FBalancer: TRALBalancer;
+    FWake: TEvent;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(ABalancer: TRALBalancer);
+    destructor Destroy; override;
+
+    /// Ends the thread and waits for it.
+    procedure Stop;
+  end;
+
+constructor TRALBalancerResolver.Create(ABalancer: TRALBalancer);
+begin
+  FBalancer := ABalancer;
+  FWake := TEvent.Create(nil, True, False, '');
+  inherited Create(False);
+end;
+
+destructor TRALBalancerResolver.Destroy;
+begin
+  FreeAndNil(FWake);
+  inherited Destroy;
+end;
+
+procedure TRALBalancerResolver.Stop;
+begin
+  Terminate;
+  FWake.SetEvent;
+  WaitFor;
+end;
+
+procedure TRALBalancerResolver.Execute;
+var
+  vDue: TList;
+  vHosts: TStringList;
+  vInt: IntegerRAL;
+  vTarget: TRALBalancerTarget;
+  vNow: Int64RAL;
+  vAddress: TRALSocketAddress;
+begin
+  vDue := TList.Create;
+  vHosts := TStringList.Create;
+  try
+    while not Terminated do
+    begin
+      FWake.WaitFor(1000);
+      if Terminated then
+        Break;
+      vDue.Clear;
+      vHosts.Clear;
+      vNow := RALSocketNow;
+      { the targets are freed only by the balancer's destructor, after this
+        thread stopped: a pointer taken here stays good }
+      FBalancer.FConnectionsLock.Acquire;
+      try
+        for vInt := 0 to FBalancer.FTargets.Count - 1 do
+        begin
+          vTarget := TRALBalancerTarget(FBalancer.FTargets.Objects[vInt]);
+          if vNow - vTarget.Resolved >= 30000 then
+          begin
+            vDue.Add(vTarget);
+            vHosts.Add(string(vTarget.Host));
+          end;
+        end;
+      finally
+        FBalancer.FConnectionsLock.Release;
+      end;
+      for vInt := 0 to vDue.Count - 1 do
+      begin
+        if Terminated then
+          Break;
+        vTarget := TRALBalancerTarget(vDue[vInt]);
+        try
+          if not RALResolve(StringRAL(vHosts[vInt]), vTarget.Port, mifAny, vAddress) then
+            vAddress.Size := 0;
+        except
+          vAddress.Size := 0;
+        end;
+        FBalancer.FConnectionsLock.Acquire;
+        try
+          if vAddress.Size > 0 then
+            vTarget.Address := vAddress;
+          vTarget.Resolved := RALSocketNow;
+        finally
+          FBalancer.FConnectionsLock.Release;
+        end;
+      end;
+    end;
+  finally
+    vHosts.Free;
+    vDue.Free;
   end;
 end;
 
@@ -2073,6 +2171,13 @@ begin
       Fail(400);
       Exit;
     end;
+    { another coding before chunked ('gzip, chunked'): the request would go on
+      with only 'chunked', and the server behind would read gzip as the body }
+    if vTE <> ',chunked,' then
+    begin
+      Fail(501);
+      Exit;
+    end;
     FrameStart(FFrame, fkChunked, 0);
   end
   else if vHasCL then
@@ -2257,6 +2362,7 @@ var
   vBackend: TRALBalancerBackend;
   vPool: TRALBalancerPool;
   vSocket: TRALSocket;
+  vAddress: TRALSocketAddress;
 begin
   Result := False;
   try
@@ -2283,9 +2389,16 @@ begin
   end
   else
   begin
+    // the resolver thread may be writing it: a copy taken under its lock
+    FBalancer.FConnectionsLock.Acquire;
+    try
+      vAddress := vTarget.Address;
+    finally
+      FBalancer.FConnectionsLock.Release;
+    end;
     vSocket := TRALSocket.Create;
     try
-      vSocket.ConnectStart(vTarget.Address);
+      vSocket.ConnectStart(vAddress);
     except
       vSocket.Free;
       // refused on the spot: the next server
@@ -2986,15 +3099,11 @@ begin
     if RALSameName(vName, 'Location') then
     begin
       // a Location of the server behind is made relative to the client's view
-      vLocation := vValue;
-      if RALSameName(Copy(vLocation, 1, Length(FTarget.Origin)), FTarget.Origin) then
+      if RALRelativeLocation(vValue, FTarget.Origin, vLocation) then
       begin
-        Delete(vLocation, 1, Length(FTarget.Origin));
-        if (vLocation = '') or (vLocation[1] <> '/') then
-          vLocation := '/' + vLocation;
         if (FTarget.BasePath <> '') and
-           RALSameName(Copy(vLocation, 1, Length(FTarget.BasePath)), FTarget.BasePath) then
-          Delete(vLocation, 1, Length(FTarget.BasePath));
+           RALRelativeLocation(vLocation, FTarget.BasePath, vPrefix) then
+          vLocation := vPrefix;
         if (vClient.FRoute <> nil) and vClient.FRoute.StripPrefix then
         begin
           vPrefix := vClient.FRoute.PathPrefix;
@@ -3587,6 +3696,8 @@ begin
     FLoop.AddListener(vSocket, cListenerPlain);
   FreeAndNil(FRouting);
   FRouting := BuildRouting;
+  ResolveTargets(FRouting);
+  FResolver := TRALBalancerResolver.Create(Self);
   FLoop.StartThreads(vThreads);
   UpstreamsDo(True);
   FRunning := True;
@@ -3602,6 +3713,11 @@ begin
     FLoop.StopAccepting;
     FLoop.StopThreads;
     FreeAndNil(FLoop);
+  end;
+  if FResolver <> nil then
+  begin
+    TRALBalancerResolver(FResolver).Stop;
+    FreeAndNil(FResolver);
   end;
   UpstreamsDo(False);
   if FRetiredRoutings <> nil then
@@ -3649,6 +3765,23 @@ begin
     Exit;
   end;
   FLoop.Adopt(vClient);
+end;
+
+procedure TRALBalancer.ResolveTargets(ARouting: TRALBalancerRouting);
+var
+  vInt, vServer: IntegerRAL;
+  vUp: TRALUpstream;
+begin
+  for vInt := 0 to ARouting.Upstreams.Count - 1 do
+  begin
+    vUp := TRALUpstream(ARouting.Upstreams[vInt]);
+    for vServer := 0 to vUp.Servers.Count - 1 do
+      try
+        TargetOf(Self, TRALUpstreamServer(vUp.Servers.Items[vServer]));
+      except
+        // a name that does not resolve yet is tried again when a request needs it
+      end;
+  end;
 end;
 
 function TRALBalancer.ConnectionCount: IntegerRAL;
@@ -3795,6 +3928,7 @@ begin
   if not FRunning then
     Exit;
   vNew := BuildRouting;
+  ResolveTargets(vNew);
   vTLS := nil;
   if FTLSContext <> nil then
   try

@@ -138,18 +138,15 @@ type
 /// The Location of the server behind, made relative to the proxy.
 function RewriteLocation(const ALocation: StringRAL; ACall: TRALProxyCall): StringRAL;
 var
-  vBase: StringRAL;
+  vBase, vRelative: StringRAL;
 begin
   Result := ALocation;
   vBase := ACall.Server.URL;
   while (vBase <> '') and (vBase[POSINISTR + Length(vBase) - 1] = '/') do
     vBase := Copy(vBase, 1, Length(vBase) - 1);
-  if (vBase = '') or (Length(ALocation) < Length(vBase)) or
-     not RALSameName(Copy(ALocation, 1, Length(vBase)), vBase) then
+  if not RALRelativeLocation(ALocation, vBase, vRelative) then
     Exit;
-  Result := Copy(ALocation, Length(vBase) + 1, MaxInt);
-  if Result = '' then
-    Result := '/';
+  Result := vRelative;
   if ACall.Rule.StripPrefix then
     Result := FixRoute(ACall.Rule.Path) + Result;
 end;
