@@ -95,6 +95,8 @@ type
     FIs13: boolean;
     /// The part being read.
     FItemForm: TRALMultipartFormData;
+    /// Whether the buffer holds the rest of a line a full buffer flushed.
+    FMidLine: boolean;
     FOnFormDataComplete: TRALMultipartFormDataComplete;
     FPartCount: IntegerRAL;
     /// Whether the parts are windows over the body instead of copies.
@@ -739,6 +741,7 @@ begin
       Move(FBuffer[0], vLine[PosIniStr], FIndex);
       {$ENDIF}
       vBuffer := BurnBuffer;
+      FMidLine := True;
     end;
     Dec(AInputLen);
     Inc(AInput);
@@ -778,10 +781,12 @@ var
   vLineStart: Int64RAL;
 begin
   vLineStart := FAbs - FIndex;
-  { a line this long is content, not a delimiter; what follows the close
+  { a line this long is content, not a delimiter, and so is the rest of one a
+    full buffer flushed: it does not start a line; what follows the close
     delimiter is the epilogue, never parsed }
-  if (FIndex >= MultipartLineLength) or FClosed then
+  if (FIndex >= MultipartLineLength) or FMidLine or FClosed then
   begin
+    FMidLine := False;
     Result := BurnBuffer;
     Exit;
   end;
@@ -843,6 +848,7 @@ begin
   FContentStart := -1;
   FWaitSepEnd := False;
   FIs13 := False;
+  FMidLine := False;
   FreeAndNil(FItemForm);
   FSliceSource := nil;
   FPartCount := 0;
