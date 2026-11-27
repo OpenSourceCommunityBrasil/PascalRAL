@@ -150,6 +150,10 @@ type
     function GetSQLList(AIndex: IntegerRAL): TRALDBSQL;
     /// Reads one param of the wire into AParams; AVersion 2 carries its direction
     procedure ReadParam(AWriter: TRALBinaryWriter; AParams: TParams; AVersion: byte);
+    { Reads ACount params of the wire into AParams in one update: Delphi's TParams
+      looks every name up again after each Add, cubic in the count otherwise }
+    procedure ReadParams(AWriter: TRALBinaryWriter; AParams: TParams; ACount: IntegerRAL;
+      AVersion: byte);
     procedure SetStorage(const AValue: TRALStorageLink);
     /// Writes AParam to the wire; AVersion 2 carries its direction
     procedure WriteParam(AWriter: TRALBinaryWriter; AParam: TParam; AVersion: byte);
@@ -624,6 +628,20 @@ begin
   end;
 end;
 
+procedure TRALDBSQLCache.ReadParams(AWriter: TRALBinaryWriter; AParams: TParams;
+  ACount: IntegerRAL; AVersion: byte);
+var
+  vInt: IntegerRAL;
+begin
+  AParams.BeginUpdate;
+  try
+    for vInt := 1 to ACount do
+      ReadParam(AWriter, AParams, AVersion);
+  finally
+    AParams.EndUpdate;
+  end;
+end;
+
 procedure TRALDBSQLCache.CreateStorage(AWriter: TRALBinaryWriter);
 var
   vByte: Byte;
@@ -889,7 +907,7 @@ var
   vDBSQL: TRALDBSQL;
   vWriter: TRALBinaryWriter;
 
-  vInt1, vInt2, vInt3: IntegerRAL;
+  vInt1, vInt2: IntegerRAL;
   vByte: byte;
 begin
   Clear;
@@ -941,10 +959,7 @@ begin
         vDBSQL.SQL := vStrSQLList.Strings[vDBSQL.SQLIndex];
 
         // qtd de parametros
-        vByte := vWriter.ReadByte;
-
-        for vInt3 := 1 to vByte do
-          ReadParam(vWriter, vDBSQL.Params, FVersion);
+        ReadParams(vWriter, vDBSQL.Params, vWriter.ReadByte, FVersion);
       end;
     finally
       FreeAndNil(vStrSQLList);
@@ -1016,9 +1031,7 @@ begin
       vDBSQL.Response.ClearResultSets;
       if vVersion >= 2 then
       begin
-        vCount := vWriter.ReadByte;
-        for vInt3 := 1 to vCount do
-          ReadParam(vWriter, vDBSQL.Response.OutParams, vVersion);
+        ReadParams(vWriter, vDBSQL.Response.OutParams, vWriter.ReadByte, vVersion);
 
         vCount := vWriter.ReadInteger;
         for vInt3 := 1 to vCount do
