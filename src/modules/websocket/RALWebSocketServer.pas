@@ -217,6 +217,8 @@ type
     procedure GetIDs(AList: TStrings);
     /// Number of connections in AGroup.
     function GroupCount(const AGroup: StringRAL): IntegerRAL;
+    /// Groups AConnection is in.
+    function GroupsOf(AConnection: TRALWebSocketConnection): IntegerRAL;
     /// True when AConnection is in AGroup.
     function InGroup(AConnection: TRALWebSocketConnection; const AGroup: StringRAL): boolean;
     /// Puts AConnection in AGroup (names are case-insensitive).
@@ -1092,6 +1094,16 @@ begin
     vIndex := FGroups.IndexOf(string(AGroup));
     if vIndex >= 0 then
       Result := TList(FGroups.Objects[vIndex]).Count;
+  finally
+    FLock.Release;
+  end;
+end;
+
+function TRALWebSocketHub.GroupsOf(AConnection: TRALWebSocketConnection): IntegerRAL;
+begin
+  FLock.Acquire;
+  try
+    Result := AConnection.FGroups.Count;
   finally
     FLock.Release;
   end;

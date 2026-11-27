@@ -28,6 +28,8 @@ const
   RALHubDefaultPath = '/hub';
   /// Route of the browser client, under the module's Domain.
   RALHubScriptPath = '/ralhub.js';
+  /// Default TRALHubModule.MaxClientGroups.
+  RALHubDefaultMaxClientGroups = 32;
 
 type
   TRALHubModule = class;
@@ -84,6 +86,9 @@ type
   /// A connection joined or left the hub.
   TRALHubOnConnection = procedure(AHub: TRALHubModule;
     AConnection: TRALWebSocketConnection) of object;
+  /// A client asks to join AGroup; AAllow False refuses it.
+  TRALHubOnJoin = procedure(AHub: TRALHubModule; AConnection: TRALWebSocketConnection;
+    const AGroup: StringRAL; var AAllow: boolean) of object;
 
   /// One method of a hub, called by its Name (the target).
   TRALHubMethod = class(TCollectionItem)
@@ -170,9 +175,12 @@ type
   private
     FBackplane: TRALHubBackplane;
     FClientGroups: boolean;
+    FDetailedErrors: boolean;
+    FMaxClientGroups: IntegerRAL;
     FMethods: TRALHubMethods;
     FOnConnect: TRALHubOnConnection;
     FOnDisconnect: TRALHubOnConnection;
+    FOnJoin: TRALHubOnJoin;
     FOnInvoke: TRALHubOnInvoke;
     /// Route of ralhub.js.
     FScriptRoute: TRALRoute;
@@ -241,13 +249,20 @@ type
     /// Carries the events to the other servers of a cluster; nil is this server alone.
     property Backplane: TRALHubBackplane read FBackplane write SetBackplane;
     { Lets clients join and leave groups themselves (hub.join, hub.leave); off,
-      only the server's code does it }
+      only the server's code does it. A group a client may join is no access
+      control: decide in OnJoin which ones it may }
     property ClientGroups: boolean read FClientGroups write FClientGroups default False;
+    { Sends the message of an exception of a method to the client; off, the
+      client gets a generic one (what ACall.Fail says always goes as it is) }
+    property DetailedErrors: boolean read FDetailedErrors write FDetailedErrors default False;
     /// See TRALWebSocketRoute.Deflate.
     property Deflate: boolean read GetDeflate write SetDeflate default False;
     /// See TRALWebSocketRoute.KeepAliveInterval.
     property KeepAliveInterval: IntegerRAL read GetKeepAliveInterval
       write SetKeepAliveInterval default RALWSDefaultKeepAlive;
+    /// Groups a client may join itself (hub.join, 32); 0 is no limit.
+    property MaxClientGroups: IntegerRAL read FMaxClientGroups write FMaxClientGroups
+      default RALHubDefaultMaxClientGroups;
     /// See TRALWebSocketRoute.MaxMessageSize.
     property MaxMessageSize: Int64RAL read GetMaxMessageSize write SetMaxMessageSize
       default RALWSDefaultMaxMessage;
@@ -257,6 +272,8 @@ type
     property OnConnect: TRALHubOnConnection read FOnConnect write FOnConnect;
     /// A connection closed.
     property OnDisconnect: TRALHubOnConnection read FOnDisconnect write FOnDisconnect;
+    /// A client asks to join a group (hub.join); AAllow False refuses it.
+    property OnJoin: TRALHubOnJoin read FOnJoin write FOnJoin;
     /// Answers the calls of a target no item of Methods has.
     property OnInvoke: TRALHubOnInvoke read FOnInvoke write FOnInvoke;
     /// Route of the WebSocket, under Domain.
@@ -589,6 +606,7 @@ end;
 constructor TRALHubModule.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FMaxClientGroups := RALHubDefaultMaxClientGroups;
   FMethods := TRALHubMethods.Create(Self);
   // the routes are the module's own: Routes is not published
   FSocket := TRALWebSocketRoute.Create(Routes);
@@ -736,11 +754,23 @@ end;
 procedure TRALHubModule.Invoke(ACall: TRALHubCall);
 var
   vMethod: TRALHubMethod;
+  vGroup: StringRAL;
+  vAllow: boolean;
 begin
   if FClientGroups and RALSameName(ACall.Target, 'hub.join') then
   begin
-    Join(ACall.Connection, ACall.ArgAsString(0));
-    ACall.ReturnJSON('true');
+    vGroup := ACall.ArgAsString(0);
+    vAllow := (vGroup <> '') and ((FMaxClientGroups <= 0) or
+      (Hub.GroupsOf(ACall.Connection) < FMaxClientGroups));
+    if vAllow and Assigned(FOnJoin) then
+      FOnJoin(Self, ACall.Connection, vGroup, vAllow);
+    if vAllow then
+    begin
+      Join(ACall.Connection, vGroup);
+      ACall.ReturnJSON('true');
+    end
+    else
+      ACall.ReturnJSON('false');
     Exit;
   end;
   if FClientGroups and RALSameName(ACall.Target, 'hub.leave') then
@@ -795,7 +825,12 @@ begin
         Invoke(vCall);
       except
         on e: Exception do
-          vCall.Fail(StringRAL(e.Message));
+          { the text of an exception (SQL, paths, hosts) stays on the server
+            unless DetailedErrors }
+          if FDetailedErrors then
+            vCall.Fail(StringRAL(e.Message))
+          else
+            vCall.Fail(StringRAL(Format(emHubMethodFailed, [string(vTarget)])));
       end;
       // a call without id is a notification: nobody waits for its answer
       if vIdText = '' then

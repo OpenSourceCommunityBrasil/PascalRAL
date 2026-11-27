@@ -1002,6 +1002,7 @@
   emHubUnknownMethod = 'El hub no tiene el método "%s".';
   emHubTimeout = 'El hub no respondió "%s" en %d ms.';
   emHubError = 'El hub respondió "%s" con un error: %s';
+  emHubMethodFailed = 'El método "%s" falló en el servidor.';
   emSessionObjectNotStored = 'Los objetos solo se guardan en una sesión en memoria; "%s" no puede ir a una sesión guardada en un store o en una cookie.';
   emSessionReadOnly = 'Una sesión guardada en una cookie solo cambia cuando se abre con OpenSession, que tiene la respuesta.';
   emSessionCookieTooLarge = 'La cookie de la sesión tendría %d bytes, más que SessionCookieMaxSize (%d).';
