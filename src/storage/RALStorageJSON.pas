@@ -208,13 +208,68 @@ begin
   inherited Destroy;
 end;
 
+{ The code point of the UTF-8 sequence at AIndex of AText, moving AIndex past
+  it; a byte that starts no valid sequence is U+FFFD and only that byte is
+  taken, as a conversion to UTF-16 would replace it }
+function NextCodePoint(const AText: StringRAL; var AIndex: IntegerRAL): Cardinal;
+var
+  vFirst, vNext: Cardinal;
+  vCount, vInt: IntegerRAL;
+  vMinimum: Cardinal;
+begin
+  vFirst := Ord(AText[AIndex]);
+  Result := $FFFD;
+  if (vFirst >= $C2) and (vFirst <= $DF) then
+  begin
+    vCount := 1;
+    vMinimum := $80;
+  end
+  else if (vFirst >= $E0) and (vFirst <= $EF) then
+  begin
+    vCount := 2;
+    vMinimum := $800;
+  end
+  else if (vFirst >= $F0) and (vFirst <= $F4) then
+  begin
+    vCount := 3;
+    vMinimum := $10000;
+  end
+  else
+  begin
+    Inc(AIndex);
+    Exit;
+  end;
+  if AIndex + vCount > Length(AText) + POSINISTR - 1 then
+  begin
+    Inc(AIndex);
+    Exit;
+  end;
+  vNext := vFirst and ($3F shr vCount);
+  for vInt := 1 to vCount do
+  begin
+    vFirst := Ord(AText[AIndex + vInt]);
+    if (vFirst < $80) or (vFirst > $BF) then
+    begin
+      Inc(AIndex);
+      Exit;
+    end;
+    vNext := (vNext shl 6) or (vFirst and $3F);
+  end;
+  if (vNext < vMinimum) or (vNext > $10FFFF) or ((vNext >= $D800) and (vNext <= $DFFF)) then
+  begin
+    Inc(AIndex);
+    Exit;
+  end;
+  Inc(AIndex, vCount + 1);
+  Result := vNext;
+end;
+
 function TRALStorageJSON.StringToJSONString(AValue: StringRAL): StringRAL;
 const
   cHex: array[0..15] of AnsiChar = '0123456789ABCDEF';
 var
-  vStr: UCS4String;
-  vInt, vLen: IntegerRAL;
-  vChr: UCS4Char;
+  vInt, vLen, vHigh: IntegerRAL;
+  vChr: Cardinal;
 
   procedure Put(AChr: AnsiChar);
   begin
@@ -240,13 +295,19 @@ var
   end;
 
 begin
-  { written into one buffer that grows by doubling }
-  vStr := UnicodeStringToUCS4String(UnicodeString(AValue));
+  { written into one buffer that grows by doubling, straight from the UTF-8
+    bytes: ASCII as it is, everything else as \u escapes }
   SetLength(Result, Length(AValue) + 16);
   vLen := 0;
-  for vInt := 0 to Length(vStr) - 2 do // the last one is the terminator
+  vInt := POSINISTR;
+  vHigh := RALHighStr(AValue);
+  while vInt <= vHigh do
   begin
-    vChr := vStr[vInt];
+    vChr := Ord(AValue[vInt]);
+    if vChr >= $80 then
+      vChr := NextCodePoint(AValue, vInt)
+    else
+      Inc(vInt);
     case vChr of
       8: PutEscape('b');
       9: PutEscape('t');
@@ -285,12 +346,10 @@ begin
 end;
 
 procedure TRALStorageJSON.WriteStringToStream(AStream: TStream; AValue: StringRAL);
-var
-  vBytes: TBytes;
 begin
-  vBytes := StringToBytesUTF8(AValue);
-  if Length(vBytes) > 0 then // as its twin in the CSV storage
-    AStream.Write(vBytes[0], Length(vBytes));
+  // the bytes where they are: no copy of the value per write
+  if AValue <> '' then
+    AStream.WriteBuffer(Pointer(AValue)^, Length(AValue));
 end;
 
 procedure TRALStorageJSON.WriteCharToStream(AStream: TStream; AValue: Byte);
@@ -351,67 +410,64 @@ begin
   end;
 end;
 
+{ The pairs are joined in StringRAL, not through Format: on Delphi Format works
+  in UTF-16, and turned every value of every record into UTF-16 and back. }
+
 function TRALStorageJSON.WriteFieldInt64(AFieldName: StringRAL; AValue: Int64RAL)
   : StringRAL;
 begin
-  Result := Format('"%s":%s', [AFieldName, IntToStr(AValue)]);
+  Result := '"' + AFieldName + '":' + WriteInt64(AValue);
 end;
 
 function TRALStorageJSON.WriteFieldFloat(AFieldName: StringRAL; AValue: Double)
   : StringRAL;
 begin
-  Result := Format('"%s":%s', [AFieldName, FloatToStr(AValue, RALInvariantFormat)]);
+  Result := '"' + AFieldName + '":' + WriteFloat(AValue);
 end;
 
 function TRALStorageJSON.WriteFieldBCD(AFieldName: StringRAL; const AValue: TBcd)
   : StringRAL;
 begin
-  Result := Format('"%s":%s', [AFieldName, RALBCDToText(AValue)]);
+  Result := '"' + AFieldName + '":' + RALBCDToText(AValue);
 end;
 
 function TRALStorageJSON.WriteFieldBoolean(AFieldName: StringRAL; AValue: Boolean)
   : StringRAL;
 begin
-  if AValue then
-    Result := Format('"%s":%s', [AFieldName, 'true'])
-  else
-    Result := Format('"%s":%s', [AFieldName, 'false'])
+  Result := '"' + AFieldName + '":' + WriteBoolean(AValue);
 end;
 
 function TRALStorageJSON.WriteFieldString(AFieldName: StringRAL; AValue: StringRAL)
   : StringRAL;
 begin
-  Result := Format('"%s":"%s"', [AFieldName, StringToJSONString(AValue)]);
+  Result := '"' + AFieldName + '":"' + StringToJSONString(AValue) + '"';
 end;
 
 function TRALStorageJSON.WriteFieldBlob(AFieldName: StringRAL; AValue: TStream)
   : StringRAL;
 begin
-  Result := Format('"%s":"%s"', [AFieldName, TRALBase64.Encode(AValue)]);
+  Result := '"' + AFieldName + '":"' + TRALBase64.Encode(AValue) + '"';
 end;
 
 function TRALStorageJSON.WriteFieldDateTime(AFieldName: StringRAL; AValue: TDateTime)
   : StringRAL;
 begin
-  if FFormatOptions.DateTimeFormat = dtfUnix then
-    Result := Format('"%s":%s', [AFieldName, JSONFormatDateTime(AValue)])
-  else
-    Result := Format('"%s":"%s"', [AFieldName, JSONFormatDateTime(AValue)])
+  Result := '"' + AFieldName + '":' + WriteDateTime(AValue);
 end;
 
 function TRALStorageJSON.WriteFieldNull(AFieldName: StringRAL): StringRAL;
 begin
-  Result := Format('"%s":null', [AFieldName]);
+  Result := '"' + AFieldName + '":null';
 end;
 
 function TRALStorageJSON.WriteInt64(AValue: Int64RAL): StringRAL;
 begin
-  Result := IntToStr(AValue);
+  Result := StringRAL(IntToStr(AValue));
 end;
 
 function TRALStorageJSON.WriteFloat(AValue: Double): StringRAL;
 begin
-  Result := FloatToStr(AValue, RALInvariantFormat);
+  Result := StringRAL(FloatToStr(AValue, RALInvariantFormat));
 end;
 
 function TRALStorageJSON.WriteBoolean(AValue: Boolean): StringRAL;
@@ -424,20 +480,20 @@ end;
 
 function TRALStorageJSON.WriteString(AValue: StringRAL): StringRAL;
 begin
-  Result := Format('"%s"', [StringToJSONString(AValue)]);
+  Result := '"' + StringToJSONString(AValue) + '"';
 end;
 
 function TRALStorageJSON.WriteBlob(AValue: TStream): StringRAL;
 begin
-  Result := Format('"%s"', [TRALBase64.Encode(AValue)]);
+  Result := '"' + TRALBase64.Encode(AValue) + '"';
 end;
 
 function TRALStorageJSON.WriteDateTime(AValue: TDateTime): StringRAL;
 begin
   if FFormatOptions.DateTimeFormat = dtfUnix then
-    Result := Format('%s', [JSONFormatDateTime(AValue)])
+    Result := JSONFormatDateTime(AValue)
   else
-    Result := Format('"%s"', [JSONFormatDateTime(AValue)]);
+    Result := '"' + JSONFormatDateTime(AValue) + '"';
 end;
 
 { TRALStorageJSON_RAW }

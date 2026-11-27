@@ -217,15 +217,13 @@ end;
 procedure TRALStorageBIN.WriteString(AStream: TStream; AValue: StringRAL);
 var
   vSize: IntegerRAL;
-  vBytes: TBytes;
 begin
-  vBytes := StringToBytesUTF8(AValue);
-  vSize := Length(vBytes);
+  vSize := Length(AValue);
   AStream.Write(vSize, SizeOf(vSize));
-  { an empty text - a VARCHAR holding '' - has no [0] to take (a range error
-    with range checks on) }
+  { the bytes where they are, with no copy; an empty text - a VARCHAR holding
+    '' - writes nothing more }
   if vSize > 0 then
-    AStream.Write(vBytes[0], vSize);
+    AStream.Write(Pointer(AValue)^, vSize);
 end;
 
 procedure TRALStorageBIN.WriteShortint(AStream: TStream; AValue: Shortint);

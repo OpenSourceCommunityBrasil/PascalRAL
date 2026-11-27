@@ -50,11 +50,27 @@ type
     property ThousandSeparator: CharRAL read FThousandSeparator write FThousandSeparator;
   end;
 
+  /// The values of one CSV line, as TRALStorageCSV.ReadLine gives them.
+  TRALCSVValues = array of StringRAL;
+
   /// Writes and reads a dataset as CSV, a header line first.
   TRALStorageCSV = class(TRALStorage)
   private
     FFormatOptions: TRALCSVFormatOptions;
+    /// Bytes read ahead from the stream being loaded.
+    FReadBuffer: TBytes;
+    /// Bytes held in FReadBuffer.
+    FReadCount: IntegerRAL;
+    /// The next byte of FReadBuffer to take.
+    FReadIndex: IntegerRAL;
+    /// Where in the stream FReadBuffer starts.
+    FReadStart: Int64RAL;
+    /// The stream FReadBuffer was read from, nil outside a load.
+    FReadStream: TStream;
     FUseUTF8BOM: boolean;
+
+    /// The next byte of AStream, through the read-ahead buffer; False at its end.
+    function NextByte(AStream: TStream; out AByte: Byte): boolean;
   protected
     /// A boolean as BoolTrueStr or BoolFalseStr.
     function CSVFormatBoolean(AValue: Boolean): StringRAL;
@@ -78,8 +94,9 @@ type
     function CSVUnquote(const AValue: StringRAL): StringRAL;
     /// Builds the fields of ADataset from the header line.
     procedure ReadFields(ADataset: TDataSet; AStream: TStream);
-    /// The values of the next line; the caller frees the list.
-    function ReadLine(AStream: TStream): TStringList;
+    { The values of the next line, the stream left after it. Read through a
+      buffer of its own, so AStream must be seekable. }
+    function ReadLine(AStream: TStream): TRALCSVValues;
     /// Appends the records of the stream to ADataset.
     procedure ReadRecords(ADataset: TDataSet; AStream: TStream);
     /// Writes the header line.
@@ -225,7 +242,7 @@ begin
   end;
 
   if FFormatOptions.DateTimeFormat <> dtfUnix then
-    Result := Format('"%s"', [Trim(Result)]);
+    Result := '"' + RALTrim(Result) + '"';
 end;
 
 function TRALStorageCSV.CSVFormatFloat(AValue: Double): StringRAL;
@@ -295,14 +312,34 @@ end;
 
 function TRALStorageCSV.CSVFormatStream(AValue: TStream): StringRAL;
 begin
-  Result := Format('"%s"', [TRALBase64.Encode(AValue)]);
+  Result := '"' + TRALBase64.Encode(AValue) + '"';
 end;
 
 { The text whole, line breaks included - RFC 4180 lets them sit inside the
-  quotes, and ReadLine keeps them there }
+  quotes, and ReadLine keeps them there. One pass over the bytes, a doubled
+  quote for each quote, into a string sized once }
 function TRALStorageCSV.CSVFormatMemo(AValue: StringRAL): StringRAL;
+var
+  vInt, vOut, vQuotes: IntegerRAL;
 begin
-  Result := '"' + StringReplace(AValue, '"', '""', [rfReplaceAll]) + '"';
+  vQuotes := 0;
+  for vInt := POSINISTR to RALHighStr(AValue) do
+    if AValue[vInt] = '"' then
+      Inc(vQuotes);
+  SetLength(Result, Length(AValue) + vQuotes + 2);
+  vOut := POSINISTR;
+  Result[vOut] := '"';
+  for vInt := POSINISTR to RALHighStr(AValue) do
+  begin
+    Inc(vOut);
+    Result[vOut] := AValue[vInt];
+    if AValue[vInt] = '"' then
+    begin
+      Inc(vOut);
+      Result[vOut] := '"';
+    end;
+  end;
+  Result[vOut + 1] := '"';
 end;
 
 { As a memo: RFC 4180 lets line breaks and blanks sit inside the quotes, and
@@ -314,8 +351,14 @@ end;
 
 procedure TRALStorageCSV.LoadFromStream(ADataset: TDataSet; AStream: TStream);
 begin
-  ReadFields(ADataset, AStream);
-  ReadRecords(ADataset, AStream);
+  { nothing read ahead from another stream counts, even one at the same address }
+  FReadStream := nil;
+  try
+    ReadFields(ADataset, AStream);
+    ReadRecords(ADataset, AStream);
+  finally
+    FReadStream := nil;
+  end;
 end;
 
 procedure TRALStorageCSV.SaveToStream(ADataset: TDataSet; AStream: TStream);
@@ -365,55 +408,59 @@ end;
 procedure TRALStorageCSV.WriteRecords(ADataset: TDataSet; AStream: TStream);
 var
   vBookMark: TBookMark;
-  vValue: StringRAL;
+  vValue, vSeparator, vLineBreak: StringRAL;
   vInt: IntegerRAL;
   vMem: TStream;
+  vSettings: TFormatSettings;
 begin
+  { each value goes straight into the stream: no line assembled first }
+  vSeparator := StringRAL(FFormatOptions.ColumnSeparator);
+  vLineBreak := StringRAL(sLineBreak);
+  vSettings := CSVFormatSettings;
   vBookMark := BeginRecords(ADataset);
   try
     while not ADataset.EOF do
     begin
-      vValue := '';
       for vInt := 0 to Pred(ADataset.FieldCount) do
       begin
         if vInt > 0 then
-          vValue := vValue + FFormatOptions.ColumnSeparator;
+          WriteStringToStream(AStream, vSeparator);
 
-        if not ADataset.Fields[vInt].IsNull then
-        begin
-          case FFieldTypes[vInt] of
-            sftShortInt, sftSmallInt, sftInteger, sftInt64, sftByte, sftWord, sftCardinal,
-              sftQWord:
-              vValue := vValue + ADataset.Fields[vInt].AsString;
-            sftDouble:
-              vValue := vValue + CSVFormatFloat(ADataset.Fields[vInt].AsFloat);
-            // every digit, with the separator of the options as a float has
-            sftBCD:
-              vValue := vValue + StringRAL(BCDToStr(ADataset.Fields[vInt].AsBCD, CSVFormatSettings));
-            sftBoolean:
-              vValue := vValue + CSVFormatBoolean(ADataset.Fields[vInt].AsBoolean);
-            sftString:
-              vValue := vValue + CSVFormatString(ADataset.Fields[vInt].AsWideString);
-            sftBlob:
-              begin
-                vMem := TMemoryStream.Create;
-                try
-                  TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
-                  vValue := vValue + CSVFormatStream(vMem);
-                finally
-                  vMem.Free
-                end;
+        if ADataset.Fields[vInt].IsNull then
+          Continue;
+        case FFieldTypes[vInt] of
+          sftShortInt, sftSmallInt, sftInteger, sftInt64, sftByte, sftWord, sftCardinal,
+            sftQWord:
+            vValue := StringRAL(ADataset.Fields[vInt].AsString);
+          sftDouble:
+            vValue := StringRAL(FloatToStr(ADataset.Fields[vInt].AsFloat, vSettings));
+          // every digit, with the separator of the options as a float has
+          sftBCD:
+            vValue := StringRAL(BCDToStr(ADataset.Fields[vInt].AsBCD, vSettings));
+          sftBoolean:
+            vValue := CSVFormatBoolean(ADataset.Fields[vInt].AsBoolean);
+          sftString:
+            vValue := CSVFormatString(ADataset.Fields[vInt].AsWideString);
+          sftBlob:
+            begin
+              vMem := TMemoryStream.Create;
+              try
+                TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
+                vValue := CSVFormatStream(vMem);
+              finally
+                vMem.Free
               end;
-            sftMemo:
-              vValue := vValue + CSVFormatMemo(ADataset.Fields[vInt].AsWideString);
-            sftDateTime:
-              vValue := vValue + CSVFormatDateTime(ADataset.Fields[vInt].AsDateTime);
-          end;
+            end;
+          sftMemo:
+            vValue := CSVFormatMemo(ADataset.Fields[vInt].AsWideString);
+          sftDateTime:
+            vValue := CSVFormatDateTime(ADataset.Fields[vInt].AsDateTime);
+        else
+          vValue := '';
         end;
+        WriteStringToStream(AStream, vValue);
       end;
-      vValue := vValue + sLineBreak;
-
-      WriteStringToStream(AStream, vValue);
+      WriteStringToStream(AStream, vLineBreak);
 
       ADataset.Next;
     end;
@@ -423,94 +470,137 @@ begin
 end;
 
 procedure TRALStorageCSV.WriteStringToStream(AStream: TStream; AValue: StringRAL);
-var
-  vBytes : TBytes;
 begin
-  vBytes := StringToBytesUTF8(AValue);
-  if Length(vBytes) > 0 then
-    AStream.Write(vBytes[0], Length(vBytes));
+  // the bytes where they are: no copy of the value per write
+  if AValue <> '' then
+    AStream.WriteBuffer(Pointer(AValue)^, Length(AValue));
 end;
 
 { One CSV line, one value per entry. Quoted values keep their outer quotes so
   ReadFields can tell a quoted "123" (text) from a bare 123 (number); a doubled
   quote inside a quoted value comes back as a single one.
 
-  The stream holds UTF-8 bytes and is read byte by byte (a Char is two bytes
-  on Delphi); the separator is FormatOptions.ColumnSeparator. }
-function TRALStorageCSV.ReadLine(AStream: TStream): TStringList;
+  The stream holds UTF-8 bytes and is read in blocks, kept between lines (a
+  Char is two bytes on Delphi); the separator is FormatOptions.ColumnSeparator. }
+function TRALStorageCSV.ReadLine(AStream: TStream): TRALCSVValues;
 var
   vByte, vNext: Byte;
-  vQuoted: Boolean;
+  vQuoted, vEnded: Boolean;
   vBytes: TBytes;
-  vLen: IntegerRAL;
+  vLen, vCount: IntegerRAL;
   vSep: Byte;
+  vPos: Int64RAL;
 
   procedure PutByte(AByte: Byte);
   begin
     if vLen = Length(vBytes) then
-      SetLength(vBytes, vLen + 64);
+      SetLength(vBytes, vLen * 2 + 64);
     vBytes[vLen] := AByte;
     Inc(vLen);
   end;
 
   procedure AddValue;
   begin
-    SetLength(vBytes, vLen);
-    Result.Add(BytesToStringUTF8(vBytes));
-    SetLength(vBytes, 0);
+    if vCount = Length(Result) then
+      SetLength(Result, vCount * 2 + 8);
+    SetLength(Result[vCount], vLen);
+    if vLen > 0 then
+      Move(vBytes[0], Pointer(Result[vCount])^, vLen);
+    Inc(vCount);
     vLen := 0;
   end;
 
 begin
-  Result := TStringList.Create;
+  Result := nil;
+  vBytes := nil;
+  vCount := 0;
   vQuoted := False;
+  vEnded := False;
   vLen := 0;
   vSep := Ord(FFormatOptions.FColumnSeparator);
 
-  while AStream.Read(vByte, 1) = 1 do
+  { what was read ahead serves this line when the stream is still within it -
+    where the last line ended, or back where ReadFields looked one line ahead;
+    the stream itself stays past the block, where the next one is read }
+  vPos := AStream.Position;
+  if (FReadStream <> AStream) or (vPos < FReadStart) or (vPos > FReadStart + FReadCount) then
   begin
-    if vByte = Ord('"') then
-    begin
-      if vQuoted and (AStream.Read(vNext, 1) = 1) then
-      begin
-        if vNext = Ord('"') then
-        begin
-          PutByte(vNext);
-          Continue;
-        end;
-        AStream.Position := AStream.Position - 1;
-      end;
-      vQuoted := not vQuoted;
-      PutByte(vByte);
-    end
-    else if (vByte = vSep) and (not vQuoted) then
-      AddValue
-    else if (vByte = 13) and (not vQuoted) then
-    begin
-      // windows ends the line with CR LF: swallow the LF. mac ends with a
-      // bare CR: give the next byte back
-      if (AStream.Read(vNext, 1) = 1) and (vNext <> 10) then
-        AStream.Position := AStream.Position - 1;
-      AddValue;
-      Exit;
-    end
-    else if (vByte = 10) and (not vQuoted) then
-    begin
-      AddValue;
-      Exit;
-    end
-    else
-      PutByte(vByte);
+    FReadStream := AStream;
+    FReadStart := vPos;
+    FReadCount := 0;
+    FReadIndex := 0;
+    if Length(FReadBuffer) = 0 then
+      SetLength(FReadBuffer, RALWorkBufferSize(AStream));
+  end
+  else
+  begin
+    FReadIndex := vPos - FReadStart;
+    AStream.Position := FReadStart + FReadCount;
   end;
+  try
+    while NextByte(AStream, vByte) do
+    begin
+      if vByte = Ord('"') then
+      begin
+        if vQuoted and NextByte(AStream, vNext) then
+        begin
+          if vNext = Ord('"') then
+          begin
+            PutByte(vNext);
+            Continue;
+          end;
+          Dec(FReadIndex);
+        end;
+        vQuoted := not vQuoted;
+        PutByte(vByte);
+      end
+      else if (vByte = vSep) and (not vQuoted) then
+        AddValue
+      else if ((vByte = 13) or (vByte = 10)) and (not vQuoted) then
+      begin
+        // windows ends the line with CR LF: swallow the LF. mac ends with a
+        // bare CR: give the next byte back
+        if (vByte = 13) and NextByte(AStream, vNext) and (vNext <> 10) then
+          Dec(FReadIndex);
+        AddValue;
+        vEnded := True;
+        Break;
+      end
+      else
+        PutByte(vByte);
+    end;
 
-  // last line of a file that does not end with a line break
-  if (vLen > 0) or (Result.Count > 0) then
-    AddValue;
+    // last line of a file that does not end with a line break
+    if (not vEnded) and ((vLen > 0) or (vCount > 0)) then
+      AddValue;
+  finally
+    AStream.Position := FReadStart + FReadIndex;
+  end;
+  SetLength(Result, vCount);
+end;
+
+function TRALStorageCSV.NextByte(AStream: TStream; out AByte: Byte): boolean;
+begin
+  if FReadIndex >= FReadCount then
+  begin
+    Inc(FReadStart, FReadCount);
+    FReadIndex := 0;
+    FReadCount := AStream.Read(FReadBuffer[0], Length(FReadBuffer));
+    if FReadCount <= 0 then
+    begin
+      FReadCount := 0;
+      Result := False;
+      Exit;
+    end;
+  end;
+  AByte := FReadBuffer[FReadIndex];
+  Inc(FReadIndex);
+  Result := True;
 end;
 
 procedure TRALStorageCSV.ReadFields(ADataset: TDataSet; AStream: TStream);
 var
-  vLine1, vLine2: TStringList;
+  vLine1, vLine2: TRALCSVValues;
   vInt, vSize: IntegerRAL;
   vInt64: Int64RAL;
   vFloat: Extended;
@@ -541,97 +631,92 @@ begin
   vLine2 := ReadLine(AStream);
   AStream.Position := vInt64;
 
-  try
-    vFormat := CSVFormatSettings;
+  vFormat := CSVFormatSettings;
 
-    SetLength(FFieldNames, vLine1.Count);
-    SetLength(FFieldTypes, vLine1.Count);
-    SetLength(FFoundFields, vLine1.Count);
+  SetLength(FFieldNames, Length(vLine1));
+  SetLength(FFieldTypes, Length(vLine1));
+  SetLength(FFoundFields, Length(vLine1));
 
-    for vInt := 0 to Pred(vLine1.Count) do
+  for vInt := 0 to High(vLine1) do
+  begin
+    vName := CSVUnquote(RALTrim(vLine1[vInt]));
+    vField := ADataset.Fields.FindField(vName);
+    if vField <> nil then
     begin
-      vName := CSVUnquote(Trim(vLine1.Strings[vInt]));
-      vField := ADataset.Fields.FindField(vName);
-      if vField <> nil then
-      begin
-        vType := vField.DataType;
-        vSize := vField.Size;
-      end
+      vType := vField.DataType;
+      vSize := vField.Size;
+    end
+    else
+    begin
+      // CSV carries no schema: the type is guessed from the first value.
+      // The writer quotes text, dates and blobs and leaves numbers and
+      // booleans bare, so the quotes are the first thing to look at
+      if vInt < Length(vLine2) then
+        vValue := RALTrim(vLine2[vInt])
       else
+        vValue := '';
+      vSize := 0;
+      { text gets the wide types the other readers build: an ftString is
+        ANSI on Delphi, and lost what CP_ACP has no place for }
+      if CSVIsQuoted(vValue) then
       begin
-        // CSV carries no schema: the type is guessed from the first value.
-        // The writer quotes text, dates and blobs and leaves numbers and
-        // booleans bare, so the quotes are the first thing to look at
-        if vInt < vLine2.Count then
-          vValue := Trim(vLine2.Strings[vInt])
-        else
-          vValue := '';
-        vSize := 0;
-        { text gets the wide types the other readers build: an ftString is
-          ANSI on Delphi, and lost what CP_ACP has no place for }
-        if CSVIsQuoted(vValue) then
-        begin
-          if (FFormatOptions.DateTimeFormat <> dtfUnix) and
-             CSVParseDateTime(vValue, vDate) then
-            vType := ftDateTime
-          else if Length(vValue) - 2 > 255 then
-            vType := ftWideMemo
-          else
-          begin
-            vType := ftWideString;
-            vSize := 255;
-          end;
-        end
-        else if (vValue = FFormatOptions.BoolTrueStr) or
-                (vValue = FFormatOptions.BoolFalseStr) then
-        begin
-          vType := ftBoolean;
-        end
-        else if TryStrToInt64(vValue, vInt64) then
-        begin
-          vType := ftLargeInt;
-        end
-        else if TryStrToFloat(vValue, vFloat, vFormat) then
-        begin
-          vType := ftFloat;
-        end
+        if (FFormatOptions.DateTimeFormat <> dtfUnix) and
+           CSVParseDateTime(vValue, vDate) then
+          vType := ftDateTime
+        else if Length(vValue) - 2 > 255 then
+          vType := ftWideMemo
         else
         begin
           vType := ftWideString;
           vSize := 255;
-        end
-      end;
-      FFieldNames[vInt] := vName;
-      FFoundFields[vInt] := nil;
-      FFieldTypes[vInt] := TRALDB.FieldTypeToRALFieldType(vType);
-
-      ADataset.FieldDefs.Add(vName, vType, vSize);
-    end;
-
-    ADataset.Open;
-
-    for vInt := 0 to Pred(ADataset.FieldCount) do
-    begin
-      vName := ADataset.Fields[vInt].FieldName;
-
-      for vSize := 0 to Pred(vLine1.Count) do
-      begin
-        if RALSameName(vName, FFieldNames[vSize]) then
-        begin
-          FFoundFields[vSize] := ADataset.Fields[vInt];
-          Break;
         end;
+      end
+      else if (vValue = FFormatOptions.BoolTrueStr) or
+              (vValue = FFormatOptions.BoolFalseStr) then
+      begin
+        vType := ftBoolean;
+      end
+      else if TryStrToInt64(string(vValue), vInt64) then
+      begin
+        vType := ftLargeInt;
+      end
+      else if TryStrToFloat(string(vValue), vFloat, vFormat) then
+      begin
+        vType := ftFloat;
+      end
+      else
+      begin
+        vType := ftWideString;
+        vSize := 255;
+      end
+    end;
+    FFieldNames[vInt] := vName;
+    FFoundFields[vInt] := nil;
+    FFieldTypes[vInt] := TRALDB.FieldTypeToRALFieldType(vType);
+
+    ADataset.FieldDefs.Add(vName, vType, vSize);
+  end;
+
+  ADataset.Open;
+
+  for vInt := 0 to Pred(ADataset.FieldCount) do
+  begin
+    vName := ADataset.Fields[vInt].FieldName;
+
+    for vSize := 0 to High(vLine1) do
+    begin
+      if RALSameName(vName, FFieldNames[vSize]) then
+      begin
+        FFoundFields[vSize] := ADataset.Fields[vInt];
+        Break;
       end;
     end;
-  finally
-    FreeAndNil(vLine1);
-    FreeAndNil(vLine2);
   end;
 end;
 
 procedure TRALStorageCSV.ReadRecords(ADataset: TDataSet; AStream: TStream);
 var
-  vLine: TStringList;
+  vLine: TRALCSVValues;
   vInt: IntegerRAL;
   vValue: StringRAL;
   vFormat: TFormatSettings;
@@ -648,51 +733,47 @@ begin
     while AStream.Position < AStream.Size do
     begin
       vLine := ReadLine(AStream);
-      try
-        // a blank line (typically the trailing line break) is not a record
-        if (vLine.Count = 0) or ((vLine.Count = 1) and (Trim(vLine[0]) = '')) then
+      // a blank line (typically the trailing line break) is not a record
+      if (Length(vLine) = 0) or ((Length(vLine) = 1) and (RALTrim(vLine[0]) = '')) then
+        Continue;
+
+      ADataset.Append;
+      for vInt := 0 to High(vLine) do
+      begin
+        if vInt > High(FFoundFields) then
+          Break;
+        vValue := RALTrim(vLine[vInt]);
+        // an empty value is a null; a quoted empty value is an empty string
+        if (vValue = '') or (FFoundFields[vInt] = nil) then
           Continue;
 
-        ADataset.Append;
-        for vInt := 0 to Pred(vLine.Count) do
-        begin
-          if vInt > High(FFoundFields) then
-            Break;
-          vValue := Trim(vLine.Strings[vInt]);
-          // an empty value is a null; a quoted empty value is an empty string
-          if (vValue = '') or (FFoundFields[vInt] = nil) then
-            Continue;
-
-          case FFieldTypes[vInt] of
-            sftShortInt, sftSmallInt, sftInteger, sftInt64, sftByte, sftWord,
-              sftCardinal, sftQWord:
-              if TryStrToInt64(CSVUnquote(vValue), vInt64) then
-                ReadFieldInt64(FFoundFields[vInt], vInt64);
-            sftDouble:
-              if TryStrToFloat(CSVUnquote(vValue), vFloat, vFormat) then
-                ReadFieldFloat(FFoundFields[vInt], vFloat);
-            sftBCD:
-              if TryStrToBCD(string(CSVUnquote(vValue)), vBcd, vFormat) then
-                ReadFieldBCD(FFoundFields[vInt], vBcd);
-            sftBoolean:
-              ReadFieldBoolean(FFoundFields[vInt],
-                SameText(CSVUnquote(vValue), FFormatOptions.BoolTrueStr));
-            sftString, sftMemo:
-              ReadFieldString(FFoundFields[vInt], CSVUnquote(vValue));
-            sftBlob:
-              ReadFieldStream(FFoundFields[vInt], CSVUnquote(vValue));
-            sftDateTime:
-              if CSVParseDateTime(vValue, vDate) then
-                ReadFieldDateTime(FFoundFields[vInt], vDate)
-              else
-                ReadFieldDateTime(FFoundFields[vInt], CSVUnquote(vValue));
-          end;
+        case FFieldTypes[vInt] of
+          sftShortInt, sftSmallInt, sftInteger, sftInt64, sftByte, sftWord,
+            sftCardinal, sftQWord:
+            if TryStrToInt64(string(CSVUnquote(vValue)), vInt64) then
+              ReadFieldInt64(FFoundFields[vInt], vInt64);
+          sftDouble:
+            if TryStrToFloat(string(CSVUnquote(vValue)), vFloat, vFormat) then
+              ReadFieldFloat(FFoundFields[vInt], vFloat);
+          sftBCD:
+            if TryStrToBCD(string(CSVUnquote(vValue)), vBcd, vFormat) then
+              ReadFieldBCD(FFoundFields[vInt], vBcd);
+          sftBoolean:
+            ReadFieldBoolean(FFoundFields[vInt],
+              RALSameName(CSVUnquote(vValue), FFormatOptions.BoolTrueStr));
+          sftString, sftMemo:
+            ReadFieldString(FFoundFields[vInt], CSVUnquote(vValue));
+          sftBlob:
+            ReadFieldStream(FFoundFields[vInt], CSVUnquote(vValue));
+          sftDateTime:
+            if CSVParseDateTime(vValue, vDate) then
+              ReadFieldDateTime(FFoundFields[vInt], vDate)
+            else
+              ReadFieldDateTime(FFoundFields[vInt], CSVUnquote(vValue));
         end;
-        ADataset.Post;
-        RALStoragePosted(ADataset);
-      finally
-        FreeAndNil(vLine);
       end;
+      ADataset.Post;
+      RALStoragePosted(ADataset);
     end;
   finally
     RestoreReadOnly;
