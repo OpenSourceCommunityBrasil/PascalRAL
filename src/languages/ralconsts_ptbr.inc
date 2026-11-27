@@ -67,6 +67,7 @@
   emParamFileNameEmpty = 'Não sobrou nome de arquivo para gravar o parâmetro.';
   emDBDriverMissing = 'Driver de conexão não encontrado.';
   emDBEmptyBody = 'O "body" está vazio.';
+  emDBEmptyCache = 'O pedido não traz nenhum comando.';
   emDBLinkMissing = 'Propriedade DBLink ausente.';
   emDBPoolTimeout = 'Tempo de espera por uma conexão livre com o banco esgotado.';
   emDBRowsAffected = 'ApplyUpdates: um comando afetou %d registros em vez de 1 - o registro foi alterado ou excluído por outro usuário, ou o critério da atualização não identifica exatamente uma linha.';

@@ -66,6 +66,7 @@
   emParamFileNameEmpty = 'No file name left to save the param to.';
   emDBDriverMissing = 'Connection driver not found.';
   emDBEmptyBody = 'Body is empty.';
+  emDBEmptyCache = 'The request carries no statement.';
   emDBLinkMissing = 'DBLink Property missing.';
   emDBPoolTimeout = 'Timed out waiting for a free database connection.';
   emDBRowsAffected = 'ApplyUpdates: a statement affected %d records instead of 1 - the record was changed or deleted by another user, or the update criteria do not identify exactly one row.';

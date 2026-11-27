@@ -21,7 +21,8 @@ type
 
   { ERALDBProcError }
 
-  /// A refused or failed stored procedure call, with the HTTP status it answers
+  { A refused or failed stored procedure call, or a request without statements,
+    in RAL's own words, with the HTTP status it answers }
   ERALDBProcError = class(ERALException)
   private
     FStatusCode: IntegerRAL;
@@ -1097,9 +1098,13 @@ begin
 end;
 
 { The first statement of ACache alone: committed when it worked, undone when it
-  failed. Inside a transaction when AutoCommit is off or the client asked one }
+  failed. Inside a transaction when AutoCommit is off or the client asked one.
+  A cache without statements is answered 400 }
 procedure RunAlone(AModule: TRALDBModule; ADatabase: TRALDBBase; ACache: TRALDBSQLCache);
 begin
+  if ACache.Count = 0 then
+    raise ERALDBProcError.Create(HTTP_BadRequest, emDBEmptyCache);
+  ACache.SQLList[0].Response.Clear;
   if (not AModule.AutoCommit) or ACache.Transaction then
     ADatabase.StartTransaction;
   try
@@ -1241,7 +1246,6 @@ begin
     if (vCache.Count = 0) or (vCache.SQLList[0].ExecType <> etProc) or
        not SameText(string(vCache.SQLList[0].SQL), string(vName)) then
       raise ERALDBProcError.Create(HTTP_BadRequest, Format(emDBProcNotFound, [string(vName)]));
-    vCache.SQLList[0].Response.Clear;
     RunAlone(Self, vDB, vCache);
     AResponse.Answer(vCache);
     Exit;
@@ -1623,12 +1627,9 @@ procedure TRALDBModule.ExecSQL(ARequest: TRALDBRequest; AResponse: TRALDBRespons
 var
   vDB: TRALDBBase;
   vSQLCache: TRALDBSQLCache;
-  vDBSQL: TRALDBSQL;
 begin
   vDB := ARequest.Database;
   vSQLCache := ARequest.SQLCache;
-  vDBSQL := vSQLCache.SQLList[0];
-  vDBSQL.Response.Clear;
   RunAlone(Self, vDB, vSQLCache);
   AResponse.Answer(vSQLCache);
 end;
