@@ -178,8 +178,11 @@ type
   /// Reads tokens out of the text and of what it includes, then the tree.
   TRALProxyParser = class
   private
-    /// Include nesting, against loops.
+    /// Block nesting.
     FDepth: IntegerRAL;
+    { Each file read, with the file that included it (name=includer): a file
+      may not include one of its own includers, or itself }
+    FIncluders: TStringList;
     /// Next token.
     FPos: IntegerRAL;
     /// Tokens of the text.
@@ -361,6 +364,7 @@ constructor TRALProxyParser.Create;
 begin
   inherited Create;
   FTokens := TList.Create;
+  FIncluders := TStringList.Create;
 end;
 
 destructor TRALProxyParser.Destroy;
@@ -370,6 +374,7 @@ begin
   for vInt := 0 to FTokens.Count - 1 do
     TObject(FTokens[vInt]).Free;
   FTokens.Free;
+  FIncluders.Free;
   inherited Destroy;
 end;
 
@@ -475,7 +480,8 @@ var
   vInt: IntegerRAL;
   vText: TStringList;
   vTail: TList;
-  vCount: IntegerRAL;
+  vCount, vLevels: IntegerRAL;
+  vName, vUp: string;
 begin
   vPath := APattern;
   if (vPath <> '') and not ((vPath[1] = '/') or (vPath[1] = '\') or
@@ -511,6 +517,19 @@ begin
       vCount := FTokens.Count;
       for vInt := 0 to vFiles.Count - 1 do
       begin
+        { a loop would read the same files for ever: the chain of includers is
+          walked up from the file that holds the include }
+        vName := ExpandFileName(vFiles[vInt]);
+        vUp := ExpandFileName(ABase);
+        vLevels := 0;
+        while vUp <> '' do
+        begin
+          if SameFileName(vUp, vName) or (vLevels > 32) then
+            Fail(AToken, Format(emProxyCfgIncludeLoop, [vFiles[vInt]]));
+          vUp := FIncluders.Values[vUp];
+          Inc(vLevels);
+        end;
+        FIncluders.Values[vName] := ExpandFileName(ABase);
         vText := TStringList.Create;
         try
           try

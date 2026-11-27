@@ -115,8 +115,8 @@ var
   vHead: array[0..3] of Byte;
   vBuf: TBytes;
   vLen, vPos: IntegerRAL;
-  vHost: AnsiString;
-  vUser, vPass: AnsiString;
+  vHost: RawByteString;
+  vUser, vPass: RawByteString;
 begin
   vDeadline := RALSocketNow + ATimeout;
   case FKind of
@@ -171,8 +171,11 @@ begin
         ProxyError('SOCKS5');
       if vHead[1] = 2 then
       begin
-        vUser := AnsiString(FUserName);
-        vPass := AnsiString(FPassword);
+        // the bytes of the text (UTF-8), never a code page's; one byte says each length
+        vUser := FUserName;
+        vPass := FPassword;
+        if (Length(vUser) > 255) or (Length(vPass) > 255) then
+          ProxyError(emProxySocksLength);
         SetLength(vBuf, 3 + Length(vUser) + Length(vPass));
         vBuf[0] := 1;
         vBuf[1] := Length(vUser);
@@ -190,9 +193,11 @@ begin
         ProxyError(emProxyAuth);
 
       // CONNECT by name: the proxy resolves it
-      vHost := AnsiString(AHost);
+      vHost := AHost;
       if (Length(vHost) > 1) and (vHost[1] = '[') then
         vHost := Copy(vHost, 2, Length(vHost) - 2);
+      if (vHost = '') or (Length(vHost) > 255) then
+        ProxyError(emProxySocksLength);
       SetLength(vBuf, 7 + Length(vHost));
       vBuf[0] := 5;
       vBuf[1] := 1;

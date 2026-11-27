@@ -421,6 +421,7 @@
   emProxyTimeout = 'sin respuesta a tiempo';
   emProxyAuth = 'usuario o contraseña rechazados';
   emProxySocksReply = 'respuesta SOCKS5 %d';
+  emProxySocksLength = 'un usuario, contraseña o host de SOCKS5 tiene como máximo 255 bytes';
   // end of Network
 
   // Behind a proxy (RALPluginForwardedPackage)
@@ -439,6 +440,7 @@
   emProxyCfgNoListen = 'un bloque server sin listen';
   emProxyCfgNoCertificate = 'el puerto %d escucha con ssl pero este server no tiene ssl_certificate';
   emProxyCfgFile = 'no se puede leer el archivo "%s"';
+  emProxyCfgIncludeLoop = 'el archivo "%s" se incluye a sí mismo, directamente o por otros';
   emProxyCfgPortConflict = 'el puerto %d se usa dos veces (http y stream, o dos servers sin nombre)';
   cmProxyTestServers = 'Probar servidores';
   cmProxyNoServers = 'El upstream no tiene servidores.';
