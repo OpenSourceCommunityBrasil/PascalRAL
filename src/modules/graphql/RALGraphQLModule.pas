@@ -86,6 +86,7 @@ type
     /// TRALGraphQLContributor that add to the schema.
     FContributors: TList;
     FGraphiQL: boolean;
+    FIntrospection: boolean;
     /// Guards FBuilt.
     FLock: TCriticalSection;
     FMaxComplexity: IntegerRAL;
@@ -132,6 +133,10 @@ type
   published
     /// Serves GraphiQL to a browser's GET without a query.
     property GraphiQL: boolean read FGraphiQL write FGraphiQL default True;
+    { Answers __schema and __type, which GraphiQL and the code generators read;
+      turn it off where the schema is not public. See
+      TRALGraphQLExecution.Introspection for its own limits. }
+    property Introspection: boolean read FIntrospection write FIntrospection default True;
     { Most fields an operation may select (introspection left out); 0 is no
       limit. Over it, the operation is refused before it runs. }
     property MaxComplexity: IntegerRAL read FMaxComplexity write FMaxComplexity
@@ -221,6 +226,7 @@ begin
   FSchema := TStringList.Create;
   TStringList(FSchema).OnChange := {$IFDEF FPC}@{$ENDIF}SchemaChanged;
   FGraphiQL := True;
+  FIntrospection := True;
   FMaxDepth := RALGraphQLDefaultMaxDepth;
   FMaxComplexity := RALGraphQLDefaultMaxComplexity;
   // the routes are the module's own: Routes is not published
@@ -367,6 +373,7 @@ begin
     vExec.OperationName := AOperationName;
     vExec.MaxDepth := FMaxDepth;
     vExec.MaxComplexity := FMaxComplexity;
+    vExec.Introspection := FIntrospection;
     vExec.AllowMutation := AAllowMutation;
     vExec.Request := ARequest;
     vExec.Context := FContext;

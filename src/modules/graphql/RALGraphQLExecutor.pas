@@ -133,15 +133,27 @@ type
     property SubscriptionType: StringRAL read FSubscriptionType;
   end;
 
+  { The introspection fields an operation may select once (fragments counted at
+    every spread): each leads back to the types, so selecting them inside each
+    other multiplies the answer by the size of the schema. }
+  TRALGraphQLIntrospectionOnce = (gioSchema, gioFields, gioInputFields, gioInterfaces,
+    gioPossibleTypes);
+
   { What a selection set costs, fragments it spreads included; the validation
     works it out once per fragment, so a spread costs no more than a lookup. }
   TRALGraphQLCost = record
-    /// Levels of fields, the selection set itself being the first.
+    /// Levels of fields, the selection set itself being the first; introspection left out.
     Depth: IntegerRAL;
     /// Fields selected, introspection left out; it saturates instead of overflowing.
     Fields: Int64;
+    /// Levels of introspection fields.
+    IntroDepth: IntegerRAL;
+    /// Introspection fields selected; it saturates instead of overflowing.
+    IntroFields: Int64;
     /// Levels of selection sets and fragment spreads, the selection set itself being the first.
     Nesting: IntegerRAL;
+    /// Times each of TRALGraphQLIntrospectionOnce is selected, counting up to 2.
+    Once: array[TRALGraphQLIntrospectionOnce] of Byte;
   end;
 
   { One execution of a document: build it, set the limits, call Run, read the
@@ -162,6 +174,7 @@ type
     FFragments: TStringList;
     /// Validation state of each fragment of FFragments (cFragment* constants).
     FFragmentStates: array of Byte;
+    FIntrospection: boolean;
     FMaxComplexity: IntegerRAL;
     FMaxDepth: IntegerRAL;
     FOnResolveType: TRALGraphQLOnResolveType;
@@ -235,6 +248,10 @@ type
     property Context: TObject read FContext write FContext;
     /// Depth of the operation, after Run.
     property Depth: IntegerRAL read FDepth;
+    { Answers __schema and __type (default True); __typename always works.
+      Introspection has limits of its own: RALGraphQLIntrospectionMaxFields,
+      RALGraphQLIntrospectionMaxDepth and TRALGraphQLIntrospectionOnce. }
+    property Introspection: boolean read FIntrospection write FIntrospection;
     /// Most fields selected, each spread of a fragment counting its fields; 0 is no limit.
     property MaxComplexity: IntegerRAL read FMaxComplexity write FMaxComplexity;
     { Deepest nesting of fields; 0 is no limit, but selection sets and spreads
@@ -256,6 +273,11 @@ type
 function RALGraphQLPrintValue(AValue: TRALGQLValue): StringRAL;
 
 const
+  { Most introspection fields an operation may select (each spread of a fragment
+    counting its fields); the GraphiQL introspection selects 190. }
+  RALGraphQLIntrospectionMaxFields = 500;
+  /// Deepest nesting of introspection fields; the GraphiQL introspection has 13.
+  RALGraphQLIntrospectionMaxDepth = 20;
   /// The introspection types of the specification, added to every schema.
   RALGraphQLIntrospectionSDL =
     'type __Schema { description: String types: [__Type!]! queryType: __Type! ' +
@@ -297,6 +319,9 @@ const
   cFragmentNew = 0;
   cFragmentVisiting = 1;
   cFragmentDone = 2;
+  /// The field of each TRALGraphQLIntrospectionOnce, as an error names it.
+  cOnceNames: array[TRALGraphQLIntrospectionOnce] of StringRAL = ('__schema', '__Type.fields',
+    '__Type.inputFields', '__Type.interfaces', '__Type.possibleTypes');
 
 /// A + B for costs that are never negative: High(Int64) instead of overflowing.
 function SumCost(A, B: Int64): Int64;
@@ -313,6 +338,12 @@ begin
   Result := TStringList.Create;
   Result.CaseSensitive := True;
   Result.Sorted := True;
+end;
+
+/// Whether AName starts with two underscores (the introspection's names).
+function IsIntrospectionName(const AName: StringRAL): boolean;
+begin
+  Result := (Length(AName) > 1) and (AName[1] = '_') and (AName[2] = '_');
 end;
 
 function RALGraphQLPrintValue(AValue: TRALGQLValue): StringRAL;
@@ -776,6 +807,7 @@ begin
   FErrors := TRALJSONArray.Create;
   FFragments := NewNameList;
   FAllowMutation := True;
+  FIntrospection := True;
 end;
 
 destructor TRALGraphQLExecution.Destroy;
@@ -874,15 +906,34 @@ var
   vFragment: TRALGQLExecutable;
   vNamed: StringRAL;
   vCost, vSub: TRALGraphQLCost;
+  vIntro: IntegerRAL;
 
-  /// Adds vSub, the cost of a selection set ALevels below this one (0 or 1), to vCost.
-  procedure AddSub(ALevels: IntegerRAL);
+  { Adds vSub to vCost: a selection set ALevels levels of fields below this one
+    (0 or 1), AIntroLevels of them introspection. }
+  procedure AddSub(ALevels, AIntroLevels: IntegerRAL);
+  var
+    vOnce: TRALGraphQLIntrospectionOnce;
   begin
     vCost.Fields := SumCost(vCost.Fields, vSub.Fields);
+    vCost.IntroFields := SumCost(vCost.IntroFields, vSub.IntroFields);
     if vSub.Depth + ALevels > vCost.Depth then
       vCost.Depth := vSub.Depth + ALevels;
+    if vSub.IntroDepth + AIntroLevels > vCost.IntroDepth then
+      vCost.IntroDepth := vSub.IntroDepth + AIntroLevels;
     if vSub.Nesting + 1 > vCost.Nesting then
       vCost.Nesting := vSub.Nesting + 1;
+    for vOnce := Low(TRALGraphQLIntrospectionOnce) to High(TRALGraphQLIntrospectionOnce) do
+      if vCost.Once[vOnce] + vSub.Once[vOnce] > 1 then
+        vCost.Once[vOnce] := 2
+      else
+        vCost.Once[vOnce] := vCost.Once[vOnce] + vSub.Once[vOnce];
+  end;
+
+  /// Counts one selection of AOnce in vCost.
+  procedure NoteOnce(AOnce: TRALGraphQLIntrospectionOnce);
+  begin
+    if vCost.Once[AOnce] < 2 then
+      Inc(vCost.Once[AOnce]);
   end;
 
   /// The error of selections nested deeper than RALGraphQLMaxNesting, at ANode.
@@ -934,8 +985,8 @@ var
   end;
 
 begin
+  FillChar(vCost, SizeOf(vCost), 0);
   vCost.Depth := 1;
-  vCost.Fields := 0;
   vCost.Nesting := 1;
   Result := vCost;
   if ANesting >= RALGraphQLMaxNesting then
@@ -964,8 +1015,17 @@ begin
           end;
           if (AType = FSchema.QueryType) and ((vSel.Name = '__schema') or (vSel.Name = '__type')) then
           begin
+            if not FIntrospection then
+            begin
+              AddError('GraphQL introspection has been disabled, but the requested query contained the field "' +
+                vSel.Name + '".', vSel, nil);
+              Continue;
+            end;
             if vSel.Name = '__schema' then
-              vNamed := '__Schema'
+            begin
+              vNamed := '__Schema';
+              NoteOnce(gioSchema);
+            end
             else
             begin
               vNamed := '__Type';
@@ -975,15 +1035,17 @@ begin
               else
                 NoteVariables(vSel.Arg('name').Value);
             end;
+            vCost.IntroFields := SumCost(vCost.IntroFields, 1);
             if vSel.Selections.Count = 0 then
               AddError('Field "' + vSel.Name + '" of type "' + vNamed + '" must have a selection of subfields.',
                 vSel, nil)
             else
             begin
-              // introspection is left out of the cost, not of the nesting
+              // introspection is left out of Depth and Fields: it has limits of its own
               vSub := ValidateSelections(vNamed, vSel.Selections, ANesting + 1, AUsed);
-              if vSub.Nesting + 1 > vCost.Nesting then
-                vCost.Nesting := vSub.Nesting + 1;
+              vSub.Depth := 0;
+              vSub.Fields := 0;
+              AddSub(0, 1);
             end;
             Continue;
           end;
@@ -1010,7 +1072,28 @@ begin
               AddError('Field "' + vSel.Name + '" argument "' + vArgDef.Name + '" of type "' +
                 vArgDef.TypeRef.ToText + '" is required, but it was not provided.', vSel, nil);
           end;
-          vCost.Fields := SumCost(vCost.Fields, 1);
+          if IsIntrospectionName(AType) then
+          begin
+            // a field of an introspection type
+            vIntro := 1;
+            vCost.IntroFields := SumCost(vCost.IntroFields, 1);
+            if vCost.IntroDepth < 1 then
+              vCost.IntroDepth := 1;
+            if AType = '__Type' then
+              if vSel.Name = 'fields' then
+                NoteOnce(gioFields)
+              else if vSel.Name = 'inputFields' then
+                NoteOnce(gioInputFields)
+              else if vSel.Name = 'interfaces' then
+                NoteOnce(gioInterfaces)
+              else if vSel.Name = 'possibleTypes' then
+                NoteOnce(gioPossibleTypes);
+          end
+          else
+          begin
+            vIntro := 0;
+            vCost.Fields := SumCost(vCost.Fields, 1);
+          end;
           vTarget := FSchema.FindType(vField.TypeRef.NamedType);
           if (vTarget <> nil) and (vTarget.Kind in [gkObject, gkInterface, gkUnion]) then
           begin
@@ -1020,7 +1103,7 @@ begin
             else
             begin
               vSub := ValidateSelections(vTarget.Name, vSel.Selections, ANesting + 1, AUsed);
-              AddSub(1);
+              AddSub(1, vIntro);
             end;
           end
           else if vSel.Selections.Count > 0 then
@@ -1062,7 +1145,7 @@ begin
             end;
           end;
           vSub := FFragmentCosts[vIndex];
-          AddSub(0);
+          AddSub(0, 0);
         end;
       gsInlineFragment:
         begin
@@ -1078,7 +1161,7 @@ begin
             vNamed := vSel.TypeCondition;
           end;
           vSub := ValidateSelections(vNamed, vSel.Selections, ANesting + 1, AUsed);
-          AddSub(0);
+          AddSub(0, 0);
         end;
     end;
   end;
@@ -1095,6 +1178,7 @@ var
   vVarDef: TRALGQLVariableDef;
   vType: TRALGQLTypeDef;
   vCost: TRALGraphQLCost;
+  vOnce: TRALGraphQLIntrospectionOnce;
 begin
   vUsed := NewNameList;
   vDefined := NewNameList;
@@ -1154,7 +1238,7 @@ begin
     for vVar := 0 to vUsed.Count - 1 do
       if not vDefined.Find(vUsed[vVar], vIndex) then
         AddError('Variable "$' + StringRAL(vUsed[vVar]) + '" is not defined.', vDef, nil);
-    // the limits, introspection left out
+    // the limits: the user's fields, then the introspection's own
     if FErrors.Count = 0 then
     begin
       FDepth := vCost.Depth;
@@ -1167,7 +1251,16 @@ begin
           StringRAL(IntToStr(FMaxDepth)) + '.', vDef, nil)
       else if (FMaxComplexity > 0) and (vCost.Fields > FMaxComplexity) then
         AddError('Query is too complex: ' + StringRAL(IntToStr(vCost.Fields)) + ' fields, the most is ' +
-          StringRAL(IntToStr(FMaxComplexity)) + '.', vDef, nil);
+          StringRAL(IntToStr(FMaxComplexity)) + '.', vDef, nil)
+      else if vCost.IntroFields > RALGraphQLIntrospectionMaxFields then
+        AddError('Introspection is too complex: ' + StringRAL(IntToStr(vCost.IntroFields)) +
+          ' fields, the most is ' + StringRAL(IntToStr(RALGraphQLIntrospectionMaxFields)) + '.', vDef, nil)
+      else if vCost.IntroDepth > RALGraphQLIntrospectionMaxDepth then
+        AddError('Introspection is too deep: ' + StringRAL(IntToStr(vCost.IntroDepth)) +
+          ' levels, the most is ' + StringRAL(IntToStr(RALGraphQLIntrospectionMaxDepth)) + '.', vDef, nil);
+      for vOnce := Low(TRALGraphQLIntrospectionOnce) to High(TRALGraphQLIntrospectionOnce) do
+        if vCost.Once[vOnce] > 1 then
+          AddError('Introspection may select "' + cOnceNames[vOnce] + '" only once.', vDef, nil);
     end;
   finally
     vNames.Free;
