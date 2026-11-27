@@ -44,7 +44,9 @@ type
     property Trust: StringRAL read FTrust write FTrust;
   end;
 
-  /// Sagui server engine (libsagui over libmicrohttpd).
+  { Sagui server engine (libsagui over libmicrohttpd). RaiseError does nothing
+    here: requests run in callbacks called from C, where an exception kills the
+    process, so a failure answers 500 and goes to OnServerError only. }
   TRALSaguiServer = class(TRALServer)
   private
     /// The libsagui server.
@@ -236,8 +238,14 @@ type
     property IsReaderGone: boolean read FReaderGone;
   end;
 
-  /// What a stream needs of the request being answered.
+  { What a stream needs of the request being answered. Counted by reference:
+    the callback and the thread of a route marked Streaming each hold one, so
+    neither frees what the other still reads (the callback reads it after the
+    handler committed, while the thread goes on) }
   TRALSaguiStreamContext = class
+  private
+    /// Holders: the callback, and the handler thread of a Streaming route.
+    FRefs: IntegerRAL;
   public
     { set once the handler ended or committed: the callback waits on it for a
       route marked Streaming }
@@ -253,9 +261,14 @@ type
     /// Status of the response.
     Status: IntegerRAL;
 
-    /// A context of AServer for the response ARes.
+    /// A context of AServer for the response ARes, with one reference.
     constructor Create(AServer: TRALSaguiServer; ARes: Psg_httpres);
     destructor Destroy; override;
+
+    /// Takes a reference.
+    procedure AddRef;
+    /// Drops a reference; the last frees the context.
+    procedure Release;
   end;
 
   { TRALSaguiStreamWriter }
@@ -707,10 +720,11 @@ begin
           // the thread owns them now, and frees them when the stream ends
           vRequest := nil;
           vResponse := nil;
+          { the queue's reference for libmicrohttpd, taken while this
+            callback's reference on the context keeps the queue alive }
           vContext.Queue.AddRef;
           sg_httpres_sendstream(Ares, 0, DoQueueRead, vContext.Queue, DoQueueFree,
             vContext.Status);
-          vContext := nil;
           Exit;
         end;
         // ended without a stream: answered as always below
@@ -769,17 +783,20 @@ begin
           sg_httpres_sendbinary(Ares, PAnsiChar(vStr), Length(vStr),
                                 PAnsiChar(StringRAL(rctTEXTPLAIN)), HTTP_InternalError);
         end;
+        { never raised again, RaiseError or not: this callback is called from
+          C, and an exception unwinding through libsagui's frames kills the
+          process. The 500 above is the answer; OnServerError still hears it }
         if assigned(vServer.OnServerError) then
-          vServer.OnServerError(e)
-        else if vServer.RaiseError then
-          Raise;
+          vServer.OnServerError(e);
       end;
     end;
   finally
     FreeAndNil(vStrMap);
     FreeAndNil(vResponse);
     FreeAndNil(vRequest);
-    FreeAndNil(vContext);
+    // the thread of a Streaming route may still hold it
+    if vContext <> nil then
+      vContext.Release;
   end;
 end;
 
@@ -941,6 +958,7 @@ begin
   Res := ARes;
   Done := TEvent.Create(nil, True, False, '');
   Queue := TRALSaguiQueue.Create(AServer.StreamMaxPending);
+  FRefs := 1;
 end;
 
 destructor TRALSaguiStreamContext.Destroy;
@@ -948,6 +966,17 @@ begin
   Queue.Release;
   FreeAndNil(Done);
   inherited Destroy;
+end;
+
+procedure TRALSaguiStreamContext.AddRef;
+begin
+  RALAtomicInc(FRefs);
+end;
+
+procedure TRALSaguiStreamContext.Release;
+begin
+  if RALAtomicDec(FRefs) = 0 then
+    Free;
 end;
 
 { TRALSaguiStreamWriter }
@@ -997,6 +1026,8 @@ constructor TRALSaguiHandlerThread.Create(AContext: TRALSaguiStreamContext;
   ARequest: TRALRequest; AResponse: TRALResponse);
 begin
   FContext := AContext;
+  // the thread's own reference: the callback keeps reading the context
+  FContext.AddRef;
   FRequest := ARequest;
   FResponse := AResponse;
   FreeOnTerminate := True;
@@ -1010,23 +1041,26 @@ begin
   except
     // ProcessCommands answers its own errors; nothing may leave a thread
   end;
-  if not FContext.Headed then
-  begin
-    { no stream: the callback, still waiting, answers as always and frees
-      what it lent }
-    FContext.Done.SetEvent;
-    Exit;
-  end;
   try
+    if not FContext.Headed then
+    begin
+      { no stream: the callback, still waiting, answers as always and frees
+        what it lent }
+      FContext.Done.SetEvent;
+      Exit;
+    end;
     try
-      FContext.Server.FinishStream(FRequest, FResponse);
-    except
-      // the stream is closed by now, one way or the other
+      try
+        FContext.Server.FinishStream(FRequest, FResponse);
+      except
+        // the stream is closed by now, one way or the other
+      end;
+    finally
+      FResponse.Free;
+      FRequest.Free;
     end;
   finally
-    FResponse.Free;
-    FRequest.Free;
-    FContext.Free;
+    FContext.Release;
   end;
 end;
 
@@ -1051,7 +1085,12 @@ end;
 class function TRALSaguiServer.DoQueueRead(Acls: Pcvoid; Aoffset: cuint64_t;
   Abuf: Pcchar; Asize: csize_t): cssize_t;
 begin
-  Result := TRALSaguiQueue(Acls).Pull(Abuf, Asize);
+  // called from C: an exception cuts the body instead of the process
+  try
+    Result := TRALSaguiQueue(Acls).Pull(Abuf, Asize);
+  except
+    Result := cSaguiEndWithError;
+  end;
 end;
 
 class procedure TRALSaguiServer.DoQueueFree(Acls: Pcvoid);
@@ -1104,7 +1143,13 @@ begin
   if Acls = nil then
     Exit(cSaguiEndOfStream);
 
-  Result := TStream(Acls).Read(Abuf^, Asize);
+  // called from C: a read that raises (a spooled file) cuts the body, not the process
+  try
+    Result := TStream(Acls).Read(Abuf^, Asize);
+  except
+    Result := cSaguiEndWithError;
+    Exit;
+  end;
   if Result = 0 then
     Exit(cSaguiEndOfStream);
   if Result < 0 then
