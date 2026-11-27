@@ -23,6 +23,10 @@ uses
   RALTypes, RALConsts, RALTools, RALCustomObjects, RALServer, RALRequest,
   RALResponse, RALParams, RALPlugin, RALSocket, RALTLS, RALSocketLoop, RALProxyCore;
 
+const
+  /// Default TRALBalancer.MaxConnections.
+  RALBalancerDefaultMaxConnections = 10000;
+
 type
   TRALBalancer = class;
 
@@ -338,8 +342,10 @@ type
       write FKeepForwardedChain default False;
     /// Servers tried for one request or connection.
     property MaxAttempts: IntegerRAL read FMaxAttempts write FMaxAttempts default 2;
-    /// Client connections open at once; more are closed on arrival. 0 is no limit.
-    property MaxConnections: IntegerRAL read FMaxConnections write FMaxConnections default 0;
+    { Client connections open at once (10000); more are closed on arrival. 0 is
+      no limit }
+    property MaxConnections: IntegerRAL read FMaxConnections write FMaxConnections
+      default RALBalancerDefaultMaxConnections;
     /// Largest request (and response) head, in bytes; above it 431 (502).
     property MaxHeaderSize: IntegerRAL read FMaxHeaderSize write FMaxHeaderSize default 16384;
     /// HTTP or TCP.
@@ -3328,6 +3334,7 @@ begin
   FHeaderTimeout := 30000;
   FIdleTimeout := 75000;
   FMaxAttempts := 2;
+  FMaxConnections := RALBalancerDefaultMaxConnections;
   FMaxHeaderSize := 16384;
   FTunnelTimeout := 600000;
 end;
