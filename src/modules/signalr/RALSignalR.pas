@@ -31,6 +31,8 @@ const
   RALSignalRSeparator = #30;
   /// TRALSignalRModule.KeepAliveInterval when nobody says otherwise (ms).
   RALSignalRDefaultKeepAlive = 15000;
+  /// Default TRALSignalRModule.MaxPendingTokens.
+  RALSignalRDefaultMaxPendingTokens = 10000;
   /// TRALSignalRModule.TokenLifetime when nobody says otherwise (ms).
   RALSignalRDefaultTokenLifetime = 60000;
 
@@ -150,10 +152,18 @@ type
     /// Sends the keep-alive pings.
     FPinger: TThread;
     FSocket: TRALWebSocketRoute;
+    FMaxPendingTokens: IntegerRAL;
     FTokenLifetime: IntegerRAL;
-    /// Guards FTokens.
+    /// Guards FTokens, FTokenQueue and FTokenHead.
     FTokenLock: TCriticalSection;
-    /// Tokens handed by negotiate and not used yet (token = expiry tick).
+    { The tokens of negotiate, oldest first from FTokenHead: an expired, used
+      or surplus one leaves from the front, so a negotiate looks at only what
+      it removes }
+    FTokenQueue: TList;
+    /// First live entry of FTokenQueue.
+    FTokenHead: IntegerRAL;
+    { Tokens handed by negotiate and not used yet, sorted: a handshake finds its
+      own by binary search (objects: their TRALSignalRToken in FTokenQueue) }
     FTokens: TStringList;
 
     { Sends AFrame to the connections of AScope/AKey that finished the
@@ -240,6 +250,10 @@ type
     property OnInvoke: TRALSignalROnInvoke read FOnInvoke write FOnInvoke;
     /// Path of the hub, under Domain (negotiate is <Path>/negotiate).
     property Path: StringRAL read GetPath write SetPath;
+    { Tokens of negotiate waiting for their WebSocket at once (10000); past it
+      the oldest goes. 0 is no limit }
+    property MaxPendingTokens: IntegerRAL read FMaxPendingTokens write FMaxPendingTokens
+      default RALSignalRDefaultMaxPendingTokens;
     /// Milliseconds a token of negotiate waits for its WebSocket.
     property TokenLifetime: IntegerRAL read FTokenLifetime write FTokenLifetime
       default RALSignalRDefaultTokenLifetime;
@@ -497,6 +511,18 @@ begin
     end;
 end;
 
+type
+  /// A token negotiate handed out, kept in TRALSignalRModule.FTokenQueue.
+  TRALSignalRToken = class
+  public
+    /// When it stops being accepted (NowMs).
+    Expires: Int64RAL;
+    /// The token.
+    Token: string;
+    /// A handshake took it.
+    Used: boolean;
+  end;
+
 { TRALSignalRModule }
 
 constructor TRALSignalRModule.Create(AOwner: TComponent);
@@ -505,7 +531,10 @@ begin
   FMethods := TRALSignalRMethods.Create(Self);
   FTokens := TStringList.Create;
   FTokens.Sorted := True;
+  FTokens.CaseSensitive := True;
+  FTokenQueue := TList.Create;
   FTokenLock := TCriticalSection.Create;
+  FMaxPendingTokens := RALSignalRDefaultMaxPendingTokens;
   FAllowSkipNegotiation := True;
   FKeepAliveInterval := RALSignalRDefaultKeepAlive;
   FTokenLifetime := RALSignalRDefaultTokenLifetime;
@@ -522,6 +551,8 @@ begin
 end;
 
 destructor TRALSignalRModule.Destroy;
+var
+  vInt: IntegerRAL;
 begin
   if FPinger <> nil then
   begin
@@ -530,6 +561,9 @@ begin
     FreeAndNil(FPinger);
   end;
   FreeAndNil(FMethods);
+  for vInt := FTokenHead to FTokenQueue.Count - 1 do
+    TObject(FTokenQueue[vInt]).Free;
+  FreeAndNil(FTokenQueue);
   FreeAndNil(FTokens);
   FreeAndNil(FTokenLock);
   inherited Destroy;
@@ -618,6 +652,7 @@ var
   vId, vToken, vJSON: StringRAL;
   vNow: Int64RAL;
   vInt: IntegerRAL;
+  vEntry: TRALSignalRToken;
 begin
   vVersion := StrToIntDef(string(ParamText(ARequest, 'negotiateVersion')), 0);
   vId := RandomToken(22);
@@ -628,11 +663,36 @@ begin
   vNow := NowMs;
   FTokenLock.Acquire;
   try
-    // the expired tokens go first
-    for vInt := FTokens.Count - 1 downto 0 do
-      if StrToInt64Def(FTokens.ValueFromIndex[vInt], 0) < vNow then
-        FTokens.Delete(vInt);
-    FTokens.Add(string(vToken) + '=' + IntToStr(vNow + FTokenLifetime));
+    { from the front: the used, the expired, and the oldest while there are
+      too many (the queue is in the order handed out) }
+    while FTokenHead < FTokenQueue.Count do
+    begin
+      vEntry := TRALSignalRToken(FTokenQueue[FTokenHead]);
+      if not (vEntry.Used or (vEntry.Expires < vNow) or
+              ((FMaxPendingTokens > 0) and (FTokens.Count >= FMaxPendingTokens))) then
+        Break;
+      if not vEntry.Used then
+      begin
+        vInt := FTokens.IndexOf(vEntry.Token);
+        if vInt >= 0 then
+          FTokens.Delete(vInt);
+      end;
+      vEntry.Free;
+      Inc(FTokenHead);
+    end;
+    // the consumed front of the queue goes now and then, not on every call
+    if (FTokenHead > 1024) and (FTokenHead * 2 > FTokenQueue.Count) then
+    begin
+      for vInt := 0 to FTokenQueue.Count - FTokenHead - 1 do
+        FTokenQueue[vInt] := FTokenQueue[FTokenHead + vInt];
+      FTokenQueue.Count := FTokenQueue.Count - FTokenHead;
+      FTokenHead := 0;
+    end;
+    vEntry := TRALSignalRToken.Create;
+    vEntry.Token := string(vToken);
+    vEntry.Expires := vNow + FTokenLifetime;
+    FTokenQueue.Add(vEntry);
+    FTokens.AddObject(vEntry.Token, vEntry);
   finally
     FTokenLock.Release;
   end;
@@ -661,10 +721,13 @@ begin
   FTokenLock.Acquire;
   try
     // a token is used once, and only before it expires
-    vIdx := FTokens.IndexOfName(string(vId));
-    AAccept := (vIdx >= 0) and (StrToInt64Def(FTokens.ValueFromIndex[vIdx], 0) >= NowMs);
+    vIdx := FTokens.IndexOf(string(vId));
+    AAccept := (vIdx >= 0) and (TRALSignalRToken(FTokens.Objects[vIdx]).Expires >= NowMs);
     if vIdx >= 0 then
+    begin
+      TRALSignalRToken(FTokens.Objects[vIdx]).Used := True;
       FTokens.Delete(vIdx);
+    end;
   finally
     FTokenLock.Release;
   end;
