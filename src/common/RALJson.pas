@@ -120,8 +120,11 @@ type
   /// A JSON object: names and values in insertion order.
   TRALJSONObject = class(TRALJSON)
   private
-    /// The member names.
-    FNames: TStringList;
+    { The slots of the hash index of the names, each a member position plus one
+      (0 is empty); nil while the object has few members. }
+    FIndex: array of Integer;
+    /// The member names, as many in use as there are values.
+    FNames: array of StringRAL;
     /// The member values, owned.
     FValues: TObjectList;
 
@@ -133,6 +136,12 @@ type
     function GetCount: Integer;
     function GetItem(Index: Integer): TRALJSON;
     function GetValue(const Name: StringRAL): TRALJSON;
+    /// The position of the member Name, or -1.
+    function IndexOf(const Name: StringRAL): Integer;
+    /// Puts the member at Index into the name index.
+    procedure IndexMember(Index: Integer);
+    /// Builds the name index anew for Capacity members, or drops it for a few.
+    procedure Reindex(Capacity: Integer);
   protected
     function GetKind: TRALJSONKind; override;
   public
@@ -392,7 +401,7 @@ type
 implementation
 
 uses
-  Math;
+  Math, RTLConsts;
 
 type
   /// Grow geometrically rather than copying an entire container for each item.
@@ -1390,17 +1399,39 @@ begin
   until Value = nil;
 end;
 
+const
+  /// Members above which an object keeps a hash index of its names.
+  cJSONIndexAbove = 8;
+
+{ FNV-1a of the bytes of Name, for the name index. The 32-bit arithmetic
+  wraps: overflow and range checks are off for this one function }
+{$IFOPT Q+}{$DEFINE RALJSON_Q}{$Q-}{$ENDIF}
+{$IFOPT R+}{$DEFINE RALJSON_R}{$R-}{$ENDIF}
+function NameHash(const Name: StringRAL): Cardinal;
+var
+  Cursor: PByte;
+  I: Integer;
+begin
+  Result := 2166136261;
+  Cursor := PByte(Pointer(Name));
+  for I := 1 to Length(Name) do
+  begin
+    Result := (Result xor Cursor^) * Cardinal(16777619);
+    Inc(Cursor);
+  end;
+end;
+{$IFDEF RALJSON_Q}{$Q+}{$UNDEF RALJSON_Q}{$ENDIF}
+{$IFDEF RALJSON_R}{$R+}{$UNDEF RALJSON_R}{$ENDIF}
+
 constructor TRALJSONObject.Create;
 begin
   inherited Create;
-  FNames := TStringList.Create;
   FValues := TObjectList.Create(True);
 end;
 
 destructor TRALJSONObject.Destroy;
 begin
   FreeJSONValues(FValues);
-  FNames.Free;
   inherited;
 end;
 
@@ -1413,7 +1444,7 @@ begin
   end;
   if Value = Self then
     raise ERALException.Create(ecJSONInvalidChild);
-  if Find(Name) <> nil then
+  if IndexOf(Name) >= 0 then
     raise ERALException.CreateFmt(ecJSONDuplicateMember, [Name]);
   AddParsed(Name, Value);
   Result := Self;
@@ -1423,15 +1454,81 @@ procedure TRALJSONObject.AddParsed(
   const Name: StringRAL;
   Value: TRALJSON
 );
+var
+  Count: Integer;
 begin
-  { Private parser insertion: CompleteToken already checked this key. }
-  FNames.Add(Name);
-  try
-    FValues.Add(Value);
-  except
-    FNames.Delete(FNames.Count - 1);
-    raise;
+  { Private parser insertion: CompleteToken already checked this key. Room is
+    made first, so a failing add leaves the object as it was }
+  Count := FValues.Count;
+  if Count = Length(FNames) then
+    SetLength(FNames, Count * 2 + 4);
+  if (Count >= cJSONIndexAbove) and ((FIndex = nil) or ((Count + 1) * 2 > Length(FIndex))) then
+    Reindex(Count + 1);
+  FValues.Add(Value);
+  FNames[Count] := Name;
+  if FIndex <> nil then
+    IndexMember(Count);
+end;
+
+function TRALJSONObject.IndexOf(const Name: StringRAL): Integer;
+var
+  I: Integer;
+  Mask: Integer;
+  Slot: Integer;
+begin
+  { only reads: a tree several threads read at once is never changed by them }
+  if FIndex = nil then
+  begin
+    for I := 0 to FValues.Count - 1 do
+      if FNames[I] = Name then
+      begin
+        Result := I;
+        Exit;
+      end;
+    Result := -1;
+    Exit;
   end;
+  Mask := Length(FIndex) - 1;
+  Slot := Integer(NameHash(Name) and Cardinal(Mask));
+  while FIndex[Slot] <> 0 do
+  begin
+    Result := FIndex[Slot] - 1;
+    if FNames[Result] = Name then
+      Exit;
+    Slot := (Slot + 1) and Mask;
+  end;
+  Result := -1;
+end;
+
+procedure TRALJSONObject.IndexMember(Index: Integer);
+var
+  Mask: Integer;
+  Slot: Integer;
+begin
+  { linear probing: a run ends at an empty slot }
+  Mask := Length(FIndex) - 1;
+  Slot := Integer(NameHash(FNames[Index]) and Cardinal(Mask));
+  while FIndex[Slot] <> 0 do
+    Slot := (Slot + 1) and Mask;
+  FIndex[Slot] := Index + 1;
+end;
+
+procedure TRALJSONObject.Reindex(Capacity: Integer);
+var
+  I: Integer;
+  Size: Integer;
+begin
+  FIndex := nil;
+  if Capacity <= cJSONIndexAbove then
+    Exit;
+  { a power of two at least four times the members: rebuilt when half full }
+  Size := 32;
+  while (Size < Capacity * 4) and (Size < MaxInt div 2) do
+    Size := Size * 2;
+  SetLength(FIndex, Size);
+  FillChar(FIndex[0], Size * SizeOf(Integer), 0);
+  for I := 0 to FValues.Count - 1 do
+    IndexMember(I);
 end;
 
 function TRALJSONObject.GetKind: TRALJSONKind;
@@ -1452,7 +1549,11 @@ begin
   if Self = nil then
     Result := ''
   else
+  begin
+    if (Index < 0) or (Index >= FValues.Count) then
+      raise EListError.CreateFmt(SListIndexError, [Index]);
     Result := FNames[Index];
+  end;
 end;
 
 function TRALJSONObject.GetItem(Index: Integer): TRALJSON;
@@ -1463,28 +1564,34 @@ end;
 function TRALJSONObject.Extract(const Name: StringRAL): TRALJSON;
 var
   I: Integer;
+  Last: Integer;
 begin
   Result := nil;
-  for I := 0 to Count - 1 do
-    if FNames[I] = Name then
-    begin
-      Result := TRALJSON(FValues.Extract(FValues[I]));
-      FNames.Delete(I);
-      Exit;
-    end;
+  I := IndexOf(Name);
+  if I < 0 then
+    Exit;
+  Result := TRALJSON(FValues.Extract(FValues[I]));
+  Last := FValues.Count;
+  while I < Last do
+  begin
+    FNames[I] := FNames[I + 1];
+    Inc(I);
+  end;
+  FNames[Last] := '';
+  { the positions after it moved: the index is built again (or dropped) }
+  if FIndex <> nil then
+    Reindex(Last);
 end;
 
 function TRALJSONObject.Find(const Name: StringRAL): TRALJSON;
 var
   I: Integer;
 begin
-  Result := nil;
-  for I := 0 to Count - 1 do
-    if FNames[I] = Name then
-    begin
-      Result := Items[I];
-      Exit;
-    end;
+  I := IndexOf(Name);
+  if I < 0 then
+    Result := nil
+  else
+    Result := TRALJSON(FValues[I]);
 end;
 
 function TRALJSONObject.GetValue(const Name: StringRAL): TRALJSON;
@@ -1977,7 +2084,7 @@ begin
         if (Index >= 0) and
            (FFrames[Index].Expectation in [rjeObjectKeyOrEnd, rjeObjectKey]) then
         begin
-          if TRALJSONObject(FFrames[Index].Container).Find(Text) <> nil then
+          if TRALJSONObject(FFrames[Index].Container).IndexOf(Text) >= 0 then
             Fail(ecJSONDuplicateMember, Format(emJSONDuplicateMember, [Text]));
           FFrames[Index].MemberName := Text;
           FFrames[Index].Expectation := rjeObjectColon;
