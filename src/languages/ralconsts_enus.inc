@@ -58,6 +58,7 @@
   emDBConnectionUndefined = 'Connection not set.';
   emDBInvalidTableName = 'Invalid table name: only letters, digits, _, $ and . are accepted.';
   emDBSQLRejected = 'SQL rejected by OnValidateSQL.';
+  emDBSQLNotAllowed = 'SQL from the client refused: assign OnValidateSQL to choose the statements that run, or set AllowAnySQL.';
   emStreamSizeBeyondEnd = 'Binary stream announces more bytes than it holds.';
   emStreamReadOnly = 'This stream is read-only: it is a view over memory that belongs to someone else.';
   emStreamReleased = 'This part of the stream was already released: it is read once, front to back.';

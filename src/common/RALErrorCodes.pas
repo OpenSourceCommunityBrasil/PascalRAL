@@ -445,6 +445,8 @@ const
   ecDBNoTransaction = 6015;
   /// Error identifier for emDBProcAmbiguous.
   ecDBProcAmbiguous = 6016;
+  /// Error identifier for emDBSQLNotAllowed.
+  ecDBSQLNotAllowed = 6017;
   /// Error identifier for emDBQueueOpen.
   ecDBQueueOpen = 6020;
   /// Error identifier for emJWSInvalidKey.
@@ -852,6 +854,7 @@ begin
     ecDBNoStoredProc: Result := emDBNoStoredProc;
     ecDBNoTransaction: Result := emDBNoTransaction;
     ecDBProcAmbiguous: Result := emDBProcAmbiguous;
+    ecDBSQLNotAllowed: Result := emDBSQLNotAllowed;
     ecDBQueueOpen: Result := emDBQueueOpen;
     ecJWSInvalidKey: Result := emJWSInvalidKey;
     ecJWSNoPrivateKey: Result := emJWSNoPrivateKey;

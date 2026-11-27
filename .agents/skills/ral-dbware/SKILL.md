@@ -40,6 +40,7 @@ A `TRALDBModule` (palette `RAL - Modules`) with `Server` set, and:
 | `ConnectionParams` | `busytimeout=10000` | driver settings, one per line; win over RAL's |
 | `Domain` | `db` | route prefix: `/db/opensql` |
 | `OnValidateSQL` | | **approve or refuse every statement** |
+| `AllowAnySQL` | `False` | `True`: with no `OnValidateSQL`, every statement runs (the 1.x behaviour) |
 | `AutoCommit` | `True` | `True`: each statement commits on its own; `False`: a request is one transaction, all or nothing |
 | `ProcOptions` | `Enabled`, `Filter = API_*` | the stored procedure route, off by default (below) |
 | `OnValidateProc` | | approve, refuse or fill the params of every procedure call |
@@ -47,8 +48,10 @@ A `TRALDBModule` (palette `RAL - Modules`) with `Server` set, and:
 It creates `opensql`, `execsql`, `applyupdates`, `gettables`, `getfields`,
 `getsqlfields`.
 
-**Without `OnValidateSQL`, any client (any logged-in client, with authentication) runs
-any SQL, `DROP TABLE` included.** Put authentication on the server (`ral-auth`) and a
+**A client's SQL is refused (403) until the server says which runs**: a rule in
+`OnValidateSQL` (it also sees the catalog queries of `gettables` and `getfields`), or
+`AllowAnySQL := True`, which lets any client (any logged-in client, with authentication)
+run any SQL, `DROP TABLE` included. Put authentication on the server (`ral-auth`) and a
 rule in `OnValidateSQL`.
 
 Pool (off by default): `PoolOptions.Enabled`, `MinSize`/`MaxSize`, `WaitTimeout` (past
@@ -155,8 +158,8 @@ cannot read the result of an earlier one - put that logic in a procedure.
 
 `TRALFDConnection` on the server and `TRALFDQuery` on the client (package
 `RALDBFireDACDAOPackage`, palette `RAL - DAO`): the client uses a real `TFDQuery` and
-FireDAC's own ApplyUpdates. It has `OnValidateSQL` and, for the rows FireDAC generates,
-`OnValidateApplyUpdates`.
+FireDAC's own ApplyUpdates. It has `OnValidateSQL` (or `AllowAnySQL`, as the module)
+and, for the rows FireDAC generates, `OnValidateApplyUpdates`.
 
 ## Mixed versions
 
@@ -174,7 +177,8 @@ version 2 with `emQueryVersionError`.
 |---|---|
 | `Malformed string` with accents (Firebird) | a forced `CharacterSet`; leave it empty |
 | 429 waiting for a connection | pool exhausted: `MaxSize` or `WaitTimeout` |
-| 500 `SQL rejected by OnValidateSQL` | your rule refused it |
+| 403 `SQL rejected by OnValidateSQL` | your rule refused it |
+| 403 `SQL from the client refused` | no `OnValidateSQL` and `AllowAnySQL` off (the default) |
 | `a statement affected 0 records instead of 1` | the row changed or vanished since `Open` |
 | client library not found | `LibLocation` |
 | 404 `Stored procedure X not found, or not allowed` | not in the catalog, `Filter`, `Schemas`, or no `GRANT EXECUTE` |

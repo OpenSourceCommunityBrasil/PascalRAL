@@ -88,6 +88,7 @@ type
     server. }
   TRALFDConnection = class(TFDConnection)
   private
+    vAllowAnySQL: boolean;
     vDriverName: StringRAL;
     vOnQueryAfterOpen: TOnQueryAfterOpen;
     vOnQueryError: TOnQueryError;
@@ -99,7 +100,7 @@ type
 
     /// Asks OnValidateApplyUpdates; with only OnValidateSQL assigned, refuses.
     procedure CheckApplyUpdates(ARequest: TRALRequest; const ASQL: StringRAL);
-    /// Asks OnValidateSQL; raises when it refuses.
+    /// Asks OnValidateSQL, or AllowAnySQL when it is not assigned; raises when refused.
     procedure CheckSQL(ARequest: TRALRequest; const ASQL: StringRAL);
     procedure SetDriverName(const value: StringRAL);
     procedure SetOnQueryAfterOpen(const value: TOnQueryAfterOpen);
@@ -111,6 +112,11 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   published
+    { Runs every statement a TRALFDQuery sends when OnValidateSQL is not
+      assigned, as RAL 1.x did. False (the default) answers them 403 until
+      OnValidateSQL says which run. Only for a server where every caller may do
+      anything the connection user can }
+    property AllowAnySQL: boolean read vAllowAnySQL write vAllowAnySQL default False;
     /// The FireDAC driver.
     property DriverName: StringRAL read vDriverName write SetDriverName;
     /// Fires after a query is opened for a client.
@@ -128,7 +134,8 @@ type
     { Fired before a statement that came over the wire reaches the database.
       The DAO route carries whatever SQL the client sends, so without this the
       caller can run anything the connection user is allowed to run. Set AAllow
-      to False and the request gets an error, nothing is executed.
+      to False and the request gets a 403, nothing is executed; not assigned,
+      AllowAnySQL decides.
       ApplyUpdates passes its SELECT here too, but what it runs are the
       INSERT/UPDATE/DELETE FireDAC builds on the server from the client's
       delta - see OnValidateApplyUpdates }
@@ -683,16 +690,8 @@ begin
 end;
 
 procedure TRALFDConnection.CheckSQL(ARequest: TRALRequest; const ASQL: StringRAL);
-var
-  vAllow: Boolean;
 begin
-  if not Assigned(vOnValidateSQL) then
-    Exit;
-
-  vAllow := True;
-  vOnValidateSQL(Self, ARequest, ASQL, vAllow);
-  if not vAllow then
-    raise ERALException.Create(ecDBSQLRejected);
+  RALDBCheckClientSQL(Self, vOnValidateSQL, vAllowAnySQL, ARequest, ASQL);
 end;
 
 procedure TRALFDConnection.CheckApplyUpdates(ARequest: TRALRequest; const ASQL: StringRAL);
@@ -707,7 +706,7 @@ begin
       raise ERALException.Create(ecDBSQLRejected);
   end
   else if Assigned(vOnValidateSQL) then
-    raise ERALException.Create(emApplyUpdatesNotValidated);
+    raise ERALException.Create(ecDBSQLRejected, emApplyUpdatesNotValidated);
 end;
 
 procedure TRALFDConnection.OnReplyQuery(ARequest: TRALRequest; AResponse: TRALResponse);
@@ -907,10 +906,16 @@ begin
     except
       on e: Exception do
       begin
-        { a 501 says which request type is missing, RAL's own words; a 500
-          is the driver's, which names tables and quotes SQL - hidden with
-          the server's HideErrorDetails, as every 500 of the server is }
-        if AResponse.StatusCode <> HTTP_NotImplemented then
+        { a 501 says which request type is missing and a 403 why a statement
+          was refused, RAL's own words; a 500 is the driver's, which names
+          tables and quotes SQL - hidden with the server's HideErrorDetails,
+          as every 500 of the server is }
+        if RALDBSQLRefused(e) then
+        begin
+          AResponse.StatusCode := HTTP_Forbidden;
+          AResponse.ResponseText := StringRAL(e.Message);
+        end
+        else if AResponse.StatusCode <> HTTP_NotImplemented then
         begin
           AResponse.StatusCode := HTTP_InternalError;
           if vRALServer <> nil then

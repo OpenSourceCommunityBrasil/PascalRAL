@@ -59,6 +59,7 @@
   emDBConnectionUndefined = 'Conexão não definida.';
   emDBInvalidTableName = 'Nome de tabela inválido: só letras, dígitos, _, $ e . são aceitos.';
   emDBSQLRejected = 'SQL recusado pelo OnValidateSQL.';
+  emDBSQLNotAllowed = 'SQL do cliente recusado: atribua o OnValidateSQL para escolher os comandos que rodam, ou ligue o AllowAnySQL.';
   emStreamSizeBeyondEnd = 'O stream binário anuncia mais bytes do que contém.';
   emStreamReadOnly = 'Este stream é somente leitura: é uma vista sobre memória que pertence a outro.';
   emStreamReleased = 'Esta parte do stream já foi liberada: ele é lido uma vez, do início ao fim.';

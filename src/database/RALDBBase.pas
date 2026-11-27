@@ -249,6 +249,15 @@ type
   function GetDatabaseClass(ADatabaseName: StringRAL): TRALDBClass;
   /// Fills AList with the registered drivers.
   procedure GetDatabaseList(AList: TStrings);
+  { Whether the statement ASQL a client sent may run: AEvent decides when it is
+    assigned (AAllow starts True), else AAllowAny. Raises ERALException
+    ecDBSQLRejected when the event refuses, ecDBSQLNotAllowed when there is no
+    event and AAllowAny is False. }
+  procedure RALDBCheckClientSQL(ASender: TObject; AEvent: TRALDBOnValidateSQL;
+    AAllowAny: boolean; ARequest: TRALRequest; const ASQL: StringRAL);
+  { Whether AException is a refusal of the client's SQL: RAL's own words, nothing
+    of the database, answered 403 and never hidden by HideErrorDetails. }
+  function RALDBSQLRefused(AException: Exception): boolean;
 
 implementation
 
@@ -458,6 +467,30 @@ begin
   vPos := DatabasesDefs.IndexOfName(ADatabase.DatabaseName);
   if (vPos >= 0) and (DatabasesDefs.Objects[vPos] = TObject(ADatabase)) then
     DatabasesDefs.Delete(vPos);
+end;
+
+procedure RALDBCheckClientSQL(ASender: TObject; AEvent: TRALDBOnValidateSQL;
+  AAllowAny: boolean; ARequest: TRALRequest; const ASQL: StringRAL);
+var
+  vAllow: boolean;
+begin
+  if not Assigned(AEvent) then
+  begin
+    if not AAllowAny then
+      raise ERALException.Create(ecDBSQLNotAllowed);
+    Exit;
+  end;
+  vAllow := True;
+  AEvent(ASender, ARequest, ASQL, vAllow);
+  if not vAllow then
+    raise ERALException.Create(ecDBSQLRejected);
+end;
+
+function RALDBSQLRefused(AException: Exception): boolean;
+begin
+  Result := (AException is ERALException) and
+    ((ERALException(AException).ErrorCode = ecDBSQLRejected) or
+    (ERALException(AException).ErrorCode = ecDBSQLNotAllowed));
 end;
 
 function GetDatabaseClass(ADatabaseName: StringRAL): TRALDBClass;

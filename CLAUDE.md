@@ -841,8 +841,10 @@ the source address of the default route (IPv6: the stable address). CGI, Synopse
   Drivers implement `Connect`, `Disconnect`, `IsConnected`, `ResetSession` (FireDAC and
   Zeos roll back; sqldb commits each statement), `TestConnection`, `ValidationSQL`. An
   exhausted pool answers 429.
-- `OnValidateSQL` is the application's say on wire SQL (unassigned allows anything); the
-  FireDAC DAO has its own plus `OnValidateApplyUpdates`.
+- `OnValidateSQL` is the application's say on wire SQL and on the catalog queries of
+  `gettables`/`getfields`; unassigned, `AllowAnySQL` (default False) decides, so a new
+  module refuses every client statement (403, `RALDBCheckClientSQL`). The FireDAC DAO has
+  the same pair plus `OnValidateApplyUpdates`.
 - `CharacterSet` empty = the driver's choice (UTF8 on Firebird).
   `TCustomBufDataset.CreateDataset` opens the dataset: do not open it again.
 - The wire: NUMERIC/DECIMAL travel exactly as `sftBCD` (digits as text); dates keep

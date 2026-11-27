@@ -100,6 +100,10 @@ text: remove the moved lines from the server object, add one object per plugin w
 plugins the server silently stops compressing, sending CORS headers and limiting
 requests.** CORS now starts closed (`AllowOrigin` empty = no origin).
 
+A `TRALDBModule` (and a `TRALFDConnection`) now refuses the client's SQL with 403 until
+`OnValidateSQL` is assigned or `AllowAnySQL` is True: set one, or every remote dataset
+stops opening.
+
 ## 6. Check
 
 - Build with the 2.0 packages and library path (`ral-build`).
@@ -113,6 +117,7 @@ requests.** CORS now starts closed (`AllowOrigin` empty = no origin).
 | `F2613 Unit 'RALServer' not found` | 1.x library path; use table 2 |
 | `Can't find unit RALAuthentication` (Lazarus) | require `ralpluginauthpackage` |
 | `Property CompressType does not exist` | step 5 |
+| 403 `SQL from the client refused` | `OnValidateSQL` or `AllowAnySQL` on the DBWare module (step 5) |
 
 Guide (Portuguese): wiki
 [migrar-para-2.0](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/migrar-para-2.0)

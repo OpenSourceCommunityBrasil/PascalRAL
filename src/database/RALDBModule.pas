@@ -140,6 +140,7 @@ type
   /// The server end of DBWare: a module whose routes run the SQL remote datasets send.
   TRALDBModule = class(TRALModuleRoutes)
   private
+    FAllowAnySQL: boolean;
     FAutoCommit: boolean;
     /// The procedures read from the catalog, by name.
     FCatalog: TStringList;
@@ -166,7 +167,8 @@ type
     FProcRoute: TRALDBRoute;
     FUsername: StringRAL;
 
-    /// Asks OnValidateSQL about a statement from the wire; raises when refused
+    { Asks OnValidateSQL about a statement from the wire, or AllowAnySQL when it
+      is not assigned; raises when refused }
     procedure CheckSQL(ARequest: TRALRequest; const ASQL: StringRAL);
     procedure SetConnectionParams(AValue: TStrings);
     procedure SetLibLocation(AValue: String);
@@ -253,6 +255,13 @@ type
       Pool.Prepare once the server is up }
     property Pool: TRALDBConnectionPool read FPool;
   published
+    { Runs every statement a client sends when OnValidateSQL is not assigned,
+      as RAL 1.x did: opensql, execsql, applyupdates and getsqlfields, and the
+      catalog of gettables and getfields. False (the default) answers them 403
+      until OnValidateSQL says which statements run. Only for a server where
+      every caller may do anything the database user can: put authentication
+      in front of it }
+    property AllowAnySQL: boolean read FAllowAnySQL write FAllowAnySQL default False;
     { True (the default): every statement and call commits on its own, and one
       that fails does not take the others. False: a request is one transaction -
       all its statements commit at the end, or the first failure undoes them all,
@@ -286,11 +295,13 @@ type
       and the catalog: refuses it, audits it, fills params the client does not send }
     property OnValidateProc: TRALDBOnValidateProc read FOnValidateProc write FOnValidateProc;
     { Every statement the routes opensql, execsql, applyupdates and getsqlfields
-      run comes from the client as text. Without Authentication on the server
-      that is the whole database open on the network; with it, every logged
-      user can still run anything. This event is where the application says
-      which statements it accepts: set AAllow to False and the request gets
-      a 500 with the reason, nothing reaches the database }
+      run comes from the client as text; gettables and getfields pass the
+      catalog query they build. Without authentication on the server that is
+      the whole database open on the network; with it, every logged user can
+      still run anything. This event is where the application says which
+      statements it accepts (AAllow starts True): set AAllow to False and the
+      request gets a 403 with the reason, nothing reaches the database. Not
+      assigned, AllowAnySQL decides }
     property OnValidateSQL: TRALDBOnValidateSQL read FOnValidateSQL write FOnValidateSQL;
     /// Password to connect into the database.
     property Password: StringRAL read FPassword write FPassword;
@@ -688,6 +699,12 @@ begin
   begin
     { RAL's own words too: a refused or unknown procedure }
     AResponse.StatusCode := ERALDBProcError(AException).StatusCode;
+    AResponse.Params.AddParam('Exception', AException.Message, rpkBODY);
+  end
+  else if RALDBSQLRefused(AException) then
+  begin
+    { and a refused statement, whose reason the developer has to read }
+    AResponse.StatusCode := HTTP_Forbidden;
     AResponse.Params.AddParam('Exception', AException.Message, rpkBODY);
   end
   else
@@ -1364,15 +1381,8 @@ begin
 end;
 
 procedure TRALDBModule.CheckSQL(ARequest: TRALRequest; const ASQL: StringRAL);
-var
-  vAllow: Boolean;
 begin
-  if not Assigned(FOnValidateSQL) then
-    Exit;
-  vAllow := True;
-  FOnValidateSQL(Self, ARequest, ASQL, vAllow);
-  if not vAllow then
-    raise ERALException.Create(ecDBSQLRejected);
+  RALDBCheckClientSQL(Self, FOnValidateSQL, FAllowAnySQL, ARequest, ASQL);
 end;
 
 procedure TRALDBModule.OpenSQLResponse(ADatabase: TRALDBBase; ADBSQL: TRALDBSQL; AStorage: TRALStorageLink);
@@ -1560,7 +1570,10 @@ begin
         500's with the server's HideErrorDetails }
       on e: Exception do
       begin
-        vDBSQL.Response.StrError := ErrorText(e);
+        if RALDBSQLRefused(e) then
+          vDBSQL.Response.StrError := StringRAL(e.Message)
+        else
+          vDBSQL.Response.StrError := ErrorText(e);
         if vTransaction then
         begin
           vFailed := vInt;
@@ -1674,6 +1687,8 @@ begin
       end;
     end;
 
+    // the catalog of the database is the application's to give, as a statement is
+    CheckSQL(ARequest.Core, StringRAL(vSQL.Text));
     vQuery := vDB.OpenNative(vSQL.Text, nil);
     try
       vJSON := TRALJSONArray.Create;
@@ -2014,6 +2029,8 @@ begin
       end;
     end;
 
+    // the catalog of the database is the application's to give, as a statement is
+    CheckSQL(ARequest.Core, StringRAL(vSQL.Text));
     vQuery := vDB.OpenNative(vSQL.Text, nil);
     try
       vFields := TRALDBInfoFields.Create;
