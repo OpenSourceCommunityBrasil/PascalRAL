@@ -187,7 +187,8 @@ var
   vPath: StringRAL;
 begin
   vPath := ARequest.Query;
-  Result := TRALHTTPCoder.DecodeURL(Copy(vPath, Length(Prefix(APrefix)) + 1, MaxInt));
+  // a path keeps '+' (RFC 3986), and it is the MQTT single-level wildcard
+  Result := TRALHTTPCoder.DecodeURL(Copy(vPath, Length(Prefix(APrefix)) + 1, MaxInt), False);
 end;
 
 function TRALMQTTRestModule.UserOf(ARequest: TRALRequest): StringRAL;

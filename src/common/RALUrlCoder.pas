@@ -11,11 +11,17 @@ type
 
   /// URL (percent) and HTML entity encoding.
   TRALHTTPCoder = class
-    /// Decodes the HTML entities of AHtml.
+    { Decodes the character references of AHtml into UTF-8: numeric ones
+      (&#233; &#xE9;), the five of XML and the Latin-1 and Windows-1252 names of
+      HTML 4 (&eacute; &euro;). Anything else stays as it is. }
     class function DecodeHTML(const AHtml: StringRAL): StringRAL;
-    /// Decodes the percent escapes of AUrl (and + as a space).
-    class function DecodeURL(const AUrl: StringRAL): StringRAL;
-    /// Encodes AHtml with HTML entities.
+    { Decodes the percent escapes of AUrl. APlusIsSpace reads '+' as a space, as
+      a form (application/x-www-form-urlencoded) writes it; a path or the
+      userinfo of a URI keeps '+' as it is (RFC 3986): pass False. }
+    class function DecodeURL(const AUrl: StringRAL;
+      APlusIsSpace: boolean = True): StringRAL;
+    { Escapes the five characters HTML gives meaning to (& < > " ') as
+      references; every other byte, UTF-8 included, is copied as it is. }
     class function EncodeHTML(const AHtml: StringRAL): StringRAL;
     /// Percent-encodes AUrl.
     class function EncodeURL(const AUrl: StringRAL): StringRAL;
@@ -54,47 +60,35 @@ const
     '%F6', '%F7', '%F8', '%F9', '%FA', '%FB', '%FC', '%FD', '%FE',
     '%FF');
 
-  /// The HTML encoding of each byte.
-  HTMLStrTable: array[0..255] of StringRAL = (
-    '&#00;', '&#01;', '&#02;', '&#03;', '&#04;', '&#05;',
-    '&#06;', '&#07;', '&#08;', '&#09;', '&#10;', '&#11;',
-    '&#12;', '&#13;', '&#14;', '&#15;', '&#16;', '&#17;',
-    '&#18;', '&#19;', '&#20;', '&#21;', '&#22;', '&#23;',
-    '&#24;', '&#25;', '&#26;', '&#27;', '&#28;', '&#29;',
-    '&#30;', '&#31;', '&nbsp;', '!', '&quot;', '#', '$', '%',
-    '&amp;', '&apos;', '(', ')', '*', '+', ',', '-', '.', '/', '0',
-    '1', '2', '3', '4', '5', '6', '7', '8', '9', ':', ';', '&lt;',
-    '=', '&gt;', '?', '@', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H',
-    'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U',
-    'V', 'W', 'X', 'Y', 'Z', '[', '\', ']', '^', '_', '`', 'a', 'b',
-    'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o',
-    'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', '{', '|',
-    '}', '&tilde;', '&#127;', '&euro;', '&#129;', '&sbquo;',
-    '&fnof;', '&bdquo;', '&hellip;', '&dagger;', '&Dagger;',
-    '&circ;', '&permil;', '&Scaron;', '&lsaquo;', '&Oelig;',
-    '&#141;', '&Zcaron;', '&#143;', '&#144;', '&lsquo;',
-    '&rsquo;', '&ldquo;', '&rdquo;', '&bull;', '&ndash;',
-    '&mdash;', '&#152;', '&trade;', '&scaron;', '&rsaquo;',
-    '&oelig;', '&#157;', '&zcaron;', '&Yuml;', '&nbsp;',
-    '&iexcl;', '&cent;', '&pound;', '&curren;', '&yen;',
-    '&brvbar;', '&sect;', '&uml;', '&copy;', '&ordf;',
-    '&laquo;', '&not;', '&shy;', '&reg;', '&macr;', '&deg;',
-    '&plusmn;', '&sup2;', '&sup3;', '&cute;', '&micro;',
-    '&para;', '&middot;', '&cedil;', '&sup1;', '&ordm;',
-    '&raquo;', '&frac14;', '&frac12;', '&frac34;', '&iquest;',
-    '&Agrave;', '&Aacute;', '&Acirc;', '&Atilde;', '&Auml;',
-    '&Aring;', '&AElig;', '&Ccedil;', '&Egrave;', '&Eacute;',
-    '&Ecirc;', '&Euml;', '&Igrave;', '&Iacute;', '&Icirc;',
-    '&Iuml;', '&ETH;', '&Ntilde;', '&Ograve;', '&Oacute;',
-    '&Ocirc;', '&Otilde;', '&Ouml;', '&times;', '&Oslash;',
-    '&Ugrave;', '&Uacute;', '&Ucirc;', '&Uuml;', '&Yacute;',
-    '&THORN;', '&szlig;', '&agrave;', '&aacute;', '&acirc;',
-    '&atilde;', '&auml;', '&aring;', '&aelig;', '&ccedil;',
-    '&egrave;', '&eacute;', '&ecirc;', '&euml;', '&igrave;',
-    '&iacute;', '&icirc;', '&iuml;', '&eth;', '&ntilde;',
-    '&ograve;', '&oacute;', '&ocirc;', '&otilde;', '&ouml;',
-    '&divide;', '&oslash;', '&ugrave;', '&uacute;', '&ucirc;',
-    '&uuml;', '&yacute;', '&thorn;', '&yuml;');
+  /// The HTML 4 names of U+00A0 to U+00FF, in order: Latin-1.
+  HTMLLatin1Names: array[160..255] of StringRAL = (
+    'nbsp', 'iexcl', 'cent', 'pound', 'curren', 'yen', 'brvbar', 'sect',
+    'uml', 'copy', 'ordf', 'laquo', 'not', 'shy', 'reg', 'macr', 'deg',
+    'plusmn', 'sup2', 'sup3', 'acute', 'micro', 'para', 'middot', 'cedil',
+    'sup1', 'ordm', 'raquo', 'frac14', 'frac12', 'frac34', 'iquest',
+    'Agrave', 'Aacute', 'Acirc', 'Atilde', 'Auml', 'Aring', 'AElig',
+    'Ccedil', 'Egrave', 'Eacute', 'Ecirc', 'Euml', 'Igrave', 'Iacute',
+    'Icirc', 'Iuml', 'ETH', 'Ntilde', 'Ograve', 'Oacute', 'Ocirc', 'Otilde',
+    'Ouml', 'times', 'Oslash', 'Ugrave', 'Uacute', 'Ucirc', 'Uuml', 'Yacute',
+    'THORN', 'szlig', 'agrave', 'aacute', 'acirc', 'atilde', 'auml', 'aring',
+    'aelig', 'ccedil', 'egrave', 'eacute', 'ecirc', 'euml', 'igrave',
+    'iacute', 'icirc', 'iuml', 'eth', 'ntilde', 'ograve', 'oacute', 'ocirc',
+    'otilde', 'ouml', 'divide', 'oslash', 'ugrave', 'uacute', 'ucirc', 'uuml',
+    'yacute', 'thorn', 'yuml');
+
+  /// The other names DecodeHTML knows: the five of XML and those of Windows-1252.
+  HTMLOtherNames: array[0..31] of StringRAL = (
+    'amp', 'lt', 'gt', 'quot', 'apos', 'euro', 'sbquo', 'fnof', 'bdquo',
+    'hellip', 'dagger', 'Dagger', 'circ', 'permil', 'Scaron', 'lsaquo',
+    'OElig', 'Zcaron', 'lsquo', 'rsquo', 'ldquo', 'rdquo', 'bull', 'ndash',
+    'mdash', 'tilde', 'trade', 'scaron', 'rsaquo', 'oelig', 'zcaron', 'Yuml');
+
+  /// The code point of each of HTMLOtherNames.
+  HTMLOtherCodes: array[0..31] of Cardinal = (
+    38, 60, 62, 34, 39, 8364, 8218, 402, 8222,
+    8230, 8224, 8225, 710, 8240, 352, 8249,
+    338, 381, 8216, 8217, 8220, 8221, 8226, 8211,
+    8212, 732, 8482, 353, 8250, 339, 382, 376);
 
   { TRALHTTPCoder }
 
@@ -113,7 +107,7 @@ begin
   end;
 end;
 
-class function TRALHTTPCoder.DecodeURL(const AUrl: StringRAL): StringRAL;
+class function TRALHTTPCoder.DecodeURL(const AUrl: StringRAL; APlusIsSpace: boolean): StringRAL;
 var
   vSrc, vEnd, vDest: PByte;
   vHigh, vLow: Byte;
@@ -123,7 +117,8 @@ begin
     and then the answer is the string itself, not a copy }
   vSrc := PByte(Pointer(AUrl));
   vEnd := vSrc + Length(AUrl);
-  while (vSrc < vEnd) and (vSrc^ <> Ord('%')) and (vSrc^ <> Ord('+')) do
+  while (vSrc < vEnd) and (vSrc^ <> Ord('%')) and
+        ((vSrc^ <> Ord('+')) or not APlusIsSpace) do
     Inc(vSrc);
   if vSrc = vEnd then
   begin
@@ -144,7 +139,7 @@ begin
   while vSrc < vEnd do
   begin
     vDest^ := vSrc^;
-    if vSrc^ = Ord('+') then
+    if (vSrc^ = Ord('+')) and APlusIsSpace then
       vDest^ := Ord(' ')
     else if (vSrc^ = Ord('%')) and (vEnd - vSrc > 2) then
     begin
@@ -193,77 +188,171 @@ begin
   Result := EncodeByTable(AUrl, URLStrTable);
 end;
 
-class function TRALHTTPCoder.DecodeHTML(const AHtml: StringRAL): StringRAL;
+{ The code point the reference AName stands for ('#233', '#xE9', 'eacute' -
+  between '&' and ';'), or 0 when it stands for none }
+function HTMLReference(const AName: StringRAL): Cardinal;
 var
-  vInt, vHigh, vOut, vEsc, vChr: IntegerRAL;
-
-  { the byte whose entity is AHtml[AFrom..AFrom + ALen - 1], or -1 }
-  function EntityAt(AFrom, ALen: IntegerRAL): IntegerRAL;
-  var
-    vIdx: IntegerRAL;
+  vInt, vBase: IntegerRAL;
+  vDigit: Byte;
+begin
+  Result := 0;
+  if AName = '' then
+    Exit;
+  if AName[POSINISTR] = '#' then
   begin
-    for vIdx := 0 to 255 do
-      if (Length(HTMLStrTable[vIdx]) = ALen) and
-         CompareMem(@AHtml[AFrom], Pointer(HTMLStrTable[vIdx]), ALen) then
+    vBase := 10;
+    vInt := POSINISTR + 1;
+    if (vInt <= RALHighStr(AName)) and (AName[vInt] in ['x', 'X']) then
+    begin
+      vBase := 16;
+      Inc(vInt);
+    end;
+    if vInt > RALHighStr(AName) then
+      Exit;
+    while vInt <= RALHighStr(AName) do
+    begin
+      vDigit := HexDigit(Ord(AName[vInt]));
+      if vDigit >= vBase then
       begin
-        Result := vIdx;
+        Result := 0;
         Exit;
       end;
-    Result := -1;
-  end;
-
-  procedure Keep(AFrom, ATo: IntegerRAL);
-  begin
-    if ATo >= AFrom then
-    begin
-      Move(AHtml[AFrom], Result[vOut], ATo - AFrom + 1);
-      Inc(vOut, ATo - AFrom + 1);
+      Result := Result * Cardinal(vBase) + vDigit;
+      if Result > $10FFFF then
+      begin
+        Result := 0;
+        Exit;
+      end;
+      Inc(vInt);
     end;
+    if (Result >= $D800) and (Result <= $DFFF) then
+      Result := 0;
+    Exit;
+  end;
+  for vInt := Low(HTMLOtherNames) to High(HTMLOtherNames) do
+    if AName = HTMLOtherNames[vInt] then
+    begin
+      Result := HTMLOtherCodes[vInt];
+      Exit;
+    end;
+  for vInt := Low(HTMLLatin1Names) to High(HTMLLatin1Names) do
+    if AName = HTMLLatin1Names[vInt] then
+    begin
+      Result := vInt;
+      Exit;
+    end;
+end;
+
+class function TRALHTTPCoder.DecodeHTML(const AHtml: StringRAL): StringRAL;
+var
+  vInt, vHigh, vOut, vEnd: IntegerRAL;
+  vCode: Cardinal;
+
+  procedure Put(AByte: Cardinal);
+  begin
+    Result[vOut] := AnsiChar(AByte);
+    Inc(vOut);
   end;
 
 begin
-  { One pass into a result that can only shrink - an entity becomes one
-    byte. An '&' that opens no entity is kept as it is }
+  { One pass into a result that can only shrink: the UTF-8 of a reference is
+    never longer than the reference. An '&' that opens no known one is kept }
   SetLength(Result, Length(AHtml));
   vOut := POSINISTR;
-  vEsc := -1;
   vHigh := RALHighStr(AHtml);
-  for vInt := POSINISTR to vHigh do
+  vInt := POSINISTR;
+  while vInt <= vHigh do
   begin
     if AHtml[vInt] = '&' then
     begin
-      if vEsc >= 0 then
-        Keep(vEsc, vInt - 1);
-      vEsc := vInt;
-    end
-    else if (AHtml[vInt] = ';') and (vEsc >= 0) then
-    begin
-      vChr := EntityAt(vEsc, vInt - vEsc + 1);
-      if vChr >= 0 then
+      // the longest reference is '&#x10FFFF;' or a name of a few letters
+      vEnd := vInt + 1;
+      while (vEnd <= vHigh) and (vEnd - vInt <= 10) and (AHtml[vEnd] <> ';') and
+            (AHtml[vEnd] <> '&') do
+        Inc(vEnd);
+      if (vEnd <= vHigh) and (AHtml[vEnd] = ';') then
       begin
-        { AnsiChar, not CharRAL: the string is UTF-8 on every compiler, and
-          CharRAL is a WideChar below Delphi 10.1 - Seattle and XE2 refused it }
-        Result[vOut] := AnsiChar(vChr);
-        Inc(vOut);
-      end
-      else
-        Keep(vEsc, vInt);
-      vEsc := -1;
-    end
-    else if vEsc < 0 then
-    begin
-      Result[vOut] := AHtml[vInt];
-      Inc(vOut);
+        vCode := HTMLReference(Copy(AHtml, vInt + 1, vEnd - vInt - 1));
+        if vCode > 0 then
+        begin
+          if vCode < $80 then
+            Put(vCode)
+          else if vCode < $800 then
+          begin
+            Put($C0 or (vCode shr 6));
+            Put($80 or (vCode and $3F));
+          end
+          else if vCode < $10000 then
+          begin
+            Put($E0 or (vCode shr 12));
+            Put($80 or ((vCode shr 6) and $3F));
+            Put($80 or (vCode and $3F));
+          end
+          else
+          begin
+            Put($F0 or (vCode shr 18));
+            Put($80 or ((vCode shr 12) and $3F));
+            Put($80 or ((vCode shr 6) and $3F));
+            Put($80 or (vCode and $3F));
+          end;
+          vInt := vEnd + 1;
+          Continue;
+        end;
+      end;
     end;
+    Result[vOut] := AHtml[vInt];
+    Inc(vOut);
+    Inc(vInt);
   end;
-  if vEsc >= 0 then
-    Keep(vEsc, vHigh);
   SetLength(Result, vOut - POSINISTR);
 end;
 
 class function TRALHTTPCoder.EncodeHTML(const AHtml: StringRAL): StringRAL;
+const
+  cAmp: StringRAL = '&amp;';
+  cLt: StringRAL = '&lt;';
+  cGt: StringRAL = '&gt;';
+  cQuot: StringRAL = '&quot;';
+  cApos: StringRAL = '&#39;';
+var
+  vInt, vLen, vOut: IntegerRAL;
+
+  procedure Put(const AText: StringRAL);
+  begin
+    Move(Pointer(AText)^, Result[vOut], Length(AText));
+    Inc(vOut, Length(AText));
+  end;
+
 begin
-  Result := EncodeByTable(AHtml, HTMLStrTable);
+  { the bytes of a UTF-8 text are its own: only markup is escaped, in a string
+    sized once }
+  vLen := Length(AHtml);
+  for vInt := POSINISTR to RALHighStr(AHtml) do
+    case AHtml[vInt] of
+      '&': Inc(vLen, Length(cAmp) - 1);
+      '<': Inc(vLen, Length(cLt) - 1);
+      '>': Inc(vLen, Length(cGt) - 1);
+      '"': Inc(vLen, Length(cQuot) - 1);
+      '''': Inc(vLen, Length(cApos) - 1);
+    end;
+  if vLen = Length(AHtml) then
+  begin
+    Result := AHtml;
+    Exit;
+  end;
+  SetLength(Result, vLen);
+  vOut := POSINISTR;
+  for vInt := POSINISTR to RALHighStr(AHtml) do
+    case AHtml[vInt] of
+      '&': Put(cAmp);
+      '<': Put(cLt);
+      '>': Put(cGt);
+      '"': Put(cQuot);
+      '''': Put(cApos);
+    else
+      Result[vOut] := AHtml[vInt];
+      Inc(vOut);
+    end;
 end;
 
 end.

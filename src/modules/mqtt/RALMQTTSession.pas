@@ -299,13 +299,14 @@ begin
     vAuth := Copy(vText, 1, vPos - 1);
     vText := Copy(vText, vPos + 1, MaxInt);
     vPos := Pos(StringRAL(':'), vAuth);
+    // the userinfo of a URI keeps '+' as it is (RFC 3986)
     if vPos > 0 then
     begin
-      AURI.UserName := TRALHTTPCoder.DecodeURL(Copy(vAuth, 1, vPos - 1));
-      AURI.Password := TRALHTTPCoder.DecodeURL(Copy(vAuth, vPos + 1, MaxInt));
+      AURI.UserName := TRALHTTPCoder.DecodeURL(Copy(vAuth, 1, vPos - 1), False);
+      AURI.Password := TRALHTTPCoder.DecodeURL(Copy(vAuth, vPos + 1, MaxInt), False);
     end
     else
-      AURI.UserName := TRALHTTPCoder.DecodeURL(vAuth);
+      AURI.UserName := TRALHTTPCoder.DecodeURL(vAuth, False);
   end;
   vHostPort := vText;
   if (vHostPort <> '') and (vHostPort[1] = '[') then
