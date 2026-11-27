@@ -15,6 +15,14 @@ const
   /// The port of Redis when nobody says otherwise.
   RALRedisDefaultPort = 6379;
 
+var
+  { Longest string a Redis reply may carry, in bytes (512 MB, the server's own
+    proto-max-bulk-len); a longer one is a broken reply and is refused before
+    anything is allocated. 0 is no limit }
+  RALRedisMaxBulkSize: Int64RAL = 536870912;
+  /// Most levels of arrays, maps and attributes a Redis reply may nest (64).
+  RALRedisMaxDepth: IntegerRAL = 64;
+
 type
   /// A problem talking to the server: it cannot be reached, it closed, it did not answer.
   ERALRedisError = class(ERALException);
@@ -131,12 +139,14 @@ type
 
     /// Reads more bytes into the buffer, waiting until the deadline.
     procedure Fill;
-    /// Reads ACount bytes and the CRLF after them.
+    { Reads ACount bytes and the CRLF after them; a large string is read
+      straight into the result, never through a buffer grown to its size }
     function ReadBytes(ACount: IntegerRAL): RawByteString;
     /// Reads a line, without its CRLF.
     function ReadLine: RawByteString;
-    /// Reads one reply (its children too), waiting until the deadline.
-    function ReadValue: TRALRedisReply;
+    { Reads one reply (its children too, ADepth levels down already), waiting
+      until the deadline }
+    function ReadValue(ADepth: IntegerRAL = 0): TRALRedisReply;
   public
     { Connects to ASettings.Host:Port (with TLS when ASSL.Enabled, the
       certificate judged by the rule of TRALClient through ASender and
@@ -605,13 +615,40 @@ begin
 end;
 
 function TRALRedisConnection.ReadBytes(ACount: IntegerRAL): RawByteString;
+var
+  vDone, vRead: IntegerRAL;
+  vWait: Int64RAL;
 begin
-  while FTail - FHead < ACount + 2 do
-    Fill;
   SetLength(Result, ACount);
-  if ACount > 0 then
-    Move(FBuffer[FHead], Pointer(Result)^, ACount);
-  Inc(FHead, ACount + 2);
+  vDone := FTail - FHead;
+  if vDone > ACount then
+    vDone := ACount;
+  if vDone > 0 then
+    Move(FBuffer[FHead], Pointer(Result)^, vDone);
+  Inc(FHead, vDone);
+  while vDone < ACount do
+  begin
+    vWait := FDeadline - RALSocketNow;
+    if vWait < 0 then
+      vWait := 0;
+    try
+      vRead := FChannel.ReadWait(PAnsiChar(Pointer(Result))[vDone], ACount - vDone, vWait);
+    except
+      on E: Exception do
+        raise ERALRedisError.CreateFmt(emRedisRead, [E.Message]);
+    end;
+    if vRead = 0 then
+      raise ERALRedisError.Create(emRedisClosed);
+    if vRead < 0 then
+      raise ERALRedisError.CreateFmt(emRedisTimeout, [FCommandTimeout]);
+    Inc(vDone, vRead);
+  end;
+  // the CRLF that ends the string
+  while FTail - FHead < 2 do
+    Fill;
+  if (FBuffer[FHead] <> 13) or (FBuffer[FHead + 1] <> 10) then
+    raise ERALRedisError.Create(emRedisProtocol);
+  Inc(FHead, 2);
 end;
 
 function TRALRedisConnection.ReadLine: RawByteString;
@@ -663,7 +700,28 @@ begin
   Result := ReadValue;
 end;
 
-function TRALRedisConnection.ReadValue: TRALRedisReply;
+{ The length or count of a RESP line: digits with an optional '-' (only -1
+  means nil); anything else is a broken reply, never an exception of the RTL }
+function RESPCount(const ALine: RawByteString): Int64RAL;
+var
+  vInt: IntegerRAL;
+  vNegative: boolean;
+begin
+  Result := 0;
+  vNegative := (ALine <> '') and (ALine[1] = '-');
+  if (Length(ALine) - Ord(vNegative) < 1) or (Length(ALine) > 19) then
+    raise ERALRedisError.Create(emRedisProtocol);
+  for vInt := 1 + Ord(vNegative) to Length(ALine) do
+  begin
+    if not (ALine[vInt] in ['0'..'9']) then
+      raise ERALRedisError.Create(emRedisProtocol);
+    Result := Result * 10 + Ord(ALine[vInt]) - Ord('0');
+  end;
+  if vNegative then
+    Result := -Result;
+end;
+
+function TRALRedisConnection.ReadValue(ADepth: IntegerRAL): TRALRedisReply;
 var
   vLine: RawByteString;
   vType: AnsiChar;
@@ -671,6 +729,10 @@ var
   vItems: Int64RAL;
   vFormat: TFormatSettings;
 begin
+  { a server (or whoever sits on a plain connection) decides how deep a reply
+    goes: past RALRedisMaxDepth levels it is refused, before the stack is }
+  if ADepth > RALRedisMaxDepth then
+    raise ERALRedisError.Create(emRedisProtocol);
   repeat
     vLine := ReadLine;
     if vLine = '' then
@@ -680,12 +742,12 @@ begin
     // an attribute (RESP3) comes before a reply: read it and let it go
     if vType = '|' then
     begin
-      vCount := StrToInt64(string(vLine));
+      vCount := RESPCount(vLine);
       // a while, not a for: Delphi before XE3 takes no Int64 for-loop variable
       vInt := 1;
       while vInt <= vCount * 2 do
       begin
-        ReadValue().Free; // () : FPC reads the bare name as the result
+        ReadValue(ADepth + 1).Free;
         Inc(vInt);
       end;
     end;
@@ -730,7 +792,13 @@ begin
       end;
     '$', '!', '=':
       begin
-        vCount := StrToInt64(string(vLine));
+        vCount := RESPCount(vLine);
+        if vCount < -1 then
+          raise ERALRedisError.Create(emRedisProtocol);
+        // the length is the server's word: past the limit it is refused, not allocated
+        if ((RALRedisMaxBulkSize > 0) and (vCount > RALRedisMaxBulkSize)) or
+           (vCount > MaxInt - 2) then
+          raise ERALRedisError.Create(emRedisProtocol);
         if vCount < 0 then
           Result := TRALRedisReply.Create(rrkNil)
         else
@@ -739,7 +807,7 @@ begin
             Result := TRALRedisReply.Create(rrkError)
           else
             Result := TRALRedisReply.Create(rrkString);
-          Result.FText := ReadBytes(vCount);
+          Result.FText := ReadBytes(IntegerRAL(vCount));
           // a verbatim string starts with its format and a colon (txt:)
           if (vType = '=') and (Length(Result.FText) >= 4) then
             Delete(Result.FText, 1, 4);
@@ -747,7 +815,7 @@ begin
       end;
     '*', '%', '~', '>':
       begin
-        vCount := StrToInt64(string(vLine));
+        vCount := RESPCount(vLine);
         if vCount < 0 then
         begin
           Result := TRALRedisReply.Create(rrkNil);
@@ -767,7 +835,7 @@ begin
           vInt := 1;
           while vInt <= vItems do
           begin
-            Result.Add(ReadValue());
+            Result.Add(ReadValue(ADepth + 1));
             Inc(vInt);
           end;
         except
