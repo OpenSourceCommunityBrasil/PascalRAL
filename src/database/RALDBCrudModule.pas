@@ -995,7 +995,7 @@ var
   vValuesObj, vRecord: TRALJSONObject;
   vColumn: TRALDBColumnInfo;
   vInt, vCount: IntegerRAL;
-  vLimit: Int64RAL;
+  vLimit, vOffset: Int64RAL;
   vRows, vLastId: Int64RAL;
   vMethod: TRALMethod;
   vHasKey, vAllow, vForce: Boolean;
@@ -1274,7 +1274,11 @@ begin
           vLimit := vQuerySpec.Limit;
           if (vLimit <= 0) or (vLimit > vResource.MaxPageSize) then
             vLimit := vResource.MaxPageSize;
-          vSQL := vDialect.Page(vSQL, vLimit, vQuerySpec.Offset);
+          // _page counts pages of the size answered: _page=3 alone was page 1 again
+          vOffset := vQuerySpec.Offset;
+          if (vQuerySpec.Page > 0) and (vLimit > 0) then
+            vOffset := (vQuerySpec.Page - 1) * vLimit;
+          vSQL := vDialect.Page(vSQL, vLimit, vOffset);
           vQuery := vDB.OpenCompatible(vSQL, vParams);
           try
             if (FStorage <> nil) and (Pos(FromRAL(FStorage.ContentType),

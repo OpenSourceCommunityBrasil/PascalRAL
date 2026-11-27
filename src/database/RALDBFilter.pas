@@ -66,6 +66,7 @@ type
     FFilter: TRALDBFilterNode;
     FLimit: Int64RAL;
     FOffset: Int64RAL;
+    FPage: IntegerRAL;
     FSort: TStringList;
 
     { Reads the RQL expression starting at APos of AText, ANesting groups deep
@@ -103,6 +104,10 @@ type
     property Limit: Int64RAL read FLimit write FLimit;
     /// The rows skipped.
     property Offset: Int64RAL read FOffset write FOffset;
+    { The page _page asked for, from 1; 0 = none. Offset counts it only when the
+      URL gave the page size too: with none, the page is Page - 1 times the size
+      the server chooses }
+    property Page: IntegerRAL read FPage write FPage;
     /// The order, a field per line, '-' for descending.
     property Sort: TStringList read FSort;
   end;
@@ -399,11 +404,17 @@ begin
       end;
       vNode := FFilter.Add(TRALDBFilterNode.Create(vOp, ToRAL(vName)));
       if vOp in [fopIn, fopOut] then
-        vNode.Values.CommaText := vValue
+      begin
+        // at commas only: CommaText also splits at spaces (Sao Paulo,Recife was three)
+        vNode.Values.Delimiter := ',';
+        vNode.Values.StrictDelimiter := True;
+        vNode.Values.DelimitedText := vValue;
+      end
       else if not (vOp in [fopNull, fopNotNull]) then
         vNode.Values.Add(vValue);
     end;
   end;
+  FPage := vPage;
   if (vPage > 0) and (FLimit > 0) then
     FOffset := (vPage - 1) * FLimit;
   if vRQL <> '' then
