@@ -14,6 +14,14 @@ uses
   RALRequest, RALResponse, RALParams, RALCustomObjects, RALPlugin, RALAuthBase, RALServer,
   RALKeyValueStore, RALClient;
 
+const
+  /// Default TRALServerOAuth2.IntrospectionCacheSize.
+  RALOAuth2IntrospectCacheSize = 10000;
+  /// Default TRALServerOAuth2.MaxIntrospections.
+  RALOAuth2MaxIntrospections = 16;
+  /// Longest bearer token RALOAuth2IsBearerToken takes, in bytes.
+  RALOAuth2MaxTokenLength = 8192;
+
 type
   { How a client proves itself to the token endpoint: HTTP Basic
     (client_secret_basic) or fields in the body (client_secret_post). }
@@ -143,6 +151,9 @@ type
     /// Introspection answers reused for IntrospectionCache seconds.
     FIntrospectCache: TStringList;
     FIntrospectCacheSecs: IntegerRAL;
+    FIntrospectCacheSize: IntegerRAL;
+    /// Introspections waiting on the issuer now (MaxIntrospections).
+    FIntrospecting: IntegerRAL;
     FIntrospectionClientID: StringRAL;
     FIntrospectionClientSecret: StringRAL;
     FIntrospectionURL: StringRAL;
@@ -160,6 +171,7 @@ type
     FKeyText: StringRAL;
     /// Guards the keys and the caches.
     FLock: TCriticalSection;
+    FMaxIntrospections: IntegerRAL;
     /// Route of the metadata document.
     FMetadataRoute: TRALRoute;
     FOnAuthorize: TRALOnOAuth2Authorize;
@@ -245,6 +257,9 @@ type
     function SigningKey: TRALJWSKey;
     /// Whether the token id AJTI was revoked, in Store or in RevocationStore.
     function TokenRevoked(const AJTI: StringRAL): boolean;
+    { Makes room in a full introspection cache: the expired answers, else the
+      one closest to expiring; FLock held. }
+    procedure TrimIntrospectCache;
     /// Checks AToken with AKey (signature, dates, iss, aud) and fills AClaims.
     function VerifyJWT(const AToken: StringRAL; AKey: TRALJWSKey;
       AClaims: TRALJWTParams; out AReason: StringRAL): boolean;
@@ -312,9 +327,13 @@ type
     /// Grant types the token endpoint accepts.
     property Grants: TRALOAuth2Grants read FGrants write FGrants
       default [ogClientCredentials, ogAuthorizationCode, ogRefreshToken];
-    /// Seconds an introspection answer is reused
+    /// Seconds an introspection answer is reused; 0 = asked every time
     property IntrospectionCache: IntegerRAL read FIntrospectCacheSecs
       write FIntrospectCacheSecs default 60;
+    { Introspection answers kept, at most; past it the closest to expiring
+      goes. Default 10 000; 0 = no limit. }
+    property IntrospectionCacheSize: IntegerRAL read FIntrospectCacheSize
+      write FIntrospectCacheSize default RALOAuth2IntrospectCacheSize;
     /// Client this server introspects as.
     property IntrospectionClientID: StringRAL read FIntrospectionClientID
       write FIntrospectionClientID;
@@ -337,6 +356,10 @@ type
     property JWKSURL: StringRAL read FJWKSURL write FJWKSURL;
     /// kid of the tokens issued; empty takes the key's thumbprint (RS*/ES*)
     property KeyID: StringRAL read FKeyID write FKeyID;
+    { Introspections waiting on the issuer at once; past it a token not in
+      the cache is refused (401, wmOAuth2Busy). Default 16; 0 = no limit. }
+    property MaxIntrospections: IntegerRAL read FMaxIntrospections
+      write FMaxIntrospections default RALOAuth2MaxIntrospections;
     /// Path of the metadata document.
     property MetadataPath: StringRAL index 4 read GetPath write SetPath;
     { Login and consent of the authorization_code flow. Unassigned, every
@@ -544,10 +567,44 @@ function RALOAuth2Fetch(const AURL: StringRAL; AFields: TStrings;
 /// RALOAuth2Fetch with the default certificate rule: TLS required and verified.
 function RALOAuth2Fetch(const AURL: StringRAL; AFields: TStrings;
   const AUser, APassword, AEngine: StringRAL; out AStatus: IntegerRAL): StringRAL; overload;
+{ Whether AToken has the shape of a bearer token (RFC 6750 2.1: letters,
+  digits, - . _ ~ + /, then '=' padding) and at most RALOAuth2MaxTokenLength
+  bytes. }
+function RALOAuth2IsBearerToken(const AToken: StringRAL): boolean;
 
 implementation
 
+type
+  /// An introspection answer kept for IntrospectionCache seconds.
+  TRALIntrospected = class
+  public
+    /// When it stops being reused.
+    Expires: TDateTime;
+    /// The issuer's answer.
+    JSON: StringRAL;
+  end;
+
+function RALOAuth2IsBearerToken(const AToken: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
+  vPadding: boolean;
+begin
+  Result := False;
+  if (AToken = '') or (Length(AToken) > RALOAuth2MaxTokenLength) then
+    Exit;
+  vPadding := False;
+  for vInt := POSINISTR to RALHighStr(AToken) do
+    if AToken[vInt] = '=' then
+      vPadding := True
+    else if vPadding or not (AToken[vInt] in ['A'..'Z', 'a'..'z', '0'..'9', '-', '.',
+      '_', '~', '+', '/']) then
+      Exit;
+  Result := AToken[POSINISTR] <> '=';
+end;
+
 const
+  /// Keys and key sets replaced that are kept alive (TRALServerOAuth2.Retire).
+  cRetiredKept = 16;
   /// Default paths: token, authorize, introspect, JWKS, metadata, revoke.
   cPathDefaults: array[0..5] of StringRAL = ('/oauth/token', '/oauth/authorize',
     '/oauth/introspect', '/oauth/jwks', '/.well-known/oauth-authorization-server',
@@ -803,6 +860,8 @@ begin
   FCodeLifetime := 60;
   FGrants := [ogClientCredentials, ogAuthorizationCode, ogRefreshToken];
   FIntrospectCacheSecs := 60;
+  FIntrospectCacheSize := RALOAuth2IntrospectCacheSize;
+  FMaxIntrospections := RALOAuth2MaxIntrospections;
   FIssuing := True;
   FRefreshTokenLifetime := 1209600; // 14 days
   FValidation := ovLocal;
@@ -811,6 +870,7 @@ begin
   FFetchSSL := TRALOAuth2FetchSSL.Create;
   FIntrospectCache := TStringList.Create;
   FIntrospectCache.Sorted := True;
+  FIntrospectCache.CaseSensitive := True; // base64url keys
   FPrivateKey := TStringList.Create;
   FRedirectURIs := TStringList.Create;
   FRouteScopes := TStringList.Create;
@@ -1580,30 +1640,41 @@ var
   vFields: TStringList;
   vJson: TRALJSONValue;
   vValue: TRALJSONValue;
-  vItem: TObject;
-  vUntil: TDateTime;
+  vItem: TRALIntrospected;
 begin
   Result := False;
   AReason := wmJWTInvalid;
+
+  { what is no bearer token at all (RFC 6750 2.1) never costs a call to the
+    issuer, made with this server's own secret }
+  if not RALOAuth2IsBearerToken(AToken) then
+    Exit;
   vKey := TokenKey(AToken);
   vText := '';
 
   FLock.Acquire;
   try
-    vInt := FIntrospectCache.IndexOf(vKey);
-    if vInt >= 0 then
+    if FIntrospectCache.Find(vKey, vInt) then
     begin
-      vItem := FIntrospectCache.Objects[vInt];
-      if TStringList(vItem).Values['until'] <> '' then
+      vItem := TRALIntrospected(FIntrospectCache.Objects[vInt]);
+      if vItem.Expires > Now then
+        vText := vItem.JSON
+      else
       begin
-        if StrToFloatDef(TStringList(vItem).Values['until'], 0) > Now then
-          vText := TStringList(vItem).Values['json']
-        else
-        begin
-          vItem.Free;
-          FIntrospectCache.Delete(vInt);
-        end;
+        vItem.Free;
+        FIntrospectCache.Delete(vInt);
       end;
+    end;
+    if vText = '' then
+    begin
+      { each call holds a thread waiting on the issuer: so many at once, the
+        rest refused until one ends }
+      if (FMaxIntrospections > 0) and (FIntrospecting >= FMaxIntrospections) then
+      begin
+        AReason := wmOAuth2Busy;
+        Exit;
+      end;
+      Inc(FIntrospecting);
     end;
   finally
     FLock.Release;
@@ -1619,31 +1690,32 @@ begin
         FIntrospectionClientSecret, vStatus);
     finally
       vFields.Free;
+      FLock.Acquire;
+      Dec(FIntrospecting);
+      FLock.Release;
     end;
     if vStatus <> HTTP_OK then
       Exit;
-    { StringList as a record: the answer and when it stops being reused }
-    vUntil := IncSecond(Now, FIntrospectCacheSecs);
-    vFields := TStringList.Create;
-    vFields.Values['json'] := vText;
-    vFields.Values['until'] := FloatToStr(vUntil);
-    FLock.Acquire;
-    try
-      if FIntrospectCache.Count > 1000 then
-      begin
-        for vInt := 0 to Pred(FIntrospectCache.Count) do
+    if FIntrospectCacheSecs > 0 then
+    begin
+      vItem := TRALIntrospected.Create;
+      vItem.Expires := IncSecond(Now, FIntrospectCacheSecs);
+      vItem.JSON := vText;
+      FLock.Acquire;
+      try
+        if FIntrospectCache.Find(vKey, vInt) then
+        begin
           FIntrospectCache.Objects[vInt].Free;
-        FIntrospectCache.Clear;
+          FIntrospectCache.Delete(vInt);
+        end;
+        { full: the expired go, then the one closest to expiring - never the
+          whole cache, which sent every user back to the issuer at once }
+        if (FIntrospectCacheSize > 0) and (FIntrospectCache.Count >= FIntrospectCacheSize) then
+          TrimIntrospectCache;
+        FIntrospectCache.AddObject(vKey, vItem);
+      finally
+        FLock.Release;
       end;
-      vInt := FIntrospectCache.IndexOf(vKey);
-      if vInt >= 0 then
-      begin
-        FIntrospectCache.Objects[vInt].Free;
-        FIntrospectCache.Delete(vInt);
-      end;
-      FIntrospectCache.AddObject(vKey, vFields);
-    finally
-      FLock.Release;
     end;
   end;
 
@@ -1916,6 +1988,29 @@ begin
   Result := FStore.IsRevoked(AJTI);
   if (not Result) and (FRevocationStore <> nil) and (AJTI <> '') then
     Result := FRevocationStore.Get('jwt.jti:' + AJTI, vValue);
+end;
+
+procedure TRALServerOAuth2.TrimIntrospectCache;
+var
+  vInt, vOldest: IntegerRAL;
+  vNow: TDateTime;
+begin
+  vNow := Now;
+  for vInt := Pred(FIntrospectCache.Count) downto 0 do
+    if TRALIntrospected(FIntrospectCache.Objects[vInt]).Expires <= vNow then
+    begin
+      FIntrospectCache.Objects[vInt].Free;
+      FIntrospectCache.Delete(vInt);
+    end;
+  if FIntrospectCache.Count < FIntrospectCacheSize then
+    Exit;
+  vOldest := 0;
+  for vInt := 1 to Pred(FIntrospectCache.Count) do
+    if TRALIntrospected(FIntrospectCache.Objects[vInt]).Expires <
+       TRALIntrospected(FIntrospectCache.Objects[vOldest]).Expires then
+      vOldest := vInt;
+  FIntrospectCache.Objects[vOldest].Free;
+  FIntrospectCache.Delete(vOldest);
 end;
 
 procedure TRALServerOAuth2.SetStore(AValue: TRALOAuth2Store);

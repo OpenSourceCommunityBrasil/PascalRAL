@@ -13,9 +13,17 @@ unit RALPassword;
 interface
 
 uses
-  Classes, SysUtils, SyncObjs,
+  Classes, SysUtils, SyncObjs, DateUtils,
   RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALSCRAM,
-  RALBlowfish, RALArgon2, RALScrypt;
+  RALBlowfish, RALArgon2, RALScrypt, RALHashBase, RALSHA2_32;
+
+const
+  /// Default TRALPasswordList.CacheSeconds.
+  RALPasswordCacheSeconds = 60;
+  /// Default TRALPasswordList.CacheSize.
+  RALPasswordCacheSize = 10000;
+  /// Default TRALPasswordList.MaxConcurrent.
+  RALPasswordMaxConcurrent = 16;
 
 type
   /// The algorithms of a password hash.
@@ -104,18 +112,39 @@ type
     time whether the user exists or not. }
   TRALPasswordList = class(TRALComponent)
   private
+    { Logins accepted lately: the HMAC of user and password under FCacheKey,
+      and in Objects when it expires and the hash it was checked against }
+    FCache: TStringList;
+    /// Random key of the cache's HMAC, made with the list.
+    FCacheKey: TBytes;
+    FCacheSeconds: IntegerRAL;
+    FCacheSize: IntegerRAL;
     /// Age of the file when it was last read, or -1.
     FFileAge: Integer;
     FFileName: string;
-    /// Guards the list and its reload.
+    /// Guards the list and its reload, the cache and FRunning.
     FLock: TCriticalSection;
+    FMaxConcurrent: IntegerRAL;
     FOnGetHash: TRALOnGetPasswordHash;
     FOnRehash: TRALOnPasswordRehash;
     FOptions: TRALPasswordOptions;
+    /// Hashes being computed now (MaxConcurrent).
+    FRunning: IntegerRAL;
+    /// Set when a hash ends, for those waiting on MaxConcurrent.
+    FSlotFree: TEvent;
     FUsers: TStrings;
 
+    /// The cache key of a login: HMAC-SHA256 under FCacheKey, in hex.
+    function CacheKeyOf(const AUserName, APassword: StringRAL): StringRAL;
     /// Reloads FileName when it changed on disk.
     procedure CheckFile;
+    /// Empties the cache; FLock held.
+    procedure ClearCache;
+    { Waits for a slot of MaxConcurrent; False when there is no limit (nothing
+      to give back). }
+    function EnterHash: boolean;
+    /// Gives a slot of MaxConcurrent back.
+    procedure LeaveHash;
     procedure SetFileName(const AValue: string);
     procedure SetOptions(const AValue: TRALPasswordOptions);
     procedure SetUsers(const AValue: TStrings);
@@ -131,12 +160,26 @@ type
     procedure SetPassword(const AUserName, APassword: StringRAL);
     { Whether APassword is the password of AUserName. An unknown user costs the
       same as a wrong password. On success with a weak hash, OnRehash gets a
-      new one (and Users is updated). }
+      new one (and Users is updated). A login accepted in the last CacheSeconds
+      is not hashed again. }
     function Verify(const AUserName, APassword: StringRAL): boolean;
   published
+    { Seconds a login accepted is taken again without its hash (Basic sends
+      the password with every request). Default 60; 0 = always hash. Only an
+      HMAC under a key of this list is kept, never the password. }
+    property CacheSeconds: IntegerRAL read FCacheSeconds write FCacheSeconds
+      default RALPasswordCacheSeconds;
+    /// Logins the cache holds; past it, it starts over. Default 10 000.
+    property CacheSize: IntegerRAL read FCacheSize write FCacheSize
+      default RALPasswordCacheSize;
     { File of 'user:hash' lines (htpasswd -B writes them); read when it changes.
       A relative name is taken from the executable's folder. }
     property FileName: string read FFileName write SetFileName;
+    { Hashes computed at once (each Argon2id takes its memory, 19 MiB by
+      default); more wait their turn. Default 16; 0 = no limit. Against a
+      flood of guesses add TRALBruteForcePlugin and TRALConcurrencyPlugin. }
+    property MaxConcurrent: IntegerRAL read FMaxConcurrent write FMaxConcurrent
+      default RALPasswordMaxConcurrent;
     /// Asked for the hash of a user not in Users.
     property OnGetHash: TRALOnGetPasswordHash read FOnGetHash write FOnGetHash;
     /// A user logged in with a weak hash: store ANewHash.
@@ -577,14 +620,106 @@ begin
   FOptions := TRALPasswordOptions.Create;
   FUsers := TStringList.Create;
   FFileAge := -1;
+  FCache := TStringList.Create;
+  FCache.Sorted := True;
+  FCache.CaseSensitive := True;
+  FCacheKey := RandomBytes(32);
+  FCacheSeconds := RALPasswordCacheSeconds;
+  FCacheSize := RALPasswordCacheSize;
+  FMaxConcurrent := RALPasswordMaxConcurrent;
+  FSlotFree := TEvent.Create(nil, True, True, '');
 end;
 
 destructor TRALPasswordList.Destroy;
 begin
+  if FCache <> nil then
+    ClearCache;
+  FreeAndNil(FCache);
+  FreeAndNil(FSlotFree);
   FreeAndNil(FUsers);
   FreeAndNil(FOptions);
   FreeAndNil(FLock);
   inherited;
+end;
+
+type
+  /// What the cache keeps of a login accepted.
+  TRALPasswordCached = class
+  public
+    /// When it stops counting.
+    Expires: TDateTime;
+    /// The stored hash it was checked against: a new password drops it.
+    Hash: StringRAL;
+  end;
+
+function TRALPasswordList.CacheKeyOf(const AUserName, APassword: StringRAL): StringRAL;
+const
+  cHex: array[0..15] of AnsiChar = '0123456789abcdef';
+var
+  vHash: TRALSHA2_32;
+  vText: StringRAL;
+  vMac: TBytes;
+  vInt: IntegerRAL;
+begin
+  // the length first: user and password cannot slide into each other
+  vText := StringRAL(IntToStr(Length(AUserName))) + ':' + AUserName + APassword;
+  vHash := TRALSHA2_32.Create;
+  try
+    vHash.Version := rsv256;
+    vHash.HMACBegin(FCacheKey);
+    vHash.HMACUpdate(Pointer(vText), Length(vText));
+    vMac := vHash.HMACEnd;
+  finally
+    vHash.Free;
+  end;
+  SetLength(Result, Length(vMac) * 2);
+  for vInt := 0 to High(vMac) do
+  begin
+    Result[POSINISTR + vInt * 2] := CharRAL(cHex[vMac[vInt] shr 4]);
+    Result[POSINISTR + vInt * 2 + 1] := CharRAL(cHex[vMac[vInt] and 15]);
+  end;
+end;
+
+procedure TRALPasswordList.ClearCache;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to FCache.Count - 1 do
+    FCache.Objects[vInt].Free;
+  FCache.Clear;
+end;
+
+function TRALPasswordList.EnterHash: boolean;
+begin
+  Result := FMaxConcurrent > 0;
+  if not Result then
+    Exit;
+  repeat
+    FLock.Acquire;
+    try
+      if FRunning < FMaxConcurrent then
+      begin
+        Inc(FRunning);
+        Exit;
+      end;
+      FSlotFree.ResetEvent;
+    finally
+      FLock.Release;
+    end;
+    // LeaveHash sets it under the same lock: a slot freed after the check wakes this
+    FSlotFree.WaitFor(1000);
+  until False;
+end;
+
+procedure TRALPasswordList.LeaveHash;
+begin
+  FLock.Acquire;
+  try
+    Dec(FRunning);
+    FSlotFree.SetEvent;
+  finally
+    FLock.Release;
+  end;
 end;
 
 procedure TRALPasswordList.SetFileName(const AValue: string);
@@ -718,21 +853,77 @@ end;
 
 function TRALPasswordList.Verify(const AUserName, APassword: StringRAL): boolean;
 var
-  vHash, vNew: StringRAL;
+  vHash, vNew, vKey: StringRAL;
+  vIndex: IntegerRAL;
+  vCached: TRALPasswordCached;
+  vSlot: boolean;
 begin
   vHash := HashOf(AUserName);
-  if vHash = '' then
+  vKey := '';
+  if (vHash <> '') and (FCacheSeconds > 0) then
   begin
-    RALPasswordVerify(APassword, DummyHash(FOptions));
-    Result := False;
-    Exit;
+    { the same login again, within CacheSeconds and against the same stored
+      hash: Basic sends it with every request, and a hash costs ~19 MiB }
+    vKey := CacheKeyOf(AUserName, APassword);
+    FLock.Acquire;
+    try
+      if FCache.Find(vKey, vIndex) then
+      begin
+        vCached := TRALPasswordCached(FCache.Objects[vIndex]);
+        if (vCached.Expires > Now) and (vCached.Hash = vHash) then
+        begin
+          Result := True;
+          Exit;
+        end;
+        vCached.Free;
+        FCache.Delete(vIndex);
+      end;
+    finally
+      FLock.Release;
+    end;
   end;
-  Result := RALPasswordVerify(APassword, vHash);
+
+  vSlot := EnterHash;
+  try
+    if vHash = '' then
+    begin
+      RALPasswordVerify(APassword, DummyHash(FOptions));
+      Result := False;
+      Exit;
+    end;
+    Result := RALPasswordVerify(APassword, vHash);
+  finally
+    if vSlot then
+      LeaveHash;
+  end;
+
   if Result and Assigned(FOnRehash) and RALPasswordNeedsRehash(vHash, FOptions) then
   begin
     SetPassword(AUserName, APassword);
     vNew := HashOf(AUserName);
     FOnRehash(Self, AUserName, vNew);
+    vHash := vNew;
+  end;
+  // only a login accepted is kept: a wrong guess pays its hash every time
+  if Result and (vKey <> '') then
+  begin
+    vCached := TRALPasswordCached.Create;
+    vCached.Expires := IncSecond(Now, FCacheSeconds);
+    vCached.Hash := vHash;
+    FLock.Acquire;
+    try
+      if (FCacheSize > 0) and (FCache.Count >= FCacheSize) then
+        ClearCache;
+      if FCache.Find(vKey, vIndex) then
+      begin
+        FCache.Objects[vIndex].Free;
+        FCache.Objects[vIndex] := vCached;
+      end
+      else
+        FCache.AddObject(vKey, vCached);
+    finally
+      FLock.Release;
+    end;
   end;
 end;
 

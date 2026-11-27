@@ -222,6 +222,7 @@
   wmOAuth2PKCE = 'El code_verifier no coincide con el code_challenge';
   wmOAuth2RedirectURI = 'El redirect_uri no es el de la autorización';
   wmOAuth2Revoked = 'El token fue revocado';
+  wmOAuth2Busy = 'Demasiados tokens en verificacion a la vez; intentelo de nuevo';
   wmOAuth2Scope = 'El token no tiene el alcance que exige esta ruta';
   wmOAuth2UnsupportedGrant = 'El tipo de concesión no es compatible';
 

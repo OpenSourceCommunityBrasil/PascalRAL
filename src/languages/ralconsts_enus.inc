@@ -222,6 +222,7 @@
   wmOAuth2PKCE = 'The code_verifier does not match the code_challenge';
   wmOAuth2RedirectURI = 'The redirect_uri is not the one of the authorization';
   wmOAuth2Revoked = 'The token was revoked';
+  wmOAuth2Busy = 'Too many tokens being checked at once; try again';
   wmOAuth2Scope = 'The token lacks the scope this route requires';
   wmOAuth2UnsupportedGrant = 'The grant type is not supported';
 

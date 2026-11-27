@@ -184,7 +184,9 @@ type
     /// Password of UserName.
     property Password: StringRAL read FPassword write FPassword;
     { Users and password hashes (Argon2id, bcrypt...) checked when OnValidate is
-      not assigned; UserName and Password still accept their one user. }
+      not assigned; UserName and Password still accept their one user. A login
+      is hashed once per CacheSeconds and MaxConcurrent hashes run at once (see
+      TRALPasswordList); guesses are TRALBruteForcePlugin's to stop. }
     property Passwords: TRALPasswordList read FPasswords write SetPasswords;
     /// The one user accepted besides Passwords.
     property UserName: StringRAL read FUserName write FUserName;
