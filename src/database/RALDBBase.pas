@@ -139,8 +139,9 @@ type
       AParams (added when missing). Answers the rows, or nil, freed by the caller }
     function ExecProc(AProc: TRALDBProcInfo; AParams: TParams;
       var ARowsAffected: Int64RAL): TDataSet; virtual;
-    { Runs ASQL with AParams; returns the rows affected and, on MySQL after an
-      INSERT or REPLACE (RALDBIsInsert), the last insert id (0 otherwise). }
+    { Runs ASQL with AParams; returns the rows affected and, on MySQL after a
+      statement that may set it (RALDBMaySetLastId), the last insert id (0
+      otherwise). }
     procedure ExecSQL(ASQL: StringRAL; AParams: TParams; var ARowsAffected: Int64RAL;
                       var ALastInsertId: Int64RAL); virtual; abstract;
     function GetDriverType: TRALDBDriverType; virtual; abstract;
@@ -256,10 +257,12 @@ type
     event and AAllowAny is False. }
   procedure RALDBCheckClientSQL(ASender: TObject; AEvent: TRALDBOnValidateSQL;
     AAllowAny: boolean; ARequest: TRALRequest; const ASQL: StringRAL);
-  { Whether ASQL is an INSERT or a REPLACE (blanks and comments before it
-    skipped): the statements that may generate an auto-increment key, the only
-    ones after which a MySQL driver asks for it. }
-  function RALDBIsInsert(const ASQL: StringRAL): boolean;
+  { Whether ASQL may set MySQL's last insert id, the only statements after which
+    a MySQL driver asks for it: one that starts (blanks and comments skipped)
+    with INSERT, REPLACE, LOAD or CALL (a procedure that inserts), one that names
+    LAST_INSERT_ID (UPDATE seq SET id = LAST_INSERT_ID(id + 1) sets it), or text
+    with more than one statement. }
+  function RALDBMaySetLastId(const ASQL: StringRAL): boolean;
   { Whether AException is a refusal of the client's SQL: RAL's own words, nothing
     of the database, answered 403 and never hidden by HideErrorDetails. }
   function RALDBSQLRefused(AException: Exception): boolean;
@@ -491,7 +494,7 @@ begin
     raise ERALException.Create(ecDBSQLRejected);
 end;
 
-function RALDBIsInsert(const ASQL: StringRAL): boolean;
+function RALDBMaySetLastId(const ASQL: StringRAL): boolean;
 
   /// Whether AWord starts ASQL at APos as a whole word, in any case.
   function WordAt(APos: IntegerRAL; const AWord: StringRAL): boolean;
@@ -505,7 +508,8 @@ function RALDBIsInsert(const ASQL: StringRAL): boolean;
   end;
 
 var
-  vPos, vLen: IntegerRAL;
+  vPos, vLen, vInt: IntegerRAL;
+  vSemicolon: boolean;
 begin
   vPos := 1;
   vLen := Length(ASQL);
@@ -526,7 +530,20 @@ begin
     end
     else
       Break;
-  Result := WordAt(vPos, 'insert') or WordAt(vPos, 'replace');
+  Result := WordAt(vPos, 'insert') or WordAt(vPos, 'replace') or WordAt(vPos, 'load') or
+    WordAt(vPos, 'call') or (RALPosText('last_insert_id', ASQL) > 0);
+  if Result then
+    Exit;
+  // a statement after a ';' may be any of those
+  vSemicolon := False;
+  for vInt := vPos to vLen do
+    if ASQL[vInt] = ';' then
+      vSemicolon := True
+    else if vSemicolon and (ASQL[vInt] > ' ') then
+    begin
+      Result := True;
+      Exit;
+    end;
 end;
 
 function RALDBSQLRefused(AException: Exception): boolean;
