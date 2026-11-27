@@ -80,9 +80,10 @@ type
     /// Prefix of the route: Route/name
     property Route: StringRAL read FRoute write SetRoute stored IsRouteStored;
     { Schemas whose procedures are reachable, one per line; only a schema listed
-      here may be named in the call (schema.name). Empty is the schemas the
-      connection searches, never a system one (pg_*, information_schema, mysql,
-      sys, performance_schema): list one to reach it }
+      here may be named in the call (schema.name), so with Schemas empty a call
+      such as public.total or mydb.total is 404 (1.x took any schema). Empty is
+      the schemas the connection searches, never a system one (pg_*,
+      information_schema, mysql, sys, performance_schema): list one to reach it }
     property Schemas: TStrings read FSchemas write SetSchemas;
     { Storage of the answer to a plain HTTP client whose Accept names none; empty is
       JSON }

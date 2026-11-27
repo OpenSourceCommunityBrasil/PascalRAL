@@ -104,6 +104,10 @@ A `TRALDBModule` (and a `TRALFDConnection`) now refuses the client's SQL with 40
 `OnValidateSQL` is assigned or `AllowAnySQL` is True: set one, or every remote dataset
 stops opening.
 
+A stored procedure call that names its schema (`proc/public.total`, a RAL dataset
+calling `mydb.total`) answers 404 until `ProcOptions.Schemas` lists that schema; with
+`Schemas` empty, call it by its bare name (the connection's search path finds it).
+
 ## 6. Check
 
 - Build with the 2.0 packages and library path (`ral-build`).
@@ -118,6 +122,7 @@ stops opening.
 | `Can't find unit RALAuthentication` (Lazarus) | require `ralpluginauthpackage` |
 | `Property CompressType does not exist` | step 5 |
 | 403 `SQL from the client refused` | `OnValidateSQL` or `AllowAnySQL` on the DBWare module (step 5) |
+| 404 `Stored procedure public.total not found, or not allowed` | list the schema in `ProcOptions.Schemas` (step 5) |
 
 Guide (Portuguese): wiki
 [migrar-para-2.0](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/migrar-para-2.0)
