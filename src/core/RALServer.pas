@@ -435,6 +435,11 @@ type
     procedure ProcessCommands(ARequest: TRALRequest; AResponse: TRALResponse);
     /// ENGINE API: keeps AStream in the list of open streams until it closes.
     procedure RegisterStream(AStream: TRALResponseStream);
+    { True when ValidateRequest runs on a thread that serves many connections
+      (an event loop: the balancer, the MQTT broker, the mail servers): a plugin
+      must answer at once there, never wait - the wait would stall every
+      connection of the thread. False by default }
+    function RunsOnEventLoop: boolean; virtual;
     { Sets the engine up with ACertificate and turns SSL on; on a running server
       the certificate is swapped under the listener. }
     function SetTLSCertificate(const ACertificate: TRALTLSCertificate): TRALTLSApplyResult; virtual;
@@ -983,6 +988,11 @@ begin
   FreeAndNil(FGateLock);
 
   inherited;
+end;
+
+function TRALServer.RunsOnEventLoop: boolean;
+begin
+  Result := False;
 end;
 
 class function TRALServer.SupportsLiveStream: boolean;

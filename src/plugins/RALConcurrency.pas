@@ -65,7 +65,8 @@ type
     { The plugin is going away: waiting requests go on without a slot, and the gate
       frees itself when the last slot comes back. }
     procedure Close;
-    /// Takes a slot, waiting AWait ms at most (0 waits as long as it takes).
+    { Takes a slot, waiting AWait ms at most (0 waits as long as it takes, a
+      negative AWait does not wait at all). }
     function Enter(AWait: IntegerRAL): TRALGateResult;
     /// Gives back the slot of ARequest; the signature TRALRequest.AddFinishHandler takes.
     procedure Leave(ARequest: TRALRequest);
@@ -136,7 +137,10 @@ type
     property MaxConcurrent: IntegerRAL read FMaxConcurrent write SetMaxConcurrent
       default 0;
     { Milliseconds a request waits for a slot before a 503 with Retry-After; 0 waits
-      as long as it takes. }
+      as long as it takes. A server whose requests run on an event loop (the
+      balancer, the MQTT broker, the mail servers: TRALServer.RunsOnEventLoop)
+      never waits: the 503 is at once, as the wait would stall the thread that
+      gives the slots back. }
     property MaxQueueWait: IntegerRAL read FMaxQueueWait write SetMaxQueueWait
       default 30000;
     { Streamed responses open at once; past it a new stream is answered 503. 0 is no
@@ -238,6 +242,11 @@ begin
       Inc(FServed);
       Inc(FReferences);
       Exit(grEntered);
+    end;
+    if AWait < 0 then
+    begin
+      Inc(FRejected);
+      Exit(grTimeout);
     end;
     Inc(FQueued);
     Inc(FReferences);
@@ -463,11 +472,20 @@ end;
 
 procedure TRALConcurrencyPlugin.ValidateRequest(ARequest: TRALRequest;
   AResponse: TRALResponse);
+var
+  vWait: IntegerRAL;
 begin
-  // the commit of a stream checks it against the streams open on the server
+  vWait := FMaxQueueWait;
   if Host is TRALServer then
+  begin
+    // the commit of a stream checks it against the streams open on the server
     TRALServer(Host).StreamLimit := FMaxStreams;
-  case FGate.Enter(FMaxQueueWait) of
+    { an event loop: waiting here would freeze the thread whose connections
+      hold the slots, so a full gate answers at once }
+    if TRALServer(Host).RunsOnEventLoop then
+      vWait := -1;
+  end;
+  case FGate.Enter(vWait) of
     grEntered:
       ARequest.AddFinishHandler({$IFDEF FPC}@{$ENDIF}FGate.Leave);
     grTimeout:
@@ -476,8 +494,10 @@ begin
           says when to come back }
         if FRetryAfter > 0 then
           AResponse.Params.AddParam('Retry-After', StringRAL(IntToStr(FRetryAfter)), rpkHEADER);
+        if vWait < 0 then
+          vWait := 0;
         AResponse.AnswerError(HTTP_ServiceUnavailable,
-          StringRAL(Format(emConcurrencyQueueTimeout, [FMaxQueueWait])));
+          StringRAL(Format(emConcurrencyQueueTimeout, [vWait])));
       end;
     grClosed:
       ; // the plugin is being freed: the request goes on without a limit

@@ -345,6 +345,8 @@ type
     function GetTLSCertificate(out ACertificate: TRALTLSCertificate): boolean; override;
     /// Hides the HTTP properties that mean nothing to an SMTP server.
     function IsPropertyRelevant(const AName: StringRAL): boolean; override;
+    /// True: requests are judged on the threads of the socket loop.
+    function RunsOnEventLoop: boolean; override;
     function SetTLSCertificate(const ACertificate: TRALTLSCertificate): TRALTLSApplyResult; override;
     { Whether the ports open and the certificate loads, without starting; AReport
       says it port by port (the verb "Test ports" of the IDE). }
@@ -1563,6 +1565,11 @@ begin
   ACertificate.CertificatePEM := SSL.CertPEM;
   ACertificate.PrivateKeyPEM := SSL.KeyPEM;
   Result := (SSL.CertFile <> '') or (SSL.CertPEM <> '');
+end;
+
+function TRALSMTPServer.RunsOnEventLoop: boolean;
+begin
+  Result := True;
 end;
 
 function TRALSMTPServer.SetTLSCertificate(

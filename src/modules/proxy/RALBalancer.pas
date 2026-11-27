@@ -300,6 +300,8 @@ type
       connections follow them, open ones finish where they are. Upstreams left out
       stop their health check but are not freed (free them after stopping). }
     procedure Reload;
+    /// True: requests are judged on the threads of the socket loop.
+    function RunsOnEventLoop: boolean; override;
     function SetTLSCertificate(const ACertificate: TRALTLSCertificate): TRALTLSApplyResult; override;
     /// The statistics as JSON: connections, requests and every upstream.
     function StatsJSON: StringRAL;
@@ -3414,6 +3416,11 @@ begin
   ACertificate.CertificatePEM := SSL.CertPEM;
   ACertificate.PrivateKeyPEM := SSL.KeyPEM;
   Result := (SSL.CertFile <> '') or (SSL.CertPEM <> '');
+end;
+
+function TRALBalancer.RunsOnEventLoop: boolean;
+begin
+  Result := True;
 end;
 
 function TRALBalancer.SetTLSCertificate(

@@ -646,6 +646,8 @@ type
     { For an extension: deliveries taken and not delivered go back to the front
       of the session's queue, in their order; AList is left empty }
     procedure ReturnQueued(ASession: TRALMQTTBrokerSession; AList: TList);
+    /// True: requests are judged on the threads of the socket loop.
+    function RunsOnEventLoop: boolean; override;
     /// Sessions kept (connected or not).
     function SessionCount: IntegerRAL;
     { For an extension: ASession is its client's; AWake (with the session as
@@ -1915,6 +1917,11 @@ begin
   Result := 0;
   if FLoop <> nil then
     Result := FLoop.ConnectionCount;
+end;
+
+function TRALMQTTBroker.RunsOnEventLoop: boolean;
+begin
+  Result := True;
 end;
 
 function TRALMQTTBroker.SessionCount: IntegerRAL;
