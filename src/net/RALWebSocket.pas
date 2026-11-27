@@ -93,6 +93,8 @@ type
     FOut: TBytes;
     /// Start of the unwritten bytes in FOut.
     FOutHead: IntegerRAL;
+    /// A pong waits in FOut, not written yet.
+    FPongQueued: boolean;
     /// End of the bytes in FOut.
     FOutTail: IntegerRAL;
     FPath: StringRAL;
@@ -549,6 +551,7 @@ begin
   end;
   FOutHead := 0;
   FOutTail := 0;
+  FPongQueued := False;
 end;
 
 function TRALWebSocketChannel.Flush: boolean;
@@ -651,7 +654,14 @@ begin
       begin
         if (vLen > 125) or ((vFirst and $80) = 0) then
           FrameError('ping');
-        QueueFrame(10, vData, IntegerRAL(vLen));
+        { while a pong is still unsent, the next pings get none (RFC 6455
+          5.5.3 allows answering only one): a peer that sends pings and reads
+          nothing no longer grows the output without end }
+        if not FPongQueued then
+        begin
+          QueueFrame(10, vData, IntegerRAL(vLen));
+          FPongQueued := True;
+        end;
         FlushOut;
       end;
       10: ; // pong
