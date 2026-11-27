@@ -17,6 +17,11 @@ uses
   Variants,
   RALConsts, RALTypes, RALExceptions, RALErrorCodes;
 
+const
+  { Deepest nesting of objects and arrays ParseJSON, LoadFromStream and
+    TRALJSONParser accept when given no MaxDepth; a MaxDepth of 0 sets no limit. }
+  RALJSONDefaultMaxDepth = 512;
+
 type
 
   TRALJSON = class;
@@ -67,30 +72,34 @@ type
     class function EncodeUTF8(const Text: StringRAL): RawByteString; static;
     /// The kind under its older name.
     function JsonType: TRALJSONType;
-    /// Parses the rest of Stream; 0 limits mean none. The caller frees the result.
+    { Parses the rest of Stream; 0 limits mean none, and MaxDepth starts at
+      RALJSONDefaultMaxDepth. The caller frees the result. }
     class function LoadFromStream(Stream: TStream;
       MaxDocumentSize: Int64 = 0;
       MaxTokenSize: Integer = 0;
-      MaxDepth: Integer = 0
+      MaxDepth: Integer = RALJSONDefaultMaxDepth
     ): TRALJSON; static;
-    /// Parses a text; the caller frees the result.
+    { Parses a text; 0 limits mean none, and MaxDepth starts at
+      RALJSONDefaultMaxDepth. The caller frees the result. }
     class function ParseJSON(const Text: StringRAL;
       MaxDocumentSize: Int64 = 0;
       MaxTokenSize: Integer = 0;
-      MaxDepth: Integer = 0
+      MaxDepth: Integer = RALJSONDefaultMaxDepth
     ): TRALJSON; overload; static;
-    /// Parses UTF-8 bytes; the caller frees the result.
+    { Parses UTF-8 bytes; 0 limits mean none, and MaxDepth starts at
+      RALJSONDefaultMaxDepth. The caller frees the result. }
     class function ParseJSON(const Bytes: TBytes;
       MaxDocumentSize: Int64 = 0;
       MaxTokenSize: Integer = 0;
-      MaxDepth: Integer = 0
+      MaxDepth: Integer = RALJSONDefaultMaxDepth
     ): TRALJSON; overload; static;
     { Parses the whole stream, from its start whatever its position (the 1.x
-      contract); LoadFromStream parses only the rest. The caller frees the result. }
+      contract); LoadFromStream parses only the rest. 0 limits mean none, and
+      MaxDepth starts at RALJSONDefaultMaxDepth. The caller frees the result. }
     class function ParseJSON(Stream: TStream;
       MaxDocumentSize: Int64 = 0;
       MaxTokenSize: Integer = 0;
-      MaxDepth: Integer = 0
+      MaxDepth: Integer = RALJSONDefaultMaxDepth
     ): TRALJSON; overload; static;
     /// The value as compact JSON text.
     function ToJSON: StringRAL; virtual; abstract;
@@ -367,11 +376,12 @@ type
       Count: Integer
     ): StringRAL;
   public
-    /// Creates a parser with its limits (0: none).
+    { Creates a parser with its limits (0: none); MaxDepth starts at
+      RALJSONDefaultMaxDepth. }
     constructor Create(
       MaxDocumentSize: Int64 = 0;
       MaxTokenSize: Integer = 0;
-      MaxDepth: Integer = 0
+      MaxDepth: Integer = RALJSONDefaultMaxDepth
     );
     destructor Destroy; override;
 
@@ -387,7 +397,8 @@ type
     /// Parses the bytes of a string.
     procedure Update(const Bytes: RawByteString); overload;
 
-    /// Deepest nesting; zero disables the limit. Configure before Update or after Reset.
+    { Deepest nesting, RALJSONDefaultMaxDepth unless the constructor was given
+      another; zero disables the limit. Configure before Update or after Reset. }
     property MaxDepth: Integer read FMaxDepth write SetMaxDepth;
     /// Zero disables a limit. Configure before Update or after Reset.
     property MaxDocumentSize: Int64 read FMaxDocumentSize write SetMaxDocumentSize;
@@ -1327,6 +1338,7 @@ var
   Children: TObjectList;
   Index: Integer;
 begin
+  Frames := nil;
   Depth := 0;
   Value := Root;
   repeat

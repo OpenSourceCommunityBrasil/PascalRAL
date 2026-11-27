@@ -18,44 +18,50 @@ uses
 const
   /// The key that wraps a root that is not a document.
   RALBSONRootElementKey = '$RALElement';
+  { Deepest nesting of documents (the root is 1) Parse, Encode and SaveToStream
+    accept when given no MaxDepth; a MaxDepth of 0 sets no limit. }
+  RALBSONDefaultMaxDepth = RALJSONDefaultMaxDepth;
 
 type
   /// BSON roots are documents. Canonical mode preserves BSON numeric types.
   TRALBSON = class
   public
     { The BSON of Document; InterpretExtendedJSON turns $-keys into their BSON types. 0
-      limits mean none. }
+      limits mean none, and MaxDepth starts at RALBSONDefaultMaxDepth. }
     class function Encode(
       Document: TRALJSON;
       InterpretExtendedJSON: Boolean = True;
       MaxDocumentSize: Integer = 0;
-      MaxDepth: Integer = 0
+      MaxDepth: Integer = RALBSONDefaultMaxDepth
     ): TBytes; static;
     { Reads BSON bytes; Canonical keeps the BSON types as extended JSON. 0 limits mean
-      none; the caller frees the result. }
+      none, and MaxDepth starts at RALBSONDefaultMaxDepth; the caller frees the
+      result. }
     class function Parse(
       const Bytes: TBytes;
       Canonical: Boolean = True;
       MaxDocumentSize: Integer = 0;
-      MaxDepth: Integer = 0;
+      MaxDepth: Integer = RALBSONDefaultMaxDepth;
       UnwrapRootElement: Boolean = True
     ): TRALJSON; overload; static;
     { Reads BSON from a stream; Canonical keeps the BSON types as extended JSON. 0
-      limits mean none; the caller frees the result. }
+      limits mean none, and MaxDepth starts at RALBSONDefaultMaxDepth; the caller
+      frees the result. }
     class function Parse(
       Stream: TStream;
       Canonical: Boolean = True;
       MaxDocumentSize: Integer = 0;
-      MaxDepth: Integer = 0;
+      MaxDepth: Integer = RALBSONDefaultMaxDepth;
       UnwrapRootElement: Boolean = True
     ): TRALJSON; overload; static;
-    /// Writes the BSON of Document to Stream.
+    { Writes the BSON of Document to Stream. 0 limits mean none, and MaxDepth
+      starts at RALBSONDefaultMaxDepth. }
     class procedure SaveToStream(
       Document: TRALJSON;
       Stream: TStream;
       InterpretExtendedJSON: Boolean = True;
       MaxDocumentSize: Integer = 0;
-      MaxDepth: Integer = 0
+      MaxDepth: Integer = RALBSONDefaultMaxDepth
     ); static;
   end;
 

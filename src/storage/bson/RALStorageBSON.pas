@@ -418,7 +418,7 @@ procedure TRALStorageBSON.LoadFromStream(ADataset: TDataSet; AStream: TStream);
 var
   vDocument: TRALJSON;
 begin
-  vDocument := TRALBSON.Parse(AStream, False, 0, 0, False);
+  vDocument := TRALBSON.Parse(AStream, False, 0, RALBSONDefaultMaxDepth, False);
   try
     ReadFields(ADataset, vDocument.AsObject);
     ReadRecords(ADataset, vDocument.AsObject);

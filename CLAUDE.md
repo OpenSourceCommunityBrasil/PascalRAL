@@ -712,7 +712,11 @@ without copies and transforms happen at the edge, writing into the stream that g
   `RALPassword`, never `RALPasswordHash` (a unit named like a function breaks calls).
 - **JSON, BSON, errors, libraries** (`src/common`): `RALJson` is RAL's own parser and
   writer on every compiler (no backend, no define); `TRALJSONValue`, `AsInteger`,
-  `AsFloat` and `JsonType` remain as the old names. `RALBSON` reads and writes BSON
+  `AsFloat` and `JsonType` remain as the old names. Parsing stops at
+  `RALJSONDefaultMaxDepth` (512, `MaxDepth := 0` for none; BSON the same); freeing a
+  tree and `ToJSON` never recurse, so no accepted tree can overflow a stack. An
+  object above 8 members keeps a hash index of its names (lookups only read: a
+  shared tree stays safe to read from many threads). `RALBSON` reads and writes BSON
   through `TRALJSON` (canonical mode, the default, gives Int64 and other BSON types as
   extended JSON: `{"$numberLong": "..."}`). Errors are `ERALException` (`RALExceptions`)
   with a stable `ErrorCode` from `RALErrorCodes`, and a coded message starts with
