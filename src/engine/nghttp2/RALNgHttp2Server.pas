@@ -435,7 +435,7 @@ function OnDataChunk(session: pnghttp2_session; flags: Byte; stream_id: Integer;
 var
   vStream: TRALNgHttp2Stream;
   vConn: TRALNgHttp2Connection;
-  vLimits: TObject;
+  vLimit: Int64RAL;
 begin
   Result := 0;
   vConn := TRALNgHttp2Connection(user_data);
@@ -443,10 +443,9 @@ begin
   if (vStream = nil) or vStream.FStarted then
     Exit;
   Inc(vStream.FBodySize, len);
-  // TRALLimitsPlugin.MaxRequestSize, before the bytes are kept
-  vLimits := vConn.FServer.FindPlugin(TRALLimitsPlugin);
-  if (vLimits <> nil) and (TRALLimitsPlugin(vLimits).MaxRequestSize > 0) and
-     (vStream.FBodySize > TRALLimitsPlugin(vLimits).MaxRequestSize) then
+  // RALRequestBodyLimit, before the bytes are kept
+  vLimit := RALRequestBodyLimit(vConn.FServer);
+  if (vLimit > 0) and (vStream.FBodySize > vLimit) then
   begin
     nghttp2_submit_rst_stream(session, 0, stream_id, NGHTTP2_REFUSED_STREAM);
     Exit;

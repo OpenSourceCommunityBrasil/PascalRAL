@@ -14,7 +14,7 @@ uses
   libsagui,
   RALExceptions, RALErrorCodes, RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest,
   RALResponse, RALParams, RALTools, RALCompress, RALResponseStream, RALCustomObjects,
-  RALRoutes, RALStream;
+  RALRoutes, RALStream, RALContent;
 
 type
 
@@ -1251,6 +1251,8 @@ begin
 end;
 
 procedure TRALSaguiServer.OpenListener;
+var
+  vLimit: Int64RAL;
 begin
   { Every worker thread of this engine is created inside libmicrohttpd, so
     BeginThread never runs and IsMultiThread stays False - and that flag is
@@ -1278,10 +1280,15 @@ begin
       sg_httpsrv_set_thr_pool_size(FHandle, 0)
     else
       SetPoolCount(PoolCount);
-    { libsagui's own body (4 MB) and upload (64 MB) limits drop the connection with
-      no 413: opened (half the range) so MaxRequestSize answers instead }
-    sg_httpsrv_set_payld_limit(FHandle, High(csize_t) div 2);
-    sg_httpsrv_set_uplds_limit(FHandle, High(cuint64_t) div 2);
+    { the library holds the whole body (and every multipart part) in memory
+      before the request callback: its limits are RAL's (RALRequestBodyLimit,
+      read here, at activation), in place of its own 4 MB body and 64 MB
+      uploads. 0 opens them to half the range }
+    vLimit := RALRequestBodyLimit(Self);
+    if (vLimit <= 0) or (vLimit > Int64RAL(High(csize_t) div 2)) then
+      vLimit := Int64RAL(High(csize_t) div 2);
+    sg_httpsrv_set_payld_limit(FHandle, csize_t(vLimit));
+    sg_httpsrv_set_uplds_limit(FHandle, cuint64_t(vLimit));
   end;
   if not InitializeServer then
   begin

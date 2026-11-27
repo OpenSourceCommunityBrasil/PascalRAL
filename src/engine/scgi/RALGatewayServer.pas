@@ -9,7 +9,8 @@ interface
 uses
   Classes, SysUtils, SyncObjs, DateUtils,
   RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALParams,
-  RALCustomObjects, RALResponseStream, RALResponsePages, RALStream, RALSocket, RALNetwork;
+  RALCustomObjects, RALResponseStream, RALResponsePages, RALStream, RALSocket, RALNetwork,
+  RALContent;
 
 type
   TRALGatewayServer = class;
@@ -274,7 +275,7 @@ var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
   vContext: TRALGatewayContext;
-  vLength: Int64RAL;
+  vLength, vLimit: Int64RAL;
   vBody, vHeadText, vScratch: RawByteString;
   vStream: TStream;
   vRead: IntegerRAL;
@@ -296,6 +297,12 @@ begin
         { judged before the body is read: a refused request (size, address)
           costs no read }
         FServer.ValidateRequest(vRequest, vResponse);
+        { the body is read whole into memory: never past RALRequestBodyLimit,
+          nor past what a string holds }
+        vLimit := RALRequestBodyLimit(FServer);
+        if (vResponse.StatusCode < HTTP_BadRequest) and
+           (((vLimit > 0) and (vLength > vLimit)) or (vLength > High(IntegerRAL))) then
+          vResponse.Answer(HTTP_RequestEntityTooLarge);
         if vResponse.StatusCode < HTTP_BadRequest then
         begin
           if vLength > 0 then

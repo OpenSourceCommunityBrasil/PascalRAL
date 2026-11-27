@@ -270,8 +270,9 @@ uses
 type
   { The connection fcl-web makes for each socket, reading the body as it
     arrives: a declared Content-Length reserves nothing ahead, and one above
-    TRALLimitsPlugin.MaxRequestSize is not read at all (ValidateRequest
-    answers 413). It has no field of its own: CreateConnection turns
+    RALRequestBodyLimit (the limits plugin's MaxRequestSize, else
+    RALMaxRequestBody) is not read at all (the answer is 413). It has no field
+    of its own: CreateConnection turns
     fcl-web's object into it. }
   TRALfpHttpConnection = class(TFPHTTPConnection)
   protected
@@ -835,7 +836,7 @@ end;
 
 procedure TRALfpHttpConnection.ReadRequestContent(ARequest: TFPHTTPConnectionRequest);
 var
-  vLimits: TRALServerPlugin;
+  vLimit: Int64RAL;
   vLength: Int64RAL;
 {$IFNDEF RALFPHTTPBYTES}
   vFields: TRALfpConnectionFields;
@@ -845,11 +846,12 @@ var
 {$ENDIF}
 begin
   vLength := ARequest.ContentLength;
-  vLimits := nil;
+  // not read at all past it: the request handler answers 413
   if Server.Owner is TRALServer then
-    vLimits := TRALServer(Server.Owner).FindPlugin(TRALLimitsPlugin);
-  if (vLimits <> nil) and (TRALLimitsPlugin(vLimits).MaxRequestSize > 0) and
-     (vLength > TRALLimitsPlugin(vLimits).MaxRequestSize) then
+    vLimit := RALRequestBodyLimit(TRALServer(Server.Owner))
+  else
+    vLimit := RALMaxRequestBody;
+  if (vLimit > 0) and (vLength > vLimit) then
     Exit;
   {$IFNDEF RALFPHTTPBYTES}
   vFields := TRALfpConnectionFields(Pointer(Self));
@@ -1113,6 +1115,7 @@ var
   vUpgrade: TRALUpgradeHandler;
   vTransport: TRALfpHttpUpgradeTransport;
   vHead: RawByteString;
+  vLimit: Int64RAL;
 begin
   vContext := nil;
   vRequest := FParent.CreateRequest;
@@ -1176,6 +1179,14 @@ begin
         AcceptEncription := ParamByName('Accept-Encription').AsString;
 
         FParent.ValidateRequest(vRequest, vResponse);
+        { a body above RALRequestBodyLimit was never read (ReadRequestContent):
+          413 even with no limits plugin to say it }
+        if vResponse.StatusCode < HTTP_BadRequest then
+        begin
+          vLimit := RALRequestBodyLimit(FParent);
+          if (vLimit > 0) and (ContentSize > vLimit) then
+            vResponse.Answer(HTTP_RequestEntityTooLarge);
+        end;
         if vResponse.StatusCode < HTTP_BadRequest then
         begin
           { the query string was parsed off the URI by Query above, and the

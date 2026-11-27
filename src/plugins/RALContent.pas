@@ -30,10 +30,12 @@ type
   public
     procedure ValidateRequest(ARequest: TRALRequest; AResponse: TRALResponse); override;
   published
-    { Largest request body accepted, in bytes; zero means no limit. The check
-      runs after the engine has read the body, so it protects the handlers and
-      the decoders, not the engine's own buffer - msquic is the exception, it
-      also refuses while receiving. }
+    { Largest request body accepted, in bytes; zero means no limit here. The
+      check runs after the engine has read the body, so it protects the
+      handlers and the decoders. The engines that hold a body before RAL sees
+      it (fpHTTP, Sagui, FastCGI, XSocket, NgHttp2, MsQuic) also stop keeping
+      it past this size while it arrives - or past RALMaxRequestBody when this
+      is zero (RALRequestBodyLimit). }
     property MaxRequestSize: Int64RAL read FMaxRequestSize write SetMaxRequestSize
       default 0;
     { A request body larger than this, in bytes, is kept in a temporary file
@@ -165,10 +167,39 @@ type
       var AHandled: boolean); override;
   end;
 
+const
+  /// The ceiling RALMaxRequestBody starts with: 1 GB.
+  RALDefaultMaxRequestBody = 1073741824;
+
+var
+  { Largest request body, in bytes, an engine keeps while it arrives when no
+    TRALLimitsPlugin of the server sets MaxRequestSize: past it the rest is
+    dropped and the answer is 413 (Sagui's library closes the connection
+    instead). 0 = no limit. Process-wide, like RALMaxDecompressedSize. }
+  RALMaxRequestBody: Int64RAL = RALDefaultMaxRequestBody;
+
+{ The most bytes of a request body the engine of AHost keeps while it arrives:
+  the MaxRequestSize of its TRALLimitsPlugin when that is set, else
+  RALMaxRequestBody; 0 = no limit. Read once per request: FindPlugin walks the
+  plugins. }
+function RALRequestBodyLimit(AHost: TRALPluginHost): Int64RAL;
+
 implementation
 
 uses
   DateUtils, RALJson, RALTools, RALMIMETypes, RALParams;
+
+function RALRequestBodyLimit(AHost: TRALPluginHost): Int64RAL;
+var
+  vLimits: TRALServerPlugin;
+begin
+  Result := RALMaxRequestBody;
+  if AHost = nil then
+    Exit;
+  vLimits := AHost.FindPlugin(TRALLimitsPlugin);
+  if (vLimits <> nil) and (TRALLimitsPlugin(vLimits).MaxRequestSize > 0) then
+    Result := TRALLimitsPlugin(vLimits).MaxRequestSize;
+end;
 
 { TRALLimitsPlugin }
 

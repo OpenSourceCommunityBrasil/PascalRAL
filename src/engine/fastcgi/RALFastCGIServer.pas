@@ -11,7 +11,8 @@ interface
 uses
   Classes, SysUtils, SyncObjs, DateUtils,
   RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALParams,
-  RALCustomObjects, RALResponseStream, RALResponsePages, RALStream, RALSocket, RALNetwork;
+  RALCustomObjects, RALResponseStream, RALResponsePages, RALStream, RALSocket, RALNetwork,
+  RALContent;
 
 const
   /// FastCGI record types (the specification, section 8).
@@ -459,6 +460,8 @@ var
   vHeadText: RawByteString;
   vAnswer: array[0..7] of Byte;
   vPairs: RawByteString;
+  vBodySize, vBodyLimit: Int64RAL;
+  vOversized: boolean;
 
   { all ACount bytes: ReadWait gives what is there, and a record larger than
     one TCP segment (a body nginx sends in 64 KB records) arrives in pieces }
@@ -490,6 +493,9 @@ begin
   vKeepAfter := True;
   vInRequest := False;
   vActiveId := 0;
+  vBodySize := 0;
+  vBodyLimit := 0;
+  vOversized := False;
   try
     while vKeep and not Terminated do
     begin
@@ -535,6 +541,9 @@ begin
           vParamsDone := False;
           vParams := '';
           vBody := '';
+          vBodySize := 0;
+          vOversized := False;
+          vBodyLimit := RALRequestBodyLimit(FServer);
           vEnv.Clear;
         end;
         FCGI_ABORT_REQUEST:
@@ -561,7 +570,18 @@ begin
           if vInRequest and (vId = vActiveId) then
           begin
             if vLen > 0 then
-              vBody := vBody + vContent
+            begin
+              { kept only up to RALRequestBodyLimit: past it the rest is
+                read and dropped, and the request answers 413 }
+              Inc(vBodySize, vLen);
+              if not vOversized and (vBodyLimit > 0) and (vBodySize > vBodyLimit) then
+              begin
+                vOversized := True;
+                vBody := '';
+              end;
+              if not vOversized then
+                vBody := vBody + vContent;
+            end
             else
             begin
               { the body is whole: the request runs }
@@ -571,9 +591,14 @@ begin
               vContext := TRALFastCGIContext.Create;
               try
                 vEnv.FillRequest(vRequest);
+                // what came, when no CONTENT_LENGTH said it (or it said less)
+                if vBodySize > vRequest.ContentSize then
+                  vRequest.ContentSize := vBodySize;
                 FServer.DecodeAuth(vRequest);
 
                 FServer.ValidateRequest(vRequest, vResponse);
+                if vOversized and (vResponse.StatusCode < HTTP_BadRequest) then
+                  vResponse.Answer(HTTP_RequestEntityTooLarge);
                 if vResponse.StatusCode < HTTP_BadRequest then
                   vRequest.SetWireBody(vBody);
                 vContext.Connection := Self;

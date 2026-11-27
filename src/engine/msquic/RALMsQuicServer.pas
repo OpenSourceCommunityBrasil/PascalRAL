@@ -627,7 +627,6 @@ var
   vSendCtx: PRALMsQuicSendCtx;
   vIndex: Cardinal;
   vLimit: Int64RAL;
-  vLimits: TObject;
 begin
   Result := QUIC_STATUS_SUCCESS;
   vCtx := TRALMsQuicStream(Context);
@@ -636,12 +635,9 @@ begin
       QUIC_STREAM_EVENT_RECEIVE:
         begin
           vRecv := PQuicReceiveData(@Event^.Data[0]);
-          { MaxRequestSize is enforced here, before the bytes are kept: past it the rest
-            is drained and the answer is 413 }
-          vLimit := 0;
-          vLimits := vCtx.Server.FindPlugin(TRALLimitsPlugin);
-          if vLimits <> nil then
-            vLimit := TRALLimitsPlugin(vLimits).MaxRequestSize;
+          { RALRequestBodyLimit is enforced here, before the bytes are kept: past it
+            the rest is drained and the answer is 413 }
+          vLimit := RALRequestBodyLimit(vCtx.Server);
           if (not vCtx.Oversized) and (vLimit > 0) and
              (vCtx.Received.Position + Int64RAL(vRecv^.TotalBufferLength) > vLimit) then
           begin

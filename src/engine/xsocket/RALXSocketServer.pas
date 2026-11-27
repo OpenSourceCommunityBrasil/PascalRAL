@@ -226,7 +226,7 @@ type
 implementation
 
 uses
-  Net.CrossHttpParams, Net.CrossHttpUtils, Net.SocketAPI;
+  Net.CrossHttpParams, Net.CrossHttpUtils, Net.SocketAPI, RALContent;
 
 const
   /// Bytes a live writer may queue before it waits for the library.
@@ -929,7 +929,11 @@ begin
   vHttp.Addr := string(IPConfig.IPv4Bind);
   vHttp.Port := Port;
   vHttp.Compressible := False;
-  vHttp.MaxPostDataSize := 0;
+  { the library holds the whole body before OnRequest: never past
+    RALRequestBodyLimit (read here, at activation; 0 is none). The limit is on
+    the bytes received: a gzip or deflate body is inflated by the library
+    itself afterwards, outside RALMaxDecompressedSize }
+  vHttp.MaxPostDataSize := RALRequestBodyLimit(Self);
   vHttp.OnConnected := Connected;
   vHttp.OnRequest := HttpRequest;
   if SSL.Enabled then
