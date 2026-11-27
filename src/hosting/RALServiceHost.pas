@@ -242,6 +242,11 @@ type
 const
   /// POLLIN: data to read.
   cHostPollIn = 1;
+  {$IFDEF FPC}
+  { FD_CLOEXEC, 1 on every POSIX system: FPC 3.2 declares it only for the BSDs,
+    not in BaseUnix on Linux }
+  cHostFdCloExec = 1;
+  {$ENDIF}
 
 {$IFNDEF FPC}
 /// The system poll.
@@ -349,8 +354,8 @@ begin
   if fpPipe(vFds) <> 0 then
     Exit;
   fpFcntl(vFds[1], F_SETFL, fpFcntl(vFds[1], F_GETFL) or O_NONBLOCK);
-  fpFcntl(vFds[0], F_SETFD, FD_CLOEXEC);
-  fpFcntl(vFds[1], F_SETFD, FD_CLOEXEC);
+  fpFcntl(vFds[0], F_SETFD, cHostFdCloExec);
+  fpFcntl(vFds[1], F_SETFD, cHostFdCloExec);
   gWakePipe[1] := vFds[1];
   gWakePipe[0] := vFds[0];
   {$ELSE}
