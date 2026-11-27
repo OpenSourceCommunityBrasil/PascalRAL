@@ -13,66 +13,194 @@ interface
 
 uses
   SysUtils,
-  RALTypes, RALJson;
+  RALTypes, RALJson, RALExceptions;
 
 /// A parsed JSON value as YAML 1.2 text (block style, LF line ends).
 function RALJSONToYAML(AValue: TRALJSONValue): StringRAL;
-{ A JSON number as short text, the same on every JSON backend: an integer
-  without decimals, else the shortest exact form with '.' (12.5, not 1.25E+001) }
+{ A JSON number as short text, the same on every JSON backend: the number's
+  own digits (an integer of any size exactly, a decimal without its trailing
+  zeros: 12.5, never 1.25E+001); only an exponent goes through a double - 15
+  digits when they read back the same, else 17 - and one past a double's range
+  stays as it was written. }
 function RALJSONNumberText(AValue: TRALJSONValue): StringRAL;
 
 implementation
 
-function RALJSONNumberText(AValue: TRALJSONValue): StringRAL;
+{ The double of a value that is not plain decimal digits, as the shortest text
+  that reads back the same, with '.'; False when it is no number a double holds }
+function DoubleText(AValue: TRALJSONValue; out AText: StringRAL): boolean;
 var
-  vValue: Double;
+  vValue, vBack: Double;
   vFmt: TFormatSettings;
 begin
-  vValue := AValue.AsFloat;
-  if (Frac(vValue) = 0) and (Abs(vValue) < 1E15) then
-    Result := StringRAL(IntToStr(Trunc(vValue)))
-  else
-  begin
-    vFmt := {$IFDEF FPC}DefaultFormatSettings{$ELSE}FormatSettings{$ENDIF};
-    vFmt.DecimalSeparator := '.';
-    Result := StringRAL(FloatToStrF(vValue, ffGeneral, 15, 0, vFmt));
+  Result := False;
+  try
+    vValue := AValue.AsNumber;
+  except
+    // not a number, or one past a double's range
+    on ERALException do
+      Exit;
   end;
+  Result := True;
+  if (Frac(vValue) = 0) and (Abs(vValue) < 1E15) then
+  begin
+    AText := StringRAL(IntToStr(Trunc(vValue)));
+    Exit;
+  end;
+  vFmt := {$IFDEF FPC}DefaultFormatSettings{$ELSE}FormatSettings{$ENDIF};
+  vFmt.DecimalSeparator := '.';
+  vFmt.ThousandSeparator := #0;
+  AText := StringRAL(FloatToStrF(vValue, ffGeneral, 15, 0, vFmt));
+  if (not TryStrToFloat(string(AText), vBack, vFmt)) or (vBack <> vValue) then
+    AText := StringRAL(FloatToStrF(vValue, ffGeneral, 17, 0, vFmt));
 end;
 
-/// AText as a JSON string literal, which is also a YAML double-quoted scalar.
+function RALJSONNumberText(AValue: TRALJSONValue): StringRAL;
+var
+  vInt, vDot, vLast: IntegerRAL;
+  vExponent: boolean;
+begin
+  if AValue is TRALJSONNumber then
+  begin
+    { the text the parser checked as a JSON number: its digits are exact }
+    Result := TRALJSONNumber(AValue).Value;
+    vDot := 0;
+    vExponent := False;
+    for vInt := POSINISTR to RALHighStr(Result) do
+      if Result[vInt] = '.' then
+        vDot := vInt
+      else if (Result[vInt] = 'e') or (Result[vInt] = 'E') then
+        vExponent := True;
+    if not vExponent then
+    begin
+      if vDot > 0 then
+      begin
+        vLast := RALHighStr(Result);
+        while Result[vLast] = '0' do
+          Dec(vLast);
+        if vLast = vDot then
+          Dec(vLast);
+        Result := Copy(Result, POSINISTR, vLast - POSINISTR + 1);
+      end;
+      if Result = '-0' then
+        Result := '0';
+      Exit;
+    end;
+  end;
+  if not DoubleText(AValue, Result) then
+    Result := AValue.AsString;
+end;
+
+{ AText as a JSON string literal, which is also a YAML double-quoted scalar: the
+  escapes are ASCII, every other byte is copied as it is - appending a byte to
+  a StringRAL would go through the ANSI code page on Delphi }
 function YAMLQuote(const AText: StringRAL): StringRAL;
 const
-  cHex: StringRAL = '0123456789abcdef';
+  cHex: array[0..15] of AnsiChar = '0123456789abcdef';
 var
-  vInt: IntegerRAL;
+  vInt, vOut, vLen: IntegerRAL;
   vCode: Byte;
+
+  procedure Put(AChr: AnsiChar);
+  begin
+    Inc(vOut);
+    Result[vOut] := AChr;
+  end;
+
 begin
-  Result := '"';
+  vLen := 2;
+  for vInt := POSINISTR to RALHighStr(AText) do
+    case Ord(AText[vInt]) of
+      Ord('"'), Ord('\'), 9, 10, 13:
+        Inc(vLen, 2);
+      0..8, 11, 12, 14..31:
+        Inc(vLen, 6);
+    else
+      Inc(vLen);
+    end;
+  SetLength(Result, vLen);
+  vOut := POSINISTR - 1;
+  Put('"');
   for vInt := POSINISTR to RALHighStr(AText) do
   begin
     vCode := Ord(AText[vInt]);
     case vCode of
-      Ord('"'): Result := Result + '\"';
-      Ord('\'): Result := Result + '\\';
-      9: Result := Result + '\t';
-      10: Result := Result + '\n';
-      13: Result := Result + '\r';
+      Ord('"'), Ord('\'):
+        begin
+          Put('\');
+          Put(AnsiChar(vCode));
+        end;
+      9:
+        begin
+          Put('\');
+          Put('t');
+        end;
+      10:
+        begin
+          Put('\');
+          Put('n');
+        end;
+      13:
+        begin
+          Put('\');
+          Put('r');
+        end;
       0..8, 11, 12, 14..31:
-        Result := Result + '\u00' + cHex[POSINISTR + (vCode shr 4)] + cHex[POSINISTR + (vCode and 15)];
+        begin
+          Put('\');
+          Put('u');
+          Put('0');
+          Put('0');
+          Put(cHex[vCode shr 4]);
+          Put(cHex[vCode and 15]);
+        end;
     else
-      Result := Result + AText[vInt];
+      Put(AText[vInt]);
     end;
   end;
-  Result := Result + '"';
+  Put('"');
 end;
 
-
-/// A scalar as YAML text, quoted when plain text would read as something else.
-function YAMLScalar(AValue: TRALJSONValue): StringRAL;
+{ Whether AText can be written plain, read back as the same text: nothing in it
+  could be read as another type or as syntax }
+function YAMLPlain(const AText: StringRAL): boolean;
 var
   vText: StringRAL;
   vInt: IntegerRAL;
-  vPlain: boolean;
+begin
+  Result := (AText <> '') and not (AText[POSINISTR] in ['-', '?', ':', ',', '[', ']', '{',
+    '}', '#', '&', '*', '!', '|', '>', '''', '"', '%', '@', '`', ' ', '0'..'9', '.', '+']);
+  if Result then
+    for vInt := POSINISTR to RALHighStr(AText) do
+      if (AText[vInt] < ' ') or (AText[vInt] = '#') or ((AText[vInt] = ':') and
+         ((vInt = RALHighStr(AText)) or (AText[vInt + 1] = ' '))) then
+      begin
+        Result := False;
+        Break;
+      end;
+  if Result and (AText[RALHighStr(AText)] = ' ') then
+    Result := False;
+  if Result then
+  begin
+    vText := StringRAL(LowerCase(string(AText)));
+    Result := (vText <> 'true') and (vText <> 'false') and (vText <> 'null') and
+      (vText <> 'yes') and (vText <> 'no') and (vText <> '~');
+  end;
+end;
+
+{ A key as YAML text: plain when a scalar would be, and quoted also with any ':'
+  or blank, or a leading '/' }
+function YAMLKey(const AName: StringRAL): StringRAL;
+begin
+  if YAMLPlain(AName) and (Pos(StringRAL(':'), AName) = 0) and
+     (Pos(StringRAL(' '), AName) = 0) and (AName[POSINISTR] <> '/') then
+    Result := AName
+  else
+    Result := YAMLQuote(AName);
+end;
+
+/// A scalar as YAML text, quoted when plain text would read as something else.
+function YAMLScalar(AValue: TRALJSONValue): StringRAL;
 begin
   if AValue.IsNull then
   begin
@@ -85,27 +213,7 @@ begin
     rjtBoolean:
       Result := StringRAL(LowerCase(string(AValue.ToJson)));
   else
-    vText := AValue.AsString;
-    { plain when nothing in it could be read as another type or as syntax }
-    vPlain := (vText <> '') and not (vText[POSINISTR] in ['-', '?', ':', ',', '[', ']', '{',
-      '}', '#', '&', '*', '!', '|', '>', '''', '"', '%', '@', '`', ' ', '0'..'9', '.', '+']);
-    if vPlain then
-      for vInt := POSINISTR to RALHighStr(vText) do
-        if (vText[vInt] < ' ') or (vText[vInt] = '#') or ((vText[vInt] = ':') and
-           ((vInt = RALHighStr(vText)) or (vText[vInt + 1] = ' '))) then
-        begin
-          vPlain := False;
-          Break;
-        end;
-    if vPlain and (vText[RALHighStr(vText)] = ' ') then
-      vPlain := False;
-    if vPlain then
-    begin
-      vText := StringRAL(LowerCase(string(vText)));
-      vPlain := (vText <> 'true') and (vText <> 'false') and (vText <> 'null') and
-        (vText <> 'yes') and (vText <> 'no') and (vText <> '~');
-    end;
-    if vPlain then
+    if YAMLPlain(AValue.AsString) then
       Result := AValue.AsString
     else
       Result := YAMLQuote(AValue.AsString);
@@ -132,12 +240,7 @@ begin
       else
         vPrefix := '';
       vChild := vObj.Get(vInt);
-      AOut := AOut + vPrefix;
-      if (Pos(':', string(vObj.GetName(vInt))) > 0) or (Pos(' ', string(vObj.GetName(vInt))) > 0) or
-         (vObj.GetName(vInt) = '') or (vObj.GetName(vInt)[POSINISTR] in ['/', '-', '#', '0'..'9']) then
-        AOut := AOut + YAMLQuote(vObj.GetName(vInt)) + ':'
-      else
-        AOut := AOut + vObj.GetName(vInt) + ':';
+      AOut := AOut + vPrefix + YAMLKey(vObj.GetName(vInt)) + ':';
       if ((vChild is TRALJSONObject) and (TRALJSONObject(vChild).Count > 0)) then
       begin
         AOut := AOut + #10;

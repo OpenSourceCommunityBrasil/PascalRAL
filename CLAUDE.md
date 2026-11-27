@@ -824,8 +824,9 @@ and an object route answers 500). Traps:
   registry (`RALRegisterPropertyName`), then `RALPropertyNameHook` (attributes), then
   `Naming`. Strings are read with `GetUnicodeStrProp` (FPC) / `GetStrProp` (Delphi).
 - Numbers are written by `TRALJSONTextWriter` (15 digits when they read back the same,
-  else 17), not by `TRALJSON.ToJSON`; `RALJSONNumberText` does the same for values
-  already parsed (CSV, YAML in `src/common/RALYAML`).
+  else 17), not by `TRALJSON.ToJSON`; `RALJSONNumberText` gives a parsed number its
+  own digits (trailing decimal zeros dropped) and does the same only for an exponent
+  (CSV, YAML in `src/common/RALYAML`).
 - q values and other decimals parse with a '.' format, never the machine's locale.
 - Controllers: among routes of equal weight the first wins, so literal paths are
   registered before `{param}` ones; a generic method may not use an implementation-only
