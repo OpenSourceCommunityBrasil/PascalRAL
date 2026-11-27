@@ -737,9 +737,10 @@ type
     /// For an extension: subscribe ASession to AFilter; the granted QoS or >= 0x80.
     function SubscribeSession(ASession: TRALMQTTBrokerSession; const AFilter: StringRAL;
       AQoS: TRALMQTTQoS): Byte;
-    { For an extension: takes the messages waiting for ASession, as
-      TRALMQTTBrokerDelivery objects the caller frees }
-    procedure TakeQueued(ASession: TRALMQTTBrokerSession; AList: TList);
+    { For an extension: takes the messages waiting for ASession, the oldest first
+      and at most AMax of them (0: all), as TRALMQTTBrokerDelivery objects the
+      caller frees. What stays waits under MaxQueuedMessages }
+    procedure TakeQueued(ASession: TRALMQTTBrokerSession; AList: TList; AMax: IntegerRAL = 0);
     { Whether the ports this broker would open are free now, and whether its
       certificate loads, without starting it: one line per port in AReport.
       True when all are (the IDE's "Test ports") }
@@ -4241,15 +4242,19 @@ begin
     Result := PublishFrom(nil, ATopic, APayload, AQoS, ARetain);
 end;
 
-procedure TRALMQTTBroker.TakeQueued(ASession: TRALMQTTBrokerSession; AList: TList);
+procedure TRALMQTTBroker.TakeQueued(ASession: TRALMQTTBrokerSession; AList: TList;
+  AMax: IntegerRAL);
 var
-  vInt: IntegerRAL;
+  vInt, vCount: IntegerRAL;
   vOut: TRALMQTTOutMessage;
   vDelivery: TRALMQTTBrokerDelivery;
 begin
   FLock.Acquire;
   try
-    for vInt := 0 to ASession.FQueue.Count - 1 do
+    vCount := ASession.FQueue.Count;
+    if (AMax > 0) and (AMax < vCount) then
+      vCount := AMax;
+    for vInt := 0 to vCount - 1 do
     begin
       vOut := TRALMQTTOutMessage(ASession.FQueue[vInt]);
       vDelivery := TRALMQTTBrokerDelivery.Create;
@@ -4260,7 +4265,10 @@ begin
       AList.Add(vDelivery);
       vOut.Free;
     end;
-    ASession.FQueue.Clear;
+    // what stays moves to the front in one pass
+    for vInt := vCount to ASession.FQueue.Count - 1 do
+      ASession.FQueue[vInt - vCount] := ASession.FQueue[vInt];
+    ASession.FQueue.Count := ASession.FQueue.Count - vCount;
   finally
     FLock.Release;
   end;
@@ -4268,13 +4276,18 @@ end;
 
 procedure TRALMQTTBroker.ReturnQueued(ASession: TRALMQTTBrokerSession; AList: TList);
 var
-  vInt: IntegerRAL;
+  vInt, vCount: IntegerRAL;
   vOut: TRALMQTTOutMessage;
   vDelivery: TRALMQTTBrokerDelivery;
 begin
   FLock.Acquire;
   try
-    for vInt := AList.Count - 1 downto 0 do
+    // the queue makes room at its front once, and the deliveries go there in order
+    vCount := ASession.FQueue.Count;
+    ASession.FQueue.Count := vCount + AList.Count;
+    for vInt := vCount - 1 downto 0 do
+      ASession.FQueue[vInt + AList.Count] := ASession.FQueue[vInt];
+    for vInt := 0 to AList.Count - 1 do
     begin
       vDelivery := TRALMQTTBrokerDelivery(AList[vInt]);
       vOut := TRALMQTTOutMessage.Create;
@@ -4283,7 +4296,7 @@ begin
       vOut.Retain := vDelivery.FRetain;
       vDelivery.FMessage := nil; // the queue holds it now
       vDelivery.Free;
-      ASession.FQueue.Insert(0, vOut);
+      ASession.FQueue[vInt] := vOut;
     end;
     AList.Clear;
   finally

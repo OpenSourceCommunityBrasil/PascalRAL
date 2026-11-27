@@ -145,6 +145,8 @@ this package.
   its user; a client whose session was taken over (also by a TCP client) gets a
   DISCONNECT (2.0: 0x8E). A new CONNECT on an address ends what its former connection
   held.
+- A client takes what its broker session keeps 32 messages at a time, as it can send
+  them: the rest waits in the session under `MaxQueuedMessages`, as for a TCP client.
 - QoS -1 (`AllowQoSMinusOne`) has no connection and a source anyone can forge: the
   address lists judge it, then the permissions judge `QoSMinusOneUser` (empty:
   anonymous, taken only where the broker takes anonymous clients); never `$` topics.

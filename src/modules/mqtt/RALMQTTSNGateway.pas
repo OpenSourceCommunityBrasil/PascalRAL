@@ -203,6 +203,8 @@ const
   cListenerUDP = 'udp';
   /// Listener of a client of the DTLS port.
   cListenerDTLS = 'dtls';
+  /// Deliveries a client takes from its broker session at a time.
+  cTakeBatch = 32;
 
 type
   { Where a client of the gateway is: new, asking the will, authenticating, active,
@@ -1481,10 +1483,14 @@ begin
   vPeer := TRALMQTTSNPeer(APeer);
   if not (vPeer.State in [spsActive, spsAwake]) or (vPeer.Session = nil) then
     Exit;
-  // what the broker kept comes into the client's queue
-  FBroker.TakeQueued(vPeer.Session, vPeer.Queue);
-  while (vPeer.Current = nil) and (vPeer.Queue.Count > 0) do
+  while vPeer.Current = nil do
   begin
+    { what the broker keeps comes into the client's queue a batch at a time, so
+      the rest waits there under MaxQueuedMessages }
+    if vPeer.Queue.Count = 0 then
+      FBroker.TakeQueued(vPeer.Session, vPeer.Queue, cTakeBatch);
+    if vPeer.Queue.Count = 0 then
+      Break;
     vDelivery := TRALMQTTBrokerDelivery(vPeer.Queue[0]);
     vName := vDelivery.Message.Topic;
     vType := sttNormal;
