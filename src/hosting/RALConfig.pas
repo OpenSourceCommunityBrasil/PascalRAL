@@ -31,6 +31,7 @@ type
     FFile: TStringList;
     /// Age of the file when it was read.
     FFileAge: TDateTime;
+    FFileANSI: boolean;
     FFileName: string;
     FOnChange: TNotifyEvent;
     FReloadableProperties: TStrings;
@@ -96,8 +97,11 @@ type
   published
     /// Prefix of the environment variables.
     property EnvPrefix: string read FEnvPrefix write FEnvPrefix;
-    { The file: .json, .ini or .env (by extension). --config=<file> on the
-      command line replaces it. }
+    { Reads a file without a byte order mark in the system's ANSI code page; off,
+      it is UTF-8. A mark (UTF-8, UTF-16) always decides. }
+    property FileANSI: boolean read FFileANSI write FFileANSI default False;
+    { The file: .json, .ini or .env (by extension), UTF-8 unless FileANSI.
+      --config=<file> on the command line replaces it. }
     property FileName: string read FFileName write FFileName;
     /// Reload changed something.
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
@@ -113,6 +117,12 @@ type
 function RALIsSecretKey(const AKey: string): boolean;
 
 implementation
+
+{$IFDEF RALWindows}
+{ The ANSI code page of Windows (not the Windows unit: its GetEnvironmentVariable
+  would hide the one of SysUtils). }
+function GetACP: Cardinal; stdcall; external 'kernel32.dll';
+{$ENDIF}
 
 const
   /// Default prefix of the environment variables read.
@@ -163,6 +173,78 @@ begin
     AList[vIdx] := AKey + '=' + AValue
   else
     AList.Add(AKey + '=' + AValue);
+end;
+
+{ The text of the file AFileName: by its byte order mark (UTF-8, UTF-16 little or
+  big endian), else UTF-8, or the ANSI code page with AANSI. }
+function ReadFileText(const AFileName: string; AANSI: boolean): string;
+var
+  vStream: TFileStream;
+  vRaw: RawByteString;
+  vWide: UnicodeString;
+  vInt: IntegerRAL;
+  vByte: AnsiChar;
+begin
+  vStream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
+  try
+    SetLength(vRaw, vStream.Size);
+    if vRaw <> '' then
+      vStream.ReadBuffer(Pointer(vRaw)^, Length(vRaw));
+  finally
+    vStream.Free;
+  end;
+  if (Length(vRaw) >= 2) and (((Ord(vRaw[1]) = $FF) and (Ord(vRaw[2]) = $FE)) or
+    ((Ord(vRaw[1]) = $FE) and (Ord(vRaw[2]) = $FF))) then
+  begin
+    if Ord(vRaw[1]) = $FE then
+      for vInt := 1 to Length(vRaw) div 2 do
+      begin
+        vByte := vRaw[vInt * 2 - 1];
+        vRaw[vInt * 2 - 1] := vRaw[vInt * 2];
+        vRaw[vInt * 2] := vByte;
+      end;
+    SetString(vWide, PWideChar(Pointer(vRaw)) + 1, Length(vRaw) div 2 - 1);
+    Result := string(vWide);
+    Exit;
+  end;
+  if (Length(vRaw) >= 3) and (Ord(vRaw[1]) = $EF) and (Ord(vRaw[2]) = $BB) and
+    (Ord(vRaw[3]) = $BF) then
+  begin
+    Delete(vRaw, 1, 3);
+    SetCodePage(vRaw, CP_UTF8, False);
+  end
+  else if AANSI then
+    SetCodePage(vRaw, {$IFDEF RALWindows}GetACP{$ELSE}DefaultSystemCodePage{$ENDIF}, False)
+  else
+    SetCodePage(vRaw, CP_UTF8, False);
+  {$IFDEF FPC}
+  // FPC only relabels the bytes on the way to string: they go to its page first
+  SetCodePage(vRaw, DefaultSystemCodePage, True);
+  {$ENDIF}
+  Result := string(vRaw);
+end;
+
+{ Fills AList with the items of the comma-separated AText, each trimmed: a blank
+  inside an item ('New York') stays in it. }
+procedure SplitList(const AText: string; AList: TStrings);
+var
+  vStart, vPos: IntegerRAL;
+begin
+  AList.BeginUpdate;
+  try
+    AList.Clear;
+    if AText = '' then
+      Exit;
+    vStart := 1;
+    for vPos := 1 to Length(AText) + 1 do
+      if (vPos > Length(AText)) or (AText[vPos] = ',') then
+      begin
+        AList.Add(Trim(Copy(AText, vStart, vPos - vStart)));
+        vStart := vPos + 1;
+      end;
+  finally
+    AList.EndUpdate;
+  end;
 end;
 
 /// AText without its surrounding quotes.
@@ -357,26 +439,20 @@ end;
 
 procedure TRALConfig.ReadFile;
 var
-  vText: TStringList;
-  vExt: string;
+  vText, vExt: string;
 begin
   FFile.Clear;
   FFileAge := 0;
   if (FFileName = '') or not FileAge(FFileName, FFileAge) then
     Exit;
-  vText := TStringList.Create;
-  try
-    vText.LoadFromFile(FFileName);
-    vExt := LowerCase(ExtractFileExt(FFileName));
-    if vExt = '.json' then
-      ParseJSON(vText.Text, FFile)
-    else if vExt = '.ini' then
-      ParseINI(vText.Text, FFile)
-    else
-      ParseDotEnv(vText.Text, FFile);
-  finally
-    vText.Free;
-  end;
+  vText := ReadFileText(FFileName, FFileANSI);
+  vExt := LowerCase(ExtractFileExt(FFileName));
+  if vExt = '.json' then
+    ParseJSON(vText, FFile)
+  else if vExt = '.ini' then
+    ParseINI(vText, FFile)
+  else
+    ParseDotEnv(vText, FFile);
 end;
 
 procedure TRALConfig.ReadCommandLine;
@@ -553,7 +629,7 @@ begin
         begin
           if Has(vKey) and ((not AOnlyReloadable) or (FReloadableProperties.Count = 0) or
             (FReloadableProperties.IndexOf(vKey) >= 0)) then
-            TStrings(vSub).CommaText := Get(vKey);
+            SplitList(Get(vKey), TStrings(vSub));
         end
         { a sub-object (SSL, IPConfig), never a linked component }
         else if (vSub is TPersistent) and not (vSub is TComponent) then
