@@ -361,8 +361,11 @@ type
     FEvent: TEvent;
     /// The hubs ticked.
     FHubs: TList;
-    /// Guards FHubs.
+    /// Guards FHubs and FTicking.
     FLock: TCriticalSection;
+    { The hub being ticked now, outside the lock: removing it waits for its
+      tick, removing any other one does not }
+    FTicking: TRALWebSocketHub;
   protected
     procedure Execute; override;
   public
@@ -490,10 +493,20 @@ end;
 
 procedure TRALWSClock.RemoveHub(AHub: TRALWebSocketHub);
 begin
-  // under the lock: a hub that leaves is never ticked once it is gone
+  { a hub that leaves is never ticked once it is gone: when its tick is
+    running, this waits for that tick alone }
   FLock.Acquire;
   try
     FHubs.Remove(AHub);
+    while FTicking = AHub do
+    begin
+      FLock.Release;
+      try
+        Sleep(1);
+      finally
+        FLock.Acquire;
+      end;
+    end;
   finally
     FLock.Release;
   end;
@@ -502,23 +515,41 @@ end;
 procedure TRALWSClock.Execute;
 var
   vInt: IntegerRAL;
+  vHub: TRALWebSocketHub;
 begin
   while not Terminated do
   begin
     FEvent.WaitFor(cClockStep);
     if Terminated then
       Break;
-    FLock.Acquire;
-    try
-      for vInt := 0 to FHubs.Count - 1 do
-        try
-          TRALWebSocketHub(FHubs[vInt]).Tick(RALSocketNow);
-        except
-          // a hub never stops the clock
-        end;
-    finally
+    { each hub is ticked outside the lock, so a slow write of one hub never
+      holds up the creation or the end of another }
+    vInt := 0;
+    repeat
+      FLock.Acquire;
+      try
+        if vInt < FHubs.Count then
+        begin
+          vHub := TRALWebSocketHub(FHubs[vInt]);
+          FTicking := vHub;
+        end
+        else
+          vHub := nil;
+      finally
+        FLock.Release;
+      end;
+      if vHub = nil then
+        Break;
+      try
+        vHub.Tick(RALSocketNow);
+      except
+        // a hub never stops the clock
+      end;
+      FLock.Acquire;
+      FTicking := nil;
       FLock.Release;
-    end;
+      Inc(vInt);
+    until Terminated;
   end;
 end;
 
