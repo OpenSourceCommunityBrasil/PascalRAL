@@ -182,13 +182,11 @@ type
     function GetActive: boolean;
     function GetPort: IntegerRAL;
     function GetQueueSize: Word;
-    function GetSessionTimeout: IntegerRAL;
     /// Base URL of the server.
     function GetURLServer: StringRAL;
     procedure SetActive(AValue: boolean);
     procedure SetPort(AValue: IntegerRAL);
     procedure SetQueueSize(const AValue: Word);
-    procedure SetSessionTimeout(const AValue: IntegerRAL);
     {$IFDEF RALHasThreadTerminatedSet}
     procedure TerminatedSet; override;
     {$ENDIF}
@@ -213,8 +211,6 @@ type
     property Port: IntegerRAL read GetPort write SetPort;
     /// Listen backlog.
     property QueueSize: Word read GetQueueSize write SetQueueSize;
-    /// Milliseconds an idle connection is kept.
-    property SessionTimeout: IntegerRAL read GetSessionTimeout write SetSessionTimeout;
   end;
 
   /// fpHTTP server engine (fcl-web), one request per connection.
@@ -231,7 +227,6 @@ type
     procedure SetMaxConnections(const AValue: IntegerRAL);
     procedure SetPort(const AValue: IntegerRAL); override;
     procedure SetQueueSize(const AValue: Word);
-    procedure SetSessionTimeout(const AValue: IntegerRAL); override;
     procedure SetSSL(const AValue: TRALfpHTTPSSL);
   public
     constructor Create(AOwner: TComponent); override;
@@ -269,9 +264,39 @@ uses
   {$ENDIF}
   // CloseSocket for the handlers still open past the wait
   sockets,
-  RALMIMETypes, RALUpgrade;
+  RALMIMETypes, RALUpgrade, RALPlugin, RALContent;
 
 type
+  { The connection fcl-web makes for each socket, reading the body as it
+    arrives: a declared Content-Length reserves nothing ahead, and one above
+    TRALLimitsPlugin.MaxRequestSize is not read at all (ValidateRequest
+    answers 413). It has no field of its own: CreateConnection turns
+    fcl-web's object into it. }
+  TRALfpHttpConnection = class(TFPHTTPConnection)
+  protected
+    procedure ReadRequestContent(ARequest: TFPHTTPConnectionRequest); override;
+  end;
+
+  /// Reaches the protected TRequest.InitContent.
+  TRALfpRequestAccess = class(TFPHTTPConnectionRequest);
+
+{$IFNDEF RALFPHTTPBYTES}
+  { The fields of fcl-web 3.2's TFPHTTPConnection, in its order: what it read
+    past the head waits in FBuffer, which is private. Read only after FServer
+    and FSocket are found where this says. }
+  TRALfpConnectionFields = class(TObject)
+  public
+    /// fcl-web's FOnError.
+    FOnError: TRequestErrorHandler;
+    /// fcl-web's FServer.
+    FServer: TFPCustomHTTPServer;
+    /// fcl-web's FSocket.
+    FSocket: TSocketStream;
+    /// fcl-web's FBuffer.
+    FBuffer: AnsiString;
+  end;
+{$ENDIF}
+
   /// What the stream writer needs of one request, kept for as long as its callback runs.
   TRALfpHttpStreamContext = class
   public
@@ -663,16 +688,17 @@ begin
   FWake := TEvent.Create(nil, False, False, '');
   FQueue := TList.Create;
   FActive := TList.Create;
-  { the limits fcl-web 3.3 added are off, so it serves what 3.2 served: the
-    ceiling is MaxConnections (ApplyMaxConnections) and the size limits are
-    the plugins'. KeepConnections stays off - one request per connection }
+  { of the limits fcl-web 3.3 added, the connection ceiling is MaxConnections
+    (ApplyMaxConnections), the time limit SessionTimeout (CreateConnection) and
+    the body's size the plugins'; the head keeps generous ones of its own.
+    KeepConnections stays off - one request per connection }
   {$IF DECLARED(DefaultMaxLiveConnectionCount)}
   MaxLiveConnectionCount := 0;
   Send503OnMaxConnections := False;
   {$IFEND}
   {$IF DECLARED(DefaultMaxHeaderCount)}
-  MaxHeaderCount := 0;
-  MaxLineLength := 0;
+  MaxHeaderCount := 1000;
+  MaxLineLength := 65536;
   {$IFEND}
   {$IF DECLARED(DefaultRequestReadTimeout)}
   RequestReadTimeout := 0;
@@ -793,8 +819,79 @@ begin
     that carries the answer. }
   vNoDelay := 1;
   fpsetsockopt(Data.Handle, IPPROTO_TCP, TCP_NODELAY, @vNoDelay, SizeOf(vNoDelay));
+  { a client silent for SessionTimeout - before its request, in the middle of
+    it - loses the connection, and the worker it held goes back to the pool }
+  if (Owner is TRALServer) and (TRALServer(Owner).SessionTimeout > 0) then
+    Data.IOTimeout := TRALServer(Owner).SessionTimeout;
 
   Result := inherited CreateConnection(Data);
+  // only the exact class: the subclass adds no field, so the object fits it
+  if Result.ClassType = TFPHTTPConnection then
+    PPointer(Result)^ := Pointer(TRALfpHttpConnection);
+end;
+
+{ TRALfpHttpConnection }
+
+procedure TRALfpHttpConnection.ReadRequestContent(ARequest: TFPHTTPConnectionRequest);
+var
+  vLimits: TRALServerPlugin;
+  vLength: Int64RAL;
+{$IFNDEF RALFPHTTPBYTES}
+  vFields: TRALfpConnectionFields;
+  vBody: string;
+  vGot, vRead: Integer;
+  vRoom: Int64RAL;
+{$ENDIF}
+begin
+  vLength := ARequest.ContentLength;
+  vLimits := nil;
+  if Server.Owner is TRALServer then
+    vLimits := TRALServer(Server.Owner).FindPlugin(TRALLimitsPlugin);
+  if (vLimits <> nil) and (TRALLimitsPlugin(vLimits).MaxRequestSize > 0) and
+     (vLength > TRALLimitsPlugin(vLimits).MaxRequestSize) then
+    Exit;
+  {$IFNDEF RALFPHTTPBYTES}
+  vFields := TRALfpConnectionFields(Self);
+  if (vFields.FSocket = Socket) and (vFields.FServer = Server) then
+  begin
+    { what came with the head, never past the declared length (fcl-web copied
+      all of it into a string of that length), then the rest into room that
+      doubles as it fills }
+    vGot := Length(vFields.FBuffer);
+    if vGot > vLength then
+      vGot := vLength;
+    vRoom := 65536;
+    if vRoom < vGot then
+      vRoom := vGot;
+    if vRoom > vLength then
+      vRoom := vLength;
+    SetLength(vBody, vRoom);
+    if vGot > 0 then
+      Move(Pointer(vFields.FBuffer)^, Pointer(vBody)^, vGot);
+    vFields.FBuffer := '';
+    while vGot < vLength do
+    begin
+      if vGot = Length(vBody) then
+      begin
+        vRoom := 2 * Int64RAL(vGot);
+        if vRoom > vLength then
+          vRoom := vLength;
+        SetLength(vBody, vRoom);
+      end;
+      vRead := Socket.Read(vBody[vGot + 1], Length(vBody) - vGot);
+      // as fcl-web: a failed read ends the connection, a closed one the body
+      if vRead < 0 then
+        Abort;
+      if vRead = 0 then
+        Break;
+      Inc(vGot, vRead);
+    end;
+    SetLength(vBody, vGot);
+    TRALfpRequestAccess(ARequest).InitContent(vBody);
+    Exit;
+  end;
+  {$ENDIF}
+  inherited ReadRequestContent(ARequest);
 end;
 
 function TRALfpHttpServerCore.CreateResponse(ARequest: TFPHTTPConnectionRequest): TFPHTTPConnectionResponse;
@@ -992,12 +1089,6 @@ begin
     FHttp.QueueSize := ListenBacklog
   else
     FHttp.QueueSize := AValue;
-end;
-
-procedure TRALfpHttpServerThread.SetSessionTimeout(const AValue: IntegerRAL);
-begin
-  inherited;
-  FHttp.AcceptIdleTimeout := AValue;
 end;
 
 procedure TRALfpHttpServerThread.DecodeAuth(ARequest: TFPHTTPConnectionRequest; AResult: TRALRequest);
@@ -1275,11 +1366,6 @@ begin
       decoder. }
     Params.AssignParams(AHttpResponse.CustomHeaders, rpkHEADER, '=');
   end;
-end;
-
-function TRALfpHttpServerThread.GetSessionTimeout: IntegerRAL;
-begin
-  Result := FHttp.AcceptIdleTimeout;
 end;
 
 function TRALfpHttpServerThread.GetActive: boolean;
@@ -1654,12 +1740,6 @@ end;
 procedure TRALfpHttpServer.SetQueueSize(const AValue: Word);
 begin
   FHttpThread.QueueSize := AValue;
-end;
-
-procedure TRALfpHttpServer.SetSessionTimeout(const AValue: IntegerRAL);
-begin
-  inherited;
-  FHttpThread.SessionTimeout := AValue;
 end;
 
 procedure TRALfpHttpServer.SetSSL(const AValue: TRALfpHTTPSSL);

@@ -550,8 +550,10 @@ type
     property Routes: TRALRoutes read FRoutes write SetRoutes;
     /// Text answered at '/' by ShowServerStatus; the default page when empty.
     property ServerStatus: TStringList read FServerStatus write SetServerStatus;
-    { Milliseconds an idle kept-alive connection stays open, on the engines that
-      use it (mORMot2, fpHTTP); not the WebModule sessions. }
+    { Milliseconds a connection may stay silent - before its request, in the
+      middle of one, or kept alive between two - before the engine closes it
+      (Indy, fpHTTP, mORMot2); 0 is no limit on Indy and fpHTTP. Not the
+      WebModule sessions. }
     property SessionTimeout: IntegerRAL read FSessionTimeout write SetSessionTimeout default 30000;
     /// Answers '/' with ServerStatus when no route takes it.
     property ShowServerStatus: boolean read FShowServerStatus write FShowServerStatus;

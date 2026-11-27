@@ -80,12 +80,14 @@ type
     procedure SetListenQueue(const AValue: IntegerRAL);
     procedure SetMaxConnections(const AValue: IntegerRAL);
     procedure SetPort(const AValue: IntegerRAL); override;
-    procedure SetSessionTimeout(const AValue: IntegerRAL); override;
     procedure SetSSL(const AValue: TRALIndySSL);
     { Handles a request: turns it into a TRALRequest, runs the server, writes the
       answer. }
     procedure OnCommandProcess(AContext: TIdContext; ARequestInfo: TIdHTTPRequestInfo;
       AResponseInfo: TIdHTTPResponseInfo);
+    { A connection opened: every read on it waits at most SessionTimeout, so a
+      silent client gives its thread back. }
+    procedure OnConnect(AContext: TIdContext);
     { Where Indy writes the body it receives. Left to Indy (a TMemoryStream)
       for an ordinary body; a large one, or one of unknown size, goes into a
       TRALBodyStream - blocks above RALChunkAbove, a temporary file above the
@@ -380,6 +382,7 @@ begin
 {$IFDEF FPC}
   FHttp.OnCommandGet := @OnCommandProcess;
   FHttp.OnCommandOther := @OnCommandProcess;
+  FHttp.OnConnect := @OnConnect;
   FHttp.OnCreatePostStream := @OnCreatePostStream;
   FHttp.OnParseAuthentication := @OnParseAuthentication;
   FHandlerSSL.OnGetPassword := @Self.SSL.FSSLOptions.GetPassword;
@@ -387,6 +390,7 @@ begin
 {$ELSE}
   FHttp.OnCommandGet := OnCommandProcess;
   FHttp.OnCommandOther := OnCommandProcess;
+  FHttp.OnConnect := OnConnect;
   FHttp.OnCreatePostStream := OnCreatePostStream;
   FHttp.OnParseAuthentication := OnParseAuthentication;
   FHttp.OnQuerySSLPort := QuerySSLPort;
@@ -826,10 +830,12 @@ begin
   FHttp.MaxConnections := AValue;
 end;
 
-procedure TRALIndyServer.SetSessionTimeout(const AValue: IntegerRAL);
+procedure TRALIndyServer.OnConnect(AContext: TIdContext);
 begin
-  inherited;
-  FHttp.SessionTimeOut := AValue;
+  { Indy reads with no time limit by default: a client that sends nothing, or
+    a byte now and then, held its thread for ever }
+  if SessionTimeout > 0 then
+    AContext.Connection.IOHandler.ReadTimeout := SessionTimeout;
 end;
 
 procedure TRALIndyServer.SetSSL(const AValue: TRALIndySSL);
