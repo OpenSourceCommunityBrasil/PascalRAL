@@ -1763,6 +1763,8 @@ end;
 procedure TRALMQTTBroker.SetUsers(AValue: TStrings);
 begin
   FUsers.Assign(AValue);
+  // whatever the source's CaseSensitive, user names stay case-sensitive
+  TStringList(FUsers).CaseSensitive := True;
 end;
 
 procedure TRALMQTTBroker.Stat(AIndex: IntegerRAL; ADelta: Int64RAL);
