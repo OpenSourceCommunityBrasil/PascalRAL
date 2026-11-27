@@ -23,13 +23,13 @@ type
   TRALGraphQLDBBinding = class(TRALGraphQLContributor)
   private
     FDBModule: TRALDBModule;
-    /// Query field -> TRALGraphQLDBTable.
-    FFields: TStringList;
     FMaxRows: IntegerRAL;
     FModule: TRALGraphQLModule;
+    { The fields ContributeSDL made (TRALGraphQLDBTable), until ContributeResolvers
+      gives them to the schema, which frees them when it goes: a request still
+      running on a replaced schema keeps reading its own. }
+    FPending: TObjectList;
     FTableNames: TStrings;
-    /// The tables read from the catalog (TRALGraphQLDBTable).
-    FTables: TObjectList;
 
     /// Resolves a list field: reads the rows of the table as a JSON array.
     procedure ResolveList(AInfo: TRALGraphQLResolve);
@@ -63,17 +63,19 @@ function RALGraphQLRows(ADataset: TDataSet): TRALJSONArray;
 implementation
 
 type
-  /// A table and what was made of it.
+  /// A Query field made of a table: its list or its field of one row.
   TRALGraphQLDBTable = class
   public
-    /// Catalog of the table.
+    /// The Query field.
+    FieldName: StringRAL;
+    /// Catalog of the table; owned by the list field, nil in the field of one row.
     Info: TRALDBTableInfo;
     /// Is the list field (else the field of one row).
     IsList: boolean;
     /// The key column of the field of one row.
     KeyColumn: StringRAL;
-    /// Name of the GraphQL type.
-    TypeName: StringRAL;
+    /// The list field of the table, whose Info the field of one row reads.
+    List: TRALGraphQLDBTable;
 
     destructor Destroy; override;
   end;
@@ -179,18 +181,13 @@ constructor TRALGraphQLDBBinding.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FTableNames := TStringList.Create;
-  FFields := TStringList.Create;
-  FFields.Sorted := True;
-  FFields.CaseSensitive := True;
-  FTables := TObjectList.Create(True);
   FMaxRows := RALGraphQLDBDefaultMaxRows;
 end;
 
 destructor TRALGraphQLDBBinding.Destroy;
 begin
   SetModule(nil);
-  FreeAndNil(FFields);
-  FreeAndNil(FTables);
+  FreeAndNil(FPending);
   FreeAndNil(FTableNames);
   inherited Destroy;
 end;
@@ -249,12 +246,14 @@ var
   vTable, vTypeName, vListField, vOneField, vSDL, vArgs, vKeyArg: StringRAL;
   vInfo: TRALDBTableInfo;
   vColumn: TRALDBColumnInfo;
-  vEntry: TRALGraphQLDBTable;
+  vEntry, vList: TRALGraphQLDBTable;
+  vEntries: TObjectList;
 begin
-  FFields.Clear;
-  FTables.Clear;
+  // what a build that failed left: no schema has it, no request reads it
+  FreeAndNil(FPending);
   if (FDBModule = nil) or (FTableNames.Count = 0) then
     Exit;
+  vEntries := TObjectList.Create(True);
   vDB := FDBModule.AcquireDatabase(nil, nil);
   try
     for vInt := 0 to FTableNames.Count - 1 do
@@ -303,27 +302,26 @@ begin
       ASDL.Add(string('extend type Query { ' + vListField + '(limit: Int = ' +
         StringRAL(IntToStr(FMaxRows)) + ', offset: Int = 0, orderBy: String' + vArgs + '): [' +
         vTypeName + '!]!'));
-      vEntry := TRALGraphQLDBTable.Create;
-      vEntry.Info := vInfo;
-      vEntry.TypeName := vTypeName;
-      vEntry.IsList := True;
-      FTables.Add(vEntry);
-      FFields.AddObject(string(vListField), vEntry);
+      vList := TRALGraphQLDBTable.Create;
+      vEntries.Add(vList);
+      vList.FieldName := vListField;
+      vList.Info := vInfo;
+      vList.IsList := True;
       if vKeyArg <> '' then
       begin
         ASDL.Add(string(' ' + vOneField + '(' + vKeyArg + ': ID!): ' + vTypeName));
         vEntry := TRALGraphQLDBTable.Create;
-        vEntry.Info := nil;
-        vEntry.TypeName := vTypeName;
+        vEntries.Add(vEntry);
+        vEntry.FieldName := vOneField;
         vEntry.KeyColumn := vKeyArg;
-        FTables.Add(vEntry);
-        FFields.AddObject(string(vOneField), vEntry);
-        // the field of one row reads the catalog of the list entry
-        vEntry.Info := nil;
+        vEntry.List := vList;
       end;
       ASDL.Add('}');
     end;
+    FPending := vEntries;
+    vEntries := nil;
   finally
+    vEntries.Free;
     FDBModule.ReleaseDatabase(vDB);
   end;
 end;
@@ -331,27 +329,21 @@ end;
 procedure TRALGraphQLDBBinding.ContributeResolvers(ASchema: TRALGraphQLSchema);
 var
   vInt: IntegerRAL;
+  vEntry: TRALGraphQLDBTable;
 begin
-  for vInt := 0 to FFields.Count - 1 do
-    if TRALGraphQLDBTable(FFields.Objects[vInt]).IsList then
-      ASchema.SetResolver('Query', StringRAL(FFields[vInt]), {$IFDEF FPC}@{$ENDIF}ResolveList)
+  if FPending = nil then
+    Exit;
+  for vInt := 0 to FPending.Count - 1 do
+  begin
+    vEntry := TRALGraphQLDBTable(FPending[vInt]);
+    if vEntry.IsList then
+      ASchema.SetResolver('Query', vEntry.FieldName, {$IFDEF FPC}@{$ENDIF}ResolveList, vEntry)
     else
-      ASchema.SetResolver('Query', StringRAL(FFields[vInt]), {$IFDEF FPC}@{$ENDIF}ResolveOne);
-end;
-
-/// The list entry of the table of AType.
-function ListEntryOf(AFields: TStringList; const AType: StringRAL): TRALGraphQLDBTable;
-var
-  vInt: IntegerRAL;
-begin
-  Result := nil;
-  for vInt := 0 to AFields.Count - 1 do
-    if TRALGraphQLDBTable(AFields.Objects[vInt]).IsList and
-       (TRALGraphQLDBTable(AFields.Objects[vInt]).TypeName = AType) then
-    begin
-      Result := TRALGraphQLDBTable(AFields.Objects[vInt]);
-      Exit;
-    end;
+      ASchema.SetResolver('Query', vEntry.FieldName, {$IFDEF FPC}@{$ENDIF}ResolveOne, vEntry);
+  end;
+  // the schema frees them: a request still on it after a rebuild reads them safely
+  ASchema.Keep(FPending);
+  FPending := nil;
 end;
 
 /// Sets AParam from AValue (a JSON scalar) for the column AColumn.
@@ -427,7 +419,6 @@ end;
 procedure TRALGraphQLDBBinding.ResolveList(AInfo: TRALGraphQLResolve);
 var
   vEntry: TRALGraphQLDBTable;
-  vIdx: Integer;
   vDialect: TRALDBDialect;
   vSQL, vWhere, vOrder, vColName, vDir: StringRAL;
   vParams: TParams;
@@ -436,12 +427,13 @@ var
   vValue: TRALJSON;
   vLimit, vOffset: Int64RAL;
 begin
-  if (FDBModule = nil) or not FFields.Find(string(AInfo.FieldName), vIdx) then
+  // the entry of the schema this request runs on, alive as long as that schema
+  vEntry := TRALGraphQLDBTable(AInfo.Data);
+  if (FDBModule = nil) or (vEntry = nil) then
   begin
     AInfo.Fail('No table for "' + AInfo.FieldName + '".');
     Exit;
   end;
-  vEntry := TRALGraphQLDBTable(FFields.Objects[vIdx]);
   vDialect := RALDBDialect(FDBModule.DatabaseType);
   vParams := TParams.Create;
   try
@@ -496,17 +488,16 @@ end;
 procedure TRALGraphQLDBBinding.ResolveOne(AInfo: TRALGraphQLResolve);
 var
   vEntry, vList: TRALGraphQLDBTable;
-  vIdx: Integer;
   vDialect: TRALDBDialect;
   vParams: TParams;
 begin
-  if (FDBModule = nil) or not FFields.Find(string(AInfo.FieldName), vIdx) then
+  vEntry := TRALGraphQLDBTable(AInfo.Data);
+  if (FDBModule = nil) or (vEntry = nil) then
   begin
     AInfo.Fail('No table for "' + AInfo.FieldName + '".');
     Exit;
   end;
-  vEntry := TRALGraphQLDBTable(FFields.Objects[vIdx]);
-  vList := ListEntryOf(FFields, vEntry.TypeName);
+  vList := vEntry.List;
   vDialect := RALDBDialect(FDBModule.DatabaseType);
   vParams := TParams.Create;
   try

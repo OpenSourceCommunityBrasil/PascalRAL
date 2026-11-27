@@ -23,6 +23,7 @@ type
   private
     FArgs: TRALJSONObject;
     FContext: TObject;
+    FData: TObject;
     /// Message of the failure set by the resolver.
     FError: StringRAL;
     /// The execution this call belongs to.
@@ -69,6 +70,8 @@ type
     property Args: TRALJSONObject read FArgs;
     /// The object given to the execution (the application's).
     property Context: TObject read FContext;
+    /// The object set with the resolver (TRALGraphQLSchema.SetResolver); nil when none.
+    property Data: TObject read FData;
     /// The field resolved.
     property FieldName: StringRAL read FFieldName;
     /// The value of the parent object (borrowed): a resolver of a nested field reads it.
@@ -96,6 +99,8 @@ type
   TRALGraphQLSchema = class
   private
     FDocument: TRALGQLDocument;
+    /// Objects given to Keep, freed with the schema.
+    FKept: TObjectList;
     FMutationType: StringRAL;
     FQueryType: StringRAL;
     /// "Type.field" -> TRALGraphQLResolverHolder.
@@ -118,10 +123,18 @@ type
     function FindType(const AName: StringRAL): TRALGQLTypeDef;
     /// Whether the object type AObject is (or implements, or is a member of) AType.
     function IsPossible(const AType, AObject: StringRAL): boolean;
+    { Frees AObject with the schema: what its resolvers read (TRALGraphQLResolve.Data)
+      then lives as long as any request running on it, even after the module
+      builds a new schema. }
+    procedure Keep(AObject: TObject);
     /// The resolver of AType.AField; nil when none.
-    function Resolver(const AType, AField: StringRAL): TRALGraphQLOnResolve;
-    /// Sets the resolver of AType.AField (an empty AField: every field of AType).
-    procedure SetResolver(const AType, AField: StringRAL; AResolver: TRALGraphQLOnResolve);
+    function Resolver(const AType, AField: StringRAL): TRALGraphQLOnResolve; overload;
+    /// The resolver of AType.AField and its data (see SetResolver); nil when none.
+    function Resolver(const AType, AField: StringRAL; out AData: TObject): TRALGraphQLOnResolve; overload;
+    { Sets the resolver of AType.AField (an empty AField: every field of AType);
+      AData, not owned (see Keep), reaches it as TRALGraphQLResolve.Data. }
+    procedure SetResolver(const AType, AField: StringRAL; AResolver: TRALGraphQLOnResolve;
+      AData: TObject = nil);
     /// The schema as SDL (the user's types, without the built-ins).
     function ToSDL: StringRAL;
 
@@ -330,6 +343,8 @@ type
   /// Holds a resolver in a string list.
   TRALGraphQLResolverHolder = class
   public
+    /// The object given with the resolver (not owned).
+    Data: TObject;
     /// The resolver callback.
     Resolver: TRALGraphQLOnResolve;
   end;
@@ -566,6 +581,7 @@ begin
   FTypes := TStringList.Create;
   FTypes.Sorted := True;
   FTypes.CaseSensitive := True;
+  FKept := TObjectList.Create(True);
   FResolvers := TStringList.Create;
   FResolvers.Sorted := True;
   FResolvers.CaseSensitive := True;
@@ -647,6 +663,7 @@ end;
 
 destructor TRALGraphQLSchema.Destroy;
 begin
+  FreeAndNil(FKept);
   FreeAndNil(FResolvers);
   FreeAndNil(FTypes);
   FreeAndNil(FDocument);
@@ -747,18 +764,37 @@ begin
   end;
 end;
 
+procedure TRALGraphQLSchema.Keep(AObject: TObject);
+begin
+  FKept.Add(AObject);
+end;
+
 function TRALGraphQLSchema.Resolver(const AType, AField: StringRAL): TRALGraphQLOnResolve;
 var
+  vData: TObject;
+begin
+  Result := Resolver(AType, AField, vData);
+end;
+
+function TRALGraphQLSchema.Resolver(const AType, AField: StringRAL;
+  out AData: TObject): TRALGraphQLOnResolve;
+var
   vIdx: Integer;
+  vHolder: TRALGraphQLResolverHolder;
 begin
   Result := nil;
+  AData := nil;
   if FResolvers.Find(string(AType + '.' + AField), vIdx) or
      FResolvers.Find(string(AType + '.'), vIdx) then
-    Result := TRALGraphQLResolverHolder(FResolvers.Objects[vIdx]).Resolver;
+  begin
+    vHolder := TRALGraphQLResolverHolder(FResolvers.Objects[vIdx]);
+    Result := vHolder.Resolver;
+    AData := vHolder.Data;
+  end;
 end;
 
 procedure TRALGraphQLSchema.SetResolver(const AType, AField: StringRAL;
-  AResolver: TRALGraphQLOnResolve);
+  AResolver: TRALGraphQLOnResolve; AData: TObject);
 var
   vIdx: Integer;
   vHolder: TRALGraphQLResolverHolder;
@@ -769,6 +805,7 @@ begin
     Exit;
   vHolder := TRALGraphQLResolverHolder.Create;
   vHolder.Resolver := AResolver;
+  vHolder.Data := AData;
   FResolvers.AddObject(string(AType + '.' + AField), vHolder);
 end;
 
@@ -1961,7 +1998,7 @@ begin
         Introspect(vInfo, vField)
       else
       begin
-        vResolver := FSchema.Resolver(AType, vSel.Name);
+        vResolver := FSchema.Resolver(AType, vSel.Name, vInfo.FData);
         if Assigned(vResolver) then
           try
             vResolver(vInfo);
