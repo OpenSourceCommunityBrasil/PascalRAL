@@ -121,7 +121,8 @@ type
     function GetFormData(idx: Integer): TRALMultipartFormData;
     { What the line in the buffer is: 0 content or a header, 1 a delimiter, 2
       the close delimiter - each at the start of the line, followed only by
-      blanks and its line break }
+      blanks and its line break (at the end of the body, the close delimiter
+      also with no break or a lone CR or LF) }
     function LineDelimiter: IntegerRAL;
     /// Main method that reads the Multipart
     procedure ProcessBuffer(AInput: PByte; AInputLen: IntegerRAL);
@@ -770,8 +771,10 @@ begin
     if Result = 0 then
       Result := 1;
   end
-  // the close delimiter may also be the last bytes of the body, with no break
-  else if (Result <> 2) or (vPos <> FIndex) then
+  { the close delimiter may also end the body (EndBody) with no break, or with
+    a lone CR or LF: a line ProcessBuffer hands over always ends in CRLF }
+  else if (Result <> 2) or (vPos < FIndex - 1) or
+    ((vPos < FIndex) and not (FBuffer[vPos] in [10, 13])) then
     Result := 0;
 end;
 
