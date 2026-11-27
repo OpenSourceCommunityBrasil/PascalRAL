@@ -94,6 +94,7 @@
   emDBQueueOpen = 'Indisponível enquanto a conexão enfileira comandos (StartTransaction): precisa de resposta na hora.';
   emDBRolledBack = 'Desfeito: outro comando da mesma requisição falhou.';
   emDBCrudNoDBModule = 'O módulo da API de dados não tem DBModule.';
+  emDBCrudSchemaTenant = 'O TenantMode tmSchema da API de dados precisa de PostgreSQL ou MySQL.';
   emInvalidFormat = 'Formato Inválido.';
   emInvalidJSONFormat = 'Formato JSON inválido.';
   emQueryVersionError = 'Versão de estrutura inválida.';

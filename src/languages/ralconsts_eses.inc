@@ -94,6 +94,7 @@
   emDBQueueOpen = 'No disponible mientras la conexión pone instrucciones en cola (StartTransaction): necesita una respuesta inmediata.';
   emDBRolledBack = 'Deshecho: otra instrucción de la misma petición falló.';
   emDBCrudNoDBModule = 'El módulo de la API de datos no tiene DBModule.';
+  emDBCrudSchemaTenant = 'TenantMode tmSchema de la API de datos necesita PostgreSQL o MySQL.';
   emInvalidFormat = 'Formato no és válido.';
   emInvalidJSONFormat = 'Formato JSON no és válido.';
   emQueryVersionError = 'Versión de estructura no és válida.';

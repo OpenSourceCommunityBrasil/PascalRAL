@@ -93,6 +93,7 @@
   emDBQueueOpen = 'Not available while the connection queues statements (StartTransaction): it needs an answer at once.';
   emDBRolledBack = 'Rolled back: another statement of the same request failed.';
   emDBCrudNoDBModule = 'The data API module has no DBModule.';
+  emDBCrudSchemaTenant = 'TenantMode tmSchema of the data API needs PostgreSQL or MySQL.';
   emHMACEmptyText = 'Input text must be provided.';
   emInvalidFormat = 'Invalid Format.';
   emInvalidJSONFormat = 'Invalid JSON Format.';

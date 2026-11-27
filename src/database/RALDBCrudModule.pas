@@ -43,17 +43,40 @@ type
   TRALDBTenantDatabaseEvent = procedure(Sender: TObject; const ATenant: StringRAL;
     ADatabase: TRALDBBase) of object;
 
+  { The catalog of a resource, counted: the resource holds it while it is the
+    newest, and each request that reads it until the request ends, so a newer
+    catalog never frees one a request still reads. }
+  TRALDBCrudCatalog = class
+  private
+    FInfo: TRALDBTableInfo;
+    FReadAt: TDateTime;
+    FRefs: IntegerRAL;
+  public
+    /// Owns AInfo, read now; held twice, by the resource and by its reader.
+    constructor Create(AInfo: TRALDBTableInfo);
+    destructor Destroy; override;
+
+    /// Holds the catalog once more; only while the module's lock is held.
+    procedure Acquire;
+    /// Drops one hold; the last one frees the catalog.
+    procedure Release;
+
+    /// The columns of the table.
+    property Info: TRALDBTableInfo read FInfo;
+    /// When it was read.
+    property ReadAt: TDateTime read FReadAt;
+  end;
+
   /// A table or view served as a REST resource.
   TRALDBCrudResource = class(TCollectionItem)
   private
     FBaseFilter: StringRAL;
+    { The newest catalog of the table, kept for CatalogLife; held, replaced
+      under the module's lock. }
+    FCatalog: TRALDBCrudCatalog;
     FDefaultSort: StringRAL;
     FFields: TStrings;
     FHiddenFields: TStrings;
-    /// The catalog of the table, kept for CatalogLife; owned.
-    FInfo: TRALDBTableInfo;
-    /// When FInfo was read.
-    FInfoTime: TDateTime;
     FKeyFields: StringRAL;
     FMaxPageSize: IntegerRAL;
     FOnAfterWrite: TRALDBCrudAfterEvent;
@@ -173,8 +196,12 @@ type
     FCatalogLife: IntegerRAL;
     FDBModule: TRALDBModule;
     FFilterSyntaxes: TRALDBFilterSyntaxes;
-    /// Guards FTenantPools and the catalogs.
+    { Guards FTenantPools, the users and last use of each, FNextIdleCheck and
+      the catalogs of the resources. Taken alone: nothing it guards calls out
+      while it is held. }
     FLock: TCriticalSection;
+    /// When TakeIdleTenants looks at the tenant pools again.
+    FNextIdleCheck: TDateTime;
     FOnGetTenant: TRALDBTenantEvent;
     FOnGetTenantDatabase: TRALDBTenantDatabaseEvent;
     FResources: TRALDBCrudResources;
@@ -194,10 +221,10 @@ type
     procedure AnswerProblem(AResponse: TRALResponse; AStatus: IntegerRAL; const ADetail: StringRAL);
     /// Creates a driver for the tenant pool ASender.
     function CreateTenantConnection(ASender: TObject): TRALDBBase;
-    /// Frees the tenant pools idle for longer than TenantIdle.
-    procedure DropIdleTenants;
-    /// The catalog of AResource on ADatabase, from the cache when fresh.
-    function InfoOf(AResource: TRALDBCrudResource; ADatabase: TRALDBBase): TRALDBTableInfo;
+    { The catalog of AResource on ADatabase, from the cache when fresh (never with
+      AFresh), held: the caller releases it. }
+    function InfoOf(AResource: TRALDBCrudResource; ADatabase: TRALDBBase;
+      AFresh: Boolean = False): TRALDBCrudCatalog;
     /// The key columns of AResource.
     function KeyColumns(AResource: TRALDBCrudResource; AInfo: TRALDBTableInfo): TStringList;
     /// Gives back ADatabase taken by AcquireFor.
@@ -207,6 +234,10 @@ type
     procedure SetDBModule(AValue: TRALDBModule);
     procedure SetResources(AValue: TRALDBCrudResources);
     procedure SetStorage(AValue: TRALStorageLink);
+    { Takes out of FTenantPools the pools no request holds and idle for longer than
+      TenantIdle, looking at most once a second; FLock is held. Nil, or a list the
+      caller frees with its pools once the lock is left. }
+    function TakeIdleTenants: TList;
     /// The tenant of ARequest; '' when TenantMode is tmNone.
     function TenantOf(ARequest: TRALRequest): StringRAL;
   protected
@@ -262,18 +293,20 @@ type
 
 implementation
 
+uses
+  RALExceptions, RALErrorCodes;
+
 type
   /// The pool of one tenant.
-  TRALDBTenantPool = class
+  TRALDBTenantPool = class(TRALDBConnectionPool)
   public
-    /// When the pool was last used.
+    /// When a request last took or gave back a connection; under the module's lock.
     LastUse: TDateTime;
-    /// The pool.
-    Pool: TRALDBConnectionPool;
-    /// The tenant.
+    /// The tenant; set before the pool is listed, read without a lock.
     Tenant: StringRAL;
-
-    destructor Destroy; override;
+    { Requests between AcquireFor and ReleaseFor: a pool someone holds is never
+      freed. Changed atomically, raised only under the module's lock. }
+    Users: IntegerRAL;
   end;
 
 const
@@ -386,12 +419,33 @@ begin
   end;
 end;
 
-{ TRALDBTenantPool }
+{ TRALDBCrudCatalog }
 
-destructor TRALDBTenantPool.Destroy;
+constructor TRALDBCrudCatalog.Create(AInfo: TRALDBTableInfo);
 begin
-  Pool.Free;
+  inherited Create;
+  FInfo := AInfo;
+  FReadAt := Now;
+  FRefs := 2;
+end;
+
+destructor TRALDBCrudCatalog.Destroy;
+begin
+  FInfo.Free;
   inherited Destroy;
+end;
+
+procedure TRALDBCrudCatalog.Acquire;
+begin
+  RALAtomicInc(FRefs);
+end;
+
+procedure TRALDBCrudCatalog.Release;
+begin
+  { nobody can hold it again once the count is 0: only the resource's newest
+    catalog is ever acquired, and the resource dropped its hold first }
+  if RALAtomicDec(FRefs) = 0 then
+    Free;
 end;
 
 { TRALDBCrudResource }
@@ -411,7 +465,8 @@ begin
   FFields.Free;
   FHiddenFields.Free;
   FReadOnlyFields.Free;
-  FInfo.Free;
+  if FCatalog <> nil then
+    FCatalog.Release;
   inherited Destroy;
 end;
 
@@ -578,6 +633,7 @@ function TRALDBCrudModule.AcquireFor(ARequest: TRALRequest; AResponse: TRALRespo
 var
   vIndex: IntegerRAL;
   vPool: TRALDBTenantPool;
+  vIdle: TList;
   vSQL: StringRAL;
   vRows, vLast: Int64RAL;
 begin
@@ -592,34 +648,52 @@ begin
         dtMySQL: vSQL := 'use ' + RALDBDialect(dtMySQL).Quote(ATenant);
       else
         FDBModule.ReleaseDatabase(Result);
-        raise ERALDBFilterError.Create('Schema tenants need PostgreSQL or MySQL');
+        // the server's configuration, not the request: a 500
+        raise ERALException.Create(ecDBCrudSchemaTenant);
       end;
       vRows := 0;
       vLast := 0;
-      Result.ExecSQL(vSQL, nil, vRows, vLast);
+      try
+        Result.ExecSQL(vSQL, nil, vRows, vLast);
+      except
+        ReleaseFor(Result, ATenant);
+        raise;
+      end;
     end;
     Exit;
   end;
-  DropIdleTenants;
   FLock.Enter;
   try
+    vIdle := TakeIdleTenants;
     vIndex := FTenantPools.IndexOf(FromRAL(ATenant));
     if vIndex < 0 then
     begin
       vPool := TRALDBTenantPool.Create;
       vPool.Tenant := ATenant;
-      vPool.Pool := TRALDBConnectionPool.Create;
-      vPool.Pool.Options.Assign(FDBModule.PoolOptions);
-      vPool.Pool.OnCreateConnection := {$IFDEF FPC}@{$ENDIF}CreateTenantConnection;
+      vPool.Options.Assign(FDBModule.PoolOptions);
+      vPool.OnCreateConnection := {$IFDEF FPC}@{$ENDIF}CreateTenantConnection;
       FTenantPools.AddObject(FromRAL(ATenant), vPool);
     end
     else
       vPool := TRALDBTenantPool(FTenantPools.Objects[vIndex]);
+    RALAtomicInc(vPool.Users);
     vPool.LastUse := Now;
   finally
     FLock.Leave;
   end;
-  Result := vPool.Pool.Acquire(ARequest, AResponse);
+  // closing connections is network I/O: never under the lock every request takes
+  if vIdle <> nil then
+  begin
+    for vIndex := 0 to vIdle.Count - 1 do
+      TObject(vIdle[vIndex]).Free;
+    vIdle.Free;
+  end;
+  try
+    Result := vPool.Acquire(ARequest, AResponse);
+  except
+    RALAtomicDec(vPool.Users);
+    raise;
+  end;
 end;
 
 procedure TRALDBCrudModule.AnswerProblem(AResponse: TRALResponse; AStatus: IntegerRAL;
@@ -640,8 +714,6 @@ end;
 function TRALDBCrudModule.CreateTenantConnection(ASender: TObject): TRALDBBase;
 var
   vClass: TRALDBClass;
-  vInt: IntegerRAL;
-  vTenant: StringRAL;
 begin
   vClass := GetDatabaseClass(StringRAL(FDBModule.DatabaseLink));
   if vClass = nil then
@@ -658,17 +730,10 @@ begin
     Result.CharacterSet := FDBModule.CharacterSet;
     if FDBModule.ConnectionParams.Count > 0 then
       Result.ConnectionParams := FDBModule.ConnectionParams;
-    vTenant := '';
-    FLock.Enter;
-    try
-      for vInt := 0 to FTenantPools.Count - 1 do
-        if TRALDBTenantPool(FTenantPools.Objects[vInt]).Pool = ASender then
-          vTenant := TRALDBTenantPool(FTenantPools.Objects[vInt]).Tenant;
-    finally
-      FLock.Leave;
-    end;
+    { the pool calls this holding its own lock: FLock here would deadlock with
+      a request that takes FLock and then the pool's }
     if Assigned(FOnGetTenantDatabase) then
-      FOnGetTenantDatabase(Self, vTenant, Result);
+      FOnGetTenantDatabase(Self, TRALDBTenantPool(ASender).Tenant, Result);
   except
     Result.Free;
     raise;
@@ -680,44 +745,29 @@ begin
   Result := rctAPPLICATIONJSON;
 end;
 
-procedure TRALDBCrudModule.DropIdleTenants;
-var
-  vInt: IntegerRAL;
-  vPool: TRALDBTenantPool;
-begin
-  FLock.Enter;
-  try
-    for vInt := FTenantPools.Count - 1 downto 0 do
-    begin
-      vPool := TRALDBTenantPool(FTenantPools.Objects[vInt]);
-      if (SecondsBetween(Now, vPool.LastUse) > FTenantIdle) and (vPool.Pool.InUseCount = 0) then
-      begin
-        FTenantPools.Delete(vInt);
-        vPool.Free;
-      end;
-    end;
-  finally
-    FLock.Leave;
-  end;
-end;
-
 function TRALDBCrudModule.InfoOf(AResource: TRALDBCrudResource;
-  ADatabase: TRALDBBase): TRALDBTableInfo;
+  ADatabase: TRALDBBase; AFresh: Boolean): TRALDBCrudCatalog;
 var
   vQuery: TDataSet;
   vInt: IntegerRAL;
   vColumn: TRALDBColumnInfo;
+  vInfo: TRALDBTableInfo;
+  vOld: TRALDBCrudCatalog;
 begin
-  FLock.Enter;
-  try
-    if (AResource.FInfo <> nil) and (FCatalogLife > 0) and
-      (MinutesBetween(Now, AResource.FInfoTime) < FCatalogLife) then
-    begin
-      Result := AResource.FInfo;
-      Exit;
+  if not AFresh then
+  begin
+    FLock.Enter;
+    try
+      Result := AResource.FCatalog;
+      if (Result <> nil) and (FCatalogLife > 0) and
+        (MinutesBetween(Now, Result.ReadAt) < FCatalogLife) then
+      begin
+        Result.Acquire;
+        Exit;
+      end;
+    finally
+      FLock.Leave;
     end;
-  finally
-    FLock.Leave;
   end;
   if AResource.SelectSQL <> '' then
   begin
@@ -725,10 +775,10 @@ begin
     vQuery := ADatabase.OpenCompatible('select * from (' + AResource.SelectSQL +
       ') ral_q where 1 = 0', nil);
     try
-      Result := TRALDBTableInfo.Create;
+      vInfo := TRALDBTableInfo.Create;
       for vInt := 0 to vQuery.FieldCount - 1 do
       begin
-        vColumn := Result.AddColumn(ToRAL(vQuery.Fields[vInt].FieldName));
+        vColumn := vInfo.AddColumn(ToRAL(vQuery.Fields[vInt].FieldName));
         vColumn.DataType := vQuery.Fields[vInt].DataType;
       end;
     finally
@@ -736,19 +786,20 @@ begin
     end;
   end
   else
-    Result := RALDBTableInfo(ADatabase, AResource.TableName);
-  if Result = nil then
+    vInfo := RALDBTableInfo(ADatabase, AResource.TableName);
+  if vInfo = nil then
     raise ERALDBFilterError.CreateFmt('Table %s not found', [FromRAL(AResource.TableName)]);
+  Result := TRALDBCrudCatalog.Create(vInfo);
   FLock.Enter;
   try
-    // The previous catalog may be in use by another request: it is kept until
-    // the module goes, only the newest is looked up.
-    AResource.FInfo.Free;
-    AResource.FInfo := Result;
-    AResource.FInfoTime := Now;
+    vOld := AResource.FCatalog;
+    AResource.FCatalog := Result;
   finally
     FLock.Leave;
   end;
+  // freed only by its last reader: another request may still read it
+  if vOld <> nil then
+    vOld.Release;
 end;
 
 function TRALDBCrudModule.KeyColumns(AResource: TRALDBCrudResource;
@@ -776,6 +827,7 @@ end;
 function TRALDBCrudModule.ReadColumns(AResource: TRALDBCrudResource): IntegerRAL;
 var
   vDB: TRALDBBase;
+  vCatalog: TRALDBCrudCatalog;
   vInfo: TRALDBTableInfo;
   vInt: IntegerRAL;
 begin
@@ -784,24 +836,23 @@ begin
   vDB := FDBModule.AcquireDatabase(nil, nil);
   try
     // fresh from the catalog, whatever CatalogLife says
-    FLock.Enter;
+    vCatalog := InfoOf(AResource, vDB, True);
     try
-      AResource.FInfoTime := 0;
+      vInfo := vCatalog.Info;
+      AResource.Fields.BeginUpdate;
+      try
+        AResource.Fields.Clear;
+        for vInt := 0 to vInfo.ColumnCount - 1 do
+          AResource.Fields.Add(FromRAL(vInfo[vInt].Name));
+      finally
+        AResource.Fields.EndUpdate;
+      end;
+      if AResource.KeyFields = '' then
+        AResource.KeyFields := vInfo.KeyFields;
+      Result := vInfo.ColumnCount;
     finally
-      FLock.Leave;
+      vCatalog.Release;
     end;
-    vInfo := InfoOf(AResource, vDB);
-    AResource.Fields.BeginUpdate;
-    try
-      AResource.Fields.Clear;
-      for vInt := 0 to vInfo.ColumnCount - 1 do
-        AResource.Fields.Add(FromRAL(vInfo[vInt].Name));
-    finally
-      AResource.Fields.EndUpdate;
-    end;
-    if AResource.KeyFields = '' then
-      AResource.KeyFields := vInfo.KeyFields;
-    Result := vInfo.ColumnCount;
   finally
     FDBModule.ReleaseDatabase(vDB);
   end;
@@ -811,6 +862,7 @@ function TRALDBCrudModule.ResourceSchema(AResource: TRALDBCrudResource;
   AWrite, ARequired: Boolean): StringRAL;
 var
   vDB: TRALDBBase;
+  vCatalog: TRALDBCrudCatalog;
   vInfo: TRALDBTableInfo;
   vColumn: TRALDBColumnInfo;
   vObject, vProperties, vProperty: TRALJSONObject;
@@ -827,12 +879,14 @@ begin
     // no connection: the documentation goes without the schema
     Exit;
   end;
+  vCatalog := nil;
   try
     try
-      vInfo := InfoOf(AResource, vDB);
+      vCatalog := InfoOf(AResource, vDB);
     except
       Exit;
     end;
+    vInfo := vCatalog.Info;
     vObject := TRALJSONObject.Create;
     try
       vObject.Add('type', 'object');
@@ -907,6 +961,8 @@ begin
       vObject.Free;
     end;
   finally
+    if vCatalog <> nil then
+      vCatalog.Release;
     FDBModule.ReleaseDatabase(vDB);
   end;
 end;
@@ -964,6 +1020,7 @@ begin
   vPool := nil;
   FLock.Enter;
   try
+    // listed while AcquireFor's hold (Users) lasts; missing only if TenantMode changed
     vIndex := FTenantPools.IndexOf(FromRAL(ATenant));
     if vIndex >= 0 then
     begin
@@ -973,16 +1030,23 @@ begin
   finally
     FLock.Leave;
   end;
-  if vPool <> nil then
-    vPool.Pool.Release(ADatabase)
-  else
+  if vPool = nil then
+  begin
     ADatabase.Free;
+    Exit;
+  end;
+  try
+    vPool.Release(ADatabase);
+  finally
+    RALAtomicDec(vPool.Users);
+  end;
 end;
 
 procedure TRALDBCrudModule.Reply(ARequest: TRALRequest; AResponse: TRALResponse);
 var
   vResource: TRALDBCrudResource;
   vDB: TRALDBBase;
+  vCatalog: TRALDBCrudCatalog;
   vInfo: TRALDBTableInfo;
   vDialect: TRALDBDialect;
   vTenant, vKeyText, vWhere, vSQL, vCols, vSet, vValues, vETag, vMatch: StringRAL;
@@ -1209,13 +1273,18 @@ begin
 
   vParams := TParams.Create;
   vKeys := nil;
-  vKeyValues := TStringList.Create;
+  vKeyValues := nil;
   vBody := nil;
-  vDB := AcquireFor(ARequest, AResponse, vTenant);
+  vDB := nil;
+  vCatalog := nil;
   try
     try
+      vKeyValues := TStringList.Create;
+      vDB := AcquireFor(ARequest, AResponse, vTenant);
       vDialect := RALDBDialect(vDB.DatabaseType);
-      vInfo := InfoOf(vResource, vDB);
+      // held until the request ends: a newer catalog never frees this one
+      vCatalog := InfoOf(vResource, vDB);
+      vInfo := vCatalog.Info;
       vKeys := KeyColumns(vResource, vInfo);
       vKeyValues.StrictDelimiter := True;
       vKeyValues.Delimiter := ',';
@@ -1579,6 +1648,9 @@ begin
     except
       on E: ERALDBFilterError do
         AnswerProblem(AResponse, HTTP_BadRequest, ToRAL(E.Message));
+      // an exhausted pool, as on the routes of TRALDBModule; RAL's own words
+      on E: ERALDBPoolTimeout do
+        AnswerProblem(AResponse, HTTP_TooManyRequests, ToRAL(E.Message));
       on E: Exception do
         // A unique or key constraint the database refused is a conflict.
         if (Pos('unique', LowerCase(E.Message)) > 0) or (Pos('duplicate', LowerCase(E.Message)) > 0) or
@@ -1588,7 +1660,10 @@ begin
           raise;
     end;
   finally
-    ReleaseFor(vDB, vTenant);
+    if vCatalog <> nil then
+      vCatalog.Release;
+    if vDB <> nil then
+      ReleaseFor(vDB, vTenant);
     vBody.Free;
     vKeys.Free;
     vKeyValues.Free;
@@ -1632,6 +1707,32 @@ begin
   FStorage := AValue;
   if FStorage <> nil then
     FStorage.FreeNotification(Self);
+end;
+
+function TRALDBCrudModule.TakeIdleTenants: TList;
+var
+  vInt: IntegerRAL;
+  vPool: TRALDBTenantPool;
+  vNow: TDateTime;
+begin
+  Result := nil;
+  vNow := Now;
+  // every request in tmDatabase comes here: one look a second, not one per request
+  if vNow < FNextIdleCheck then
+    Exit;
+  FNextIdleCheck := IncSecond(vNow);
+  for vInt := FTenantPools.Count - 1 downto 0 do
+  begin
+    vPool := TRALDBTenantPool(FTenantPools.Objects[vInt]);
+    // Users, not the pool's own count: asking the pool would take its lock under FLock
+    if (vPool.Users = 0) and (SecondsBetween(vNow, vPool.LastUse) > FTenantIdle) then
+    begin
+      if Result = nil then
+        Result := TList.Create;
+      Result.Add(vPool);
+      FTenantPools.Delete(vInt);
+    end;
+  end;
 end;
 
 function TRALDBCrudModule.TenantOf(ARequest: TRALRequest): StringRAL;
