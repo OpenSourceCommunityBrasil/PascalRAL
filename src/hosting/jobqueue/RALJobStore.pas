@@ -229,6 +229,8 @@ type
     property SyncWrites: boolean read FSyncWrites write FSyncWrites default True;
   end;
 
+/// True when AId is 32 hexadecimal digits, the shape of a job identifier.
+function RALIsJobId(const AId: StringRAL): boolean;
 /// A new job identifier: 32 hexadecimal digits.
 function RALNewJobId: StringRAL;
 /// Now, in Unix milliseconds (UTC).
@@ -249,6 +251,20 @@ const
   cStateFolder: array[TRALJobState] of string = ('ready', 'leased', 'dead');
   /// Age in minutes of a data file without a marker before Open removes it.
   cOrphanMinutes = 10;
+
+function RALIsJobId(const AId: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
+begin
+  Result := Length(AId) = 32;
+  if Result then
+    for vInt := 1 to 32 do
+      if not CharInSet(AId[vInt], ['0'..'9', 'a'..'f', 'A'..'F']) then
+      begin
+        Result := False;
+        Exit;
+      end;
+end;
 
 function RALNewJobId: StringRAL;
 var
@@ -780,12 +796,18 @@ end;
 function TRALJobFileStore.FindMarker(const ASub, AId: string): string;
 var
   vRec: TSearchRec;
+  vAt: IntegerRAL;
 begin
   Result := '';
+  // the id field only: dead/<id>-<attempts>, else <time>-<id>-...
+  if ASub = cStateFolder[jsDead] then
+    vAt := 1
+  else
+    vAt := 18;
   if FindFirst(Root + ASub + PathDelim + '*' + AId + '*', faAnyFile, vRec) = 0 then
   try
     repeat
-      if (vRec.Attr and faDirectory) = 0 then
+      if ((vRec.Attr and faDirectory) = 0) and (Copy(vRec.Name, vAt, Length(AId) + 1) = AId + '-') then
       begin
         Result := vRec.Name;
         Exit;
@@ -1223,6 +1245,9 @@ var
   vBusy: boolean;
 begin
   Result := False;
+  // an id goes into a file mask and a path: nothing but the shape of one
+  if not RALIsJobId(AId) then
+    Exit;
   vParts := TStringList.Create;
   try
     for vState := Low(TRALJobState) to High(TRALJobState) do
@@ -1284,6 +1309,9 @@ function TRALJobFileStore.Requeue(const AId: StringRAL): boolean;
 var
   vName, vTarget: string;
 begin
+  Result := RALIsJobId(AId);
+  if not Result then
+    Exit;
   vName := FindMarker('dead', string(AId));
   Result := vName <> '';
   if not Result then

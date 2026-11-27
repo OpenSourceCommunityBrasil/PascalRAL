@@ -525,6 +525,10 @@ function TRALJobDBStore.Read(const AId: StringRAL; AJob: TRALJob): boolean;
 var
   vParams: TParams;
 begin
+  // the same ids as the file store, though a parameter would take anything
+  Result := RALIsJobId(AId);
+  if not Result then
+    Exit;
   vParams := NewParams;
   try
     SetText(vParams, 'id', AId);
@@ -559,6 +563,9 @@ function TRALJobDBStore.Requeue(const AId: StringRAL): boolean;
 var
   vParams: TParams;
 begin
+  Result := RALIsJobId(AId);
+  if not Result then
+    Exit;
   vParams := NewParams;
   try
     SetInt(vParams, 'now', Current);
