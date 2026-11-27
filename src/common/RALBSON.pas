@@ -18,8 +18,10 @@ uses
 const
   /// The key that wraps a root that is not a document.
   RALBSONRootElementKey = '$RALElement';
-  { Deepest nesting of documents (the root is 1) Parse, Encode and SaveToStream
-    accept when given no MaxDepth; a MaxDepth of 0 sets no limit. }
+  { Deepest nesting of documents (the root is 1, also a root array: the
+    RALBSONRootElementKey document that wraps it does not count) Parse, Encode
+    and SaveToStream accept when given no MaxDepth; a MaxDepth of 0 sets no
+    limit. }
   RALBSONDefaultMaxDepth = RALJSONDefaultMaxDepth;
 
 type
@@ -577,7 +579,12 @@ begin
       end
       else if Result.AsObject.Find(Name) <> nil then
         raise ERALException.CreateFmt(ecBSONDuplicateMember, [Name]);
-      Value := ReadValue(Kind, Finish - 1, Depth);
+      { the document that wraps a root that is not one is not a level of the
+        caller's tree: what it holds counts as the root, as WriteRoot wrote it }
+      if (Depth = 1) and (Name = RALBSONRootElementKey) then
+        Value := ReadValue(Kind, Finish - 1, 0)
+      else
+        Value := ReadValue(Kind, Finish - 1, Depth);
       try
         if IsArray then
           Result.AsArray.Add(Value)
@@ -1136,8 +1143,10 @@ begin
     WriteDocument(Document, 1);
     Exit;
   end;
+  { the wrapper is not a level of the caller's tree: the root it holds is
+    level 1, as an object root is }
   Write32(0);
-  WriteElement(RALBSONRootElementKey, Document, 1);
+  WriteElement(RALBSONRootElementKey, Document, 0);
   WriteByte(0);
   Finish := FStream.Position;
   FStream.Position := 0;
