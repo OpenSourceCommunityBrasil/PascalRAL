@@ -10,7 +10,7 @@ interface
 uses
   Classes, SysUtils, Contnrs, DB,
   RALTypes, RALTools, RALCustomObjects, RALJson, RALRequest, RALDBBase, RALDBModule,
-  RALDBCatalog, RALGraphQLExecutor, RALGraphQLModule;
+  RALDBCatalog, RALDBFilter, RALGraphQLExecutor, RALGraphQLModule;
 
 const
   /// TRALGraphQLDBBinding.MaxRows when nobody says otherwise.
@@ -225,7 +225,10 @@ begin
           ftSmallint, ftInteger, ftWord, ftAutoInc, ftLargeint{$IF DECLARED(ftShortint)}, ftShortint, ftByte,
           ftLongWord{$IFEND}:
             vRow.Add(StringRAL(vField.FieldName), TRALJSONNumber.Create(StringRAL(vField.AsString)));
-          ftFloat, ftCurrency, ftBCD, ftFMTBcd{$IF DECLARED(ftShortint)}, ftExtended, ftSingle{$IFEND}:
+          ftBCD, ftFMTBcd:
+            // every digit: a Float of GraphQL is the text, not a Double of it
+            vRow.Add(StringRAL(vField.FieldName), TRALJSONNumber.Create(RALDBDecimalText(vField)));
+          ftFloat, ftCurrency{$IF DECLARED(ftShortint)}, ftExtended, ftSingle{$IFEND}:
             vRow.Add(StringRAL(vField.FieldName),
               TRALJSONNumber.Create(StringRAL(FloatToStr(vField.AsFloat, RALInvariantFormat))));
           ftBoolean:
@@ -467,7 +470,10 @@ procedure SetParam(AParam: TParam; AValue: TRALJSON; AColumn: TRALDBColumnInfo);
 begin
   case AValue.Kind of
     rjkNumber:
-      if Frac(AValue.AsNumber) = 0 then
+      if (AColumn <> nil) and (AColumn.DataType in [ftBCD, ftFMTBcd]) then
+        // a decimal column takes the digits as they came
+        RALDBSetParamValue(AParam, AColumn, TRALJSONNumber(AValue).Value)
+      else if Frac(AValue.AsNumber) = 0 then
       begin
         AParam.DataType := ftLargeint;
         AParam.Value := AValue.AsInteger;

@@ -107,11 +107,19 @@ type
     property Sort: TStringList read FSort;
   end;
 
-{ Sets AParam to AValue converted to the type of AColumn (nil = text);
-  raises ERALDBFilterError when AValue does not fit it. }
+{ Sets AParam to AValue converted to the type of AColumn (nil = text): a decimal
+  keeps every digit, a binary column takes base64. Raises ERALDBFilterError when
+  AValue does not fit it. }
 procedure RALDBSetParamValue(AParam: TParam; AColumn: TRALDBColumnInfo; const AValue: StringRAL);
+{ The value of the decimal field AField (ftBCD, ftFMTBcd) as the text of a JSON
+  number: every digit it holds, without zeros at the end of the fraction. }
+function RALDBDecimalText(AField: TField): StringRAL;
 
 implementation
+
+uses
+  FMTBcd,
+  RALBase64, RALStorageTypes;
 
 const
   /// The suffixes of the simple syntax and their operations.
@@ -158,6 +166,7 @@ var
   vFloat: Double;
   vDate: TDateTime;
   vText: StringRAL;
+  vBcd: TBcd;
 begin
   if AColumn = nil then
   begin
@@ -173,7 +182,32 @@ begin
       AParam.DataType := ftLargeint;
       AParam.Value := vInt;
     end;
-    ftFloat, ftCurrency, ftBCD, ftFMTBcd:
+    ftBCD, ftFMTBcd:
+      { the digits as they came: a Double keeps 15 or 16 of them. A number with
+        an exponent (1e5) goes as a Double, as JSON writes it }
+      if RALTryTextToBCD(RALTrim(AValue), vBcd) then
+      begin
+        AParam.DataType := ftFMTBcd;
+        AParam.AsFMTBCD := vBcd;
+      end
+      else if RALTryStrToFloat(AValue, vFloat) then
+      begin
+        AParam.DataType := ftFloat;
+        AParam.AsFloat := vFloat;
+      end
+      else
+        raise ERALDBFilterError.CreateFmt('Not a number for %s', [string(AColumn.Name)]);
+    ftBlob, ftGraphic, ftBytes, ftVarBytes:
+    begin
+      // binary travels as base64, as the answers write it
+      try
+        AParam.AsBlob := TRALBase64.DecodeAsBytes(AValue);
+      except
+        on EConvertError do
+          raise ERALDBFilterError.CreateFmt('Not base64 for %s', [string(AColumn.Name)]);
+      end;
+    end;
+    ftFloat, ftCurrency:
     begin
       if not RALTryStrToFloat(AValue, vFloat) then
         raise ERALDBFilterError.CreateFmt('Not a number for %s', [string(AColumn.Name)]);
@@ -202,6 +236,21 @@ begin
     AParam.DataType := ftString;
     AParam.AsString := FromRAL(AValue);
   end;
+end;
+
+function RALDBDecimalText(AField: TField): StringRAL;
+var
+  vLen: IntegerRAL;
+begin
+  Result := RALBCDToText(AField.AsBCD);
+  if Pos(StringRAL('.'), Result) = 0 then
+    Exit;
+  vLen := Length(Result);
+  while Result[vLen] = '0' do
+    Dec(vLen);
+  if Result[vLen] = '.' then
+    Dec(vLen);
+  SetLength(Result, vLen);
 end;
 
 { TRALDBFilterNode }

@@ -331,8 +331,11 @@ begin
         Result := TRALJSONBoolean.Create(AField.AsBoolean);
       ftSmallint, ftInteger, ftWord, ftLargeint, ftAutoInc:
         Result := TRALJSONNumber.Create(StringRAL(IntToStr(AField.AsLargeInt)));
-      ftFloat, ftCurrency, ftBCD, ftFMTBcd:
+      ftFloat, ftCurrency:
         Result := TRALJSONNumber.Create(StringRAL(FloatToStr(AField.AsFloat, RALInvariantFormat)));
+      ftBCD, ftFMTBcd:
+        // every digit of NUMERIC(20,4), which a Double does not hold
+        Result := TRALJSONNumber.Create(RALDBDecimalText(AField));
       ftDate, ftTime, ftDateTime, ftTimeStamp:
         Result := TRALJSONString.Create(RALDateTimeToISO8601(AField.AsDateTime, True));
       ftBlob, ftGraphic, ftVarBytes, ftBytes:
