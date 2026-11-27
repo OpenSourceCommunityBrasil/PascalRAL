@@ -172,6 +172,10 @@ begin
     { the length the client declared, as the Delphi side and every other
       engine report it: it was left at 0 here }
     vRequest.ContentSize := ARequest.ContentLength;
+    { the client the web server saw: every plugin that judges by address reads it }
+    vRequest.ClientInfo.IP := ARequest.RemoteAddress;
+    vRequest.ClientInfo.Port := StrToIntDef(GetEnvironmentVariable('REMOTE_PORT'), 0);
+    vRequest.ClientInfo.UserAgent := ARequest.UserAgent;
 
     { the request's headers and nothing else of the environment: CGI hands
       them over as HTTP_ACCEPT_ENCODING and the like, plus CONTENT_TYPE and
