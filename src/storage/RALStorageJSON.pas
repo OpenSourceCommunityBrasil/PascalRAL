@@ -48,8 +48,9 @@ type
   protected
     /// A date by DateTimeFormat.
     function JSONFormatDateTime(AValue: TDateTime): StringRAL;
-    { Puts AValue into the field at AIndex, by that field's RAL type -
-      what both readers do for each value of a record. }
+    { Puts AValue, never null, into the field at AIndex by that field's RAL
+      type - what both readers do for each value of a record. Raises for a
+      value that is not of that type. }
     procedure ReadFieldValue(AIndex: IntegerRAL; AValue: TRALJSONValue);
     /// AValue as a quoted JSON string, escaped.
     function StringToJSONString(AValue: StringRAL): StringRAL;
@@ -301,25 +302,27 @@ procedure TRALStorageJSON.ReadFieldValue(AIndex: IntegerRAL; AValue: TRALJSONVal
 var
   vBcd: TBcd;
 begin
+  { AsInt64 and AsNumber raise for what is not a number: AsInteger and AsFloat
+    answer -1, which would be stored as if it had been sent }
   case FFieldTypes[AIndex] of
     sftShortInt:
-      ReadFieldShortint(FFoundFields[AIndex], AValue.AsInteger);
+      ReadFieldShortint(FFoundFields[AIndex], AValue.AsInt64);
     sftSmallInt:
-      ReadFieldSmallint(FFoundFields[AIndex], AValue.AsInteger);
+      ReadFieldSmallint(FFoundFields[AIndex], AValue.AsInt64);
     sftInteger:
-      ReadFieldInteger(FFoundFields[AIndex], AValue.AsInteger);
+      ReadFieldInteger(FFoundFields[AIndex], AValue.AsInt64);
     sftInt64:
-      ReadFieldInt64(FFoundFields[AIndex], AValue.AsInteger);
+      ReadFieldInt64(FFoundFields[AIndex], AValue.AsInt64);
     sftByte:
-      ReadFieldByte(FFoundFields[AIndex], AValue.AsInteger);
+      ReadFieldByte(FFoundFields[AIndex], AValue.AsInt64);
     sftWord:
-      ReadFieldWord(FFoundFields[AIndex], AValue.AsInteger);
+      ReadFieldWord(FFoundFields[AIndex], AValue.AsInt64);
     sftCardinal:
-      ReadFieldLongWord(FFoundFields[AIndex], AValue.AsInteger);
+      ReadFieldLongWord(FFoundFields[AIndex], AValue.AsInt64);
     sftQWord:
-      ReadFieldInt64(FFoundFields[AIndex], AValue.AsInteger);
+      ReadFieldInt64(FFoundFields[AIndex], AValue.AsInt64);
     sftDouble:
-      ReadFieldFloat(FFoundFields[AIndex], AValue.AsFloat);
+      ReadFieldFloat(FFoundFields[AIndex], AValue.AsNumber);
     sftBoolean:
       ReadFieldBoolean(FFoundFields[AIndex], AValue.AsBoolean);
     sftString:
@@ -332,7 +335,7 @@ begin
       begin
         // Unix time, with the decimals of the milliseconds when it has them
         if AValue.JSONType = rjtNumber then
-          ReadFieldDateTime(FFoundFields[AIndex], RALUnixSecondsToDateTime(AValue.AsFloat))
+          ReadFieldDateTime(FFoundFields[AIndex], RALUnixSecondsToDateTime(AValue.AsNumber))
         else
           ReadFieldDateTime(FFoundFields[AIndex], AValue.AsString);
       end;
@@ -344,7 +347,7 @@ begin
       if RALTryTextToBCD(AValue.AsString, vBcd) then
         ReadFieldBCD(FFoundFields[AIndex], vBcd)
       else
-        ReadFieldFloat(FFoundFields[AIndex], AValue.AsFloat);
+        ReadFieldFloat(FFoundFields[AIndex], AValue.AsNumber);
   end;
 end;
 
@@ -465,80 +468,69 @@ var
   vInt: IntegerRAL;
   vMem: TStream;
 begin
-  ADataset.DisableControls;
-
-  if not ADataset.IsUniDirectional then
-  begin
-    vBookMark := ADataset.GetBookmark;
-    ADataset.First;
-  end;
-
-  vVirg1 := False;
-  while not ADataset.EOF do
-  begin
-    if vVirg1 then
-      WriteCharToStream(AStream, Ord(','));
-    WriteCharToStream(AStream, Ord('{'));
-
-    vVirg2 := False;
-    for vInt := 0 to Pred(ADataset.FieldCount) do
+  vBookMark := BeginRecords(ADataset);
+  try
+    vVirg1 := False;
+    while not ADataset.EOF do
     begin
-      if not ADataset.Fields[vInt].IsNull then
+      if vVirg1 then
+        WriteCharToStream(AStream, Ord(','));
+      WriteCharToStream(AStream, Ord('{'));
+
+      vVirg2 := False;
+      for vInt := 0 to Pred(ADataset.FieldCount) do
       begin
-        case FFieldTypes[vInt] of
-          sftShortInt, sftSmallInt, sftInteger,
-          sftInt64, sftByte, sftWord, sftCardinal,
-          sftQWord:
-            vValue := WriteFieldInt64(FFieldNames[vInt], ADataset.Fields[vInt].AsLargeInt);
-          sftDouble:
-            vValue := WriteFieldFloat(FFieldNames[vInt], ADataset.Fields[vInt].AsFloat);
-          sftBCD:
-            vValue := WriteFieldBCD(FFieldNames[vInt], ADataset.Fields[vInt].AsBCD);
-          sftBoolean:
-            vValue := WriteFieldBoolean(FFieldNames[vInt], ADataset.Fields[vInt].AsBoolean);
-          { a memo is text, as the readers take it (see RALStorageBIN) }
-          sftString, sftMemo:
-            vValue := WriteFieldString(FFieldNames[vInt], ADataset.Fields[vInt].AsWideString);
-          sftBlob:
-            begin
-              vMem := TMemoryStream.Create;
-              try
-                TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
-                vValue := WriteFieldBlob(FFieldNames[vInt], vMem);
-              finally
-                vMem.Free
+        if not ADataset.Fields[vInt].IsNull then
+        begin
+          case FFieldTypes[vInt] of
+            sftShortInt, sftSmallInt, sftInteger,
+            sftInt64, sftByte, sftWord, sftCardinal,
+            sftQWord:
+              vValue := WriteFieldInt64(FFieldNames[vInt], ADataset.Fields[vInt].AsLargeInt);
+            sftDouble:
+              vValue := WriteFieldFloat(FFieldNames[vInt], ADataset.Fields[vInt].AsFloat);
+            sftBCD:
+              vValue := WriteFieldBCD(FFieldNames[vInt], ADataset.Fields[vInt].AsBCD);
+            sftBoolean:
+              vValue := WriteFieldBoolean(FFieldNames[vInt], ADataset.Fields[vInt].AsBoolean);
+            { a memo is text, as the readers take it (see RALStorageBIN) }
+            sftString, sftMemo:
+              vValue := WriteFieldString(FFieldNames[vInt], ADataset.Fields[vInt].AsWideString);
+            sftBlob:
+              begin
+                vMem := TMemoryStream.Create;
+                try
+                  TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
+                  vValue := WriteFieldBlob(FFieldNames[vInt], vMem);
+                finally
+                  vMem.Free
+                end;
               end;
-            end;
-          sftDateTime:
-            vValue := WriteFieldDateTime(FFieldNames[vInt],
-              ADataset.Fields[vInt].AsDateTime);
+            sftDateTime:
+              vValue := WriteFieldDateTime(FFieldNames[vInt],
+                ADataset.Fields[vInt].AsDateTime);
+          end;
+        end
+        else
+        begin
+          vValue := WriteFieldNull(FFieldNames[vInt]);
         end;
-      end
-      else
-      begin
-        vValue := WriteFieldNull(FFieldNames[vInt]);
+
+        if vVirg2 then
+          WriteCharToStream(AStream, Ord(','));
+
+        WriteStringToStream(AStream, vValue);
+        vVirg2 := True;
       end;
 
-      if vVirg2 then
-        WriteCharToStream(AStream, Ord(','));
+      WriteCharToStream(AStream, Ord('}'));
 
-      WriteStringToStream(AStream, vValue);
-      vVirg2 := True;
+      vVirg1 := True;
+      ADataset.Next;
     end;
-
-    WriteCharToStream(AStream, Ord('}'));
-
-    vVirg1 := True;
-    ADataset.Next;
+  finally
+    EndRecords(ADataset, vBookMark);
   end;
-
-  if not ADataset.IsUniDirectional then
-  begin
-    ADataset.GotoBookmark(vBookMark);
-    ADataset.FreeBookmark(vBookMark);
-  end;
-
-  ADataset.EnableControls;
 end;
 
 procedure TRALStorageJSON_RAW.ReadFields(ADataset: TDataSet; AJSON: TRALJSONArray);
@@ -643,7 +635,7 @@ var
   vjValue: TRALJSONValue;
   vjObj: TRALJSONObject;
   vInt64: Int64RAL;
-  vInt, vCount: IntegerRAL;
+  vInt: IntegerRAL;
 begin
   ADataset.DisableControls;
   LiftReadOnly;
@@ -656,15 +648,15 @@ begin
         raise ERALException.Create(ecInvalidJSONFormat);
       vjObj := TRALJSONObject(vjValue);
 
-      { values go by position, and only as far as there are fields: a record
-        with more members than the first one indexed past FFieldTypes }
-      vCount := vjObj.Count;
-      if vCount > Length(FFieldTypes) then
-        vCount := Length(FFieldTypes);
-
+      { values go by name (RFC 8259: the members of an object have no order),
+        and a member that is null or missing leaves the field null }
       ADataset.Append;
-      for vInt := 0 to Pred(vCount) do
-        ReadFieldValue(vInt, vjObj.Get(vInt));
+      for vInt := 0 to Pred(Length(FFieldTypes)) do
+      begin
+        vjValue := vjObj.Find(FFieldNames[vInt]);
+        if (vjValue <> nil) and not vjValue.IsNull then
+          ReadFieldValue(vInt, vjValue);
+      end;
       ADataset.Post;
       RALStoragePosted(ADataset);
       vInt64 := vInt64 + 1;
@@ -788,78 +780,67 @@ var
 begin
   WriteStringToStream(AStream, ',"rc":[');
 
-  ADataset.DisableControls;
-
-  if not ADataset.IsUniDirectional then
-  begin
-    vBookMark := ADataset.GetBookmark;
-    ADataset.First;
-  end;
-
-  vVirg1 := False;
-  while not ADataset.EOF do
-  begin
-    if vVirg1 then
-      WriteCharToStream(AStream, Ord(','));
-    WriteCharToStream(AStream, Ord('['));
-
-    vVirg2 := False;
-    for vInt := 0 to Pred(ADataset.FieldCount) do
+  vBookMark := BeginRecords(ADataset);
+  try
+    vVirg1 := False;
+    while not ADataset.EOF do
     begin
-      { a null is null: written as the field's value, it came back as 0, an
-        empty text or False - the reader always skipped a JSON null, and
-        nothing ever wrote one }
-      if ADataset.Fields[vInt].IsNull then
-        vValue := 'null'
-      else
-      case FFieldTypes[vInt] of
-        sftShortInt, sftSmallInt, sftInteger, sftInt64, sftByte, sftWord, sftCardinal,
-          sftQWord:
-          vValue := WriteInt64(ADataset.Fields[vInt].AsLargeInt);
-        sftDouble:
-          vValue := WriteFloat(ADataset.Fields[vInt].AsFloat);
-        // RAL's own format: the digits as text, exact whatever the JSON backend
-        sftBCD:
-          vValue := WriteString(RALBCDToText(ADataset.Fields[vInt].AsBCD));
-        sftBoolean:
-          vValue := WriteBoolean(ADataset.Fields[vInt].AsBoolean);
-        // the memo as text, as in the RAW writer
-        sftString, sftMemo:
-          vValue := WriteString(ADataset.Fields[vInt].AsString);
-        sftBlob:
-          begin
-            vMem := TMemoryStream.Create;
-            try
-              TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
-              vValue := WriteBlob(vMem);
-            finally
-              vMem.Free
+      if vVirg1 then
+        WriteCharToStream(AStream, Ord(','));
+      WriteCharToStream(AStream, Ord('['));
+
+      vVirg2 := False;
+      for vInt := 0 to Pred(ADataset.FieldCount) do
+      begin
+        { a null is null: written as the field's value, it came back as 0, an
+          empty text or False - the reader always skipped a JSON null, and
+          nothing ever wrote one }
+        if ADataset.Fields[vInt].IsNull then
+          vValue := 'null'
+        else
+        case FFieldTypes[vInt] of
+          sftShortInt, sftSmallInt, sftInteger, sftInt64, sftByte, sftWord, sftCardinal,
+            sftQWord:
+            vValue := WriteInt64(ADataset.Fields[vInt].AsLargeInt);
+          sftDouble:
+            vValue := WriteFloat(ADataset.Fields[vInt].AsFloat);
+          // RAL's own format: the digits as text, exact whatever the JSON backend
+          sftBCD:
+            vValue := WriteString(RALBCDToText(ADataset.Fields[vInt].AsBCD));
+          sftBoolean:
+            vValue := WriteBoolean(ADataset.Fields[vInt].AsBoolean);
+          // the memo as text, as in the RAW writer
+          sftString, sftMemo:
+            vValue := WriteString(ADataset.Fields[vInt].AsString);
+          sftBlob:
+            begin
+              vMem := TMemoryStream.Create;
+              try
+                TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
+                vValue := WriteBlob(vMem);
+              finally
+                vMem.Free
+              end;
             end;
-          end;
-        sftDateTime:
-          vValue := WriteDateTime(ADataset.Fields[vInt].AsDateTime);
+          sftDateTime:
+            vValue := WriteDateTime(ADataset.Fields[vInt].AsDateTime);
+        end;
+
+        if vVirg2 then
+          WriteCharToStream(AStream, Ord(','));
+
+        WriteStringToStream(AStream, vValue);
+        vVirg2 := True;
       end;
 
-      if vVirg2 then
-        WriteCharToStream(AStream, Ord(','));
+      WriteCharToStream(AStream, Ord(']'));
 
-      WriteStringToStream(AStream, vValue);
-      vVirg2 := True;
+      vVirg1 := True;
+      ADataset.Next;
     end;
-
-    WriteCharToStream(AStream, Ord(']'));
-
-    vVirg1 := True;
-    ADataset.Next;
+  finally
+    EndRecords(ADataset, vBookMark);
   end;
-
-  if not ADataset.IsUniDirectional then
-  begin
-    ADataset.GotoBookmark(vBookMark);
-    ADataset.FreeBookmark(vBookMark);
-  end;
-
-  ADataset.EnableControls;
 
   WriteCharToStream(AStream, Ord(']'));
 end;

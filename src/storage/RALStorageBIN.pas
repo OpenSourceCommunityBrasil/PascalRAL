@@ -160,61 +160,50 @@ begin
   vRecords := 0;
   WriteInt64(AStream, vRecords);
 
-  ADataset.DisableControls;
-
-  if not ADataset.IsUniDirectional then
-  begin
-    vBookMark := ADataset.GetBookmark;
-    ADataset.First;
-  end;
-
-  while not ADataset.EOF do
-  begin
-    for vInt := 0 to Pred(ADataset.FieldCount) do
+  vBookMark := BeginRecords(ADataset);
+  try
+    while not ADataset.EOF do
     begin
-      // is null
-      WriteBoolean(AStream, ADataset.Fields[vInt].IsNull);
-
-      if not ADataset.Fields[vInt].IsNull then
+      for vInt := 0 to Pred(ADataset.FieldCount) do
       begin
-        case FFieldTypes[vInt] of
-          sftShortInt : WriteShortint(AStream, ADataset.Fields[vInt].AsInteger);
-          sftSmallInt : WriteSmallint(AStream, ADataset.Fields[vInt].AsInteger);
-          sftInteger  : WriteInteger(AStream, ADataset.Fields[vInt].AsInteger);
-          sftInt64    : WriteInt64(AStream, ADataset.Fields[vInt].AsLargeInt);
-          sftByte     : WriteByte(AStream, ADataset.Fields[vInt].AsInteger);
-          sftWord     : WriteWord(AStream, ADataset.Fields[vInt].AsInteger);
-          sftCardinal : WriteLongWord(AStream, ADataset.Fields[vInt].AsLargeInt);
-          sftQWord    : WriteInt64(AStream, ADataset.Fields[vInt].AsLargeInt);
-          sftDouble   : WriteFloat(AStream, ADataset.Fields[vInt].AsFloat);
-          sftBoolean  : WriteBoolean(AStream, ADataset.Fields[vInt].AsBoolean);
-          sftString   : WriteString(AStream, ADataset.Fields[vInt].AsString);
-          sftBlob     : begin
-            vMem := TMemoryStream.Create;
-            try
-              TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
-              WriteStream(AStream, vMem);
-            finally
-              vMem.Free
+        // is null
+        WriteBoolean(AStream, ADataset.Fields[vInt].IsNull);
+
+        if not ADataset.Fields[vInt].IsNull then
+        begin
+          case FFieldTypes[vInt] of
+            sftShortInt : WriteShortint(AStream, ADataset.Fields[vInt].AsInteger);
+            sftSmallInt : WriteSmallint(AStream, ADataset.Fields[vInt].AsInteger);
+            sftInteger  : WriteInteger(AStream, ADataset.Fields[vInt].AsInteger);
+            sftInt64    : WriteInt64(AStream, ADataset.Fields[vInt].AsLargeInt);
+            sftByte     : WriteByte(AStream, ADataset.Fields[vInt].AsInteger);
+            sftWord     : WriteWord(AStream, ADataset.Fields[vInt].AsInteger);
+            sftCardinal : WriteLongWord(AStream, ADataset.Fields[vInt].AsLargeInt);
+            sftQWord    : WriteInt64(AStream, ADataset.Fields[vInt].AsLargeInt);
+            sftDouble   : WriteFloat(AStream, ADataset.Fields[vInt].AsFloat);
+            sftBoolean  : WriteBoolean(AStream, ADataset.Fields[vInt].AsBoolean);
+            sftString   : WriteString(AStream, ADataset.Fields[vInt].AsString);
+            sftBlob     : begin
+              vMem := TMemoryStream.Create;
+              try
+                TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
+                WriteStream(AStream, vMem);
+              finally
+                vMem.Free
+              end;
             end;
+            sftMemo     : WriteMemo(AStream, ADataset.Fields[vInt]);
+            sftDateTime : WriteDateTime(AStream, ADataset.Fields[vInt].AsDateTime);
+            sftBCD      : WriteString(AStream, RALBCDToText(ADataset.Fields[vInt].AsBCD));
           end;
-          sftMemo     : WriteMemo(AStream, ADataset.Fields[vInt]);
-          sftDateTime : WriteDateTime(AStream, ADataset.Fields[vInt].AsDateTime);
-          sftBCD      : WriteString(AStream, RALBCDToText(ADataset.Fields[vInt].AsBCD));
         end;
       end;
+      ADataset.Next;
+      vRecords := vRecords + 1;
     end;
-    ADataset.Next;
-    vRecords := vRecords + 1;
+  finally
+    EndRecords(ADataset, vBookMark);
   end;
-
-  if not ADataset.IsUniDirectional then
-  begin
-    ADataset.GotoBookmark(vBookMark);
-    ADataset.FreeBookmark(vBookMark);
-  end;
-
-  ADataset.EnableControls;
 
   // records count
   vPosTemp := AStream.Position;
@@ -460,7 +449,7 @@ begin
             sftInt64    : ReadFieldInt64(FFoundFields[vInt], ReadInt64(AStream));
             sftByte     : ReadFieldByte(FFoundFields[vInt], ReadByte(AStream));
             sftWord     : ReadFieldWord(FFoundFields[vInt], ReadWord(AStream));
-            sftCardinal : ReadFieldLongWord(FFoundFields[vInt], ReadInt64(AStream));
+            sftCardinal : ReadFieldLongWord(FFoundFields[vInt], ReadLongWord(AStream));
             sftQWord    : ReadFieldInt64(FFoundFields[vInt], ReadInt64(AStream));
             sftDouble   : ReadFieldFloat(FFoundFields[vInt], ReadFloat(AStream));
             sftBoolean  : ReadFieldBoolean(FFoundFields[vInt], ReadBoolean(AStream));

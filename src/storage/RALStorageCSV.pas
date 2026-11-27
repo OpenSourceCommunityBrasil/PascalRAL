@@ -68,7 +68,7 @@ type
     function CSVFormatSettings: TFormatSettings;
     /// A blob as quoted base64.
     function CSVFormatStream(AValue: TStream): StringRAL;
-    /// A text quoted, its quotes doubled and its line breaks dropped (RFC 4180).
+    /// A text quoted whole, its quotes doubled (RFC 4180).
     function CSVFormatString(AValue: StringRAL): StringRAL;
     /// Whether AValue starts and ends with a quote.
     function CSVIsQuoted(const AValue: StringRAL): boolean;
@@ -305,14 +305,11 @@ begin
   Result := '"' + StringReplace(AValue, '"', '""', [rfReplaceAll]) + '"';
 end;
 
+{ As a memo: RFC 4180 lets line breaks and blanks sit inside the quotes, and
+  ReadLine gives them back - dropping them changed the value }
 function TRALStorageCSV.CSVFormatString(AValue: StringRAL): StringRAL;
 begin
-  Result := StringReplace(AValue, #13, '', [rfReplaceAll]);
-  Result := StringReplace(Result, #10, '', [rfReplaceAll]);
-  // RFC 4180: a quote inside a quoted value is written doubled
-  Result := StringReplace(Result, '"', '""', [rfReplaceAll]);
-
-  Result := Format('"%s"', [Trim(Result)]);
+  Result := CSVFormatMemo(AValue);
 end;
 
 procedure TRALStorageCSV.LoadFromStream(ADataset: TDataSet; AStream: TStream);
@@ -350,14 +347,14 @@ begin
       opensql takes from the SQL the client sends - split the header or ran
       into the records: it is quoted like a text value, which the reader
       already unquotes. Any other name goes as it always did }
-    vName := ADataset.Fields[vInt].FieldName;
+    FFieldNames[vInt] := CharCaseValue(ADataset.Fields[vInt].FieldName);
+    vName := FFieldNames[vInt];
     if (Pos(StringRAL(FFormatOptions.FColumnSeparator), vName) > 0) or
        (Pos(StringRAL('"'), vName) > 0) or (Pos(StringRAL(#13), vName) > 0) or
        (Pos(StringRAL(#10), vName) > 0) then
       vName := CSVFormatString(vName);
     vFields := vFields + vName;
 
-    FFieldNames[vInt] := CharCaseValue(ADataset.Fields[vInt].FieldName);
     FFieldTypes[vInt] := TRALDB.FieldTypeToRALFieldType(ADataset.Fields[vInt].DataType);
   end;
   vFields := vFields + sLineBreak;
@@ -372,68 +369,57 @@ var
   vInt: IntegerRAL;
   vMem: TStream;
 begin
-  ADataset.DisableControls;
-
-  if not ADataset.IsUniDirectional then
-  begin
-    vBookMark := ADataset.GetBookmark;
-    ADataset.First;
-  end;
-
-  while not ADataset.EOF do
-  begin
-    vValue := '';
-    for vInt := 0 to Pred(ADataset.FieldCount) do
+  vBookMark := BeginRecords(ADataset);
+  try
+    while not ADataset.EOF do
     begin
-      if vInt > 0 then
-        vValue := vValue + FFormatOptions.ColumnSeparator;
-
-      if not ADataset.Fields[vInt].IsNull then
+      vValue := '';
+      for vInt := 0 to Pred(ADataset.FieldCount) do
       begin
-        case FFieldTypes[vInt] of
-          sftShortInt, sftSmallInt, sftInteger, sftInt64, sftByte, sftWord, sftCardinal,
-            sftQWord:
-            vValue := vValue + ADataset.Fields[vInt].AsString;
-          sftDouble:
-            vValue := vValue + CSVFormatFloat(ADataset.Fields[vInt].AsFloat);
-          // every digit, with the separator of the options as a float has
-          sftBCD:
-            vValue := vValue + StringRAL(BCDToStr(ADataset.Fields[vInt].AsBCD, CSVFormatSettings));
-          sftBoolean:
-            vValue := vValue + CSVFormatBoolean(ADataset.Fields[vInt].AsBoolean);
-          sftString:
-            vValue := vValue + CSVFormatString(ADataset.Fields[vInt].AsWideString);
-          sftBlob:
-            begin
-              vMem := TMemoryStream.Create;
-              try
-                TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
-                vValue := vValue + CSVFormatStream(vMem);
-              finally
-                vMem.Free
+        if vInt > 0 then
+          vValue := vValue + FFormatOptions.ColumnSeparator;
+
+        if not ADataset.Fields[vInt].IsNull then
+        begin
+          case FFieldTypes[vInt] of
+            sftShortInt, sftSmallInt, sftInteger, sftInt64, sftByte, sftWord, sftCardinal,
+              sftQWord:
+              vValue := vValue + ADataset.Fields[vInt].AsString;
+            sftDouble:
+              vValue := vValue + CSVFormatFloat(ADataset.Fields[vInt].AsFloat);
+            // every digit, with the separator of the options as a float has
+            sftBCD:
+              vValue := vValue + StringRAL(BCDToStr(ADataset.Fields[vInt].AsBCD, CSVFormatSettings));
+            sftBoolean:
+              vValue := vValue + CSVFormatBoolean(ADataset.Fields[vInt].AsBoolean);
+            sftString:
+              vValue := vValue + CSVFormatString(ADataset.Fields[vInt].AsWideString);
+            sftBlob:
+              begin
+                vMem := TMemoryStream.Create;
+                try
+                  TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
+                  vValue := vValue + CSVFormatStream(vMem);
+                finally
+                  vMem.Free
+                end;
               end;
-            end;
-          sftMemo:
-            vValue := vValue + CSVFormatMemo(ADataset.Fields[vInt].AsWideString);
-          sftDateTime:
-            vValue := vValue + CSVFormatDateTime(ADataset.Fields[vInt].AsDateTime);
+            sftMemo:
+              vValue := vValue + CSVFormatMemo(ADataset.Fields[vInt].AsWideString);
+            sftDateTime:
+              vValue := vValue + CSVFormatDateTime(ADataset.Fields[vInt].AsDateTime);
+          end;
         end;
       end;
+      vValue := vValue + sLineBreak;
+
+      WriteStringToStream(AStream, vValue);
+
+      ADataset.Next;
     end;
-    vValue := vValue + sLineBreak;
-
-    WriteStringToStream(AStream, vValue);
-
-    ADataset.Next;
+  finally
+    EndRecords(ADataset, vBookMark);
   end;
-
-  if not ADataset.IsUniDirectional then
-  begin
-    ADataset.GotoBookmark(vBookMark);
-    ADataset.FreeBookmark(vBookMark);
-  end;
-
-  ADataset.EnableControls;
 end;
 
 procedure TRALStorageCSV.WriteStringToStream(AStream: TStream; AValue: StringRAL);

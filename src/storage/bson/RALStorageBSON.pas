@@ -133,7 +133,7 @@ begin
     vField := TRALJSONArray.Create;
     vFields.Add(vField);
 
-    vField.Add(TRALJSONString.Create(ADataset.Fields[vInt].FieldName));
+    vField.Add(TRALJSONString.Create(CharCaseValue(ADataset.Fields[vInt].FieldName)));
 
     vType := TRALDB.FieldTypeToRALFieldType(ADataset.Fields[vInt].DataType);
     vField.Add(TRALJSONNumber.Create(IntToStr(Ord(vType))));

@@ -31,8 +31,15 @@ type
     /// Which fields were read-only before loading.
     FWasReadOnly: array of boolean;
 
+    { Starts a walk over the records of ADataset: its controls disabled and,
+      when it can go back, its first record current. Returns where it was, for
+      EndRecords. }
+    function BeginRecords(ADataset: TDataSet): TBookmark;
     /// AValue cased by FieldCharCase.
     function CharCaseValue(AValue: StringRAL): StringRAL;
+    { Ends the walk BeginRecords started: the dataset back where it was, the
+      bookmark freed and the controls enabled - after an exception too. }
+    procedure EndRecords(ADataset: TDataSet; ABookmark: TBookmark);
     /// The version of the format written.
     function GetStoreVersion: byte;
     { Every format writes its records through TField, and a field the server
@@ -244,6 +251,36 @@ begin
     if FWasReadOnly[vInt] then
       FFoundFields[vInt].ReadOnly := True;
   SetLength(FWasReadOnly, 0);
+end;
+
+function TRALStorage.BeginRecords(ADataset: TDataSet): TBookmark;
+begin
+  Result := nil;
+  ADataset.DisableControls;
+  try
+    if not ADataset.IsUniDirectional then
+    begin
+      Result := ADataset.GetBookmark;
+      ADataset.First;
+    end;
+  except
+    EndRecords(ADataset, Result);
+    raise;
+  end;
+end;
+
+procedure TRALStorage.EndRecords(ADataset: TDataSet; ABookmark: TBookmark);
+begin
+  try
+    if ABookmark <> nil then
+      try
+        ADataset.GotoBookmark(ABookmark);
+      finally
+        ADataset.FreeBookmark(ABookmark);
+      end;
+  finally
+    ADataset.EnableControls;
+  end;
 end;
 
 function TRALStorage.CharCaseValue(AValue: StringRAL): StringRAL;
@@ -483,7 +520,12 @@ end;
 function TRALStorageLink.SaveToStream(ADataset: TDataSet): TStream;
 begin
   Result := TMemoryStream.Create;
-  SaveToStream(ADataset, Result);
+  try
+    SaveToStream(ADataset, Result);
+  except
+    Result.Free;
+    raise;
+  end;
   Result.Position := 0;
 end;
 
