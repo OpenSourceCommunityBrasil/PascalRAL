@@ -138,6 +138,46 @@ type
 
 implementation
 
+{ Whether the query string AQuery of a signed uri holds exactly the query
+  params of ARequest: decoded by the same reader, in any order. }
+function SameQuery(const AQuery: StringRAL; ARequest: TRALRequest): boolean;
+var
+  vParams: TRALParams;
+  vSigned, vArrived: TStringList;
+  vInt: IntegerRAL;
+  vParam: TRALParam;
+begin
+  vParams := TRALParams.Create;
+  vSigned := TStringList.Create;
+  vArrived := TStringList.Create;
+  try
+    vSigned.CaseSensitive := True;
+    vArrived.CaseSensitive := True;
+    // the reader TRALRequest.Query files a query string with
+    if AQuery <> '' then
+      vParams.AppendParamsText(AQuery, rpkQUERY);
+    for vInt := 0 to vParams.Count - 1 do
+    begin
+      vParam := vParams.Index[vInt];
+      if vParam.Kind = rpkQUERY then
+        vSigned.Add(string(vParam.ParamName + '=' + vParam.AsString));
+    end;
+    for vInt := 0 to ARequest.Params.Count - 1 do
+    begin
+      vParam := ARequest.Params.Index[vInt];
+      if vParam.Kind = rpkQUERY then
+        vArrived.Add(string(vParam.ParamName + '=' + vParam.AsString));
+    end;
+    vSigned.Sort;
+    vArrived.Sort;
+    Result := vSigned.Text = vArrived.Text;
+  finally
+    vArrived.Free;
+    vSigned.Free;
+    vParams.Free;
+  end;
+end;
+
 /// The request-target of a full URL: path and query, as the request line has it.
 function RequestTarget(const AURL: StringRAL): StringRAL;
 var
@@ -353,7 +393,7 @@ end;
 procedure TRALServerDigest.Validate(ARequest: TRALRequest; AResponse: TRALResponse);
 var
   vList: TStringList;
-  vUser, vRealm, vNonce, vNC, vCNonce, vQop, vURI, vPath: StringRAL;
+  vUser, vRealm, vNonce, vNC, vCNonce, vQop, vURI, vPath, vQuery, vTarget: StringRAL;
   vPassword, vHA1, vExpected: StringRAL;
   vAlgorithm: TRALDigestAlgorithm;
   vSess, vStale, vIsHash: boolean;
@@ -392,13 +432,24 @@ begin
       the request it is looking at - a response computed for another uri or
       another opaque is not an answer to this request }
     vPath := vURI;
+    vQuery := '';
     vInt := Pos(StringRAL('?'), vPath);
     if vInt > 0 then
+    begin
+      vQuery := Copy(vPath, vInt + 1, Length(vPath));
       vPath := Copy(vPath, 1, vInt - 1);
+    end;
+    { the uri is the request-target (RFC 7616 3.4.6): the path as it arrived,
+      PathBase and version included, and the query the handler will read - a
+      query changed on the way no longer matches the uri the hash covers }
+    vTarget := ARequest.OriginalPath;
+    if vTarget = '' then
+      vTarget := ARequest.Query;
     if (vUser = '') or (vRealm <> FRealm) or (not (vAlgorithm in FAlgorithms)) or
        (vSess <> FSessionAlgorithms) or (vQop <> 'auth') or (vNC = '') or
        (vCNonce = '') or (vIsHash <> FUserHash) or
-       (not RALSameName(FixRoute(vPath), FixRoute(ARequest.Query))) or
+       (not RALSameName(FixRoute(vPath), FixRoute(vTarget))) or
+       (not SameQuery(vQuery, ARequest)) or
        (vList.Values['opaque'] <> FOpaque) then
     begin
       Refuse(AResponse, False);

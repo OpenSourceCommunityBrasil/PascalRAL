@@ -136,6 +136,7 @@ type
     /// Who the request is, created on first read.
     FIdentity: TRALIdentity;
     FMethod: TRALMethod;
+    FOriginalPath: StringRAL;
     /// The path FPathRaw and FPathTrimmed were split from.
     FPathKey: StringRAL;
     /// The path split as it came, for the route lookup.
@@ -232,6 +233,9 @@ type
     { Who the request is, filled by the authenticator that accepted it; created
       on first read, empty when nobody authenticated the request. }
     property Identity: TRALIdentity read GetIdentity;
+    { The path as it arrived, before TRALServer.PathBase and ApiVersioning took
+      their part off Query (set by ValidateRequest); what a client signed. }
+    property OriginalPath: StringRAL read FOriginalPath write FOriginalPath;
     /// The body: on a server the one that arrived, decoded; on a client the one to send.
     property RequestStream: TStream read GetRequestStream write SetRequestStream;
     /// The body as text.

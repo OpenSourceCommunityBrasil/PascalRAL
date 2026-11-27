@@ -2086,6 +2086,8 @@ begin
   // the clock of the request starts here: every engine calls ValidateRequest first
   if ARequest.StartTick = 0 then
     ARequest.StartTick := RALTickMicro;
+  // before PathBase and ApiVersioning rewrite Query (Digest checks what was signed)
+  ARequest.OriginalPath := ARequest.Query;
   AResponse.StreamRequest := ARequest;
   { counted until Finish, so Shutdown knows when the last one is done, and in
     the half of the gate it entered, so QuiesceRequests knows when every
