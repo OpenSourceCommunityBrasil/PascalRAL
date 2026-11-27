@@ -634,6 +634,8 @@ type
     FRequests: TList;
     /// Response topic of this client.
     FRequestTopic: StringRAL;
+    /// The connection opened last is TLS (mqtts, wss): a redirect never leaves it.
+    FSecureInUse: boolean;
     FServerInfo: TRALMQTTServerInfo;
     FSessionExpiry: Cardinal;
     FSessionFolder: StringRAL;
@@ -824,7 +826,9 @@ type
     property ClientID: StringRAL read FClientID write FClientID;
     /// Milliseconds to connect, TLS and CONNACK included.
     property ConnectTimeout: IntegerRAL read FConnectTimeout write FConnectTimeout default 10000;
-    /// Goes to the broker a DISCONNECT 0x9C/0x9D or a CONNACK names (5.0).
+    { Goes to the broker a DISCONNECT 0x9C/0x9D or a CONNACK names (5.0). From a TLS
+      connection only to a TLS one: a Server Reference of mqtt:// or ws:// is not
+      followed (a bare host:port keeps TLS) }
     property FollowRedirect: boolean read FFollowRedirect write FFollowRedirect default False;
     /// Broker host, when BrokerURL is not used.
     property Host: StringRAL read FHost write FHost;
@@ -2309,14 +2313,19 @@ begin
     if Result and (Pos(StringRAL('://'), FRedirect) = 0) then
     begin
       // a bare host:port keeps the transport in use
-      if FSSL.Enabled then
+      if FSSL.Enabled or FSecureInUse then
         AURI.Scheme := musMQTTS;
       if FTransport = mtWebSocket then
       begin
-        if FSSL.Enabled then AURI.Scheme := musWSS else AURI.Scheme := musWS;
+        if FSSL.Enabled or FSecureInUse then AURI.Scheme := musWSS else AURI.Scheme := musWS;
         AURI.Path := FWebSocketPath;
       end;
-    end;
+    end
+    else if Result and FSecureInUse and not (AURI.Scheme in [musMQTTS, musWSS]) then
+      { a redirect never leaves TLS, as a TRALClient's never does: the
+        credentials would go in clear to whoever the broker named. The broker
+        list is used instead }
+      Result := False;
     FRedirect := '';
     if Result then
       Exit;
@@ -2409,6 +2418,7 @@ begin
       vSocket.Connect(AURI.Host, AURI.Port, FConnectTimeout);
 
     vSecure := AURI.Scheme in [musMQTTS, musWSS];
+    FSecureInUse := vSecure;
     FServerInfo.FTLSVersion := '';
     if vSecure then
     begin
