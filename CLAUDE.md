@@ -868,7 +868,7 @@ the source address of the default route (IPv6: the stable address). CGI, Synopse
 over tables: every SQL is generated with params, and every name of the URL is matched
 against the catalog (`RALDBTableInfo`, read from each database's own catalog, so it is
 the same through every driver). Filters (`RALDBFilter`): simple syntax and RQL into one
-tree. A generated key is read by the dialect (`LastInsertIdSQL`, Firebird `RETURNING`):
+tree (RQL nests at most `RALDBFilterMaxNesting`, 64, groups). A generated key is read by the dialect (`LastInsertIdSQL`, Firebird `RETURNING`):
 the sqldb driver reports it only for MySQL. Tenants: column (added to every statement),
 schema (`search_path`/`USE`, undone on release) or database (a pool per tenant, freed
 when idle). Swagger asks a route `TRALBaseRoute.OpenAPISchemas` (core, default False); a
@@ -996,7 +996,19 @@ every schema, resolved inside the executor from the schema by type name. On FPC 
 a function alone inside it is its result: a recursive call needs `()`. On Delphi a byte is
 appended to a `UTF8String` with `AppendByte`, never `+ AnsiChar`. `db/RALGraphQLDB`
 (`TRALGraphQLDBBinding`) reads `RALDBTableInfo` for each table and generates the type and
-two `Query` fields whose SQL takes params and catalog names only.
+two `Query` fields whose SQL takes params and catalog names only, over the columns
+`Fields`/`HiddenFields` expose (never `select *`), for `Roles`; its entries are handed
+to the schema (`Keep`, resolver `Data`), so a request on a retired schema reads its own.
+
+Limits, all before execution: the parser refuses `MaxTokens` (50000) and nesting past
+`RALGraphQLMaxNesting` (256); the validation visits each fragment **once** (state and
+`TRALGraphQLCost` per fragment: never re-walk a spread, a doubling chain is 2^n), sums
+costs saturating in Int64, refuses nesting past the cap with fragments spread (the stack
+of every later recursion depends on it) and stops at `MaxErrors` (100). Introspection
+stays out of `MaxDepth`/`MaxComplexity` but has its own limits (500 fields, 20 levels,
+`__schema` and the `__Type` lists that lead back to types once each) and `Introspection`
+turns it off. A resolver's exception text goes through `OnErrorText` (the module's
+`ErrorText`); `Fail` answers its text as is.
 
 ### SignalR (`src/modules/signalr`)
 
