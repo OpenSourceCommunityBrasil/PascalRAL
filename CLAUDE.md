@@ -667,9 +667,10 @@ without copies and transforms happen at the edge, writing into the stream that g
 
 - `TRALParams` holds query, header, body, field, cookie and file params, with a name
   index (the first param of a name wins, a route param before any); received headers
-  stay as text until looked up. The index hashes with `RALKeyedHash` (HalfSipHash-2-4,
-  a key drawn per process, A..Z folded as `RALSameName`): names a client picks cannot
-  share one chain.
+  stay as text until looked up, as the bytes they are (no UTF-16 round trip). The index
+  hashes with `RALKeyedHash` (HalfSipHash-2-4, a key drawn per process, A..Z folded as
+  `RALSameName`): names a client picks cannot share one chain. A form field without `=`
+  is a name with an empty value.
   Every engine files a param by where it came from, decoded once. A value derived from
   the token **replaces** what the client sent (`ReplaceParam`). A received multipart
   part's `FileName` is only its last component (`TRALMultipartFormData.RawFilename`

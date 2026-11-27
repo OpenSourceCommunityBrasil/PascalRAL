@@ -1456,7 +1456,11 @@ begin
           if (vParam <> nil) and vParam.HasConstraints and
              (not vParam.Accepts(JoinRest(ARaw, vInt))) then
             Exit;
-          Inc(AWeight, 1 + 10 * (vLen - vInt));
+          // a wildcard after a missing optional takes no segment, never fewer
+          if vLen > vInt then
+            Inc(AWeight, 1 + 10 * (vLen - vInt))
+          else
+            Inc(AWeight);
         end;
     end;
   end;

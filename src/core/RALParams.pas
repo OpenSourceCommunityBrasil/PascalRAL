@@ -120,7 +120,8 @@ type
     function AsDoubleDef(const ADefault: DoubleRAL): DoubleRAL;
     /// Uses AStream as the value without owning it: read-only, freed by its lender.
     procedure BorrowStream(AStream: TStream);
-    /// Copies the name, kind, file name, value and type of this param into ASource.
+    { Copies the name, kind, file name, value and type of this param into ASource;
+      a file value is not read: the copy reads the same file when it is sent. }
     procedure Clone(ASource: TRALParam);
     /// True when the param is nil or its value is empty.
     function IsNilOrEmpty: Boolean;
@@ -348,7 +349,7 @@ type
     function Decrypt(const ASource: StringRAL): StringRAL; overload;
     /// Encrypts AStream with CriptoOptions into a new stream.
     function Encrypt(AStream: TStream): TStream;
-    /// '=' or ': ', whichever ASource uses as its name separator.
+    /// ': ' for a line that has it and no '=', else '='.
     function FindBodyNameSeparator(const ASource: StringRAL): StringRAL;
     /// ': ' or '=', whichever comes first in ASource.
     function FindHeaderNameSeparator(const ASource: StringRAL): StringRAL;
@@ -395,7 +396,8 @@ type
     function AddValue(const AContent: StringRAL; AKind: TRALParamKind = rpkNONE): TRALParam; overload;
     /// Adds a param with a generated name and a copy of AContent; rpkNONE is not sent.
     function AddValue(AContent: TStream; AKind: TRALParamKind = rpkNONE): TRALParam; overload;
-    /// Adds the name=value lines of ASource (form fields), URL-decoded, as params.
+    { Adds the name=value lines of ASource (form fields), URL-decoded, as params;
+      a line with no separator is a name with an empty value. }
     procedure AppendBodyParams(ASource: TStrings; AKind: TRALParamKind);
     /// Adds the name/value lines of ASource as params of AKind.
     procedure AppendParams(ASource: TStringList; AKind: TRALParamKind); overload;
@@ -760,9 +762,14 @@ begin
   ASource.FFromRoute := FFromRoute;
   ASource.ParamName := Self.ParamName;
 
-  // content first: writing it drops a typed marker, so the type goes after
+  { content first: writing it drops a typed marker, so the type goes after. A
+    file (AddFile, OpenFile) is another stream over the same file, read from
+    disk when the copy is sent: copied into memory, a big upload would be
+    read whole once per call and per thread }
   if FIsText then
     ASource.AsString := FText
+  else if FContent is TRALFileStream then
+    ASource.AdoptStream(TRALFileStream(FContent).Twin)
   else
     ASource.AsStream := FContent;
   ASource.ContentType := Self.ContentType;
@@ -1766,39 +1773,15 @@ begin
     AppendParamLine(ASource.Strings[vInt], vSeparator, AKind);
 end;
 
-/// True when every byte of AText is below 128.
-function IsAsciiText(const AText: StringRAL): Boolean;
-var
-  vByte: PByte;
-  vInt: IntegerRAL;
-begin
-  Result := False;
-  vByte := PByte(Pointer(AText));
-  for vInt := 1 to Length(AText) do
-  begin
-    if vByte^ > 127 then
-      Exit;
-    Inc(vByte);
-  end;
-  Result := True;
-end;
-
 procedure TRALParams.AppendParamsListText(ASource: StringRAL; AKind: TRALParamKind;
   ANameSeparator: StringRAL);
 var
   vInt, vStart: IntegerRAL;
   vIs13: Boolean;
 begin
-  // an ASCII block, as headers are, skips the round trip through UTF-16
-  if not IsAsciiText(ASource) then
-  begin
-    {$IFDEF FPC}
-      ASource := UTF8Decode(ASource);
-    {$ELSE}
-      ASource := UTF8ToString(ASource);
-    {$ENDIF}
-  end;
-
+  { the bytes as they came: a header value may hold bytes above 127 that are
+    not UTF-8 (obs-text, RFC 9110 5.5), which a round trip through UTF-16
+    would turn into U+FFFD or lose }
   if (ASource <> '') and (ANameSeparator = '') then
     ANameSeparator := FindHeaderNameSeparator(ASource);
 
@@ -2900,14 +2883,37 @@ end;
 
 procedure TRALParams.DecodeFields(const ASource: StringRAL; AKind: TRALParamKind = rpkFIELD);
 var
-  vStringList: TStringList;
+  vText: StringRAL;
+  vP: PByte;
+  vLen, vStart, vEq, vInt: IntegerRAL;
 begin
-  vStringList := URLEncodedToList(ASource);
-  try
-    AppendBodyParams(vStringList, AKind);
-  finally
-    FreeAndNil(vStringList);
-  end;
+  { an ampersand that a client wrote as HTML (&amp;) stays inside its value,
+    as it always did }
+  vText := ASource;
+  if Pos(StringRAL('&amp;'), vText) > 0 then
+    vText := StringRAL(StringReplace(string(vText), '&amp;', '%26', [rfReplaceAll]));
+  { application/x-www-form-urlencoded, field by field (WHATWG URL 5.1): split
+    at '&' (and at a line break, which a form never holds unencoded and a
+    hand-made body ends with), each name=value at its own first '=', a field
+    with no '=' a name with an empty value. One scan, offsets 0-based (Copy
+    takes them plus one) }
+  vLen := Length(vText);
+  vP := PByte(Pointer(vText));
+  vStart := 0;
+  vEq := -1;
+  for vInt := 0 to vLen do
+    if (vInt = vLen) or (vP[vInt] = Ord('&')) or (vP[vInt] = 13) or (vP[vInt] = 10) then
+    begin
+      if vEq >= 0 then
+        AppendParamPair(Copy(vText, vStart + 1, vEq - vStart),
+          Copy(vText, vEq + 2, vInt - vEq - 1), AKind)
+      else if vInt > vStart then
+        AppendParamPair(Copy(vText, vStart + 1, vInt - vStart), '', AKind);
+      vStart := vInt + 1;
+      vEq := -1;
+    end
+    else if (vEq < 0) and (vP[vInt] = Ord('=')) then
+      vEq := vInt;
 end;
 
 function TRALParams.Count: IntegerRAL;
@@ -3282,21 +3288,12 @@ begin
 end;
 
 function TRALParams.FindBodyNameSeparator(const ASource: StringRAL): StringRAL;
-var
-  vPos, vMin: IntegerRAL;
 begin
-  begin
-    vMin := Length(ASource);
-    vPos := Pos('=', ASource);
-    if (vPos > 0) and (vPos <= vMin) then
-      Result := '='
-    else
-    begin
-      vPos := Pos(StringRAL(': '), ASource);
-      if (vPos > 0) and (vPos <= vMin) then
-        Result := ': ';
-    end;
-  end;
+  // ': ' only for a line that has it and no '=': a form field is name=value
+  if (Pos(StringRAL('='), ASource) = 0) and (Pos(StringRAL(': '), ASource) > 0) then
+    Result := gColonSpace
+  else
+    Result := gEquals;
 end;
 
 function TRALParams.FindHeaderNameSeparator(const ASource: StringRAL): StringRAL;
@@ -3327,13 +3324,20 @@ end;
 procedure TRALParams.AppendBodyParams(ASource: TStrings; AKind: TRALParamKind);
 var
   vInt: Integer;
-  vSeparator: StringRAL;
+  vLine: StringRAL;
 begin
-  if ASource.Count > 0 then
-    vSeparator := FindBodyNameSeparator(ASource.Strings[0]);
-
+  { each line by its own separator; a line with neither is a name with an
+    empty value, as a form field with no '=' is }
   for vInt := 0 to Pred(ASource.Count) do
-    AppendParamLine(ASource.Strings[vInt], vSeparator, AKind);
+  begin
+    vLine := StringRAL(ASource.Strings[vInt]);
+    if vLine = '' then
+      Continue;
+    if (Pos(StringRAL('='), vLine) = 0) and (Pos(StringRAL(': '), vLine) = 0) then
+      AppendParamPair(vLine, '', AKind)
+    else
+      AppendParamLine(vLine, FindBodyNameSeparator(vLine), AKind);
+  end;
 end;
 
 procedure TRALParams.AppendParamLine(const ALine, ANameSeparator: StringRAL;
