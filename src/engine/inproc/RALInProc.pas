@@ -257,7 +257,8 @@ begin
       begin
         vParam := vSrvResp.Params.Index[vInt];
         if (vParam.Kind = rpkHEADER) and (vParam.ParamName <> '') then
-          vHeaders.Add(string(vParam.ParamName) + ': ' + string(vParam.AsString));
+          vHeaders.Add(string(RALSafeHeaderText(vParam.ParamName)) + ': ' +
+            string(RALSafeHeaderText(vParam.AsString)));
       end;
       if vSrvResp.ContentType <> '' then
         vHeaders.Add('Content-Type: ' + string(vSrvResp.ContentType));

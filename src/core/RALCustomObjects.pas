@@ -450,7 +450,7 @@ begin
   Result := FParams.TakeWireStream(vContentType, vContentDisposition,
     WireCompressMultipart, WireConsume);
   ContentType := vContentType;
-  FContentDisposition := vContentDisposition;
+  ContentDisposition := vContentDisposition;
   { what was done, not what was asked: a JPEG goes out uncompressed, and so
     does a body whose compressor is not linked }
   ContentCompress := FParams.CompressType;
@@ -469,7 +469,7 @@ begin
   Result := FParams.TakeWireString(vContentType, vContentDisposition,
     WireCompressMultipart, WireConsume);
   ContentType := vContentType;
-  FContentDisposition := vContentDisposition;
+  ContentDisposition := vContentDisposition;
   ContentCompress := FParams.CompressType;
 end;
 

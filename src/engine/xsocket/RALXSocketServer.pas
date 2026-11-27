@@ -281,7 +281,7 @@ begin
        not RALSameName(vParam.ParamName, 'content-encoding') and
        not RALSameName(vParam.ParamName, 'content-disposition') and
        not RALSameName(vParam.ParamName, 'content-encription') then
-      ALibrary.Header.Add(string(vParam.ParamName),
+      ALibrary.Header.Add(string(RALSafeHeaderText(vParam.ParamName)),
         string(RALSafeHeaderText(vParam.AsString)), True);
   end;
   if vHasCookies then

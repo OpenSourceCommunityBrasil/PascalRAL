@@ -1269,19 +1269,27 @@ begin
   Result := FContent;
 end;
 
+{ AText fit for a quoted string of a header: quotes, backslashes and control
+  characters (CR and LF among them) leave it }
+function QuotedHeaderText(const AText: StringRAL): StringRAL;
+var
+  vInt: IntegerRAL;
+begin
+  Result := AText;
+  vInt := POSINISTR;
+  while vInt <= RALHighStr(Result) do
+    if (Result[vInt] = '"') or (Result[vInt] = '\') or (Result[vInt] < ' ') or
+       (Result[vInt] = #127) then
+      Delete(Result, vInt - POSINISTR + 1, 1) // Delete counts from 1 everywhere
+    else
+      Inc(vInt);
+end;
+
 function TRALParam.GetContentDisposition: StringRAL;
 var
   vName: StringRAL;
-  vInt: IntegerRAL;
 begin
-  // quotes and backslashes leave the name: it goes inside a quoted string
-  vName := FFileName;
-  vInt := POSINISTR;
-  while vInt <= RALHighStr(vName) do
-    if (vName[vInt] = '"') or (vName[vInt] = '\') then
-      Delete(vName, vInt - POSINISTR + 1, 1) // Delete counts from 1 everywhere
-    else
-      Inc(vInt);
+  vName := QuotedHeaderText(FFileName);
 
   // inline carries the file name but no name=
   if vName = '' then
@@ -1289,7 +1297,8 @@ begin
   else if FContentDispositionInline then
     Result := 'inline; filename="' + vName + '"'
   else
-    Result := 'attachment; name="' + FParamName + '"; filename="' + vName + '"';
+    Result := 'attachment; name="' + QuotedHeaderText(FParamName) + '"; filename="' +
+      vName + '"';
 end;
 
 function TRALParam.GetContentSize: Int64RAL;
