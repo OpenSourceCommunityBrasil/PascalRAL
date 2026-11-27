@@ -105,7 +105,8 @@ Routing details (`RALRoutes`):
   `RALRouteTreeAbove` (16) routes a `TRALRouteTree` narrows the candidates (built lazily
   after a change, read without a lock, old trees kept until the collection dies); the
   same rule then chooses. The request path is split once per request
-  (`TRALRequest.SetPathSegments`/`TryGetPathSegments`).
+  (`TRALRequest.SetPathSegments`/`TryGetPathSegments`); `Query` goes through
+  `FixRoute` first, which resolves `.` and `..` segments (RFC 3986 5.2.4).
 - **Groups** (`TRALRouteGroups`, `Server.RouteGroups`, `Module.RouteGroups`): `Prefix`
   (after the module's `Domain`), `SkipAuthMethods`, `Versions`, `Description` (Swagger
   tag), events. Order around a route: module `BeforeExecute`, group and route
@@ -646,7 +647,11 @@ without copies and transforms happen at the edge, writing into the stream that g
 - `TRALParams` holds query, header, body, field, cookie and file params, with a name
   index (the first param of a name wins); received headers stay as text until looked up.
   Every engine files a param by where it came from, decoded once. A value derived from
-  the token **replaces** what the client sent (`ReplaceParam`).
+  the token **replaces** what the client sent (`ReplaceParam`). A received multipart
+  part's `FileName` is only its last component (`TRALMultipartFormData.RawFilename`
+  keeps what was sent); a delimiter counts only at the start of a line.
+- `StringToStream`/`StreamToString` move the bytes as they are, never through the
+  ANSI code page (`StringToBytes` is the one that converts, by name).
 - `AddValue` leaves `rpkNONE`, which is never sent: use `rpkBODY`/`rpkFIELD`.
 - A lone `rpkBODY` param travels as the raw body without its name and arrives as
   `ral_body` (`Body`); DBWare relies on that - read with a fallback (by name, then
@@ -768,7 +773,9 @@ the source address of the default route (IPv6: the stable address). CGI, Synopse
   `TCustomBufDataset.CreateDataset` opens the dataset: do not open it again.
 - The wire: NUMERIC/DECIMAL travel exactly as `sftBCD` (digits as text); dates keep
   milliseconds; a memo is text (UTF-16LE in BIN); a byte off the wire cast to an enum is
-  checked first (`RALIsFieldTypeOrdinal`, `ReadEnum`). `RALLegacyWire` writes what an
+  checked first (`RALIsFieldTypeOrdinal`, `ReadEnum`), and a field size too
+  (`RALIsFieldSize`: a text up to `RALMaxStringFieldSize`, 1 MB). Raw JSON matches
+  members to fields by name. `RALLegacyWire` writes what an
   older RAL reads. `getsqlfields` carries `NativeDriver`, so persistent fields match a
   native load.
 - Memtables: `ApplyUpdates` and `ExecSQL` raise on failure; a statement that does not
