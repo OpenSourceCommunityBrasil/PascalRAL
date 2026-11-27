@@ -53,6 +53,7 @@
   emCryptNonceInvalid = 'The Encription-Nonce header is missing, malformed or outside the time window.';
   emCryptReplayed = 'This encrypted request was already received.';
   emCryptReplayFull = 'Too many encrypted requests in the replay window; try again later.';
+  emOAuth2RouteScope = 'RouteScopes names %s, which is no route of the server or of its modules (write the full route, with the module''s Domain).';
   emCryptWeakKey = 'A raw AES key (RALCriptoKeyDerivation = rkdNone) needs at least %d bytes; a shorter text is a password: use rkdPBKDF2.';
   emDBConnectionUndefined = 'Connection not set.';
   emDBInvalidTableName = 'Invalid table name: only letters, digits, _, $ and . are accepted.';

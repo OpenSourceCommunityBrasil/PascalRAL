@@ -26,6 +26,8 @@ const
   ecCryptAnswerPlain = 6560;
   /// Error identifier for emCryptWeakKey.
   ecCryptWeakKey = 6561;
+  /// Error identifier for emOAuth2RouteScope.
+  ecOAuth2RouteScope = 6564;
   /// Error identifier for emStorageInvalidBinary.
   ecStorageInvalidBinary = 1057;
   /// Error identifier for emOpenSSLCallFailed.
@@ -641,6 +643,7 @@ begin
     ecCryptInvalidMAC: Result := emCryptInvalidMAC;
     ecCryptAnswerPlain: Result := emCryptAnswerPlain;
     ecCryptWeakKey: Result := emCryptWeakKey;
+    ecOAuth2RouteScope: Result := emOAuth2RouteScope;
     ecStorageInvalidBinary: Result := emStorageInvalidBinary;
     ecOpenSSLCallFailed: Result := emOpenSSLCallFailed;
     ecOpenSSLNotLoaded: Result := emOpenSSLNotLoaded;

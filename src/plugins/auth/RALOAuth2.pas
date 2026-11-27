@@ -214,9 +214,10 @@ type
     function BaseURL(ARequest: TRALRequest): StringRAL;
     { the client of a request to the token, introspection or revocation
       endpoint: Basic or the fields; False, with the error already answered,
-      when it does not authenticate }
+      when it does not authenticate. APublic lets a client without a secret
+      in (authorization_code and refresh_token only) }
     function CheckClient(ARequest: TRALRequest; AResponse: TRALResponse;
-      out AClientID: StringRAL): boolean;
+      out AClientID: StringRAL; APublic: boolean = False): boolean;
     /// Whether ARedirectURI is allowed for AClientID.
     function CheckRedirect(const AClientID, ARedirectURI: StringRAL): boolean;
     /// Lets OnValidateScope narrow AScope; False refuses it.
@@ -272,6 +273,9 @@ type
     class function PKCEChallenge(const AVerifier: StringRAL): StringRAL;
     function ResolveRoute(ARequest: TRALRequest; AResponse: TRALResponse): TRALRoute;
       override;
+    { Raises (and the server stays stopped) for a line of RouteScopes that names
+      no route of the server or of its modules: a typo there left a route open. }
+    procedure ServerActivating; override;
     { The resource server: the bearer token of the request, and the scope of
       its route. }
     procedure Validate(ARequest: TRALRequest; AResponse: TRALResponse); override;
@@ -340,8 +344,9 @@ type
     property OnAuthorize: TRALOnOAuth2Authorize read FOnAuthorize write FOnAuthorize;
     /// Claims of your own in the access tokens issued
     property OnClaims: TRALOnOAuth2Claims read FOnClaims write FOnClaims;
-    { Whether AClientSecret is the secret of AClientID - empty for a public
-      client in the authorization_code flow. Unassigned, no client is valid. }
+    { Whether AClientSecret is the secret of AClientID - empty only for a public
+      client taking or renewing a code (authorization_code, refresh_token); an
+      empty secret elsewhere is refused unasked. Unassigned, no client is valid. }
     property OnValidateClient: TRALOnOAuth2Client read FOnValidateClient
       write FOnValidateClient;
     { Decides on the server certificate of the plugin's own requests (JWK set,
@@ -378,7 +383,8 @@ type
       the scope is one of them by default, so a policy can ask for a scope. }
     property RolesClaim: StringRAL read FRolesClaim write FRolesClaim;
     { "route=scope1 scope2" lines: the scopes a token needs for a route (its
-      full route, as declared: /users/:id). }
+      full route, as declared, with the module's Domain: /api/users/:id). A
+      line that names no route stops the server from starting. }
     property RouteScopes: TStrings read FRouteScopes write SetRouteScopes;
     /// The HMAC key of Algorithm HS*
     property SignSecretKey: StringRAL read FSignSecretKey write FSignSecretKey;
@@ -1188,7 +1194,7 @@ begin
         wmOAuth2UnsupportedGrant);
       Exit;
     end;
-    if not CheckClient(ARequest, AResponse, vClient) then
+    if not CheckClient(ARequest, AResponse, vClient, True) then
       Exit;
     vToken := FieldOf(ARequest, 'refresh_token');
     vTicket := FStore.TakeRefreshToken(vToken);
@@ -1225,7 +1231,7 @@ begin
         wmOAuth2UnsupportedGrant);
       Exit;
     end;
-    if not CheckClient(ARequest, AResponse, vClient) then
+    if not CheckClient(ARequest, AResponse, vClient, True) then
       Exit;
     vCode := FieldOf(ARequest, 'code');
     vTicket := nil;
@@ -1320,7 +1326,11 @@ begin
   Result := raaNone;
   if AOnOwnRoute then
   begin
-    if ARequest.ResolvedRoute = FTokenRoute then
+    { every route of its own that checks the client's secret (CheckClient):
+      a guess at it counts on introspection and revocation too }
+    if (ARequest.ResolvedRoute = FTokenRoute) or
+       (ARequest.ResolvedRoute = FIntrospectRoute) or
+       (ARequest.ResolvedRoute = FRevokeRoute) then
       case AResult of
         arAccepted: Result := raaPassed;
         arUnauthorized: Result := raaFailed;
@@ -1385,7 +1395,7 @@ begin
 end;
 
 function TRALServerOAuth2.CheckClient(ARequest: TRALRequest; AResponse: TRALResponse;
-  out AClientID: StringRAL): boolean;
+  out AClientID: StringRAL; APublic: boolean): boolean;
 var
   vSecret: StringRAL;
   vBasic: boolean;
@@ -1407,7 +1417,10 @@ begin
     vSecret := FieldOf(ARequest, 'client_secret');
   end;
 
-  if (AClientID <> '') and Assigned(FOnValidateClient) then
+  { a public client (no secret) only takes a code with PKCE and renews it
+    (RFC 6749 4.4: client_credentials is for confidential clients); it never
+    introspects nor revokes, whatever OnValidateClient says of an empty secret }
+  if (AClientID <> '') and ((vSecret <> '') or APublic) and Assigned(FOnValidateClient) then
     FOnValidateClient(ARequest, AClientID, vSecret, Result);
 
   if not Result then
@@ -1789,6 +1802,51 @@ begin
   for vInt := 0 to Pred(FRoutes.Count) do
     if RALSameName(FixRoute(TRALRoute(FRoutes.Items[vInt]).Route), vQuery) then
       Exit(TRALRoute(FRoutes.Items[vInt]));
+end;
+
+procedure TRALServerOAuth2.ServerActivating;
+
+  function Declared(ARoutes: TRALRoutes; const ARoute: StringRAL): boolean;
+  var
+    vInt: IntegerRAL;
+  begin
+    Result := False;
+    if ARoutes = nil then
+      Exit;
+    for vInt := 0 to ARoutes.Count - 1 do
+      if RALSameName(FixRoute(TRALBaseRoute(ARoutes.Items[vInt]).GetFullRoute), ARoute) then
+        Exit(True);
+  end;
+
+var
+  vServer: TRALServer;
+  vInt, vModule: IntegerRAL;
+  vRoute: StringRAL;
+  vFound: boolean;
+begin
+  inherited;
+  if (FRouteScopes.Count = 0) or not (Server is TRALServer) then
+    Exit;
+  vServer := TRALServer(Server);
+  { RequiredScope looks a route up by its full route, exactly: a key that
+    matches none (the module's Domain left out, a typo) asked nothing of anyone }
+  for vInt := 0 to FRouteScopes.Count - 1 do
+  begin
+    vRoute := Trim(FRouteScopes.Names[vInt]);
+    if vRoute = '' then
+      Continue;
+    vRoute := FixRoute(vRoute);
+    vFound := Declared(vServer.Routes, vRoute);
+    vModule := 0;
+    while (not vFound) and (vModule < vServer.CountSubModules) do
+    begin
+      if vServer.SubModule[vModule] <> nil then
+        vFound := Declared(vServer.SubModule[vModule].Routes, vRoute);
+      Inc(vModule);
+    end;
+    if not vFound then
+      raise ERALException.CreateFmt(ecOAuth2RouteScope, [string(vRoute)]);
+  end;
 end;
 
 procedure TRALServerOAuth2.SetFetchSSL(AValue: TRALOAuth2FetchSSL);

@@ -53,6 +53,7 @@
   emCryptNonceInvalid = 'O cabeçalho Encription-Nonce falta, está malformado ou fora da janela de tempo.';
   emCryptReplayed = 'Este pedido cifrado já foi recebido.';
   emCryptReplayFull = 'Pedidos cifrados demais na janela de repetição; tente mais tarde.';
+  emOAuth2RouteScope = 'RouteScopes cita %s, que não é rota do servidor nem dos seus módulos (escreva a rota completa, com o Domain do módulo).';
   emCryptWeakKey = 'Uma chave AES crua (RALCriptoKeyDerivation = rkdNone) precisa de ao menos %d bytes; um texto menor é uma senha: use rkdPBKDF2.';
   emHMACEmptyText = 'Texto de entrada não pode ser vazio.';
   emDBConnectionUndefined = 'Conexão não definida.';

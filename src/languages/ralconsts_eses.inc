@@ -53,6 +53,7 @@
   emCryptNonceInvalid = 'La cabecera Encription-Nonce falta, está mal formada o fuera de la ventana de tiempo.';
   emCryptReplayed = 'Esta petición cifrada ya fue recibida.';
   emCryptReplayFull = 'Demasiadas peticiones cifradas en la ventana de repetición; inténtelo más tarde.';
+  emOAuth2RouteScope = 'RouteScopes nombra %s, que no es ruta del servidor ni de sus módulos (escriba la ruta completa, con el Domain del módulo).';
   emCryptWeakKey = 'Una clave AES en bruto (RALCriptoKeyDerivation = rkdNone) necesita al menos %d bytes; un texto más corto es una contraseña: use rkdPBKDF2.';
   emHMACEmptyText = 'Se debe proporcionar lo texto.';
   emDBConnectionUndefined = 'Conexión no establecida.';

@@ -239,9 +239,11 @@ type
     /// Route that issues and renews tokens.
     FAuthToken: TRALBaseRoute;
     /// Owner of FAuthToken.
+    FAudience: StringRAL;
     FCollectionAuth: TOwnedCollection;
     FCookieSameSite: TRALCookieSiteScope;
     FExpSecs: IntegerRAL;
+    FIssuer: StringRAL;
     FJSONKey: StringRAL;
     /// Route of the public keys (PublishJWKS).
     FJWKSRoute: TRALBaseRoute;
@@ -330,6 +332,9 @@ type
   published
     /// Signing algorithm when Keys is empty.
     property Algorithm: TRALJWTAlgorithm read FAlgorithm write FAlgorithm;
+    { aud of the tokens issued, and required of every token checked (a token of
+      another service sharing the key does not pass); empty = not checked. }
+    property Audience: StringRAL read FAudience write FAudience;
     property AuthRoute;
     { SameSite of the raltoken cookie: cssDefault writes none (the browser's rule);
       cssLax or cssStrict keep other sites from sending it, legitimate ones too. }
@@ -337,6 +342,8 @@ type
       write FCookieSameSite default cssDefault;
     /// Seconds a token is valid.
     property ExpirationSecs: IntegerRAL read FExpSecs write FExpSecs;
+    /// iss of the tokens issued, and required of every token checked; empty = not checked.
+    property Issuer: StringRAL read FIssuer write FIssuer;
     /// Field of the login answer that holds the token ("token" by default).
     property JSONKey: StringRAL read FJSONKey write FJSONKey;
     { Signing keys with kid, for key rotation and RS*/ES*; empty = Algorithm
@@ -853,6 +860,13 @@ begin
     else
       AReason := wmJWTInvalid;
   end
+  else if ((FIssuer <> '') and (AJWT.Payload.Issuer <> FIssuer)) or
+          ((FAudience <> '') and not AJWT.Payload.HasAudience(FAudience)) then
+  begin
+    { signed with our key, but issued by or for someone else that has it too }
+    AReason := wmJWTInvalid;
+    Result := False;
+  end
   else if IsRevoked(AJWT.Payload) then
   begin
     AReason := wmJWTRevoked;
@@ -1153,6 +1167,11 @@ begin
       raise Exception.Create(emJWTNoSigningKey);
 
     vJWT.Payload.AsJSON := AJSONParams;
+    // this server issues it, for its Audience: what CheckToken asks back
+    if FIssuer <> '' then
+      vJWT.Payload.Issuer := FIssuer;
+    if FAudience <> '' then
+      vJWT.Payload.Audience := FAudience;
     if FExpSecs > 0 then
       vJWT.Payload.Expiration := IncSecond(Now, FExpSecs);
     { revocation needs to name the token (jti) and to know its age (iat) }
