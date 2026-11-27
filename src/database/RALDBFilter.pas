@@ -29,6 +29,10 @@ type
   /// A filter the URL asked for that cannot be honoured: answered 400.
   ERALDBFilterError = class(Exception);
 
+  { Whether the URL may filter or sort by AColumn of the catalog; a column it
+    may not is refused as one the table does not have. }
+  TRALDBColumnAllowed = function(AColumn: TRALDBColumnInfo): Boolean of object;
+
   /// One node of a filter: a comparison of Field with Values, or a group of Children.
   TRALDBFilterNode = class
   private
@@ -72,8 +76,11 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// The ORDER BY list of Sort over ATable, quoted by ADialect; '' when none.
-    function OrderSQL(ATable: TRALDBTableInfo; ADialect: TRALDBDialect): StringRAL;
+    { The ORDER BY list of Sort over ATable, quoted by ADialect; '' when none.
+      Raises ERALDBFilterError for a field the table does not have or AAllowed
+      refuses. }
+    function OrderSQL(ATable: TRALDBTableInfo; ADialect: TRALDBDialect;
+      AAllowed: TRALDBColumnAllowed = nil): StringRAL;
     { Reads the query params AParams (Name=Value): the simple syntax, or RQL in
       a param named rql; ASyntaxes says which are taken. Raises
       ERALDBFilterError for a filter it cannot read. }
@@ -83,9 +90,10 @@ type
     procedure ParseRQL(const AText: StringRAL);
     { The SQL condition of the filter, with :f1, :f2... params added to AParams
       typed by the columns of ATable; '' when there is no filter. Raises
-      ERALDBFilterError for a field the table does not have. }
+      ERALDBFilterError for a field the table does not have or AAllowed
+      refuses. }
     function WhereSQL(ATable: TRALDBTableInfo; ADialect: TRALDBDialect;
-      AParams: TParams): StringRAL;
+      AParams: TParams; AAllowed: TRALDBColumnAllowed = nil): StringRAL;
 
     /// The fields asked for, one per line; empty = all.
     property Fields: TStringList read FFields;
@@ -131,6 +139,17 @@ begin
   {$ELSE}
   Result := UTF8ToString(AText);
   {$ENDIF}
+end;
+
+{ The column AName of ATable the URL may use; raises ERALDBFilterError, the same
+  for a column the table lacks and one AAllowed refuses, so the answer does not
+  tell a hidden column exists. }
+function AllowedColumn(ATable: TRALDBTableInfo; const AName: StringRAL;
+  AAllowed: TRALDBColumnAllowed): TRALDBColumnInfo;
+begin
+  Result := ATable.FindColumn(AName);
+  if (Result = nil) or (Assigned(AAllowed) and not AAllowed(Result)) then
+    raise ERALDBFilterError.CreateFmt('Unknown field %s', [string(AName)]);
 end;
 
 procedure RALDBSetParamValue(AParam: TParam; AColumn: TRALDBColumnInfo; const AValue: StringRAL);
@@ -227,7 +246,8 @@ begin
   inherited Destroy;
 end;
 
-function TRALDBQuery.OrderSQL(ATable: TRALDBTableInfo; ADialect: TRALDBDialect): StringRAL;
+function TRALDBQuery.OrderSQL(ATable: TRALDBTableInfo; ADialect: TRALDBDialect;
+  AAllowed: TRALDBColumnAllowed): StringRAL;
 var
   vInt: IntegerRAL;
   vName: StringRAL;
@@ -241,9 +261,7 @@ begin
     vDesc := Copy(vName, 1, 1) = '-';
     if (Copy(vName, 1, 1) = '-') or (Copy(vName, 1, 1) = '+') then
       Delete(vName, 1, 1);
-    vColumn := ATable.FindColumn(vName);
-    if vColumn = nil then
-      raise ERALDBFilterError.CreateFmt('Unknown field %s', [string(vName)]);
+    vColumn := AllowedColumn(ATable, vName, AAllowed);
     if Result <> '' then
       Result := Result + ', ';
     Result := Result + ADialect.Quote(vColumn.Name);
@@ -495,7 +513,7 @@ begin
 end;
 
 function TRALDBQuery.WhereSQL(ATable: TRALDBTableInfo; ADialect: TRALDBDialect;
-  AParams: TParams): StringRAL;
+  AParams: TParams; AAllowed: TRALDBColumnAllowed): StringRAL;
 var
   vCount: IntegerRAL;
 
@@ -545,9 +563,7 @@ var
       Exit;
     end;
     // Every name goes through the catalog: nothing of the URL reaches the SQL.
-    vColumn := ATable.FindColumn(ANode.Field);
-    if vColumn = nil then
-      raise ERALDBFilterError.CreateFmt('Unknown field %s', [string(ANode.Field)]);
+    vColumn := AllowedColumn(ATable, ANode.Field, AAllowed);
     vQuoted := ADialect.Quote(vColumn.Name);
     case ANode.Op of
       fopEq..fopGe:

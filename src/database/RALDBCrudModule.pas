@@ -81,6 +81,9 @@ type
     destructor Destroy; override;
 
     procedure Assign(ASource: TPersistent); override;
+    { Whether the URL may filter or sort the resource by AColumn: a column it
+      can read, never TenantField. }
+    function CanFilter(AColumn: TRALDBColumnInfo): Boolean;
     /// Whether the column AName may be read through the resource.
     function CanRead(const AName: StringRAL): Boolean;
     /// Whether the column AName may be written through the resource.
@@ -439,6 +442,11 @@ begin
   end
   else
     inherited Assign(ASource);
+end;
+
+function TRALDBCrudResource.CanFilter(AColumn: TRALDBColumnInfo): Boolean;
+begin
+  Result := CanRead(AColumn.Name) and not RALSameName(AColumn.Name, FTenantField);
 end;
 
 function TRALDBCrudResource.CanRead(const AName: StringRAL): Boolean;
@@ -992,6 +1000,7 @@ var
   vStream: TStream;
   vParam: TRALParam;
   vSyntax: TRALDBFilterSyntax;
+  vAllowed: TRALDBColumnAllowed;
 
   /// Adds the conditions of the resource that never come from the URL.
   procedure AddFixedWhere(var AWhere: StringRAL);
@@ -1232,9 +1241,10 @@ begin
               vSyntax := fsRQL;
           end;
           vQuerySpec.Parse(vQueryParams, FFilterSyntaxes, vForce, vSyntax);
-          if vQuerySpec.Sort.Count = 0 then
-            vQuerySpec.Sort.CommaText := FromRAL(vResource.DefaultSort);
-          vWhere := vQuerySpec.WhereSQL(vInfo, vDialect, vParams);
+          { what the URL filters and sorts by is a column it may read: otherwise
+            the rows that come back tell a hidden value, one character at a time }
+          vAllowed := {$IFDEF FPC}@{$ENDIF}vResource.CanFilter;
+          vWhere := vQuerySpec.WhereSQL(vInfo, vDialect, vParams, vAllowed);
           AddFixedWhere(vWhere);
           vSQL := ' from ' + Source;
           if vWhere <> '' then
@@ -1249,7 +1259,13 @@ begin
             end;
           end;
           vSQL := 'select ' + SelectList(vQuerySpec.Fields) + vSQL;
-          vCols := vQuerySpec.OrderSQL(vInfo, vDialect);
+          // DefaultSort is the developer's, not the URL's: any column
+          if vQuerySpec.Sort.Count = 0 then
+          begin
+            vQuerySpec.Sort.CommaText := FromRAL(vResource.DefaultSort);
+            vAllowed := nil;
+          end;
+          vCols := vQuerySpec.OrderSQL(vInfo, vDialect, vAllowed);
           if vCols <> '' then
             vSQL := vSQL + ' order by ' + vCols;
           vLimit := vQuerySpec.Limit;
