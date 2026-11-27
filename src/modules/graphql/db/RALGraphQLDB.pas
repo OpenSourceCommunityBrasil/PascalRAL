@@ -18,24 +18,34 @@ const
 
 type
   { Puts the tables of Tables of DBModule in the schema of Module: a type with the
-    columns, and in Query a list field (limit, offset, orderBy, a filter per column)
-    and a field by key. The catalog is read when the schema is built. }
+    exposed columns (Fields, HiddenFields), and in Query a list field (limit,
+    offset, orderBy, a filter per column) and a field by key, which only Roles
+    may read. The catalog is read when the schema is built. }
   TRALGraphQLDBBinding = class(TRALGraphQLContributor)
   private
     FDBModule: TRALDBModule;
+    FFields: TStrings;
+    FHiddenFields: TStrings;
     FMaxRows: IntegerRAL;
     FModule: TRALGraphQLModule;
     { The fields ContributeSDL made (TRALGraphQLDBTable), until ContributeResolvers
       gives them to the schema, which frees them when it goes: a request still
       running on a replaced schema keeps reading its own. }
     FPending: TObjectList;
+    FRoles: StringRAL;
     FTableNames: TStrings;
 
+    /// Whether the request of AInfo may read the tables (Roles); fails the field when not.
+    function Allowed(AInfo: TRALGraphQLResolve): boolean;
+    /// Whether the column AColumn of ATable is exposed (Fields, HiddenFields).
+    function Exposed(const ATable, AColumn: StringRAL): boolean;
     /// Resolves a list field: reads the rows of the table as a JSON array.
     procedure ResolveList(AInfo: TRALGraphQLResolve);
     /// Resolves a single-row field by its key.
     procedure ResolveOne(AInfo: TRALGraphQLResolve);
     procedure SetDBModule(const AValue: TRALDBModule);
+    procedure SetFields(const AValue: TStrings);
+    procedure SetHiddenFields(const AValue: TStrings);
     procedure SetModule(const AValue: TRALGraphQLModule);
     procedure SetTableNames(const AValue: TStrings);
   protected
@@ -49,10 +59,20 @@ type
   published
     /// The database (driver and pool).
     property DBModule: TRALDBModule read FDBModule write SetDBModule;
+    { The columns exposed, one per line: "table.column", or "column" for every
+      table; a table none of them names exposes all but HiddenFields. }
+    property Fields: TStrings read FFields write SetFields;
+    { Columns never exposed (no field, no filter, no order, not even selected),
+      one per line: "table.column", or "column" for every table. }
+    property HiddenFields: TStrings read FHiddenFields write SetHiddenFields;
     /// Default and largest limit of a list field.
     property MaxRows: IntegerRAL read FMaxRows write FMaxRows default RALGraphQLDBDefaultMaxRows;
     /// The GraphQL module that gets the types.
     property Module: TRALGraphQLModule read FModule write SetModule;
+    { Roles that may read the tables (any of them, separated by commas); empty is
+      everyone. A request without them gets an error in those fields; several
+      bindings give several tables different roles. }
+    property Roles: StringRAL read FRoles write FRoles;
     /// The tables: "table" or "table=TypeName".
     property Tables: TStrings read FTableNames write SetTableNames;
   end;
@@ -66,6 +86,8 @@ type
   /// A Query field made of a table: its list or its field of one row.
   TRALGraphQLDBTable = class
   public
+    /// The exposed columns of the list field (TRALDBColumnInfo of Info).
+    Columns: TList;
     /// The Query field.
     FieldName: StringRAL;
     /// Catalog of the table; owned by the list field, nil in the field of one row.
@@ -76,14 +98,56 @@ type
     KeyColumn: StringRAL;
     /// The list field of the table, whose Info the field of one row reads.
     List: TRALGraphQLDBTable;
+    /// The exposed columns quoted for the select of the list field.
+    SelectList: StringRAL;
 
+    constructor Create;
     destructor Destroy; override;
+
+    /// The exposed column AName (any case), or nil.
+    function Column(const AName: StringRAL): TRALDBColumnInfo;
   end;
+
+constructor TRALGraphQLDBTable.Create;
+begin
+  inherited Create;
+  Columns := TList.Create;
+end;
+
+function TRALGraphQLDBTable.Column(const AName: StringRAL): TRALDBColumnInfo;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to Columns.Count - 1 do
+  begin
+    Result := TRALDBColumnInfo(Columns[vInt]);
+    if RALSameName(Result.Name, AName) then
+      Exit;
+  end;
+  Result := nil;
+end;
 
 destructor TRALGraphQLDBTable.Destroy;
 begin
+  FreeAndNil(Columns);
   FreeAndNil(Info);
   inherited Destroy;
+end;
+
+/// Whether AList has "ATable.AColumn" or "AColumn" (names compared without case).
+function Lists(AList: TStrings; const ATable, AColumn: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
+  vItem: StringRAL;
+begin
+  Result := True;
+  for vInt := 0 to AList.Count - 1 do
+  begin
+    vItem := RALTrim(StringRAL(AList[vInt]));
+    if RALSameName(vItem, AColumn) or RALSameName(vItem, ATable + '.' + AColumn) then
+      Exit;
+  end;
+  Result := False;
 end;
 
 /// Whether AName can be a GraphQL name.
@@ -181,6 +245,8 @@ constructor TRALGraphQLDBBinding.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FTableNames := TStringList.Create;
+  FFields := TStringList.Create;
+  FHiddenFields := TStringList.Create;
   FMaxRows := RALGraphQLDBDefaultMaxRows;
 end;
 
@@ -189,7 +255,38 @@ begin
   SetModule(nil);
   FreeAndNil(FPending);
   FreeAndNil(FTableNames);
+  FreeAndNil(FFields);
+  FreeAndNil(FHiddenFields);
   inherited Destroy;
+end;
+
+function TRALGraphQLDBBinding.Allowed(AInfo: TRALGraphQLResolve): boolean;
+begin
+  Result := (FRoles = '') or ((AInfo.Request is TRALRequest) and
+    TRALRequest(AInfo.Request).Identity.HasRoles(FRoles, False));
+  if not Result then
+    AInfo.Fail('Not allowed to read "' + AInfo.FieldName + '".');
+end;
+
+function TRALGraphQLDBBinding.Exposed(const ATable, AColumn: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
+  vItem: StringRAL;
+begin
+  Result := not Lists(FHiddenFields, ATable, AColumn);
+  if not Result or Lists(FFields, ATable, AColumn) then
+    Exit;
+  // not listed: hidden when Fields names any column of this table (or of every table)
+  for vInt := 0 to FFields.Count - 1 do
+  begin
+    vItem := RALTrim(StringRAL(FFields[vInt]));
+    if (vItem <> '') and ((Pos(StringRAL('.'), vItem) = 0) or
+       RALSameName(Copy(vItem, 1, Length(ATable) + 1), ATable + '.')) then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
 end;
 
 procedure TRALGraphQLDBBinding.Notification(AComponent: TComponent; Operation: TOperation);
@@ -234,6 +331,16 @@ begin
   end;
 end;
 
+procedure TRALGraphQLDBBinding.SetFields(const AValue: TStrings);
+begin
+  FFields.Assign(AValue);
+end;
+
+procedure TRALGraphQLDBBinding.SetHiddenFields(const AValue: TStrings);
+begin
+  FHiddenFields.Assign(AValue);
+end;
+
 procedure TRALGraphQLDBBinding.SetTableNames(const AValue: TStrings);
 begin
   FTableNames.Assign(AValue);
@@ -248,11 +355,13 @@ var
   vColumn: TRALDBColumnInfo;
   vEntry, vList: TRALGraphQLDBTable;
   vEntries: TObjectList;
+  vDialect: TRALDBDialect;
 begin
   // what a build that failed left: no schema has it, no request reads it
   FreeAndNil(FPending);
   if (FDBModule = nil) or (FTableNames.Count = 0) then
     Exit;
+  vDialect := RALDBDialect(FDBModule.DatabaseType);
   vEntries := TObjectList.Create(True);
   vDB := FDBModule.AcquireDatabase(nil, nil);
   try
@@ -281,15 +390,24 @@ begin
         vInfo.Free;
         raise Exception.Create('Table "' + string(vTable) + '" has no valid GraphQL name.');
       end;
-      // the type: a field per column with a valid name
+      vList := TRALGraphQLDBTable.Create;
+      vEntries.Add(vList);
+      vList.FieldName := vListField;
+      vList.Info := vInfo;
+      vList.IsList := True;
+      // the type: a field per exposed column with a valid name; only those are selected
       vSDL := 'type ' + vTypeName + ' {';
       vArgs := '';
       vKeyArg := '';
       for vCol := 0 to vInfo.ColumnCount - 1 do
       begin
         vColumn := vInfo[vCol];
-        if not IsGraphQLName(vColumn.Name) then
+        if not IsGraphQLName(vColumn.Name) or not Exposed(vTable, vColumn.Name) then
           Continue;
+        vList.Columns.Add(vColumn);
+        if vList.SelectList <> '' then
+          vList.SelectList := vList.SelectList + ', ';
+        vList.SelectList := vList.SelectList + vDialect.Quote(vColumn.Name);
         vSDL := vSDL + ' ' + vColumn.Name + ': ' + ScalarOf(vColumn);
         // a key is never null, whatever the catalog says (SQLite's integer primary key)
         if (not vColumn.Nullable) or vColumn.IsKey then
@@ -298,15 +416,13 @@ begin
         if vColumn.IsKey and (vKeyArg = '') then
           vKeyArg := vColumn.Name;
       end;
+      if vList.Columns.Count = 0 then
+        raise Exception.Create('Table "' + string(vTable) + '" has no column to expose.');
       ASDL.Add(string(vSDL + ' }'));
       ASDL.Add(string('extend type Query { ' + vListField + '(limit: Int = ' +
         StringRAL(IntToStr(FMaxRows)) + ', offset: Int = 0, orderBy: String' + vArgs + '): [' +
         vTypeName + '!]!'));
-      vList := TRALGraphQLDBTable.Create;
-      vEntries.Add(vList);
-      vList.FieldName := vListField;
-      vList.Info := vInfo;
-      vList.IsList := True;
+      // a hidden key has no field of one row (vKeyArg is exposed or empty)
       if vKeyArg <> '' then
       begin
         ASDL.Add(string(' ' + vOneField + '(' + vKeyArg + ': ID!): ' + vTypeName));
@@ -434,13 +550,15 @@ begin
     AInfo.Fail('No table for "' + AInfo.FieldName + '".');
     Exit;
   end;
+  if not Allowed(AInfo) then
+    Exit;
   vDialect := RALDBDialect(FDBModule.DatabaseType);
   vParams := TParams.Create;
   try
     vWhere := '';
-    for vInt := 0 to vEntry.Info.ColumnCount - 1 do
+    for vInt := 0 to vEntry.Columns.Count - 1 do
     begin
-      vColumn := vEntry.Info[vInt];
+      vColumn := TRALDBColumnInfo(vEntry.Columns[vInt]);
       vValue := AInfo.Arg(vColumn.Name);
       if vValue = nil then
         Continue;
@@ -449,7 +567,7 @@ begin
       vWhere := vWhere + vDialect.Quote(vColumn.Name) + ' = :p' + StringRAL(IntToStr(vInt));
       SetParam(vParams.CreateParam(ftString, 'p' + IntToStr(vInt), ptInput), vValue, vColumn);
     end;
-    vSQL := 'select * from ' + vDialect.Quote(vEntry.Info.Name);
+    vSQL := 'select ' + vEntry.SelectList + ' from ' + vDialect.Quote(vEntry.Info.Name);
     if vWhere <> '' then
       vSQL := vSQL + ' where ' + vWhere;
     vOrder := RALTrim(AInfo.ArgAsString('orderBy'));
@@ -462,13 +580,14 @@ begin
         vColName := Copy(vOrder, 1, Pos(StringRAL(' '), vOrder) - 1);
         vDir := RALTrim(LowerCase(Copy(vOrder, Pos(StringRAL(' '), vOrder) + 1, MaxInt)));
       end;
-      // only a column of the table, only asc or desc
-      if (vEntry.Info.FindColumn(vColName) = nil) or ((vDir <> '') and (vDir <> 'asc') and (vDir <> 'desc')) then
+      // only an exposed column (the order of a hidden one tells about it), only asc or desc
+      vColumn := vEntry.Column(vColName);
+      if (vColumn = nil) or ((vDir <> '') and (vDir <> 'asc') and (vDir <> 'desc')) then
       begin
         AInfo.Fail('orderBy must be a column of "' + vEntry.Info.Name + '", with asc or desc.');
         Exit;
       end;
-      vSQL := vSQL + ' order by ' + vDialect.Quote(vEntry.Info.FindColumn(vColName).Name);
+      vSQL := vSQL + ' order by ' + vDialect.Quote(vColumn.Name);
       if vDir = 'desc' then
         vSQL := vSQL + ' desc';
     end;
@@ -497,14 +616,16 @@ begin
     AInfo.Fail('No table for "' + AInfo.FieldName + '".');
     Exit;
   end;
+  if not Allowed(AInfo) then
+    Exit;
   vList := vEntry.List;
   vDialect := RALDBDialect(FDBModule.DatabaseType);
   vParams := TParams.Create;
   try
     SetParam(vParams.CreateParam(ftString, 'k', ptInput), AInfo.Arg(vEntry.KeyColumn),
-      vList.Info.FindColumn(vEntry.KeyColumn));
-    RunQuery(FDBModule, AInfo, 'select * from ' + vDialect.Quote(vList.Info.Name) + ' where ' +
-      vDialect.Quote(vEntry.KeyColumn) + ' = :k', vParams, True);
+      vList.Column(vEntry.KeyColumn));
+    RunQuery(FDBModule, AInfo, 'select ' + vList.SelectList + ' from ' + vDialect.Quote(vList.Info.Name) +
+      ' where ' + vDialect.Quote(vEntry.KeyColumn) + ' = :k', vParams, True);
   finally
     vParams.Free;
   end;
