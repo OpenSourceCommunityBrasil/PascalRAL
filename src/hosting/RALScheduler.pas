@@ -181,7 +181,8 @@ type
     destructor Destroy; override;
 
     { A health check (TRALOnHealthCheck shape): unhealthy when a job's last
-      run failed; the output lists each job's next run and last error. }
+      run failed; the output lists each job's next run and when it failed, with
+      the error only where the server shows error details (HideErrorDetails off). }
     procedure HealthCheck(ACheck: TRALHealthCheck; var AHealthy: boolean; var AOutput: StringRAL);
     /// Starts the scheduler thread.
     procedure Start;
@@ -209,6 +210,9 @@ type
   end;
 
 implementation
+
+uses
+  RALServer;
 
 const
   /// Lowest value of each field.
@@ -843,7 +847,16 @@ var
   vInt: IntegerRAL;
   vJob: TRALScheduledJob;
   vText: string;
+  vHost: TRALPluginHost;
+  vDetails: boolean;
 begin
+  { a job's error text (hosts, users, paths) goes out only where the server that
+    answers (the health plugin's, else this one's) shows error details }
+  vHost := Server;
+  if (ACheck <> nil) and (ACheck.Collection <> nil) and (ACheck.Collection.Owner is TRALPlugin) and
+    (TRALPlugin(ACheck.Collection.Owner).Server <> nil) then
+    vHost := TRALPlugin(ACheck.Collection.Owner).Server;
+  vDetails := (vHost is TRALServer) and not TRALServer(vHost).HideErrorDetails;
   vText := '';
   FLock.Acquire;
   try
@@ -858,7 +871,9 @@ begin
       if vJob.FLastError <> '' then
       begin
         AHealthy := False;
-        vText := vText + ' failed: ' + vJob.FLastError;
+        vText := vText + ' failed ' + FormatDateTime('yyyy-mm-dd hh:nn:ss', vJob.FLastErrorTime);
+        if vDetails then
+          vText := vText + ': ' + vJob.FLastError;
       end;
     end;
   finally
