@@ -85,6 +85,7 @@ begin
   vResponse := CreateResponse;
 
   try
+  try
     with vRequest do
     begin
       ClientInfo.IP := ARequestInfo.RemoteIP;
@@ -210,6 +211,31 @@ begin
 
       AResponseInfo.WriteContent;
     end;
+  except
+    { a failure outside the handler (a plugin, the encoder, the write) answers
+      by the server's rules, as on the Indy engine: UniGUI's Indy would send
+      the exception's text, whatever HideErrorDetails says }
+    on e: Exception do
+    begin
+      if not AResponseInfo.HeaderHasBeenWritten then
+      begin
+        AResponseInfo.ContentStream.Free;
+        AResponseInfo.ContentStream := nil;
+        AResponseInfo.CustomHeaders.Clear;
+        AResponseInfo.Cookies.Clear;
+        AResponseInfo.WWWAuthenticate.Clear;
+        AResponseInfo.ContentEncoding := '';
+        AResponseInfo.ContentDisposition := '';
+        AResponseInfo.ResponseNo := HTTP_InternalError;
+        AResponseInfo.ContentType := rctTEXTPLAIN;
+        AResponseInfo.ContentText := string(ErrorText(e));
+      end;
+      if Assigned(OnServerError) then
+        OnServerError(e)
+      else if RaiseError then
+        raise;
+    end;
+  end;
   finally
     FreeAndNil(vResponse);
     FreeAndNil(vRequest);
