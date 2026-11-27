@@ -326,6 +326,9 @@ uses
 const
   /// Name of the URI param of the stored procedure route: no procedure param takes it
   cProcNameParam = 'ral_procname';
+  { Most signatures the procedure catalog keeps (1024); a full one drops the
+    expired, and everything when none had expired }
+  cProcCatalogMax = 1024;
 
 type
   { TRALDBProcCacheItem }
@@ -402,6 +405,26 @@ begin
       Result := False;
       Exit;
     end;
+end;
+
+/// Whether every name of ANames (nil: none) is a param a call sends to AProc
+function TakesAll(AProc: TRALDBProcInfo; ANames: TStrings): boolean;
+var
+  vInt: IntegerRAL;
+  vParam: TParam;
+begin
+  Result := True;
+  if ANames = nil then
+    Exit;
+  for vInt := 0 to Pred(ANames.Count) do
+  begin
+    vParam := AProc.Params.FindParam(ANames[vInt]);
+    if (vParam = nil) or not (vParam.ParamType in [ptUnknown, ptInput, ptInputOutput]) then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
 end;
 
 { Gives AParam, which came as text (JSON, a form, the query string), the type
@@ -889,12 +912,14 @@ begin
     FCatalogLock.Leave;
   end;
 
-  // the database answers outside the lock; a procedure it does not know is not kept
+  { the database answers outside the lock. Kept only when the client sent names
+    of the procedure: the key holds them, and keeping names it does not take
+    (a1, a2... or 100 KB ones) let one client grow the cache without end }
   vInfo := ADatabase.GetProcInfo(AName, AParamNames);
   if vInfo = nil then
     Exit;
   Result := vInfo;
-  if FProcOptions.CatalogLife <= 0 then
+  if (FProcOptions.CatalogLife <= 0) or not TakesAll(vInfo, AParamNames) then
     Exit;
 
   vItem := TRALDBProcCacheItem.Create;
@@ -908,9 +933,24 @@ begin
     begin
       FCatalog.Objects[vPos].Free;
       FCatalog.Objects[vPos] := vItem;
-    end
-    else
-      FCatalog.AddObject(vKey, vItem);
+      Exit;
+    end;
+    // full: the expired go, and all of them when none had expired
+    if FCatalog.Count >= cProcCatalogMax then
+      for vPos := Pred(FCatalog.Count) downto 0 do
+        if Now - TRALDBProcCacheItem(FCatalog.Objects[vPos]).Stamp >=
+           FProcOptions.CatalogLife / MinsPerDay then
+        begin
+          FCatalog.Objects[vPos].Free;
+          FCatalog.Delete(vPos);
+        end;
+    if FCatalog.Count >= cProcCatalogMax then
+      while FCatalog.Count > 0 do
+      begin
+        FCatalog.Objects[FCatalog.Count - 1].Free;
+        FCatalog.Delete(FCatalog.Count - 1);
+      end;
+    FCatalog.AddObject(vKey, vItem);
   finally
     FCatalogLock.Leave;
   end;
@@ -1234,6 +1274,18 @@ var
   vStream: TStream;
   vContentType, vBody: StringRAL;
   vEncoder: TRALMultipartEncoder;
+  vSeen: TRALParams;
+
+  { Whether AName is a name no param came with before, which it now has: the
+    first of a name wins. A hashed index - TParams.FindParam walks the whole
+    list, which was quadratic in the names a client sends }
+  function FirstOf(const AName: StringRAL): boolean;
+  begin
+    Result := (AName <> '') and (vSeen.Get[AName] = nil);
+    if Result then
+      vSeen.AddParam(AName, '1');
+  end;
+
 begin
   vName := ARequest.ParamByName(cProcNameParam).AsString;
   vDB := ARequest.Database;
@@ -1254,6 +1306,7 @@ begin
   // a plain HTTP client: params from the query string, a form or a JSON object
   vParams := TParams.Create;
   vParts := TStringList.Create;
+  vSeen := TRALParams.Create;
   vInfo := nil;
   vStorage := nil;
   vOwned := False;
@@ -1263,7 +1316,7 @@ begin
       vRALParam := ARequest.Params.Index[vInt];
       if not (vRALParam.Kind in [rpkQUERY, rpkFIELD]) or
          (Pos(StringRAL('ral_'), LowerCase(vRALParam.ParamName)) = 1) or
-         (vParams.FindParam(string(vRALParam.ParamName)) <> nil) then
+         not FirstOf(vRALParam.ParamName) then
         Continue;
       vParams.CreateParam(ftString, string(vRALParam.ParamName), ptInput).AsString :=
         string(vRALParam.AsString);
@@ -1285,7 +1338,7 @@ begin
             raise ERALDBProcError.Create(HTTP_BadRequest, emInvalidJSONFormat);
           for vInt := 0 to Pred(TRALJSONObject(vJSON).Count) do
           begin
-            if vParams.FindParam(string(TRALJSONObject(vJSON).GetName(vInt))) <> nil then
+            if not FirstOf(TRALJSONObject(vJSON).GetName(vInt)) then
               Continue;
             vValue := TRALJSONObject(vJSON).Get(vInt);
             vParam := vParams.CreateParam(ftString,
@@ -1377,6 +1430,7 @@ begin
     for vInt := 0 to Pred(vParts.Count) do
       vParts.Objects[vInt].Free;
     vParts.Free;
+    vSeen.Free;
     if vOwned then
       vStorage.Free;
     vInfo.Free;
