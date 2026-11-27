@@ -46,6 +46,10 @@ type
   private
     FActive: IntegerRAL;
     FBackup: boolean;
+    /// What FStickyValue was made from (the secret and the URL).
+    FStickySource: StringRAL;
+    /// Value of the sticky cookie of this server, made once.
+    FStickyValue: StringRAL;
     /// Client shared by every request to this server.
     FClient: TRALClient;
     /// Running weight of the smooth weighted round robin.
@@ -159,6 +163,7 @@ type
   private
     FCookieName: StringRAL;
     FEnabled: boolean;
+    FSecret: StringRAL;
   protected
     procedure AssignTo(Dest: TPersistent); override;
   public
@@ -168,6 +173,11 @@ type
     property CookieName: StringRAL read FCookieName write FCookieName;
     /// Sticks a client to a server.
     property Enabled: boolean read FEnabled write FEnabled default False;
+    { Key of the HMAC the cookie value is made with, so it tells nothing of the
+      server's address; give every balancer of one service the same. Empty
+      takes a random key of this process (cookies then stick only to it, and
+      only until it restarts) }
+    property Secret: StringRAL read FSecret write FSecret;
   end;
 
   /// A server left or came back (AUp); on the thread that saw it.
@@ -305,7 +315,55 @@ function RALRelativeLocation(const ALocation, ABase: StringRAL;
 implementation
 
 uses
-  RALJson;
+  RALJson, RALSHA2_32;
+
+var
+  /// Key of the sticky cookies of an upstream without Sticky.Secret.
+  GStickySecret: TBytes;
+
+{ The sticky value of AServer under ASecret (empty: GStickySecret): the first
+  8 bytes of an HMAC-SHA256 of its URL, in hexadecimal. A hash without a key
+  was undone by trying the likely addresses (10.x.y.z:port) }
+function StickyOf(AServer: TRALUpstreamServer; const ASecret: StringRAL): StringRAL;
+const
+  cHex: array[0..15] of AnsiChar = '0123456789abcdef';
+var
+  vHash: TRALSHA2_32;
+  vKey, vDigest: TBytes;
+  vSource: StringRAL;
+  vInt: IntegerRAL;
+begin
+  vSource := ASecret + #0 + AServer.URL;
+  if AServer.FStickySource = vSource then
+  begin
+    Result := AServer.FStickyValue;
+    Exit;
+  end;
+  if ASecret <> '' then
+  begin
+    SetLength(vKey, Length(ASecret));
+    Move(Pointer(ASecret)^, vKey[0], Length(ASecret));
+  end
+  else
+    vKey := GStickySecret;
+  vHash := TRALSHA2_32.Create;
+  try
+    vHash.HMACBegin(vKey);
+    if AServer.URL <> '' then
+      vHash.HMACUpdate(Pointer(AServer.URL), Length(AServer.URL));
+    vDigest := vHash.HMACEnd;
+  finally
+    vHash.Free;
+  end;
+  SetLength(Result, 16);
+  for vInt := 0 to 7 do
+  begin
+    Result[POSINISTR + vInt * 2] := cHex[vDigest[vInt] shr 4];
+    Result[POSINISTR + vInt * 2 + 1] := cHex[vDigest[vInt] and 15];
+  end;
+  AServer.FStickyValue := Result;
+  AServer.FStickySource := vSource;
+end;
 
 const
   /// Virtual nodes per unit of weight on the hash ring.
@@ -606,6 +664,7 @@ begin
   begin
     TRALUpstreamSticky(Dest).CookieName := FCookieName;
     TRALUpstreamSticky(Dest).Enabled := FEnabled;
+    TRALUpstreamSticky(Dest).Secret := FSecret;
   end
   else
     inherited AssignTo(Dest);
@@ -843,8 +902,13 @@ end;
 
 function TRALUpstream.StickyValue(AServer: TRALUpstreamServer): StringRAL;
 begin
-  // the hash of the URL: the cookie does not show the address behind
-  Result := StringRAL(IntToHex(RALHashFNV(AServer.URL), 8));
+  // the value is kept in the server, which the lock guards
+  FLock.Acquire;
+  try
+    Result := StickyOf(AServer, FSticky.Secret);
+  finally
+    FLock.Release;
+  end;
 end;
 
 function TRALUpstream.Choose(ARequest: TRALRequest; AExclude: TList): TRALUpstreamServer;
@@ -883,7 +947,7 @@ begin
         for vInt := 0 to FServers.Count - 1 do
         begin
           vServer := TRALUpstreamServer(FServers.Items[vInt]);
-          if (StickyValue(vServer) = vValue) and vServer.Available(vNow) and
+          if (StickyOf(vServer, FSticky.Secret) = vValue) and vServer.Available(vNow) and
              ((AExclude = nil) or (AExclude.IndexOf(vServer) < 0)) then
           begin
             Inc(vServer.FActive);
@@ -1128,5 +1192,8 @@ begin
       'ral_upstream_errors_total' + vLabel + ' ' + StringRAL(IntToStr(vServer.Errors)) + #10;
   end;
 end;
+
+initialization
+  GStickySecret := RandomBytes(32);
 
 end.
