@@ -84,8 +84,8 @@ Routes: `Server.CreateRoute('name', Handler, 'description')`, chained `.Allow([.
 `.SkipAuth([...])` and `.InGroup('g')`. Answer with `AResponse.Answer(HTTP_OK, 'pong', rctTEXTPLAIN)`;
 prefer the constants of `RALConsts`/`RALMIMETypes`. Routes match by path, then method;
 a path some route has but not with that method is 405 (`TRALRoutes.AllowedMethodsOf`).
-An exception in a handler answers 500 with `ErrorText` (`HideErrorDetails` hides the
-message), then `OnServerError`, or re-raises with `RaiseError`. `ErrorFormat :=
+An exception in a handler answers 500 with `ErrorText` (`HideErrorDetails`, default
+True, hides the message), then `OnServerError`, or re-raises with `RaiseError`. `ErrorFormat :=
 efProblemJSON` turns every error RAL builds (and `AResponse.AnswerError`/`AnswerProblem`)
 into RFC 9457 JSON with the `traceId`; `ExceptionMap` maps an exception class (or its
 closest ancestor) to a status; `DeveloperMode` adds class, message and stack for
@@ -760,9 +760,9 @@ without copies and transforms happen at the edge, writing into the stream that g
   blank, device names or `~` short names are refused or judged by their long name;
   `BlockedExtensions`, `FollowLinks`, `CacheControl`, ETag/304/Range, `ServePrecompressed`,
   `MaxFileSize`; sessions only where a handler asks (`OpenSession`), `SameSite=Lax`.
-- `HideErrorDetails` hides exception text in 500s; `TRALServer.ErrorText` is the one rule,
-  also for modules. The status page and the error pages name no version of RAL or of
-  the engine.
+- `HideErrorDetails` (default True) hides exception text in 500s; `TRALServer.ErrorText`
+  is the one rule, also for modules. The status page and the error pages name no
+  version of RAL or of the engine.
 - The AES body cipher is AES-CBC with an IV and an HMAC checked in constant time;
   `RALCriptoKeyDerivation := rkdPBKDF2` (both ends) derives the key with PBKDF2.
 

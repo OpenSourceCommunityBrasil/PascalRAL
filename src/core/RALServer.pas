@@ -473,9 +473,11 @@ type
     property ErrorFormat: TRALErrorFormat read FErrorFormat write FErrorFormat default efText;
     /// Exception classes and the status, type and title they answer.
     property ExceptionMap: TRALExceptionMap read FExceptionMap write SetExceptionMap;
-    /// A 500 says only 'Internal Server Error'; OnServerError still gets the exception.
+    { A 500 says only 'Internal Server Error' (the default): the message of an
+      exception names tables, files and hosts. OnServerError still gets the
+      exception, and DeveloperMode shows it to DeveloperIPs. }
     property HideErrorDetails: boolean read FHideErrorDetails write FHideErrorDetails
-      default False;
+      default True;
     /// Addresses the server listens on.
     property IPConfig: TRALIPConfig read FIPConfig write SetIPConfig;
     /// Fired when a plugin blocks an address.
@@ -884,6 +886,7 @@ begin
   FDeveloperIPs.Add('::1');
   FErrorFormat := efText;
   FDeveloperMode := False;
+  FHideErrorDetails := True;
   FListSubModules := TList.Create;
   FRoutes := TRALRoutes.Create(Self);
   FServerStatus := TStringList.Create;
