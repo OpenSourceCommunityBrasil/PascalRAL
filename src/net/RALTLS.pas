@@ -107,6 +107,9 @@ type
     FNamedLock: TCriticalSection;
     /// The context a child belongs to.
     FParent: TRALTLSContext;
+    { Children replaced by AddCertificate under a name already added: a
+      handshake may still be using one, so they live until this context does }
+    FRetired: TList;
     FRole: TRALTLSRole;
     FStrictServerName: boolean;
     /// DTLS server: the session DTLSListen reads ClientHellos with.
@@ -1729,6 +1732,12 @@ begin
       FNamed.Objects[vInt].Free;
     FreeAndNil(FNamed);
   end;
+  if FRetired <> nil then
+  begin
+    for vInt := 0 to FRetired.Count - 1 do
+      TObject(FRetired[vInt]).Free;
+    FreeAndNil(FRetired);
+  end;
   FreeAndNil(FNamedLock);
   FreeAndNil(FListener);
   if FContext <> nil then
@@ -1821,7 +1830,9 @@ begin
     vIndex := FNamed.IndexOf(vName);
     if vIndex >= 0 then
     begin
-      FNamed.Objects[vIndex].Free;
+      if FRetired = nil then
+        FRetired := TList.Create;
+      FRetired.Add(FNamed.Objects[vIndex]);
       FNamed.Objects[vIndex] := Result;
     end
     else
@@ -2085,6 +2096,10 @@ var
   vError: Integer;
 begin
   vError := SSL_get_error(FSSL, ARes);
+  { the queue is the thread's: whatever this connection left in it would be
+    read by the next one this poll thread serves }
+  if vError <> SSL_ERROR_SSL then
+    ERR_clear_error;
   case vError of
     SSL_ERROR_WANT_READ:
     begin
@@ -2111,7 +2126,9 @@ procedure TRALTLSChannel.Close;
 begin
   if (FSSL <> nil) and FDone then
   try
+    ERR_clear_error;
     SSL_shutdown(FSSL); // one close_notify, without waiting for the answer
+    ERR_clear_error;
   except
     // the link may already be gone
   end;
@@ -2149,6 +2166,7 @@ begin
   BeginHandshake(AServerName);
   vDeadline := RALSocketNow + ATimeout;
   repeat
+    ERR_clear_error;
     vRes := SSL_connect(FSSL);
     if vRes = 1 then
       Break;
@@ -2170,6 +2188,7 @@ begin
   Result := FDone;
   if Result then
     Exit;
+  ERR_clear_error;
   if FContext.Role = mtrClient then
     vRes := SSL_connect(FSSL)
   else
@@ -2312,6 +2331,7 @@ begin
     Result := RALSocketWouldBlock;
     Exit;
   end;
+  ERR_clear_error;
   vRes := SSL_read(FSSL, @ABuffer, ACount);
   if vRes > 0 then
   begin
@@ -2379,6 +2399,7 @@ begin
     Result := 0;
     Exit;
   end;
+  ERR_clear_error;
   vRes := SSL_write(FSSL, @ABuffer, ACount);
   if vRes > 0 then
     Result := vRes
@@ -2452,6 +2473,7 @@ var
 begin
   if FDone then
     Exit;
+  ERR_clear_error;
   vRes := SSL_do_handshake(FSSL);
   if vRes = 1 then
   begin
@@ -2478,6 +2500,7 @@ begin
       Exit;
   end;
   repeat
+    ERR_clear_error;
     vRes := SSL_read(FSSL, @vBuf[0], SizeOf(vBuf));
     if vRes > 0 then
     begin
@@ -2487,6 +2510,7 @@ begin
       APlain.Add(vData);
     end;
   until vRes <= 0;
+  ERR_clear_error;
 end;
 
 function TRALDTLSSession.PeerCertificate: TRALCertInfo;
@@ -2501,6 +2525,7 @@ begin
     Result := nil;
     Exit;
   end;
+  ERR_clear_error;
   if SSL_write(FSSL, @APlain[0], Length(APlain)) <= 0 then
     RaiseTLS('SSL_write');
   Result := TakeOutput;
