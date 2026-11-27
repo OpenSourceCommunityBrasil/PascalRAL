@@ -42,6 +42,7 @@ type
     FDTLSPort: IntegerRAL;
     FGatewayId: Byte;
     FMaxClients: IntegerRAL;
+    FMaxTopics: IntegerRAL;
     FPort: IntegerRAL;
     FPredefinedTopics: TStrings;
     FQoSMinusOneUser: StringRAL;
@@ -78,6 +79,12 @@ type
       lost and about to go, are kept up to as many again, and past that a new
       address is ignored until some go }
     property MaxClients: IntegerRAL read FMaxClients write FMaxClients default 1000;
+    { Topic ids one client gets at most in a session (1000 by default; 0: the 65534
+      an id can be). Past it a REGISTER is refused with congestion, a 1.2 SUBSCRIBE
+      to a name too, a 2.0 client is sent names, and a message a 1.2 client could
+      only get by a new id is dropped. Ids are never reused within a session }
+    property MaxTopics: IntegerRAL read FMaxTopics write FMaxTopics
+      default RALMQTTSNDefaultMaxTopics;
     /// UDP port; 0 turns it off.
     property Port: IntegerRAL read FPort write FPort default RALMQTTSNPort;
     /// Topics known beforehand, id=name (the same in the clients).
@@ -270,7 +277,7 @@ type
     LastReceived: Int64RAL;
     /// Largest datagram the client takes.
     MaxPacket: Word;
-    /// Next topic identifier the gateway assigns.
+    /// Next topic identifier the gateway assigns; the ones below it are in use.
     NextTopicId: Word;
     /// Deliveries waiting their turn.
     Queue: TList;
@@ -286,8 +293,13 @@ type
     Socket: TRALSocket;
     /// Where the client is.
     State: TRALMQTTSNPeerState;
-    /// Topic identifiers by name, both directions.
-    Topics: TStringList;
+    { Topic names by identifier, both directions (index: id - 1), compared as
+      bytes; capacity a power of two }
+    TopicNames: array of StringRAL;
+    /// First id of each bucket of the names' hash; 0: none. As long as TopicNames.
+    TopicHeads: array of Word;
+    /// Next id in the same bucket (index: id - 1); 0 ends it.
+    TopicNext: array of Word;
     /// The white list trusted the address at the CONNECT (ReportLogin).
     Trusted: boolean;
     /// User the broker's authentication proved; empty: anonymous.
@@ -306,8 +318,15 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// The id of a topic name for this client, made when new.
-    function IdOf(const AName: StringRAL; out ANew: boolean): Word;
+    /// Forgets every topic id (a new session).
+    procedure ClearTopics;
+    /// The id of a topic name for this client; 0 when it has none.
+    function FindTopic(const AName: StringRAL): Word;
+    /// Doubles the room of the topic table and files the ids again.
+    procedure GrowTopics;
+    { The id of a topic name for this client, made when new (ANew); 0 when it has
+      none and the table holds AMax ids already (0: the 65534 an id can be) }
+    function IdOf(const AName: StringRAL; AMax: IntegerRAL; out ANew: boolean): Word;
     /// The name of a normal topic id, or ''.
     function NameOf(AId: Word): StringRAL;
   end;
@@ -321,8 +340,6 @@ end;
 constructor TRALMQTTSNPeer.Create;
 begin
   inherited Create;
-  Topics := TStringList.Create;
-  Topics.CaseSensitive := True;
   Ids := TRALMQTTPacketIds.Create;
   Incoming := TList.Create;
   Queue := TList.Create;
@@ -340,41 +357,76 @@ begin
   FreeAndNil(Current);
   FreeAndNil(Incoming);
   FreeAndNil(Ids);
-  FreeAndNil(Topics);
   FreeAndNil(DTLS);
   FreeAndNil(SCRAM);
   inherited Destroy;
 end;
 
-function TRALMQTTSNPeer.IdOf(const AName: StringRAL; out ANew: boolean): Word;
-var
-  vIndex: IntegerRAL;
+procedure TRALMQTTSNPeer.ClearTopics;
 begin
-  vIndex := Topics.IndexOf(string(AName));
-  ANew := vIndex < 0;
-  if not ANew then
-  begin
-    Result := Word(NativeUInt(Topics.Objects[vIndex]));
+  TopicNames := nil;
+  TopicHeads := nil;
+  TopicNext := nil;
+  NextTopicId := 1;
+end;
+
+function TRALMQTTSNPeer.FindTopic(const AName: StringRAL): Word;
+begin
+  Result := 0;
+  if TopicHeads = nil then
     Exit;
+  Result := TopicHeads[RALKeyedHash(AName, False) and Cardinal(High(TopicHeads))];
+  while (Result <> 0) and (TopicNames[Result - 1] <> AName) do
+    Result := TopicNext[Result - 1];
+end;
+
+procedure TRALMQTTSNPeer.GrowTopics;
+var
+  vCap, vId: IntegerRAL;
+  vBucket: Cardinal;
+begin
+  vCap := Length(TopicNames) * 2;
+  if vCap = 0 then
+    vCap := 16;
+  SetLength(TopicNames, vCap);
+  SetLength(TopicNext, vCap);
+  SetLength(TopicHeads, vCap);
+  FillChar(TopicHeads[0], vCap * SizeOf(Word), 0);
+  for vId := 1 to NextTopicId - 1 do
+  begin
+    vBucket := RALKeyedHash(TopicNames[vId - 1], False) and Cardinal(vCap - 1);
+    TopicNext[vId - 1] := TopicHeads[vBucket];
+    TopicHeads[vBucket] := vId;
   end;
+end;
+
+function TRALMQTTSNPeer.IdOf(const AName: StringRAL; AMax: IntegerRAL; out ANew: boolean): Word;
+var
+  vBucket: Cardinal;
+begin
+  Result := FindTopic(AName);
+  ANew := False;
+  { ids are given once per session and never reused, so two names never share
+    one: past the limit (or the last id) a new name gets none }
+  if (Result <> 0) or (NextTopicId = $FFFF) or ((AMax > 0) and (NextTopicId > AMax)) then
+    Exit;
+  if NextTopicId > Length(TopicNames) then
+    GrowTopics;
+  ANew := True;
   Result := NextTopicId;
   Inc(NextTopicId);
-  if NextTopicId = $FFFF then
-    NextTopicId := 1;
-  Topics.AddObject(string(AName), TObject(NativeUInt(Result)));
+  TopicNames[Result - 1] := AName;
+  vBucket := RALKeyedHash(AName, False) and Cardinal(High(TopicHeads));
+  TopicNext[Result - 1] := TopicHeads[vBucket];
+  TopicHeads[vBucket] := Result;
 end;
 
 function TRALMQTTSNPeer.NameOf(AId: Word): StringRAL;
-var
-  vInt: IntegerRAL;
 begin
-  for vInt := 0 to Topics.Count - 1 do
-    if Word(NativeUInt(Topics.Objects[vInt])) = AId then
-    begin
-      Result := StringRAL(Topics[vInt]);
-      Exit;
-    end;
-  Result := '';
+  if (AId > 0) and (AId < NextTopicId) then
+    Result := TopicNames[AId - 1]
+  else
+    Result := '';
 end;
 
 { TRALMQTTSNGateway }
@@ -385,6 +437,7 @@ begin
   FAllowQoSMinusOne := True;
   FGatewayId := 1;
   FMaxClients := 1000;
+  FMaxTopics := RALMQTTSNDefaultMaxTopics;
   FPort := RALMQTTSNPort;
   FPredefinedTopics := TStringList.Create;
   FRetryCount := 5;
@@ -994,7 +1047,17 @@ begin
         vReply.MsgId := APacket.MsgId;
         vReply.CorrelationId := APacket.CorrelationId;
         if RALMQTTValidTopicName(APacket.TopicName) then
-          vReply.TopicId := vPeer.IdOf(APacket.TopicName, vNew)
+        begin
+          vReply.TopicId := vPeer.IdOf(APacket.TopicName, FGateway.MaxTopics, vNew);
+          // the client's table is full
+          if vReply.TopicId = 0 then
+          begin
+            if vPeer.Version = sv12 then
+              vReply.ReturnCode := MQTTSN_Congestion
+            else
+              vReply.ReturnCode := MQTTSN_CongestionCode;
+          end;
+        end
         else if vPeer.Version = sv12 then
           vReply.ReturnCode := MQTTSN_NotSupported
         else
@@ -1317,7 +1380,7 @@ begin
   end;
   FBroker.SetExternal(vPeer.Session, {$IFDEF FPC}@{$ENDIF}WakeSession);
   if not vPresent then
-    vPeer.Topics.Clear;
+    vPeer.ClearTopics;
   FLock.Acquire;
   try
     if FByClient.IndexOf(string(vPeer.ClientID)) < 0 then
@@ -1416,19 +1479,30 @@ var
   vName: StringRAL;
   vCode: Byte;
   vReply: TRALMQTTSNPacket;
-  vNew: boolean;
+  vNew, vFull: boolean;
+  vId: Word;
 begin
   vPeer := TRALMQTTSNPeer(APeer);
   if (APacket.TopicType = sttNormal) and (vPeer.Version = sv12) then
     vName := APacket.TopicName
   else
     vName := TopicOf(vPeer, APacket.TopicType, APacket.TopicId, APacket.TopicName);
+  { a name without wildcards gets its id now; with the table full, 2.0 is sent
+    the name, while 1.2 could get nothing, so its subscription is refused }
+  vId := 0;
+  vFull := (vName <> '') and (APacket.TopicType in [sttNormal, sttLong]) and
+    not RALMQTTHasWildcard(vName);
+  if vFull then
+    vId := vPeer.IdOf(vName, FGateway.MaxTopics, vNew);
+  vFull := vFull and (vId = 0) and (vPeer.Version = sv12);
   vReply := TRALMQTTSNPacket.Create(snkSUBACK);
   try
     vReply.MsgId := APacket.MsgId;
     vReply.TopicType := APacket.TopicType;
     if vName = '' then
       vCode := $80
+    else if vFull then
+      vCode := MQTTSN_CongestionCode
     else
       vCode := FBroker.SubscribeSession(vPeer.Session, vName, TRALMQTTQoS(APacket.QoS and 3));
     if vCode < $80 then
@@ -1439,12 +1513,12 @@ begin
         vReply.ReturnCode := 0
       else
         vReply.ReturnCode := vCode;
-      // a name without wildcards gets its id now; a filter gets 0x0000
+      // a name gets its id; a filter (or a 2.0 name past the table) gets 0x0000
       if APacket.TopicType in [sttPredefined, sttShort] then
         vReply.TopicId := APacket.TopicId
-      else if not RALMQTTHasWildcard(vName) then
+      else if vId <> 0 then
       begin
-        vReply.TopicId := vPeer.IdOf(vName, vNew);
+        vReply.TopicId := vId;
         vReply.TopicType := sttNormal;
       end;
     end
@@ -1453,6 +1527,8 @@ begin
       vReply.QoS := 0;
       if vName = '' then
         vReply.ReturnCode := MQTTSN_InvalidTopicId
+      else if vFull then
+        vReply.ReturnCode := MQTTSN_Congestion
       else
         vReply.ReturnCode := MQTTSN_NotSupported;
     end
@@ -1506,11 +1582,18 @@ begin
       vType := sttShort;
       vId := RALMQTTSNShortId(vName);
     end;
-    if (vType = sttNormal) and (vPeer.Version = sv20) and (vPeer.Topics.IndexOf(string(vName)) < 0) then
+    if (vType = sttNormal) and (vPeer.Version = sv20) and (vPeer.FindTopic(vName) = 0) then
       vType := sttLong; // 2.0: a topic the client has no alias for travels by name
     if vType = sttNormal then
     begin
-      vId := vPeer.IdOf(vName, vNew);
+      vId := vPeer.IdOf(vName, FGateway.MaxTopics, vNew);
+      if vId = 0 then
+      begin
+        // a full table: 1.2 has no other way to name the topic, so the message goes
+        vPeer.Queue.Delete(0);
+        vDelivery.Free;
+        Continue;
+      end;
       if vNew then
       begin
         // the client learns the id before the PUBLISH

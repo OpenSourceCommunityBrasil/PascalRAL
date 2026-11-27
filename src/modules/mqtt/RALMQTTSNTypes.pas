@@ -36,6 +36,8 @@ const
   { 2.0 Auth Method of a user name and password: SASL PLAIN (RFC 4616), judged by
     the broker as the user name and password of a CONNECT }
   RALMQTTSNAuthPlain = 'PLAIN';
+  /// Default topic ids a gateway gives one client: far more than a device uses.
+  RALMQTTSNDefaultMaxTopics = 1000;
 
 type
   /// Version of MQTT-SN.

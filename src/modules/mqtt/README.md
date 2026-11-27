@@ -151,7 +151,10 @@ this package.
   address lists judge it, then the permissions judge `QoSMinusOneUser` (empty:
   anonymous, taken only where the broker takes anonymous clients); never `$` topics.
 - 1.2 learns topic ids through REGISTER (both ways); 2.0 sends the topic name until the
-  client has an alias for it. In 2.0 the SUBACK reason code is the granted QoS.
+  client has an alias for it. In 2.0 the SUBACK reason code is the granted QoS. A client
+  gets at most `MaxTopics` ids per session (1000), never reused: past it a REGISTER (and
+  a 1.2 SUBSCRIBE to a name) is refused with congestion, 2.0 gets names, and a message a
+  1.2 client could only get by a new id is dropped.
 - Not implemented: the 2.0 PROTECTION envelope.
 
 ## The REST bridge
