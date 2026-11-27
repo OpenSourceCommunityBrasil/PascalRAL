@@ -17,6 +17,9 @@ type
     server's "Connection: close" honoured (HasConnectionClose) }
   TRALfpHttpClientCore = class(TFPHTTPClient)
   protected
+    { Leaves out the empty Cookie line fphttpclient writes for its own empty
+      list: the cookies go as a header of their own (see SendUrl). }
+    function AllowHeader(var AHeader: String): Boolean; override;
     function HasConnectionClose: Boolean; override;
     function ReadResponse(Stream: TStream; const AllowedResponseCodes: array of Integer;
                           HeadersOnly: Boolean = False): Boolean; override;
@@ -354,6 +357,11 @@ end;
   RequestHeaders), so a server announcing that it is closing the connection
   was never heard: the socket was kept and the next request was written into
   one the server had already closed. The answer's header counts too now. }
+function TRALfpHttpClientCore.AllowHeader(var AHeader: String): Boolean;
+begin
+  Result := inherited AllowHeader(AHeader) and not SameText(Trim(AHeader), 'Cookie:');
+end;
+
 function TRALfpHttpClientCore.HasConnectionClose: Boolean;
 begin
   Result := inherited HasConnectionClose or

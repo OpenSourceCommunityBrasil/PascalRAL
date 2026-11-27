@@ -852,7 +852,7 @@ begin
      (vLength > TRALLimitsPlugin(vLimits).MaxRequestSize) then
     Exit;
   {$IFNDEF RALFPHTTPBYTES}
-  vFields := TRALfpConnectionFields(Self);
+  vFields := TRALfpConnectionFields(Pointer(Self));
   if (vFields.FSocket = Socket) and (vFields.FServer = Server) then
   begin
     { what came with the head, never past the declared length (fcl-web copied
