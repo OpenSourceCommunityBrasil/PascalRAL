@@ -34,6 +34,11 @@ function CriptoToStrCripto(ACripto: TRALCriptoType): StringRAL;
   and its '.' and '..' segments resolved as RFC 3986 5.2.4 does ('/a/../b' is
   '/b'; nothing goes above '/'). }
 function FixRoute(ARoute: StringRAL): StringRAL;
+{ Whether APath (a path, without its query) holds a '.' or '..' segment once
+  decoded: '%2e' counts as a dot, and '\', '%2f' and '%5c' end a segment as
+  '/' does. FixRoute resolves the plain ones; a module or a server behind a
+  proxy that decodes the path would read the others as a climb. }
+function RALHasDotSegment(const APath: StringRAL): boolean;
 /// The method of an HTTP method name; amUNKNOWN for any other.
 function HTTPMethodToRALMethod(AMethod: StringRAL): TRALMethod;
 /// The digits of AValue.
@@ -847,6 +852,55 @@ begin
     Result := '/'
   else
     SetLength(Result, vOut - POSINISTR + 1);
+end;
+
+function RALHasDotSegment(const APath: StringRAL): boolean;
+var
+  vInt, vHigh, vDots: IntegerRAL;
+  vOnlyDots: boolean;
+  vChar: AnsiChar;
+begin
+  Result := False;
+  vHigh := RALHighStr(APath);
+  vDots := 0;
+  vOnlyDots := True;
+  vInt := POSINISTR;
+  while vInt <= vHigh + 1 do
+  begin
+    if vInt <= vHigh then
+      vChar := APath[vInt]
+    else
+      vChar := '/';
+    // an encoded '/' or '\' ends the segment as the plain ones do
+    if (vChar = '%') and (vInt + 2 <= vHigh) and
+       (((APath[vInt + 1] = '2') and (APath[vInt + 2] in ['f', 'F'])) or
+        ((APath[vInt + 1] = '5') and (APath[vInt + 2] in ['c', 'C']))) then
+    begin
+      vChar := '/';
+      Inc(vInt, 2);
+    end;
+    if (vChar = '/') or (vChar = '\') then
+    begin
+      if vOnlyDots and (vDots >= 1) and (vDots <= 2) then
+      begin
+        Result := True;
+        Exit;
+      end;
+      vDots := 0;
+      vOnlyDots := True;
+    end
+    else if vChar = '.' then
+      Inc(vDots)
+    else if (vChar = '%') and (vInt + 2 <= vHigh) and (APath[vInt + 1] = '2') and
+            (APath[vInt + 2] in ['e', 'E']) then
+    begin
+      Inc(vDots);
+      Inc(vInt, 2);
+    end
+    else
+      vOnlyDots := False;
+    Inc(vInt);
+  end;
 end;
 
 function RALSameBytes(const A, B: TBytes): Boolean;

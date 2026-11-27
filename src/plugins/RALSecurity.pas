@@ -245,7 +245,10 @@ type
       default RALSecurityDefaultMaxEntries;
   end;
 
-  /// Refuses (403) a route that tries to climb out of its folder ('../')
+  { Refuses (403) a path that tries to climb out of its folder: a '..' or '.'
+    segment encoded ('%2e%2e', '.%2e'), or split by '\' or an encoded slash,
+    which FixRoute leaves for a module or a server behind to decode. The plain
+    '../' never reaches it: FixRoute already resolved it. }
   TRALPathTraversalPlugin = class(TRALPlugin)
   protected
     class function DefaultPriority: IntegerRAL; override;
@@ -1044,7 +1047,7 @@ procedure TRALPathTraversalPlugin.ValidateRequest(ARequest: TRALRequest;
 begin
   { a trusted address is not counted, but a route climbing out of its folder
     is refused whoever sends it }
-  if Pos(StringRAL('../'), ARequest.Query) > 0 then
+  if RALHasDotSegment(ARequest.Query) then
   begin
     if not ARequest.Trusted then
       CountFailure(Self, ARequest.ClientInfo.IP);

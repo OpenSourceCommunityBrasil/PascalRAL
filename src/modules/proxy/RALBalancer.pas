@@ -2130,6 +2130,14 @@ begin
   end
   else
     FTarget := vPath;
+  { a '.' or '..' segment (plain, encoded or after a '\'): the plugins and the
+    routes would judge the path with it resolved, a server behind might read
+    it otherwise - refused, as clients resolve them before sending }
+  if RALHasDotSegment(vPath) then
+  begin
+    Fail(400);
+    Exit;
+  end;
 
   // the plugins of the balancer first, as an engine runs them
   if Length(FBalancer.Snapshot.ByPhase[ppValidate]) > 0 then
