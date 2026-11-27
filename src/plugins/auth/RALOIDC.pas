@@ -19,6 +19,10 @@ uses
   RALMIMETypes, RALRoutes, RALRequest, RALResponse, RALParams, RALCustomObjects,
   RALPlugin, RALAuthBase, RALKeyValueStore, RALAuthentication, RALOAuth2, RALClient;
 
+const
+  /// Longest return path a login keeps; a longer one goes to PostLoginRedirect.
+  RALOIDCMaxReturn = 2048;
+
 type
   /// Known identity providers: they differ in the issuer and the roles claim.
   TRALOIDCProvider = (opGeneric, opGoogle, opMicrosoft, opKeycloak, opAuth0, opOkta);
@@ -91,8 +95,10 @@ type
   { Login of a web application through an OpenID Connect provider, as a plugin
     with three routes of its own:
     - LoginPath (GET, ?return=/page): sends the browser to the provider, with
-      state, nonce and PKCE S256 kept in Store for ten minutes;
-    - CallbackPath: the provider's answer. The state is used once, the code is
+      state, nonce and PKCE S256 kept in Store for ten minutes and a cookie
+      (raloidc_*) that ties them to this browser;
+    - CallbackPath: the provider's answer. The state is used once and only
+      with the cookie of the browser that started the login, the code is
       exchanged at the token endpoint, the id_token is checked (signature with
       the issuer's JWK set, iss, aud, azp, exp, nonce), OnLogin decides, and
       Session (a TRALServerJWTAuth with UseCookie) issues the application's
@@ -302,7 +308,9 @@ function RALOIDCRolesClaim(AProvider: TRALOIDCProvider): StringRAL;
 { The value of AClaims under APath: a plain name, or a dotted path into an
   object ('realm_access.roles'); arrays and objects come as JSON text. }
 function RALOIDCClaimPath(AClaims: TRALJWTParams; const APath: StringRAL): StringRAL;
-/// Whether ARedirect is a local path (starts with one '/'): never another site.
+{ Whether ARedirect is a local path: one '/' first, no control byte, blank or
+  '\' anywhere (browsers drop or turn them into '/'), at most RALOIDCMaxReturn
+  bytes - never another site. }
 function RALOIDCSafeRedirect(const ARedirect: StringRAL): boolean;
 
 implementation
@@ -312,6 +320,9 @@ const
   cStatePrefix = 'oidc.state:';
   /// Milliseconds a login in progress is kept.
   cStateTTL = 600000;
+  { Name of the cookie that ties a login to the browser that started it,
+    followed by the start of the state }
+  cBindCookie = 'raloidc_';
 
 /// ABytes random bytes in base64url.
 function RandomText(ABytes: IntegerRAL): StringRAL;
@@ -350,10 +361,21 @@ begin
 end;
 
 function RALOIDCSafeRedirect(const ARedirect: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
 begin
-  Result := (Length(ARedirect) >= 1) and (ARedirect[POSINISTR] = '/') and
-    ((Length(ARedirect) = 1) or not (ARedirect[POSINISTR + 1] in ['/', '\'])) and
-    (Pos(StringRAL(#13), ARedirect) = 0) and (Pos(StringRAL(#10), ARedirect) = 0);
+  Result := False;
+  if (Length(ARedirect) < 1) or (Length(ARedirect) > RALOIDCMaxReturn) or
+     (ARedirect[POSINISTR] <> '/') or
+     ((Length(ARedirect) > 1) and (ARedirect[POSINISTR + 1] = '/')) then
+    Exit;
+  { a browser strips TAB, CR and LF and reads '\' as '/': '/<TAB>/evil' is
+    '//evil', another host }
+  for vInt := POSINISTR to RALHighStr(ARedirect) do
+    if (Ord(ARedirect[vInt]) <= 32) or (Ord(ARedirect[vInt]) = 127) or
+       (ARedirect[vInt] = '\') then
+      Exit;
+  Result := True;
 end;
 
 function RALOIDCClaimPath(AClaims: TRALJWTParams; const APath: StringRAL): StringRAL;
@@ -774,7 +796,8 @@ end;
 
 procedure TRALOIDCLogin.AnswerLogin(ARequest: TRALRequest; AResponse: TRALResponse);
 var
-  vState, vNonce, vVerifier, vReturn, vURL: StringRAL;
+  vState, vNonce, vVerifier, vBinding, vReturn, vURL: StringRAL;
+  vCookie: TRALCookie;
 begin
   if not Discover then
   begin
@@ -787,8 +810,12 @@ begin
   vState := RandomText(24);
   vNonce := RandomText(24);
   vVerifier := RandomText(32);
+  { the answer is only taken from this browser (RFC 6749 10.12): a cookie of
+    its own carries what the state keeps, so a link with someone else's state
+    logs nobody in }
+  vBinding := RandomText(24);
   UsedStore.Put(cStatePrefix + vState,
-    RawByteString(vNonce + '|' + vVerifier + '|' + vReturn), cStateTTL);
+    RawByteString(vNonce + '|' + vVerifier + '|' + vBinding + '|' + vReturn), cStateTTL);
 
   vURL := FDiscovery.AuthorizationEndpoint;
   if Pos(StringRAL('?'), vURL) > 0 then
@@ -806,6 +833,16 @@ begin
   AResponse.Answer(HTTP_Found, '', rctTEXTPLAIN);
   AResponse.AddHeader('Location', vURL);
   AResponse.AddHeader('Cache-Control', 'no-store');
+  Finalize(vCookie);
+  FillChar(vCookie, SizeOf(vCookie), 0);
+  vCookie.Name := cBindCookie + Copy(vState, 1, 16);
+  vCookie.Value := vBinding;
+  vCookie.Path := '/';
+  vCookie.MaxAge := cStateTTL div 1000;
+  vCookie.HttpOnly := True;
+  vCookie.Secure := RALSameName(ARequest.HttpVersion, 'HTTPS');
+  vCookie.SameSite := cssLax; // sent on the provider's top-level redirect back
+  AResponse.AddCookie(vCookie);
 end;
 
 function TRALOIDCLogin.CheckIdToken(const AIdToken, ANonce: StringRAL;
@@ -886,6 +923,7 @@ end;
 procedure TRALOIDCLogin.AnswerCallback(ARequest: TRALRequest; AResponse: TRALResponse);
 var
   vState, vCode, vError, vReason, vNonce, vVerifier, vReturn, vText, vIdToken: StringRAL;
+  vBinding, vAnswered, vCookieName: StringRAL;
   vStored: RawByteString;
   vSep: IntegerRAL;
   vFields: TStringList;
@@ -903,20 +941,42 @@ begin
   vState := ARequest.ParamByName('state').AsString;
   vCode := ARequest.ParamByName('code').AsString;
 
-  { the state is used once, whatever happens next }
+  { the state is used once, whatever happens next: only the request whose
+    Delete removed it goes on, so two answers at once do not both pass }
   vStored := '';
-  if (vState = '') or not UsedStore.Get(cStatePrefix + vState, vStored) then
+  if (vState = '') or not UsedStore.Get(cStatePrefix + vState, vStored) or
+     not UsedStore.Delete(cStatePrefix + vState) then
   begin
     Fail(ARequest, AResponse, HTTP_BadRequest, emOIDCState);
     Exit;
   end;
-  UsedStore.Delete(cStatePrefix + vState);
   vSep := Pos('|', string(vStored));
   vNonce := StringRAL(Copy(vStored, 1, vSep - 1));
   vStored := Copy(vStored, vSep + 1, Length(vStored));
   vSep := Pos('|', string(vStored));
   vVerifier := StringRAL(Copy(vStored, 1, vSep - 1));
+  vStored := Copy(vStored, vSep + 1, Length(vStored));
+  vSep := Pos('|', string(vStored));
+  vBinding := StringRAL(Copy(vStored, 1, vSep - 1));
   vReturn := StringRAL(Copy(vStored, vSep + 1, Length(vStored)));
+
+  { the browser that started the login, and no other; its cookie goes away }
+  vCookieName := cBindCookie + Copy(vState, 1, 16);
+  vAnswered := ARequest.Params.GetKind[vCookieName, rpkCOOKIE].AsString;
+  Finalize(vCookie);
+  FillChar(vCookie, SizeOf(vCookie), 0);
+  vCookie.Name := vCookieName;
+  vCookie.Path := '/';
+  vCookie.MaxAge := -1;
+  vCookie.HttpOnly := True;
+  vCookie.Secure := RALSameName(ARequest.HttpVersion, 'HTTPS');
+  if (vBinding = '') or not RALSameSecret(vAnswered, vBinding) then
+  begin
+    Fail(ARequest, AResponse, HTTP_BadRequest, emOIDCBrowser);
+    AResponse.AddCookie(vCookie);
+    Exit;
+  end;
+  AResponse.AddCookie(vCookie);
 
   if vError <> '' then
   begin

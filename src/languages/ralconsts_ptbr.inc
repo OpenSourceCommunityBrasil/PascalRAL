@@ -130,6 +130,8 @@
   emOIDCToken = 'O provedor OpenID Connect não emitiu um id_token';
   emOIDCRefused = 'Login recusado pela aplicação';
   emOIDCNoDevice = 'O provedor OpenID Connect não oferece o fluxo de dispositivo';
+  emOIDCBrowser = 'Resposta de login que não pertence ao navegador que iniciou o login';
+  emOIDCTooManyLogins = 'Logins em andamento demais; tente mais tarde';
   wmOIDCClaims = 'O id_token não é desta aplicação (iss, aud, azp, exp ou nonce)';
   emObjectsNotLinked = 'A rota tem OnReplyObject, mas o RALModuleObjectsPackage não está ligado';
   emObjectNoBodyClass = 'BodyClass %s não está registrada (RALRegisterObjectClass)';

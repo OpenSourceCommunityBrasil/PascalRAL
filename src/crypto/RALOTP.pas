@@ -246,7 +246,7 @@ end;
 function TRALTOTP.Verify(const ASecret, ACode: StringRAL; const AUser: StringRAL): boolean;
 var
   vKey: TBytes;
-  vStep, vNow, vLast, vFound: Int64RAL;
+  vStep, vNow, vLast, vFound, vTTL: Int64RAL;
   vDelta: IntegerRAL;
   vValue: RawByteString;
 begin
@@ -268,6 +268,7 @@ begin
     Exit;
   if (FStore <> nil) and (AUser <> '') then
   begin
+    vTTL := Int64RAL(FPeriod) * (2 * FWindow + 2) * 1000;
     { the step of the last code accepted: that one and older ones are spent }
     if FStore.Get('totp.last:' + AUser, vValue) then
     begin
@@ -275,8 +276,12 @@ begin
       if vFound <= vLast then
         Exit;
     end;
-    FStore.Put('totp.last:' + AUser, RawByteString(IntToStr(vFound)),
-      Int64RAL(FPeriod) * (2 * FWindow + 2) * 1000);
+    { two requests with the same code at once both pass the read above: the
+      store's atomic counter of the step lets one of them through }
+    if FStore.Increment('totp.used:' + AUser + ':' + StringRAL(IntToStr(vFound)), 1,
+       vTTL) <> 1 then
+      Exit;
+    FStore.Put('totp.last:' + AUser, RawByteString(IntToStr(vFound)), vTTL);
   end;
   Result := True;
 end;
