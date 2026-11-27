@@ -912,7 +912,8 @@ the source address of the default route (IPv6: the stable address). CGI, Synopse
   `OnValidateProc`, its values win). The catalog keeps only answers whose names are all
   the procedure's (at most 1024). The HTTP route hands the catalog the client's names
   and makes `TParams` only of the procedure's params: Delphi's `TParams.Items` looks
-  each name up again after every change, cubic in a client-sized list.
+  each name up again after every change, cubic in a client-sized list (the envelope
+  reads a statement's params inside `BeginUpdate`, `TRALDBSQLCache.ReadParams`).
   A plain HTTP answer is the storage of `Accept`, `ProcOptions.Storage` or JSON; outputs
   are a one-row dataset (`OutputsDataset`, each driver's memtable; JSON when there is
   none); several datasets are `multipart/mixed` (`TRALMultipartEncoder.MediaType`).
@@ -924,12 +925,15 @@ the source address of the default route (IPv6: the stable address). CGI, Synopse
 over tables: every SQL is generated with params, and every name of the URL is matched
 against the catalog (`RALDBTableInfo`, read from each database's own catalog, so it is
 the same through every driver). Filters (`RALDBFilter`): simple syntax and RQL into one
-tree (RQL nests at most `RALDBFilterMaxNesting`, 64, groups). A generated key comes
+tree (RQL nests at most `RALDBFilterMaxNesting`, 64, groups; `sort()`/`limit()` leave
+no node, so inside a group they are a 400). A generated key comes
 back with the row: `insert ... returning <keys>` where the dialect has `InsertReturning`
 (Firebird, PostgreSQL: never `lastval()`, which a trigger's sequence moves), else the
 dialect's `InsertedKeysSQL` (SQLite by `rowid`, MySQL by its auto-increment column and
-`last_insert_id()`); a key it cannot tell answers 201 without a body. Drivers ask MySQL
-for `last_insert_id()` only after an INSERT/REPLACE (`RALDBIsInsert`). A request holds
+`last_insert_id()`); a key it cannot tell answers 201 without a body, also when that
+read back fails after the row went in (SQLite `WITHOUT ROWID`). Drivers ask MySQL
+for `last_insert_id()` only after what may set it (`RALDBMaySetLastId`: INSERT, REPLACE,
+LOAD, CALL, a text naming `LAST_INSERT_ID` or holding two statements). A request holds
 the resource's catalog (`TRALDBCrudCatalog`, counted) until it ends: a newer one never
 frees it. Tenants: column (added to every statement), schema (`search_path`/`USE`,
 undone on release; a connection whose undo fails is closed, `ReleaseDatabase(.., True)`)
