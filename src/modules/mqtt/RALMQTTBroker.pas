@@ -20,7 +20,7 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs,
-  RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALRoutes,
+  RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALRoutes, RALPlugin,
   RALBase64, RALMQTTTypes, RALMQTTPacket, RALMQTTTopic, RALSocket, RALSocketLoop,
   RALTLS, RALWebSocket, RALMQTTAuth, RALMQTTSession, RALMQTTStore, RALMQTTBrokerStore;
 
@@ -386,6 +386,8 @@ type
     FSession: TRALMQTTBrokerSession;
     /// TLS of the connection; nil for plain.
     FTLS: TRALTLSChannel;
+    /// The white list trusted the address at the CONNECT (ReportLogin).
+    FTrusted: boolean;
     /// Protocol version of the connection.
     FVersion: TRALMQTTVersion;
     /// WebSocket of the connection; nil for plain MQTT.
@@ -573,6 +575,10 @@ type
     procedure LoadStore;
     /// The loop's timer: Housekeeping every second.
     procedure LoopTimer(Sender: TObject);
+    { A request to the internal route for the plugins, from AAddress:APort with
+      AAgent as its User-Agent }
+    function NewLoginRequest(const AAddress: StringRAL; APort: IntegerRAL;
+      const AAgent: StringRAL): TRALRequest;
     /// A TLS context of SSL, with a child per certificate.
     function NewTLSContext: TRALTLSContext;
     /// Publishes the $SYS statistics.
@@ -584,6 +590,9 @@ type
       AReasonCode: Byte; const AReason: StringRAL = '');
     /// Removes ASession and its subscriptions.
     procedure RemoveSession(ASession: TRALMQTTBrokerSession);
+    { Tells brute force how a SCRAM exchange of AConnection ended, after the
+      CONNECT's request is gone }
+    procedure ReportLogin(AConnection: TRALMQTTBrokerConnection; AAttempt: TRALAuthAttempt);
     /// Sends again, in order, what ASession had in flight.
     procedure ResendInflight(ASession: TRALMQTTBrokerSession);
     /// Delivers AMessage to every matching subscription (shares included).
@@ -2045,20 +2054,14 @@ function TRALMQTTBroker.CheckCredentials(AConnection: TRALMQTTBrokerConnection;
 var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
-  vStatus, vIndex: IntegerRAL;
+  vIndex: IntegerRAL;
   vAuth: StringRAL;
 begin
-  Result := MQTTRC_Success;
   { the security plugins and the authenticators see the CONNECT as a request
     to the internal route: the address, and the credentials as Authorization }
-  vRequest := CreateRequest;
+  vRequest := NewLoginRequest(AConnection.FClient.Address, AConnection.FClient.Port, 'MQTT');
   vResponse := CreateResponse;
   try
-    vRequest.Method := amPOST;
-    vRequest.Query := '/' + cConnectRoute;
-    vRequest.ClientInfo.IP := AConnection.FClient.Address;
-    vRequest.ClientInfo.Port := AConnection.FClient.Port;
-    vRequest.ClientInfo.UserAgent := 'MQTT';
     vAuth := '';
     if APacket.HasUserName or APacket.HasPassword then
     begin
@@ -2075,50 +2078,36 @@ begin
       authenticators do not }
     if (vResponse.StatusCode < HTTP_BadRequest) and not AEnhanced then
       ProcessCommands(vRequest, vResponse);
-    vStatus := vResponse.StatusCode;
-    // the user is the one the authenticator accepted, never the declared name
-    if (vStatus < HTTP_BadRequest) and HasAuthentication and vRequest.HasIdentity then
-      AConnection.FClient.FUser := vRequest.Identity.Name;
-  finally
-    vRequest.Free;
-    vResponse.Free;
-  end;
-  case vStatus of
-    HTTP_OK..299: ;
-    HTTP_Unauthorized:
+    AConnection.FTrusted := vRequest.Trusted;
+    case vResponse.StatusCode of
+      HTTP_OK..299: Result := MQTTRC_Success;
+      HTTP_Unauthorized: Result := MQTTRC_BadUserNameOrPassword;
+      429: Result := MQTTRC_ConnectionRateExceeded;
+      HTTP_ServiceUnavailable: Result := MQTTRC_ServerBusy;
+    else
+      Result := MQTTRC_NotAuthorized;
+    end;
+    if (Result <> MQTTRC_Success) or AEnhanced then
+      Exit;
+    if HasAuthentication then
     begin
-      Result := MQTTRC_BadUserNameOrPassword;
+      // the user is the one the authenticator accepted, never the declared name
+      if vRequest.HasIdentity then
+        AConnection.FClient.FUser := vRequest.Identity.Name;
+      { a user name the client declared is the one it proved: a token of another
+        subject, or a Basic name cut at a ':', is refused }
+      if APacket.HasUserName and (AConnection.FClient.FUser <> '') and
+         (APacket.UserName <> AConnection.FClient.FUser) then
+        Result := MQTTRC_BadUserNameOrPassword;
       Exit;
     end;
-    429:
+    // with no authenticator: Users, or anonymous by AllowAnonymous
+    if not APacket.HasUserName then
     begin
-      Result := MQTTRC_ConnectionRateExceeded;
+      if not FAllowAnonymous then
+        Result := MQTTRC_NotAuthorized;
       Exit;
     end;
-    HTTP_ServiceUnavailable:
-    begin
-      Result := MQTTRC_ServerBusy;
-      Exit;
-    end;
-  else
-    Result := MQTTRC_NotAuthorized;
-    Exit;
-  end;
-
-  if AEnhanced then
-    Exit;
-  if HasAuthentication then
-  begin
-    { a user name the client declared is the one it proved: a token of another
-      subject, or a Basic name cut at a ':', is refused }
-    if APacket.HasUserName and (AConnection.FClient.FUser <> '') and
-       (APacket.UserName <> AConnection.FClient.FUser) then
-      Result := MQTTRC_BadUserNameOrPassword;
-    Exit;
-  end;
-  // with no authenticator: Users, or anonymous by AllowAnonymous
-  if APacket.HasUserName then
-  begin
     vIndex := FUsers.IndexOfName(string(APacket.UserName));
     if vIndex >= 0 then
     begin
@@ -2131,9 +2120,19 @@ begin
       Result := MQTTRC_BadUserNameOrPassword
     else if not FAllowAnonymous then
       Result := MQTTRC_NotAuthorized;
-  end
-  else if not FAllowAnonymous then
-    Result := MQTTRC_NotAuthorized;
+    { Users judged a name and a password: brute force hears the verdict, as it
+      hears an authenticator's }
+    if FUsers.Count > 0 then
+    begin
+      if Result = MQTTRC_Success then
+        ReportAttempt(vRequest, vResponse, raaPassed)
+      else
+        ReportAttempt(vRequest, vResponse, raaFailed);
+    end;
+  finally
+    vRequest.Free;
+    vResponse.Free;
+  end;
 end;
 
 procedure TRALMQTTBroker.RefuseConnect(AConnection: TRALMQTTBrokerConnection;
@@ -2959,6 +2958,15 @@ begin
         AConnection.FAuthStep, APacket.Properties.AuthData, vResponse, vResult);
   except
     vResult := masFail;
+  end;
+  // a SCRAM proof was judged: brute force counts it as it counts a password
+  if (AConnection.FAuthExchange <> nil) and
+     TRALMQTTServerAuth(AConnection.FAuthExchange).SCRAM.Done then
+  begin
+    if TRALMQTTServerAuth(AConnection.FAuthExchange).SCRAM.Accepted then
+      ReportLogin(AConnection, raaPassed)
+    else
+      ReportLogin(AConnection, raaFailed);
   end;
   if vResult = masSuccess then
   begin
@@ -4142,14 +4150,9 @@ var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
 begin
-  vRequest := CreateRequest;
+  vRequest := NewLoginRequest(AAddress, APort, 'MQTT-SN');
   vResponse := CreateResponse;
   try
-    vRequest.Method := amPOST;
-    vRequest.Query := '/' + cConnectRoute;
-    vRequest.ClientInfo.IP := AAddress;
-    vRequest.ClientInfo.Port := APort;
-    vRequest.ClientInfo.UserAgent := 'MQTT-SN';
     ValidateRequest(vRequest, vResponse);
     case vResponse.StatusCode of
       HTTP_OK..299: Result := MQTTRC_Success;
@@ -4158,6 +4161,35 @@ begin
     else
       Result := MQTTRC_NotAuthorized;
     end;
+  finally
+    vRequest.Free;
+    vResponse.Free;
+  end;
+end;
+
+function TRALMQTTBroker.NewLoginRequest(const AAddress: StringRAL; APort: IntegerRAL;
+  const AAgent: StringRAL): TRALRequest;
+begin
+  Result := CreateRequest;
+  Result.Method := amPOST;
+  Result.Query := '/' + cConnectRoute;
+  Result.ClientInfo.IP := AAddress;
+  Result.ClientInfo.Port := APort;
+  Result.ClientInfo.UserAgent := AAgent;
+end;
+
+procedure TRALMQTTBroker.ReportLogin(AConnection: TRALMQTTBrokerConnection;
+  AAttempt: TRALAuthAttempt);
+var
+  vRequest: TRALRequest;
+  vResponse: TRALResponse;
+begin
+  vRequest := NewLoginRequest(AConnection.FClient.Address, AConnection.FClient.Port, 'MQTT');
+  vResponse := CreateResponse;
+  try
+    // as the white list judged the CONNECT: a trusted address is not counted
+    vRequest.Trusted := AConnection.FTrusted;
+    ReportAttempt(vRequest, vResponse, AAttempt);
   finally
     vRequest.Free;
     vResponse.Free;

@@ -73,7 +73,9 @@ host name). `RALMQTTAcceptCertificate` is that rule. A client certificate is
 `TRALMQTTBroker` descends from `TRALServer`. Each CONNECT goes through
 `ValidateRequest` and `ProcessCommands` on an internal route `mqtt/connect`, so the
 server's security plugins (lists, flood, brute force) and authenticators judge MQTT
-logins as they judge HTTP requests. The HTTP properties that mean nothing to a broker
+logins as they judge HTTP requests. A password judged against `Users` and a SCRAM proof
+are reported to the `ppAuthResult` plugins (`ReportAttempt`), so brute force counts them
+as it counts an authenticator's. The HTTP properties that mean nothing to a broker
 are hidden in the IDE (`IsPropertyRelevant`).
 
 - Ports: `Port` (TCP), `TLSPort` (needs `SSL.Enabled` and a certificate),
