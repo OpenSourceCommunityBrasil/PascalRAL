@@ -542,10 +542,13 @@ begin
   if FTrustForwardedProto then
   begin
     vProto := RALTrim(ParamText(ARequest, 'X-Forwarded-Proto', rpkHEADER));
-    // a chain of proxies: the first one is the client's
-    vPos := Pos(StringRAL(','), vProto);
+    { a chain of proxies: the last value is the one the nearest proxy wrote;
+      the first may be whatever the client sent }
+    vPos := Length(vProto);
+    while (vPos > 0) and (vProto[vPos] <> ',') do
+      Dec(vPos);
     if vPos > 0 then
-      vProto := RALTrim(Copy(vProto, 1, vPos - 1));
+      vProto := RALTrim(Copy(vProto, vPos + 1, MaxInt));
     if vProto <> '' then
       vSecure := RALSameName(vProto, 'https');
   end;

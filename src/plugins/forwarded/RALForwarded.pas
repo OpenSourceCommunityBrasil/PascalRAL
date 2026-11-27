@@ -63,9 +63,11 @@ type
     client from Forwarded or X-Forwarded-For: the chain is read from the right,
     past every trusted proxy, and the first address that is not one is the
     client (a client cannot forge the part a trusted proxy wrote). It sets
-    ClientInfo.IP, the scheme (HttpVersion HTTPS or HTTP) and Host. From a
-    peer that is not trusted the headers are ignored and, with
-    StripUntrusted, taken out of the request. }
+    ClientInfo.IP, the scheme (HttpVersion HTTPS or HTTP, TrustForwardedProto)
+    and Host (TrustForwardedHost), taking the value of the hop the client came
+    from, or the rightmost one when the lists do not line up. From a peer that
+    is not trusted the headers are ignored and, with StripUntrusted, taken out
+    of the request. }
   TRALForwardedPlugin = class(TRALPlugin)
   private
     FClientIPHeader: StringRAL;
@@ -74,6 +76,8 @@ type
     FRanges: TRALIPRanges;
     FStripUntrusted: boolean;
     FTrustedProxies: TStrings;
+    FTrustForwardedHost: boolean;
+    FTrustForwardedProto: boolean;
 
     procedure SetTrustedProxies(const AValue: TStrings);
     /// Parses TrustedProxies again.
@@ -96,6 +100,14 @@ type
     property StripUntrusted: boolean read FStripUntrusted write FStripUntrusted default True;
     /// The proxies believed, one address, network or word ('private') per line.
     property TrustedProxies: TStrings read FTrustedProxies write SetTrustedProxies;
+    { Takes Host from X-Forwarded-Host (or host= of Forwarded). Only when every
+      trusted proxy writes it: one that passes the client's on (as many cloud
+      balancers do) would let the client name the host links are built with }
+    property TrustForwardedHost: boolean read FTrustForwardedHost
+      write FTrustForwardedHost default False;
+    /// Takes the scheme from X-Forwarded-Proto (or proto= of Forwarded).
+    property TrustForwardedProto: boolean read FTrustForwardedProto
+      write FTrustForwardedProto default True;
   end;
 
 /// AAddress as 16 bytes; False when it is not an IPv4 or IPv6 address.
@@ -512,6 +524,23 @@ begin
   TStringList(FTrustedProxies).OnChange := {$IFDEF FPC}@{$ENDIF}TrustedChanged;
   FHeaders := rfhBoth;
   FStripUntrusted := True;
+  FTrustForwardedProto := True;
+end;
+
+{ Whether AHost is a host as a Host header carries it: a name, an IPv4 or a
+  bracketed IPv6 address, with an optional port; nothing else gets in }
+function ValidHost(const AHost: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
+begin
+  Result := (AHost <> '') and (Length(AHost) <= 255);
+  if Result then
+    for vInt := POSINISTR to RALHighStr(AHost) do
+      if not (AHost[vInt] in ['a'..'z', 'A'..'Z', '0'..'9', '-', '.', ':', '[', ']', '_']) then
+      begin
+        Result := False;
+        Exit;
+      end;
 end;
 
 destructor TRALForwardedPlugin.Destroy;
@@ -591,17 +620,18 @@ begin
         for vInt := 0 to vList.Count - 1 do
         begin
           vHops[vInt].Address := BareAddress(StringRAL(vList[vInt]));
-          // one value for the whole chain, or one per hop
+          { one value per hop, or else the rightmost: the one the nearest
+            proxy wrote (the leftmost may be the client's own) }
           vHops[vInt].Proto := '';
           if vProtos.Count = vList.Count then
             vHops[vInt].Proto := StringRAL(LowerCase(Trim(vProtos[vInt])))
           else if vProtos.Count > 0 then
-            vHops[vInt].Proto := StringRAL(LowerCase(Trim(vProtos[0])));
+            vHops[vInt].Proto := StringRAL(LowerCase(Trim(vProtos[vProtos.Count - 1])));
           vHops[vInt].Host := '';
           if vHosts.Count = vList.Count then
             vHops[vInt].Host := StringRAL(Trim(vHosts[vInt]))
           else if vHosts.Count > 0 then
-            vHops[vInt].Host := StringRAL(Trim(vHosts[0]));
+            vHops[vInt].Host := StringRAL(Trim(vHosts[vHosts.Count - 1]));
         end;
       finally
         vList.Free;
@@ -627,11 +657,14 @@ begin
 
   if vClient <> '' then
     ARequest.ClientInfo.IP := vClient;
-  if vProto = 'https' then
-    ARequest.HttpVersion := 'HTTPS'
-  else if vProto = 'http' then
-    ARequest.HttpVersion := 'HTTP';
-  if vHost <> '' then
+  if FTrustForwardedProto then
+  begin
+    if vProto = 'https' then
+      ARequest.HttpVersion := 'HTTPS'
+    else if vProto = 'http' then
+      ARequest.HttpVersion := 'HTTP';
+  end;
+  if FTrustForwardedHost and ValidHost(vHost) then
     ARequest.Host := vHost;
 end;
 
