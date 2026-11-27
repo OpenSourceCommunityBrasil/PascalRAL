@@ -419,10 +419,11 @@ var
 begin
   vParams := NewParams(['ptable', 'ptable2'], [AInfo.Name, AInfo.Name]);
   try
+    // no alias a keyword: CHAR_LENGTH is reserved, and the query did not parse
     vQuery := ADatabase.OpenCompatible('select trim(rf.rdb$relation_name) as relation_name, ' +
       'trim(rf.rdb$field_name) as column_name, ' +
-      'f.rdb$field_type as field_type, f.rdb$field_sub_type as sub_type, ' +
-      'f.rdb$character_length as char_length, f.rdb$field_precision as field_precision, ' +
+      'f.rdb$field_type as field_type, f.rdb$field_sub_type as field_subtype, ' +
+      'f.rdb$character_length as char_count, f.rdb$field_precision as field_precision, ' +
       'f.rdb$field_scale as field_scale, coalesce(rf.rdb$null_flag, f.rdb$null_flag, 0) ' +
       'as not_null, cast(rf.rdb$default_source as varchar(255)) as default_source, ' +
       'rf.rdb$identity_type as identity_type, ' +
@@ -446,8 +447,8 @@ begin
       vColumn := AInfo.AddColumn(FieldText(vQuery, 'COLUMN_NAME'));
       vScale := FieldInt(vQuery, 'FIELD_SCALE');
       vColumn.DBType := FirebirdTypeName(FieldInt(vQuery, 'FIELD_TYPE'),
-        FieldInt(vQuery, 'SUB_TYPE'), vScale);
-      vColumn.Size := FieldInt(vQuery, 'CHAR_LENGTH');
+        FieldInt(vQuery, 'FIELD_SUBTYPE'), vScale);
+      vColumn.Size := FieldInt(vQuery, 'CHAR_COUNT');
       vColumn.Precision := FieldInt(vQuery, 'FIELD_PRECISION');
       vColumn.Scale := -vScale;
       vColumn.Nullable := FieldInt(vQuery, 'NOT_NULL') = 0;
