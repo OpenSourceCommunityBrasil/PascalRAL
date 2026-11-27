@@ -12,8 +12,8 @@ type
   /// Hexadecimal encoding and decoding.
   TRALHexadecimal = class
   protected
-    { Decodes AInputLen hex characters at AInput into AOutput; returns the bytes
-      written. }
+    { Decodes AInputLen hex characters (either case) at AInput into AOutput;
+      returns the bytes written. Raises for any other character or an odd count. }
     class function DecodeHex(AInput, AOutput: PByte; AInputLen: integer): integer;
     /// Encodes AInputLen bytes at AInput into AOutput; returns the characters written.
     class function EncodeHex(AInput, AOutput: PByte; AInputLen: integer): integer;
@@ -117,39 +117,51 @@ class function TRALHexadecimal.DecodeAsStream(AValue: TStream): TStream;
 var
   vInBuf: array of Byte;
   vOutBuf: array of Byte;
-  vBytesRead, vBytesWrite: Integer;
-  vPosition, vSize: Int64RAL;
+  vBytesRead, vBytesWrite, vStart, vCount: Integer;
+  vPending: Integer;
 begin
   AValue.Position := 0;
-  vPosition := 0;
-  vSize := AValue.Size;
 
-  if vSize > DEFAULTBUFFERSTREAMSIZE then
-    vBytesRead := DEFAULTBUFFERSTREAMSIZE
-  else
-    vBytesRead := AValue.Size;
-
-  // the count of bytes read must be even
-  if vBytesRead and 1 > 0 then
-    vBytesRead := vBytesRead + 1;
-
-  vBytesWrite := vBytesRead div 2;
-
-  SetLength(vInBuf, vBytesRead);
-  SetLength(vOutBuf, vBytesWrite);
+  { slot 0 of the input holds a digit left over from the piece before: a read
+    may end between the two digits of a byte, whatever kind of stream it is }
+  SetLength(vInBuf, RALWorkBufferSize(AValue) + 1);
+  SetLength(vOutBuf, Length(vInBuf) div 2 + 1);
+  vPending := -1;
 
   Result := TMemoryStream.Create;
-  Result.Size := AValue.Size div 2;
-  while vPosition < vSize do
-  begin
-    vBytesRead := AValue.Read(vInBuf[0], Length(vInBuf));
-    vBytesWrite := DecodeHex(@vInBuf[0], @vOutBuf[0], vBytesRead);
-
-    Result.Write(vOutbuf[0], vBytesWrite);
-    vPosition := vPosition + vBytesRead;
+  try
+    Result.Size := AValue.Size div 2;
+    repeat
+      vBytesRead := AValue.Read(vInBuf[1], Length(vInBuf) - 1);
+      if vBytesRead <= 0 then
+        Break;
+      vStart := 1;
+      vCount := vBytesRead;
+      if vPending >= 0 then
+      begin
+        vInBuf[0] := vPending;
+        vStart := 0;
+        Inc(vCount);
+        vPending := -1;
+      end;
+      if Odd(vCount) then
+      begin
+        vPending := vInBuf[vStart + vCount - 1];
+        Dec(vCount);
+      end;
+      vBytesWrite := DecodeHex(@vInBuf[vStart], @vOutBuf[0], vCount);
+      if vBytesWrite > 0 then
+        Result.WriteBuffer(vOutBuf[0], vBytesWrite);
+    until False;
+    // a digit with no partner: the text was cut
+    if vPending >= 0 then
+      raise ERALException.Create(ecHexInvalidLength);
+    Result.Size := Result.Position;
+    Result.Position := 0;
+  except
+    Result.Free;
+    raise;
   end;
-  Result.Size := Result.Position;
-  Result.Position := 0;
 end;
 
 class function TRALHexadecimal.DecodeAsStream(AValue: StringRAL): TStream;
@@ -169,38 +181,33 @@ end;
 
 class function TRALHexadecimal.DecodeHex(AInput, AOutput: PByte;
   AInputLen: integer): integer;
-  function NumToHex : integer;
+
+  { the value of the digit at AInput, either case; raises for any other byte }
+  function Digit: Byte;
   begin
     case AInput^ of
-      048 : Result := 0;
-      049 : Result := 1;
-      050 : Result := 2;
-      051 : Result := 3;
-      052 : Result := 4;
-      053 : Result := 5;
-      054 : Result := 6;
-      055 : Result := 7;
-      056 : Result := 8;
-      057 : Result := 9;
-      097 : Result := 10;
-      098 : Result := 11;
-      099 : Result := 12;
-      100 : Result := 13;
-      101 : Result := 14;
-      102 : Result := 15;
+      Ord('0')..Ord('9'):
+        Result := AInput^ - Ord('0');
+      Ord('a')..Ord('f'):
+        Result := AInput^ - Ord('a') + 10;
+      Ord('A')..Ord('F'):
+        Result := AInput^ - Ord('A') + 10;
+    else
+      raise ERALException.Create(ecHexInvalidText);
     end;
+    Inc(AInput);
   end;
+
 begin
+  if Odd(AInputLen) then
+    raise ERALException.Create(ecHexInvalidLength);
   Result := AInputLen div 2;
   while AInputLen > 0 do
   begin
-    AOutput^ := NumToHex shl 4;
-    Inc(AInput, 1);
-    AOutput^ := AOutput^ + NumToHex;
-    Inc(AInput, 1);
-
-    Inc(AOutput, 1);
-    AInputLen := AInputLen - 2;
+    AOutput^ := Digit shl 4;
+    AOutput^ := AOutput^ or Digit;
+    Inc(AOutput);
+    Dec(AInputLen, 2);
   end;
 end;
 

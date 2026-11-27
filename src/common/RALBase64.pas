@@ -588,17 +588,25 @@ begin
   SetLength(vOutBuf, vBytesWrite);
 
   Result := TRALMemoryStream.Create;
-  Result.Size := GetSizeEncode(AValue.Size);
-  while vPosition < vSize do
-  begin
-    vBytesRead := AValue.Read(vInBuf[0], Length(vInBuf));
-    vBytesWrite := EncodeBase64(@vInBuf[0], @vOutBuf[0], vBytesRead);
+  try
+    Result.Size := GetSizeEncode(AValue.Size);
+    while vPosition < vSize do
+    begin
+      vBytesRead := AValue.Read(vInBuf[0], Length(vInBuf));
+      // a stream that holds less than its Size said: the loop never ended
+      if vBytesRead <= 0 then
+        Break;
+      vBytesWrite := EncodeBase64(@vInBuf[0], @vOutBuf[0], vBytesRead);
 
-    Result.Write(vOutbuf[0], vBytesWrite);
+      Result.Write(vOutbuf[0], vBytesWrite);
 
-    vPosition := vPosition + vBytesRead;
+      vPosition := vPosition + vBytesRead;
+    end;
+    Result.Position := 0;
+  except
+    Result.Free;
+    raise;
   end;
-  Result.Position := 0;
 end;
 
 end.
