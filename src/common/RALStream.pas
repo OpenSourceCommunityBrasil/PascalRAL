@@ -256,10 +256,10 @@ type
   end;
 
   { A body kept in a file of its own, for bodies above SpoolAbove. Created
-    with a unique name in RALSpoolFolder (the system temp folder when empty)
-    and deleted when freed - also when the request ends in an exception. A
-    process killed in the middle leaves the file behind; RALCleanSpoolFolder
-    removes what is older than a day }
+    with a unique name in RALSpoolFolder (the system temp folder when empty),
+    readable by its owner only (mode 0600 off Windows), and deleted when freed -
+    also when the request ends in an exception. A process killed in the middle
+    leaves the file behind; RALCleanSpoolFolder removes what is older than a day }
   TRALTempFileStream = class(TFileStream)
   private
     FFileName: string;
@@ -791,7 +791,10 @@ begin
   vName := GUIDToString(vGUID);
   vName := Copy(vName, 2, Length(vName) - 2);
   FFileName := RALSpoolPath + 'ralspool_' + vName + '.tmp';
-  inherited Create(FFileName, fmCreate);
+  { read and write for the owner only (0600): the folder is the system's
+    temporary one, shared by every user, and the file holds a request body.
+    Windows ignores the mode; its temporary folder is per user already }
+  inherited Create(FFileName, fmCreate, $180);
 end;
 
 destructor TRALTempFileStream.Destroy;
