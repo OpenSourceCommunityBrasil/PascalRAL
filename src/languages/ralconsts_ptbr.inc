@@ -1022,3 +1022,5 @@
   emJobQueueActive = 'Pare a fila de jobs antes de mudar %s.';
   emJobStoreWrite = 'O armazenamento de jobs não conseguiu gravar %s.';
   emJobStoreNoDB = 'O TRALJobDBStore não tem um DBModule ligado.';
+  emJobDataBusy = 'Os dados do job %s não podem ser abertos agora: o job espera entre os jobs prontos.';
+  emJobDataDamaged = 'Os dados do job %s faltam ou estão danificados: o job foi para os jobs mortos.';

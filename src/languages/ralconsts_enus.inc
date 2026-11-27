@@ -1022,3 +1022,5 @@
   emJobQueueActive = 'Stop the job queue before changing %s.';
   emJobStoreWrite = 'The job store could not write %s.';
   emJobStoreNoDB = 'TRALJobDBStore has no DBModule linked.';
+  emJobDataBusy = 'The data of job %s cannot be opened now: the job waits in the ready jobs.';
+  emJobDataDamaged = 'The data of job %s is missing or damaged: the job went to the dead jobs.';

@@ -167,7 +167,11 @@ type
 
   { The jobs in a spool folder: a data file per job and an empty marker in ready/,
     leased/ or dead/ for its state. Each state change is one rename; several
-    processes on one machine may share the folder. }
+    processes on one machine may share the folder. A job whose data cannot be
+    read now goes back to the ready jobs, one whose data is missing or damaged
+    to the dead ones; Claim raises to say which. Open removes data files without
+    a marker only when exclusive: in a shared folder a marker may be in the
+    middle of a rename when it is looked for. }
   TRALJobFileStore = class(TRALJobStore)
   private
     /// The ready markers known, sorted by due time.
@@ -186,8 +190,9 @@ type
     procedure EnsureFolders;
     /// The marker of the job AId in the subfolder ASub; empty when there is none.
     function FindMarker(const ASub, AId: string): string;
-    /// Reads the data of the job AId into AJob; False when missing or damaged.
-    function ReadData(const AId: string; AJob: TRALJob): boolean;
+    { Reads the data of the job AId into AJob. False when it is missing or
+      damaged, or, with ABusy, when the file is there but cannot be opened now. }
+    function ReadData(const AId: string; AJob: TRALJob; out ABusy: boolean): boolean;
     /// Makes ready again the leased jobs whose lease ended before ANow.
     procedure ReclaimLeases(ANow: Int64RAL);
     /// Lists the ready markers again.
@@ -847,8 +852,9 @@ begin
   FLastReclaim := ANow;
 end;
 
-function TRALJobFileStore.ReadData(const AId: string; AJob: TRALJob): boolean;
+function TRALJobFileStore.ReadData(const AId: string; AJob: TRALJob; out ABusy: boolean): boolean;
 var
+  vFile: string;
   vStream: TFileStream;
   vMagic: array[0..7] of AnsiChar;
   vCreated: Int64RAL;
@@ -867,10 +873,13 @@ var
 
 begin
   Result := False;
+  ABusy := False;
+  vFile := Root + 'data' + PathDelim + AId + '.job';
   try
-    vStream := TFileStream.Create(Root + 'data' + PathDelim + AId + '.job',
-      fmOpenRead or fmShareDenyNone);
+    vStream := TFileStream.Create(vFile, fmOpenRead or fmShareDenyNone);
   except
+    // there but not open now (an antivirus, a backup, a share that failed)
+    ABusy := FileExists(vFile);
     Exit;
   end;
   try
@@ -972,6 +981,7 @@ var
   vParts: TStringList;
   vName, vLeased: string;
   vAttempts: IntegerRAL;
+  vBusy: boolean;
 begin
   Result := False;
   vNow := Current;
@@ -1003,12 +1013,19 @@ begin
       if not RenameFile(Root + 'ready' + PathDelim + vName, Root + 'leased' + PathDelim + vLeased) then
         Continue;
       AJob.ResetOutcome;
-      if not ReadData(vParts[1], AJob) then
+      if not ReadData(vParts[1], AJob, vBusy) then
       begin
-        // a job without readable data cannot run: drop it
-        DeleteFile(Root + 'leased' + PathDelim + vLeased);
-        DeleteFile(Root + 'data' + PathDelim + vParts[1] + '.job');
-        Continue;
+        { kept either way, and said: a file open elsewhere is ready again under its
+          old name (seen at the next scan), one that is missing or damaged can
+          never run and goes to the dead jobs }
+        if vBusy then
+        begin
+          RenameFile(Root + 'leased' + PathDelim + vLeased, Root + 'ready' + PathDelim + vName);
+          raise ERALException.CreateFmt(ecJobDataBusy, [vParts[1]]);
+        end;
+        RenameFile(Root + 'leased' + PathDelim + vLeased,
+          Root + 'dead' + PathDelim + vParts[1] + '-' + vParts[2]);
+        raise ERALException.CreateFmt(ecJobDataDamaged, [vParts[1]]);
       end;
       AJob.Due := StrToInt64Def('$' + vParts[0], 0);
       AJob.Attempts := vAttempts;
@@ -1103,34 +1120,39 @@ begin
   try
     vKnown.Sorted := True;
     vKnown.Duplicates := dupIgnore;
-    for vState := Low(TRALJobState) to High(TRALJobState) do
-      if FindFirst(Root + cStateFolder[vState] + PathDelim + '*', faAnyFile, vRec) = 0 then
-      try
-        repeat
-          if (vRec.Attr and faDirectory) <> 0 then
-            Continue;
-          case SplitMarker(vRec.Name, vParts) of
-            2: vKnown.Add(vParts[0]);
-            3: vKnown.Add(vParts[1]);
-            4:
-              begin
-                vKnown.Add(vParts[1]);
-                if AExclusive then
-                  vNames.Add(vRec.Name);
-              end;
-          end;
-        until FindNext(vRec) <> 0;
-      finally
-        FindClose(vRec);
-      end;
-    // leases of a previous run of this same process: ready again at once
-    for vInt := 0 to vNames.Count - 1 do
+    { only alone are the markers a stable picture: another process moves them
+      while they are listed, and a job it moves may be seen in no folder }
+    if AExclusive then
     begin
-      SplitMarker(vNames[vInt], vParts);
-      RenameFile(Root + 'leased' + PathDelim + vNames[vInt],
-        Root + 'ready' + PathDelim + TimeHex(Current) + '-' + vParts[1] + '-' + vParts[2]);
+      for vState := Low(TRALJobState) to High(TRALJobState) do
+        if FindFirst(Root + cStateFolder[vState] + PathDelim + '*', faAnyFile, vRec) = 0 then
+        try
+          repeat
+            if (vRec.Attr and faDirectory) <> 0 then
+              Continue;
+            case SplitMarker(vRec.Name, vParts) of
+              2: vKnown.Add(vParts[0]);
+              3: vKnown.Add(vParts[1]);
+              4:
+                begin
+                  vKnown.Add(vParts[1]);
+                  vNames.Add(vRec.Name);
+                end;
+            end;
+          until FindNext(vRec) <> 0;
+        finally
+          FindClose(vRec);
+        end;
+      // leases of a previous run of this same process: ready again at once
+      for vInt := 0 to vNames.Count - 1 do
+      begin
+        SplitMarker(vNames[vInt], vParts);
+        RenameFile(Root + 'leased' + PathDelim + vNames[vInt],
+          Root + 'ready' + PathDelim + TimeHex(Current) + '-' + vParts[1] + '-' + vParts[2]);
+      end;
     end;
-    // half-written data and data without a marker: Add or Complete died halfway
+    { half-written data (Add or Retry died halfway) and, alone, data without a
+      marker (Add or Complete died halfway) }
     vOld := Now - cOrphanMinutes / MinsPerDay;
     vNames.Clear;
     if FindFirst(Root + 'data' + PathDelim + '*', faAnyFile, vRec) = 0 then
@@ -1142,7 +1164,7 @@ begin
           vId := vRec.Name;
           if Pos('.', vId) > 0 then
             vId := Copy(vId, 1, Pos('.', vId) - 1);
-          if (ExtractFileExt(vRec.Name) = '.tmp') or (vKnown.IndexOf(vId) < 0) then
+          if (ExtractFileExt(vRec.Name) = '.tmp') or (AExclusive and (vKnown.IndexOf(vId) < 0)) then
             vNames.Add(vRec.Name);
         end;
       until FindNext(vRec) <> 0;
@@ -1198,6 +1220,7 @@ var
   vState: TRALJobState;
   vName: string;
   vParts: TStringList;
+  vBusy: boolean;
 begin
   Result := False;
   vParts := TStringList.Create;
@@ -1207,7 +1230,7 @@ begin
       vName := FindMarker(cStateFolder[vState], string(AId));
       if vName = '' then
         Continue;
-      if not ReadData(string(AId), AJob) then
+      if not ReadData(string(AId), AJob, vBusy) then
         Exit;
       AJob.State := vState;
       AJob.Tag := vName;

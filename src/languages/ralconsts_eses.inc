@@ -1022,3 +1022,5 @@
   emJobQueueActive = 'Detenga la cola de jobs antes de cambiar %s.';
   emJobStoreWrite = 'El almacenamiento de jobs no pudo escribir %s.';
   emJobStoreNoDB = 'TRALJobDBStore no tiene un DBModule enlazado.';
+  emJobDataBusy = 'Los datos del job %s no se pueden abrir ahora: el job espera entre los jobs listos.';
+  emJobDataDamaged = 'Los datos del job %s faltan o están dañados: el job pasó a los jobs muertos.';

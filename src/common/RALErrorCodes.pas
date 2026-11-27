@@ -631,6 +631,10 @@ const
   ecJobStoreWrite = 6443;
   /// Error identifier for emJobStoreNoDB.
   ecJobStoreNoDB = 6444;
+  /// Error identifier for emJobDataBusy.
+  ecJobDataBusy = 6445;
+  /// Error identifier for emJobDataDamaged.
+  ecJobDataDamaged = 6446;
 
 /// Returns the localized template; an unknown code includes its number.
 function RALGetErrorMessage(AErrorCode: Integer): string;
@@ -951,6 +955,8 @@ begin
     ecJobQueueActive: Result := emJobQueueActive;
     ecJobStoreWrite: Result := emJobStoreWrite;
     ecJobStoreNoDB: Result := emJobStoreNoDB;
+    ecJobDataBusy: Result := emJobDataBusy;
+    ecJobDataDamaged: Result := emJobDataDamaged;
   else
     Result := Format(emUnknownError, [AErrorCode]);
   end;
