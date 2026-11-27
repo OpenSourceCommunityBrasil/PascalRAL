@@ -85,7 +85,10 @@ type
 
   {$IF Declared(pidAllPlatforms)}[ComponentPlatforms(pidAllPlatforms)]{$IFEND}
   { A FireDAC connection that serves its queries to TRALFDQuery clients through a RAL
-    server. }
+    server. Each request runs on a clone of it (CloneConnection), opened and closed
+    there: give it a FireDAC connection definition with Pooled=True
+    (ConnectionDefName, and FireDAC.Stan.Pool in the application), or every request
+    connects and logs in to the database. }
   TRALFDConnection = class(TFDConnection)
   private
     vAllowAnySQL: boolean;
