@@ -449,8 +449,10 @@ type
   private
     FActive: boolean;
     FAutoReconnect: TRALMQTTReconnect;
+    FDroppedMessages: IntegerRAL;
     /// Message listeners added by AddListener.
     FListeners: TList;
+    FMaxPendingMessages: IntegerRAL;
     FMode: TRALMQTTClientMode;
     FOnConnect: TRALMQTTOnConnect;
     FOnDisconnect: TRALMQTTOnDisconnect;
@@ -459,10 +461,15 @@ type
     FOnPublished: TRALMQTTOnPublished;
     FOnReconnecting: TRALMQTTOnReconnecting;
     FOnSubscribed: TRALMQTTOnSubscribed;
-    /// Events waiting for the main thread.
-    FPending: TList;
-    /// Guards FPending.
+    /// Items waiting for the main thread.
+    FPendingCount: IntegerRAL;
+    { Oldest item waiting for the main thread (a TRALMQTTQueued, linked to the
+      next); nil when none }
+    FPendingHead: TObject;
+    /// Guards the waiting items.
     FPendingLock: TCriticalSection;
+    /// Newest event waiting for the main thread.
+    FPendingTail: TObject;
     FPublications: TRALMQTTPublications;
     /// Active as read from the form, applied after loading.
     FStreamedActive: boolean;
@@ -504,6 +511,9 @@ type
     procedure NotifyPublished(APacketId: Word; AReasonCode: Byte);
     /// Fires OnSubscribed.
     procedure NotifySubscribed(const AFilter: StringRAL; AReasonCode: Byte);
+    { Whether MaxPendingMessages wait for the main thread, seen from a thread that
+      would queue another: a QoS 0 message is dropped, an acknowledgement waits }
+    function PendingFull: boolean;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -515,11 +525,21 @@ type
       ARetain: boolean; AProperties: TRALMQTTProperties): Word; overload; virtual; abstract;
     /// AListener stops hearing.
     procedure RemoveListener(AListener: TRALMQTTMessageListener);
+
+    /// QoS 0 messages dropped because MaxPendingMessages were waiting.
+    property DroppedMessages: IntegerRAL read FDroppedMessages;
   published
     /// Connected, or trying to be. Read from a form, it is applied after loading.
     property Active: boolean read FActive write SetActive default False;
     /// Automatic reconnection.
     property AutoReconnect: TRALMQTTReconnect read FAutoReconnect write SetAutoReconnect;
+    { Events and messages waiting for the main thread (SynchronizeEvents) past
+      which a new QoS 0 message is dropped (DroppedMessages); 10000 by default, 0:
+      no limit. QoS 1 and 2 are never dropped: their acknowledgement waits for the
+      handler (with AckMode amOnReceipt too, while the limit is reached), so the
+      broker's in-flight window holds them back }
+    property MaxPendingMessages: IntegerRAL read FMaxPendingMessages write FMaxPendingMessages
+      default RALMQTTDefaultMaxPendingMessages;
     /// What the client is for.
     property Mode: TRALMQTTClientMode read FMode write FMode default cmBoth;
     { Fired when the broker accepts the connection; on the main thread with
@@ -922,6 +942,10 @@ type
   private
     /// Client whose event it is.
     FClient: TRALMQTTCustomClient;
+    /// Next item waiting in the client's list; nil for the newest.
+    FNext: TRALMQTTQueued;
+    /// Item before it in the client's list; nil for the oldest.
+    FPrev: TRALMQTTQueued;
   public
     /// Runs the event and frees the object.
     procedure Execute;
@@ -1686,32 +1710,36 @@ begin
   FAutoReconnect := TRALMQTTReconnect.Create;
   FSubscriptions := TRALMQTTSubscriptions.Create(Self, TRALMQTTSubscriptionItem);
   FPublications := TRALMQTTPublications.Create(Self, TRALMQTTPublicationItem);
-  FPending := TList.Create;
   FPendingLock := TCriticalSection.Create;
   FListeners := TList.Create;
+  FMaxPendingMessages := RALMQTTDefaultMaxPendingMessages;
   FSynchronizeEvents := True;
   FMode := cmBoth;
 end;
 
 destructor TRALMQTTCustomClient.Destroy;
 var
-  vInt: IntegerRAL;
+  vItem, vNext: TRALMQTTQueued;
 begin
   { what was queued for the main thread and has not run yet must not run on a
     freed client: taken out of the queue and freed here }
   FPendingLock.Acquire;
   try
-    for vInt := 0 to FPending.Count - 1 do
+    vItem := TRALMQTTQueued(FPendingHead);
+    while vItem <> nil do
     begin
-      TThread.RemoveQueuedEvents(nil, {$IFDEF FPC}@{$ENDIF}TRALMQTTQueued(FPending[vInt]).Execute);
-      TRALMQTTQueued(FPending[vInt]).FClient := nil;
-      TRALMQTTQueued(FPending[vInt]).Free;
+      vNext := vItem.FNext;
+      TThread.RemoveQueuedEvents(nil, {$IFDEF FPC}@{$ENDIF}vItem.Execute);
+      vItem.FClient := nil;
+      vItem.Free;
+      vItem := vNext;
     end;
-    FPending.Clear;
+    FPendingHead := nil;
+    FPendingTail := nil;
+    FPendingCount := 0;
   finally
     FPendingLock.Release;
   end;
-  FreeAndNil(FPending);
   FreeAndNil(FPendingLock);
   while FListeners.Count > 0 do
     RemoveListener(TRALMQTTMessageListener(FListeners[0]));
@@ -1739,6 +1767,14 @@ procedure TRALMQTTCustomClient.DeliverMessage(AMessage: TRALMQTTMessage;
 var
   vItem: TRALMQTTQueuedMessage;
 begin
+  { a main thread that does not keep up holds back QoS 1 and 2 by their
+    acknowledgement (AData); QoS 0 has none, so past the limit it is dropped }
+  if (AMessage.QoS = mqQoS0) and (AData = nil) and PendingFull then
+  begin
+    RALAtomicInc(FDroppedMessages);
+    AMessage.Free;
+    Exit;
+  end;
   vItem := TRALMQTTQueuedMessage.Create;
   vItem.FClient := Self;
   vItem.Message := AMessage;
@@ -1748,16 +1784,26 @@ begin
 end;
 
 procedure TRALMQTTCustomClient.Dispatch_(AItem: TObject);
+var
+  vItem: TRALMQTTQueued;
 begin
   if EventsOnMainThread and (TThread.CurrentThread.ThreadID <> MainThreadID) then
   begin
+    vItem := TRALMQTTQueued(AItem);
     FPendingLock.Acquire;
     try
-      FPending.Add(AItem);
+      // at the end of the list: ItemDone takes it out from anywhere at once
+      vItem.FPrev := TRALMQTTQueued(FPendingTail);
+      if FPendingTail = nil then
+        FPendingHead := vItem
+      else
+        TRALMQTTQueued(FPendingTail).FNext := vItem;
+      FPendingTail := vItem;
+      Inc(FPendingCount);
     finally
       FPendingLock.Release;
     end;
-    TThread.Queue(nil, {$IFDEF FPC}@{$ENDIF}TRALMQTTQueued(AItem).Execute);
+    TThread.Queue(nil, {$IFDEF FPC}@{$ENDIF}vItem.Execute);
   end
   else
   begin
@@ -1775,11 +1821,31 @@ begin
   Result := FSynchronizeEvents and not IsConsole;
 end;
 
-procedure TRALMQTTCustomClient.ItemDone(AItem: TObject);
+function TRALMQTTCustomClient.PendingFull: boolean;
 begin
+  // a count read without the lock: the limit is a bound, not an exact figure
+  Result := (FMaxPendingMessages > 0) and (FPendingCount >= FMaxPendingMessages) and
+    EventsOnMainThread and (TThread.CurrentThread.ThreadID <> MainThreadID);
+end;
+
+procedure TRALMQTTCustomClient.ItemDone(AItem: TObject);
+var
+  vItem: TRALMQTTQueued;
+begin
+  vItem := TRALMQTTQueued(AItem);
   FPendingLock.Acquire;
   try
-    FPending.Remove(AItem);
+    if vItem.FPrev = nil then
+      FPendingHead := vItem.FNext
+    else
+      vItem.FPrev.FNext := vItem.FNext;
+    if vItem.FNext = nil then
+      FPendingTail := vItem.FPrev
+    else
+      vItem.FNext.FPrev := vItem.FPrev;
+    vItem.FPrev := nil;
+    vItem.FNext := nil;
+    Dec(FPendingCount);
   finally
     FPendingLock.Release;
   end;
@@ -3204,9 +3270,11 @@ begin
     Exit;
   end;
 
-  if (FAckMode = amOnReceipt) and (vAck <> nil) then
+  { acknowledged at once, and the delivery follows without one; while the main
+    thread is behind (MaxPendingMessages) the acknowledgement waits for the
+    handler, so the broker's window holds QoS 1 and 2 back }
+  if (FAckMode = amOnReceipt) and (vAck <> nil) and not PendingFull then
   begin
-    // acknowledged at once; the delivery follows without one
     AckReceived(vAck);
     FreeAndNil(vAck);
   end;

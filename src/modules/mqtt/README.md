@@ -38,6 +38,8 @@ a `TRALClientJWTAuth` or `TRALClientOAuth2`.
   silent before the CONNACK.
 - One thread per client runs the connection. Events run on the main thread
   (`SynchronizeEvents`), except in a console program, which has no loop to run them.
+  While `MaxPendingMessages` (10000) wait for the main thread a new QoS 0 message is
+  dropped (`DroppedMessages`) and a QoS 1/2 acknowledgement waits for its handler.
   `AckMode`: `amAfterHandler` (default) acknowledges after `OnMessage` returns, so a
   program that dies in the handler gets the message again.
 - `Subscriptions` (with `OnMessage`, `Messages`, `MessagesControl` per item) and
