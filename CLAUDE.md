@@ -871,8 +871,13 @@ the source address of the default route (IPv6: the stable address). CGI, Synopse
 - **Stored procedures**: `ProcOptions.Enabled` adds one route, `<Route>/:ral_procname`
   (removed when off). The catalog is the list (`GetProcInfo`, cached `CatalogLife`
   minutes); `ExecProc` picks the syntax from database and kind; outputs go back in the
-  params, rows as result sets (`NextResultSet` on FireDAC). Rules in `CheckProc`:
-  Enabled, the name, `Filter`, catalog, `Schemas`, `OnValidateProc` (its values win).
+  params, rows as result sets (`NextResultSet` on FireDAC). Rules in `CheckProc`
+  (`FindProc`: Enabled, the name, `Filter`, catalog, `Schemas` - a qualified name only
+  for a listed schema, never a system one when empty; `AcceptProc`: types,
+  `OnValidateProc`, its values win). The catalog keeps only answers whose names are all
+  the procedure's (at most 1024). The HTTP route hands the catalog the client's names
+  and makes `TParams` only of the procedure's params: Delphi's `TParams.Items` looks
+  each name up again after every change, cubic in a client-sized list.
   A plain HTTP answer is the storage of `Accept`, `ProcOptions.Storage` or JSON; outputs
   are a one-row dataset (`OutputsDataset`, each driver's memtable; JSON when there is
   none); several datasets are `multipart/mixed` (`TRALMultipartEncoder.MediaType`).
@@ -891,7 +896,11 @@ when idle). Swagger asks a route `TRALBaseRoute.OpenAPISchemas` (core, default F
 `TRALDBCrudRoute` answers with `ResourceSchema` from the catalog (a connection taken
 with `AcquireDatabase(nil, nil)`, nothing when it fails), and the IDE verb "Read
 columns" is `ReadColumns`. SQLite's catalog reads size and scale from the declared
-type (`varchar(60)`); a key column is never null in a schema.
+type (`varchar(60)`); a key column is never null in a schema. Names keep the catalog's
+spelling (Firebird's `ID`: the dialect quotes them, and a quoted name is case
+sensitive). The URL filters and sorts only by columns `CanFilter` allows (readable,
+not `TenantField`); a decimal travels with every digit (`RALDBDecimalText`, ftFMTBcd
+params) and a blob as base64 both ways.
 
 ### Objects (`src/modules/objects`, `src/modules/controllers`)
 
