@@ -178,6 +178,9 @@ type
   private
     /// The open connections, each held by reference.
     FConnections: TList;
+    { Connections in TRALWebSocketConnection.Detached past the point where
+      they took this hub: the destructor waits for them before freeing it }
+    FDetaching: IntegerRAL;
     /// Group name -> TList of connections; sorted.
     FGroups: TStringList;
     /// Guards the connections and the groups.
@@ -284,8 +287,11 @@ type
     property Hub: TRALWebSocketHub read FHub;
   published
     { Origins (scheme://host[:port], separated by commas) a browser may connect
-      from; empty or '*' takes any. A handshake without Origin (not a browser) is
-      always taken }
+      from; '*' takes any. Empty takes any on a public route and only the
+      route's own origin (the Host asked) on one behind the server's
+      authentication, which a page of another site would otherwise open with
+      the user's cookies. A handshake without Origin (not a browser) is always
+      taken }
     property AllowedOrigins: StringRAL read FAllowedOrigins write FAllowedOrigins;
     { Agrees on permessage-deflate (RFC 7692) when the client offers it. Each
       message is compressed alone: memory only while a message is coded }
@@ -572,20 +578,32 @@ end;
 procedure TRALWebSocketConnection.Detached;
 var
   vHub: TRALWebSocketHub;
+  vRoute: TRALWebSocketRoute;
 begin
+  { hub and route are taken under the lock the hub's destructor clears them
+    under, and the hub is told: it waits for this call before it frees
+    itself (and the route that owns it is still there meanwhile) }
   FLock.Acquire;
   try
     FTransport := nil;
     if FCloseCode = 0 then
       FCloseCode := RALWSCloseAbnormal;
     vHub := FHub;
+    vRoute := FRoute;
+    if vHub <> nil then
+      RALAtomicInc(vHub.FDetaching);
   finally
     FLock.Release;
   end;
-  if vHub <> nil then
-    vHub.Remove(Self);
-  if FRoute <> nil then
-    FRoute.DoClose(Self, FCloseCode, FCloseReason);
+  try
+    if vHub <> nil then
+      vHub.Remove(Self);
+    if vRoute <> nil then
+      vRoute.DoClose(Self, FCloseCode, FCloseReason);
+  finally
+    if vHub <> nil then
+      RALAtomicDec(vHub.FDetaching);
+  end;
 end;
 
 procedure TRALWebSocketConnection.Feed(const ABuffer; ASize: IntegerRAL);
@@ -886,6 +904,10 @@ begin
   finally
     FLock.Release;
   end;
+  { a connection that took this hub before it was cleared above is still in
+    Detached (Remove waits for the lock let go just now): it ends first }
+  while FDetaching > 0 do
+    Sleep(1);
   FreeAndNil(FGroups);
   FreeAndNil(FConnections);
   FreeAndNil(FLock);
@@ -1345,6 +1367,34 @@ begin
     end;
 end;
 
+{ Whether AOrigin ('https://app.example:8443') names the host AHost (a Host
+  header) asks for, ports 80 and 443 left out of both }
+function SameOrigin(const AOrigin, AHost: StringRAL): boolean;
+var
+  vPos: IntegerRAL;
+  vOrigin, vHost: StringRAL;
+
+  function NoDefaultPort(const AText: StringRAL): StringRAL;
+  begin
+    Result := AText;
+    if (Copy(Result, Length(Result) - 2, 3) = ':80') then
+      SetLength(Result, Length(Result) - 3)
+    else if (Copy(Result, Length(Result) - 3, 4) = ':443') then
+      SetLength(Result, Length(Result) - 4);
+  end;
+
+begin
+  vOrigin := AOrigin;
+  vPos := Pos(StringRAL('://'), vOrigin);
+  if vPos > 0 then
+    Delete(vOrigin, 1, vPos + 2);
+  vPos := Pos(StringRAL('/'), vOrigin);
+  if vPos > 0 then
+    SetLength(vOrigin, vPos - 1);
+  vHost := RALTrim(AHost);
+  Result := (vHost <> '') and RALSameName(NoDefaultPort(vOrigin), NoDefaultPort(vHost));
+end;
+
 procedure TRALWebSocketRoute.Execute(ARequest: TRALRequest; AResponse: TRALResponse);
 var
   vKey, vOrigin, vOffered, vChosen, vAnswer: StringRAL;
@@ -1376,16 +1426,28 @@ begin
     AResponse.AnswerError(HTTP_BadRequest, 'Sec-WebSocket-Key');
     Exit;
   end;
-  vOrigin := HeaderOf(ARequest, 'Origin');
-  if (vOrigin <> '') and (RALTrim(FAllowedOrigins) <> '') and
-     (RALTrim(FAllowedOrigins) <> '*') and not ListHasToken(FAllowedOrigins, vOrigin) then
-  begin
-    AResponse.AnswerError(HTTP_Forbidden, 'Origin');
-    Exit;
-  end;
   vServer := nil;
   if (Collection <> nil) and (Collection.Owner is TRALModuleRoutes) then
     vServer := TRALModuleRoutes(Collection.Owner).Server;
+  vOrigin := HeaderOf(ARequest, 'Origin');
+  if vOrigin <> '' then
+  begin
+    if RALTrim(FAllowedOrigins) = '' then
+    begin
+      { a route behind authentication takes only its own origin: a page of
+        another site would open it with the user's cookies (CSWSH) }
+      vAccept := (vServer = nil) or (not vServer.HasAuthentication) or
+        (amALL in SkipAuthMethods) or (amGET in SkipAuthMethods) or
+        SameOrigin(vOrigin, HeaderOf(ARequest, 'Host'));
+    end
+    else
+      vAccept := (RALTrim(FAllowedOrigins) = '*') or ListHasToken(FAllowedOrigins, vOrigin);
+    if not vAccept then
+    begin
+      AResponse.AnswerError(HTTP_Forbidden, 'Origin');
+      Exit;
+    end;
+  end;
   if (vServer = nil) or not vServer.WebSocketAvailable then
   begin
     AResponse.AnswerError(HTTP_NotImplemented);
