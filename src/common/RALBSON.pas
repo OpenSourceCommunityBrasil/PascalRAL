@@ -74,6 +74,9 @@ type
   /// Reads BSON from a stream into TRALJSON values.
   TRALBSONReader = class
   private
+    { Bytes the stream still had when reading began, High(Int64) when it cannot
+      tell: no length read from the data may reach past them. }
+    FAvailable: Int64;
     /// Whether BSON types are kept as extended JSON.
     FCanonical: Boolean;
     /// Deepest nesting read, 0 for no limit.
@@ -127,6 +130,8 @@ type
       Limit: Int64;
       Depth: Integer
     ): TRALJSON;
+    /// Reads the root document, within what the stream holds.
+    function ReadRoot: TRALJSON;
   end;
 
   /// Writes TRALJSON values as BSON.
@@ -404,6 +409,19 @@ begin
   FCanonical := Canonical;
   FMaxDocumentSize := MaxSize;
   FMaxDepth := MaxDepth;
+  try
+    FAvailable := Stream.Size - Stream.Position;
+  except
+    // a stream that cannot tell its size: only the declared sizes bound it
+    FAvailable := High(Int64);
+  end;
+end;
+
+function TRALBSONReader.ReadRoot: TRALJSON;
+begin
+  { the declared sizes are the sender's: bounded by the bytes that really came,
+    a header asking for 2 GB is refused before anything is allocated }
+  Result := ReadDocument(False, FAvailable, 1);
 end;
 
 procedure TRALBSONReader.ReadRaw(
@@ -1163,7 +1181,7 @@ var
 begin
   Reader := TRALBSONReader.Create(Stream, Canonical, MaxDocumentSize, MaxDepth);
   try
-    Result := Reader.ReadDocument(False, High(Int64), 1);
+    Result := Reader.ReadRoot;
     if UnwrapRootElement then
     begin
       Wrapper := Result.AsObject;
