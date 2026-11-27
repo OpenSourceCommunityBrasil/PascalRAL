@@ -152,7 +152,9 @@ Routing details (`RALRoutes`):
   950, limits 900, compression 890, crypto 880, white list 870, black list 860, brute
   force 850, rate limit 845, flood 840, path traversal 830, CORS 700, authentication
   500, JSON body 400, response cache 150, default 100, concurrency 50 (last validator,
-  so a refused request takes no slot).
+  so a refused request takes no slot). A server that judges requests on its socket loop
+  (balancer, MQTT broker, mail servers) answers `RunsOnEventLoop`: no plugin may wait
+  there (the concurrency gate answers 503 at once).
 - **Plugins that need the finished answer** (log, metrics, trace, cache; packages
   `RALPluginObservabilityPackage`, `RALPluginTrafficPackage`, `RALPluginCachePackage`)
   register `TRALRequest.AddFinishHandler` or `TRALResponse.AddWireHandler` (once, at the
@@ -194,6 +196,10 @@ Routing details (`RALRoutes`):
 - **The white list is a pass** (`TRALRequest.Trusted`): black list, brute force and flood
   leave a trusted request alone; path traversal still refuses it. Each protection prunes
   its list at most once a second under one lock (`PruneOnRequest`, `PruneIdle`).
+  Brute force, flood and the rate limit's `rkIP` count a client by prefix
+  (`RALClientPrefix`, `IPv6Prefix` 64, `IPv4Prefix` 32); brute force and flood keep a
+  `TRALAddressTable` (16 locked lists, `MaxEntries` 100000, the oldest goes). Path
+  traversal refuses what `FixRoute` cannot resolve (`RALHasDotSegment`: `%2e`, `\`).
 - **What brute force counts is the authenticator's to say** (`AttemptOf`: `raaFailed`
   when a secret was checked and refused, `raaPassed` when accepted, `raaNone`
   otherwise). A Bearer only ever passes (nobody guesses a token); a JWT login on the
@@ -512,8 +518,13 @@ fields, guarded by an `SO_TYPE` check.
   the next server. Threads route by a `TRALBalancerRouting` copy that `Reload` replaces
   whole and keeps until stop; upstreams that leave use are not freed by it. A test of a
   busy port listens on every address: Windows lets a wildcard bind succeed next to a
-  listener on 127.0.0.1. `RALProxyConfig` reads an NGINX subset (unknown directive =
-  error with file:line:col) into balancers; `TRALProxyHost.Reload` opens new ports first
+  listener on 127.0.0.1. A head has `HeaderTimeout` from its first byte (never renewed)
+  and is searched from where the last search stopped; a dot segment is 400, a coding
+  before `chunked` 501, `MaxConnections` is 10000; names resolve at start and reload
+  and on a thread of their own (`TRALBalancerResolver`), never on a poll thread; a
+  backend `Location` is cut by `RALRelativeLocation` (boundary, one leading slash).
+  `RALProxyConfig` reads an NGINX subset (unknown directive = error with file:line:col,
+  an include loop too) into balancers; `TRALProxyHost.Reload` opens new ports first
   so a failing one changes nothing. The design package `RALModuleProxyDsgn` holds the
   registration and the "Test servers"/"Test port" verbs.
 - **`OnBeforeExecute`/`OnAfterExecute`** run per attempt on the calling thread, always
@@ -653,7 +664,8 @@ without copies and transforms happen at the edge, writing into the stream that g
   nothing is kept between messages). `TRALWebSocketChannel` is the old byte channel of MQTT.
 - **The package** (`RALModuleWebSocketPackage`, requires `RALNetPackage`):
   `TRALWebSocketModule` + `TRALWebSocketRoute` (the handshake after the whole pipeline:
-  426 for a plain GET, 400, 403 by `AllowedOrigins`, subprotocol by the route's order,
+  426 for a plain GET, 400, 403 by `AllowedOrigins` - empty is the route's own origin
+  behind authentication, any on a public route -, subprotocol by the route's order,
   `OnHandshake`), `TRALWebSocketConnection` (sends from any thread, under its lock;
   `MaxQueued`/`SendTimeout` close with 1008), `TRALWebSocketHub` (broadcast, users,
   groups; sends never run under the hub's lock, frames coded once per kind), one clock
@@ -1008,7 +1020,12 @@ optional `RALModuleMQTTDBPackage` (requires `RALDBPackage`). RAL's own sockets
 over OpenSSL loaded at run time; `RALWebSocket`; `RALSocketProxy`): no engine involved. The
 loop asks each connection what to poll (`PollEvents`, for back pressure) and tells it what
 came (`Returned`); `ConnectStart`/`PendingError` connect without waiting (on Windows, no
-SYN retry to loopback). `RALTLS` keeps client sessions process-wide (`RALTLSSessions`,
+SYN retry to loopback). A DTLS server context answers a ClientHello with a
+HelloVerifyRequest until it brings the HMAC cookie of its address
+(`SSL_OP_COOKIE_EXCHANGE`); `TRALTLSContext.DTLSListen` is the stateless door the
+MQTT-SN gateway passes a new address through, so nothing is kept for a forged source.
+OpenSSL's error queue is cleared before every I/O call (it is per thread, and the poll
+threads serve many connections). `RALTLS` keeps client sessions process-wide (`RALTLSSessions`,
 keyed by name, host:port and client certificate; TLS 1.3 tickets arrive with the first
 read), gives a certificate per SNI name (`AddCertificate`, child contexts switched in the
 servername callback), reads a ClientHello without OpenSSL (`RALTLSPeekClientHello`) and
