@@ -687,6 +687,13 @@ begin
   end;
 end;
 
+/// True when ARequest sends a token or cookies, which a hop to another origin must not get.
+function CarriesCredentials(ARequest: TRALRequest): boolean;
+begin
+  Result := (ARequest.Params.GetKind['Authorization', rpkHEADER] <> nil) or
+    (ARequest.Params.CookieHeaderText <> '');
+end;
+
 { scheme://host:port of the URL, which is what identifies who is being talked
   to; the path and the query stay out }
 function RALAuthorityOf(const AURL: StringRAL): StringRAL;
@@ -781,7 +788,15 @@ begin
   StoreCookies(AResponse.Cookies, ARequest.URL);
   vNext := TURI.Create(TURI.PathRelativeToAbs(AResponse.HeaderValue['Location'],
                                               ARequest.URL));
-  vText := FCurrent.Params.CookieHeaderText(JarCookiesFor(vNext));
+  { to another origin go the jar's cookies for it alone: neither the token nor
+    the application's cookies }
+  if SameOrigin(StringRAL(ARequest.URL.ToString), StringRAL(vNext.ToString)) then
+    vText := FCurrent.Params.CookieHeaderText(JarCookiesFor(vNext))
+  else
+  begin
+    ARequest.RemoveHeader('Authorization');
+    vText := JarCookiesFor(vNext);
+  end;
   if vText <> '' then
     ARequest.SetHeaderValue('Cookie', string(vText))
   else
@@ -1154,10 +1169,16 @@ begin
     if TLSRequired or (not WantsCertHandler) then
       vHttp.OnRedirect := OwnRedirect
     else
+    begin
       vHttp.OnRedirect := nil;
+      // nothing takes the credentials out of a hop: the 3xx is the answer
+      if CarriesCredentials(ARequest) then
+        vHttp.HandleRedirects := False;
+    end;
     vHttp.SynchronizeEvents := WantsCertHandler;
     {$ELSEIF Defined(DELPHI10_1UP)}
-    vHttp.HandleRedirects := (not TLSRequired) and (Parent.MaxRedirects > 0);
+    vHttp.HandleRedirects := (not TLSRequired) and (Parent.MaxRedirects > 0) and
+      not CarriesCredentials(ARequest);
     {$IFEND}
 
     {$IFDEF RALNETHTTP_VERSIONED}

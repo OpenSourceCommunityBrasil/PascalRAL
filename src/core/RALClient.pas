@@ -251,6 +251,9 @@ type
     constructor Create(AOwner: TRALClient); virtual;
     destructor Destroy; override;
 
+    { Takes out of AHeaders ("Name: value" lines) the credentials a redirect to
+      another origin must not carry: Authorization and Cookie. }
+    class procedure DropCredentials(AHeaders: TStrings);
     /// Name of the engine.
     class function EngineName : StringRAL; virtual; abstract;
     /// Version of the library under the engine.
@@ -263,6 +266,9 @@ type
     class function MinKeepAliveInterval: IntegerRAL; virtual;
     /// Lazarus package the IDE adds to a project that uses the engine.
     class function PackageDependency : StringRAL; virtual; abstract;
+    { True when ALocation - absolute, scheme-relative or relative - is on the
+      origin of ACurrent: the same scheme, host and port. }
+    class function SameOrigin(const ACurrent, ALocation: StringRAL): boolean;
     /// Sends one request to AURL and fills AResponse.
     procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
                       AMethod: TRALMethod); virtual; abstract;
@@ -2660,6 +2666,111 @@ class function TRALClientHTTP.LeavesTLS(ACurrentIsTLS: boolean;
 begin
   // only an absolute http:// target leaves TLS; a relative one keeps the scheme
   Result := ACurrentIsTLS and RALSameName(Copy(RALTrim(ALocation), 1, 7), 'http://');
+end;
+
+{ Position of the '://' that ends the scheme of AURL (RFC 3986 3.1: a letter,
+  then letters, digits, '+', '-' or '.'); 0 when AURL has no scheme. }
+function SchemeEnd(const AURL: string): Integer;
+var
+  vInt: Integer;
+begin
+  Result := Pos('://', AURL);
+  if Result < 2 then
+  begin
+    Result := 0;
+    Exit;
+  end;
+  for vInt := 1 to Result - 1 do
+    if not (CharInSet(AURL[vInt], ['a'..'z', 'A'..'Z']) or
+            ((vInt > 1) and CharInSet(AURL[vInt], ['0'..'9', '+', '-', '.']))) then
+    begin
+      Result := 0;
+      Exit;
+    end;
+end;
+
+{ scheme://host:port of the absolute AURL, in lower case and with the port
+  always written (the scheme's own when absent); empty when its authority
+  holds a backslash, which parsers read in different ways. }
+function OriginOf(const AURL: string): string;
+var
+  vEnd, vPos: Integer;
+  vScheme, vAuthority, vHost, vPort: string;
+begin
+  Result := '';
+  vEnd := SchemeEnd(AURL);
+  if vEnd = 0 then
+    Exit;
+  vScheme := LowerCase(Copy(AURL, 1, vEnd - 1));
+  vAuthority := Copy(AURL, vEnd + 3, MaxInt);
+  // up to the path, the query or the fragment, without the user's part
+  for vPos := 1 to Length(vAuthority) do
+    if CharInSet(vAuthority[vPos], ['/', '?', '#']) then
+    begin
+      vAuthority := Copy(vAuthority, 1, vPos - 1);
+      Break;
+    end;
+  if Pos('\', vAuthority) > 0 then
+    Exit;
+  vPos := LastDelimiter('@', vAuthority);
+  if vPos > 0 then
+    Delete(vAuthority, 1, vPos);
+  // the port follows the last ':' past the brackets of an IPv6 address
+  vPos := LastDelimiter(':]', vAuthority);
+  if (vPos > 0) and (vAuthority[vPos] = ':') then
+  begin
+    vHost := Copy(vAuthority, 1, vPos - 1);
+    vPort := Copy(vAuthority, vPos + 1, MaxInt);
+  end
+  else
+  begin
+    vHost := vAuthority;
+    vPort := '';
+  end;
+  if vPort = '' then
+  begin
+    if (vScheme = 'https') or (vScheme = 'wss') then
+      vPort := '443'
+    else if (vScheme = 'http') or (vScheme = 'ws') then
+      vPort := '80';
+  end;
+  Result := vScheme + '://' + LowerCase(vHost) + ':' + vPort;
+end;
+
+class function TRALClientHTTP.SameOrigin(const ACurrent, ALocation: StringRAL): boolean;
+var
+  vCurrent, vLocation, vOrigin: string;
+begin
+  vCurrent := Trim(string(ACurrent));
+  vLocation := Trim(string(ALocation));
+  if (Length(vLocation) >= 2) and CharInSet(vLocation[1], ['/', '\']) and
+     CharInSet(vLocation[2], ['/', '\']) then
+    // scheme-relative ('\' as a browser reads it): the current scheme, another authority maybe
+    vLocation := Copy(vCurrent, 1, SchemeEnd(vCurrent)) + '//' + Copy(vLocation, 3, MaxInt)
+  else if SchemeEnd(vLocation) = 0 then
+  begin
+    // a path: the same origin
+    Result := True;
+    Exit;
+  end;
+  vOrigin := OriginOf(vLocation);
+  Result := (vOrigin <> '') and (vOrigin = OriginOf(vCurrent));
+end;
+
+class procedure TRALClientHTTP.DropCredentials(AHeaders: TStrings);
+var
+  vInt, vPos: Integer;
+  vName: string;
+begin
+  for vInt := AHeaders.Count - 1 downto 0 do
+  begin
+    vPos := Pos(':', AHeaders[vInt]);
+    if vPos = 0 then
+      vPos := Pos('=', AHeaders[vInt]);
+    vName := Trim(Copy(AHeaders[vInt], 1, vPos - 1));
+    if SameText(vName, 'Authorization') or SameText(vName, 'Cookie') then
+      AHeaders.Delete(vInt);
+  end;
 end;
 
 function TRALClientHTTP.AcceptServerCert(const ACert: TRALCertInfo): boolean;

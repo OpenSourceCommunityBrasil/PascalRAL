@@ -12,7 +12,7 @@ uses
   IdCookie, IdCookieManager, IdURI, IdGlobalProtocols,
   IdException, IdExceptionCore, IdStack,
   RALClient, RALParams, RALTypes, RALTools, RALConsts, RALCompress, RALRequest,
-  RALResponse, RALStream;
+  RALResponse, RALStream, RALNetwork;
 
 type
 
@@ -75,6 +75,43 @@ type
   /// Reaches TIdHTTP.DoRequest, the protected method behind Get, Post and the rest.
   TIdHTTPAccess = class(TIdHTTP);
 
+  /// OpenSSL's X509_check_host (1.0.2 and later).
+  TRALX509CheckHost = function(x: Pointer; chk: PAnsiChar; chklen: NativeUInt;
+    flags: Cardinal; peername: Pointer): Integer; cdecl;
+  /// OpenSSL's X509_check_ip_asc (1.0.2 and later).
+  TRALX509CheckIPAsc = function(x: Pointer; ipasc: PAnsiChar; flags: Cardinal): Integer; cdecl;
+
+const
+  /// OpenSSL's X509_V_ERR_HOSTNAME_MISMATCH, the error a name that does not match reports.
+  cHostNameMismatch = 62;
+
+{ True when the certificate ACert names AHost (an IP address in its own
+  field), by the OpenSSL Indy loaded; False when that OpenSSL cannot tell. }
+function CertMatchesHost(ACert: PX509; const AHost: string): boolean;
+var
+  vHost: AnsiString;
+  vCheckHost: TRALX509CheckHost;
+  vCheckIP: TRALX509CheckIPAsc;
+begin
+  Result := False;
+  vHost := AnsiString(AHost);
+  if (Length(vHost) > 1) and (vHost[1] = '[') and (vHost[Length(vHost)] = ']') then
+    vHost := Copy(vHost, 2, Length(vHost) - 2);
+  if (ACert = nil) or (vHost = '') then
+    Exit;
+  if RALIsIPAddress(StringRAL(vHost), rimIPv4) or RALIsIPAddress(StringRAL(vHost), rimIPv6) then
+  begin
+    vCheckIP := TRALX509CheckIPAsc(LoadLibFunction(GetCryptLibHandle, 'X509_check_ip_asc'));
+    Result := Assigned(vCheckIP) and (vCheckIP(ACert, PAnsiChar(vHost), 0) = 1);
+  end
+  else
+  begin
+    vCheckHost := TRALX509CheckHost(LoadLibFunction(GetCryptLibHandle, 'X509_check_host'));
+    Result := Assigned(vCheckHost) and
+      (vCheckHost(ACert, PAnsiChar(vHost), Length(vHost), 0, nil) = 1);
+  end;
+end;
+
 { TRALIndyClientHTTP }
 
 class function TRALIndyClientHTTP.SupportsCertPin: boolean;
@@ -95,6 +132,8 @@ procedure TRALIndyClientHTTP.DoRedirect(Sender: TObject; var dest: string;
   var NumRedirect: Integer; var Handled: boolean; var VMethod: TIdHTTPMethod);
 var
   vURI: TIdURI;
+  vCookies: StringRAL;
+  vSame: boolean;
 begin
   if Handled and TLSRequired and
      LeavesTLS(SameText(FHttp.URL.Protocol, 'https'), StringRAL(dest)) then
@@ -102,16 +141,22 @@ begin
 
   { the next hop goes to another URL, and the jar may hold other cookies for
     it - this answer's among them, stored by DoHeadersAvailable. CustomHeaders
-    is copied into every hop's headers, so rewriting it here is enough }
-  if Handled and (FCurrent <> nil) then
-  begin
-    vURI := RedirectURI(dest);
-    try
-      FHttp.Request.CustomHeaders.Values['Cookie'] :=
-        string(FCurrent.Params.CookieHeaderText(JarCookiesFor(vURI)));
-    finally
-      FreeAndNil(vURI);
-    end;
+    is copied into every hop's headers, so rewriting it here is enough. To
+    another origin go the jar's cookies for it alone: neither the token nor
+    the application's cookies }
+  if not Handled then
+    Exit;
+  vSame := SameOrigin(StringRAL(FHttp.URL.URI), StringRAL(dest));
+  if not vSame then
+    DropCredentials(FHttp.Request.CustomHeaders);
+  vURI := RedirectURI(dest);
+  try
+    vCookies := JarCookiesFor(vURI);
+    if vSame and (FCurrent <> nil) then
+      vCookies := FCurrent.Params.CookieHeaderText(vCookies);
+    FHttp.Request.CustomHeaders.Values['Cookie'] := string(vCookies);
+  finally
+    FreeAndNil(vURI);
   end;
 end;
 
@@ -219,13 +264,16 @@ begin
     nobody trusts, an intermediate sent by whoever sits in the middle - is let
     through above, and OpenSSL then reaches the leaf with ok set and that
     error still in AError ("the last error (if any) is still in the error
-    value", its own source). Trusted is the chain's verdict, so both count.
-    The host name is not part of it on this engine: Indy never checks it. }
+    value", its own source). Trusted is the chain's verdict, so both count,
+    and the host name: neither Indy nor OpenSSL checks it unless asked }
   vCert.Trusted := AOk and (AError = 0);
-  if vCert.Trusted then
-    vCert.Error := ''
-  else
-    vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [AError]));
+  if not vCert.Trusted then
+    vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [AError]))
+  else if not CertMatchesHost(ACertificate.Certificate, FHttp.URL.Host) then
+  begin
+    vCert.Trusted := False;
+    vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [cHostNameMismatch]));
+  end;
 
   Result := AcceptServerCert(vCert);
   FCertRefused := not Result;
@@ -335,7 +383,11 @@ begin
       on Windows, where the OpenSSL Indy loads has no certificate store.
       Set here, not in Create: the engine is built before the client is
       configured, and this reflects whatever is set at request time. }
-    if CertCheckWanted then
+    { nobody asking to decide, SSL.Verify does: svAlways is OpenSSL's chain
+      check plus the host name, which OpenSSL leaves to the caller (see
+      VerifyPeer), and anything else leaves VerifyMode empty, which is
+      SSL_VERIFY_NONE and what this engine has always done }
+    if CertCheckWanted or (Parent.SSL.Verify = svAlways) then
     begin
       FHandlerSSL.SSLOptions.VerifyMode := [sslvrfPeer];
       FHandlerSSL.SSLOptions.VerifyDepth := 9;
@@ -343,18 +395,8 @@ begin
     end
     else
     begin
-      { nobody asked us to decide, so SSL.Verify does: svAlways turns OpenSSL's
-        own check on - with no callback, which is what makes it enforce - and
-        anything else leaves VerifyMode empty, which is SSL_VERIFY_NONE and
-        what this engine has always done }
       FHandlerSSL.OnVerifyPeer := nil;
-      if Parent.SSL.Verify = svAlways then
-      begin
-        FHandlerSSL.SSLOptions.VerifyMode := [sslvrfPeer];
-        FHandlerSSL.SSLOptions.VerifyDepth := 9;
-      end
-      else
-        FHandlerSSL.SSLOptions.VerifyMode := [];
+      FHandlerSSL.SSLOptions.VerifyMode := [];
     end;
 
     if FHttp.IOHandler <> FHandlerSSL then

@@ -41,8 +41,6 @@ type
     FAuthority: String;
     /// True when it was our validation that refused the certificate - see VerifyCert.
     FCertRefused: boolean;
-    /// The Cookie value of the request being sent - see DoRedirect.
-    FCookieText: StringRAL;
     /// The fphttpclient, kept between requests.
     FHttp: TRALfpHttpClientCore;
     { the socket fphttpclient connected last, recorded by the socket handlers
@@ -92,7 +90,9 @@ uses
   // ParseURI, the parse fphttpclient itself connects by
   URIParser,
   // ERALException, for FPC 3.2.0 (OnGetSocketHandler)
-  RALExceptions;
+  RALExceptions,
+  // the peer certificate and X509_check_host, for the host name of svAlways
+  openssl, dynlibs, RALNetwork;
 
 /// Where fphttpclient connects for this URL, read the way it reads it.
 function FPAuthority(const AURL: String): String;
@@ -374,6 +374,73 @@ begin
 end;
 
 {$IFDEF RALHasFPCertVerify}
+type
+  /// OpenSSL's SSL_get1_peer_certificate (3.0), SSL_get_peer_certificate before.
+  TRALPeerCertificate = function(ssl: PSSL): PX509; cdecl;
+  /// OpenSSL's X509_check_host (1.0.2 and later).
+  TRALX509CheckHost = function(x: PX509; chk: PAnsiChar; chklen: PtrUInt;
+    flags: Cardinal; peername: Pointer): Integer; cdecl;
+  /// OpenSSL's X509_check_ip_asc (1.0.2 and later).
+  TRALX509CheckIPAsc = function(x: PX509; ipasc: PAnsiChar; flags: Cardinal): Integer; cdecl;
+
+const
+  /// OpenSSL's X509_V_ERR_HOSTNAME_MISMATCH, the error a name that does not match reports.
+  cHostNameMismatch = 62;
+
+/// The host ASocket connects to, as the URL named it.
+function SocketHost(ASocket: TInetSocket): string;
+begin
+  {$IF DECLARED(TNonBlockingSocketStream)}
+  // fcl-net 3.3 - its Host is deprecated
+  Result := ASocket.NetworkAddress.Address;
+  {$ELSE}
+  Result := ASocket.Host;
+  {$IFEND}
+end;
+
+{ True when the certificate the server presented on ASSL names AHost (an IP
+  address in its own field); False when the OpenSSL loaded cannot tell. }
+function PeerMatchesHost(ASSL: PSSL; const AHost: string): boolean;
+var
+  vCert: PX509;
+  vGet: TRALPeerCertificate;
+  vCheckHost: TRALX509CheckHost;
+  vCheckIP: TRALX509CheckIPAsc;
+  vHost: AnsiString;
+begin
+  Result := False;
+  vHost := AnsiString(AHost);
+  if (Length(vHost) > 1) and (vHost[1] = '[') and (vHost[Length(vHost)] = ']') then
+    vHost := Copy(vHost, 2, Length(vHost) - 2);
+  if vHost = '' then
+    Exit;
+  // OpenSSL 3 renamed it, and FPC 3.2's binding looks for the old name only
+  vCert := SslGetPeerCertificate(ASSL);
+  if vCert = nil then
+  begin
+    vGet := TRALPeerCertificate(GetProcedureAddress(SSLLibHandle, 'SSL_get1_peer_certificate'));
+    if Assigned(vGet) then
+      vCert := vGet(ASSL);
+  end;
+  if vCert = nil then
+    Exit;
+  try
+    if RALIsIPAddress(StringRAL(vHost), rimIPv4) or RALIsIPAddress(StringRAL(vHost), rimIPv6) then
+    begin
+      vCheckIP := TRALX509CheckIPAsc(GetProcedureAddress(SSLUtilHandle, 'X509_check_ip_asc'));
+      Result := Assigned(vCheckIP) and (vCheckIP(vCert, PAnsiChar(vHost), 0) = 1);
+    end
+    else
+    begin
+      vCheckHost := TRALX509CheckHost(GetProcedureAddress(SSLUtilHandle, 'X509_check_host'));
+      Result := Assigned(vCheckHost) and
+        (vCheckHost(vCert, PAnsiChar(vHost), Length(vHost), 0, nil) = 1);
+    end;
+  finally
+    X509Free(vCert);
+  end;
+end;
+
 { WARNING about what this engine does when nobody asks for certificate control:
   nothing. TOpenSSLSocketHandler.Connect has the chain check commented out in
   FPC 3.2.2, and TSSLSocketHandler.DoVerifyCert returns True when no handler is
@@ -404,10 +471,19 @@ begin
       vHex := vHex + IntToHex(Ord(vRaw[vInt]), 2);
 
     vCert.Fingerprint := RALNormalizeFingerprint(StringRAL(vHex));
+    { the chain and the host name: OpenSSL checks no name it was not given,
+      and fcl-net gives it none }
     vCert.Trusted := vSSL.VerifyResult = 0;
     if not vCert.Trusted then
       vCert.Error := StringRAL(Format(wmCertOpenSSLVerify,
-                                      [vSSL.VerifyResult]));
+                                      [vSSL.VerifyResult]))
+    else if not ((TOpenSSLSocketHandler(Sender).Socket is TInetSocket) and
+                 PeerMatchesHost(vSSL.SSL, SocketHost(TInetSocket(
+                   TOpenSSLSocketHandler(Sender).Socket)))) then
+    begin
+      vCert.Trusted := False;
+      vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [cHostNameMismatch]));
+    end;
   end
   else
   begin
@@ -495,14 +571,14 @@ begin
     if FHttp.KeepConnection and IsAbsoluteURI(ADest) and
        (FPAuthority(ADest) <> FPAuthority(ASrc)) then
       FHttp.KeepConnection := False;
-    { for a hop to the same host fphttpclient sends what it parsed out of the
-      3xx's Set-Cookie - cut at every ';', so "hop=1; Path=/" went out as two
-      cookies - in place of the ones that were sent, and the application's were
-      lost. They go on instead, as on every engine that keeps no jar (for
-      another host fphttpclient puts the sent ones back by itself) }
+    { the next hop would send what fphttpclient parsed out of the 3xx's
+      Set-Cookie - cut at every ';', so "hop=1; Path=/" went out as two
+      cookies. The application's cookies are in the headers instead, as on
+      every engine that keeps no jar; to another origin neither they nor the
+      token go }
     FHttp.Cookies.Clear;
-    if FCookieText <> '' then
-      FHttp.Cookies.Add(string(FCookieText));
+    if not SameOrigin(StringRAL(ASrc), StringRAL(ADest)) then
+      DropCredentials(FHttp.RequestHeaders);
   end;
 end;
 
@@ -675,8 +751,6 @@ begin
     if ARequest.ContentCompress <> ctNone then
       ARequest.Params.AddParam('Content-Encoding', ARequest.ContentEncoding, rpkHEADER);
 
-    ARequest.Params.AssignParams(FHttp.RequestHeaders, rpkHEADER, ': ');
-
     { reconnect once on a dead kept-alive socket: a failed write goes again for any
       method, a failed read only for an idempotent one, and a read timeout never
       (RFC 7230 6.3.1) }
@@ -694,12 +768,15 @@ begin
         vSource.Position := 0;
       FHttp.RequestBody := vSource;
 
-      // per attempt: fphttpclient drops the cookie list on every send
-      FHttp.Cookies.Clear;
+      { per attempt: a redirect to another origin takes the credentials out of
+        the headers (DoRedirect). The cookies go as a header too: what
+        fphttpclient keeps in Cookies it sends again to another host }
+      FHttp.RequestHeaders.Clear;
+      ARequest.Params.AssignParams(FHttp.RequestHeaders, rpkHEADER, ': ');
       vCookies := ARequest.Params.CookieHeaderText;
-      FCookieText := vCookies;
       if vCookies <> '' then
-        FHttp.Cookies.Add(vCookies);
+        FHttp.RequestHeaders.Add('Cookie: ' + string(vCookies));
+      FHttp.Cookies.Clear;
 
     // HTTPMethod rather than the per-verb calls, for AllowedResponseCodes
     try
