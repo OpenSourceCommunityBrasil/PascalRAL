@@ -263,8 +263,21 @@ uses
 {$ELSE}
   {$IFDEF POSIX}
 uses
-  Posix.SysStat;
+  Posix.SysStat, Posix.Fcntl, Posix.Unistd;
   {$ENDIF}
+{$ENDIF}
+
+{$IFDEF RALWindows}
+const
+  { the DACL of a private file: protected (nothing inherited from the folder),
+    full access to its owner (OWNER RIGHTS) and to the system, nobody else }
+  cOwnerOnlySDDL: WideString = 'D:P(A;;FA;;;OW)(A;;FA;;;SY)';
+
+/// advapi32: a security descriptor from its SDDL text, freed with LocalFree.
+function ConvertStringSecurityDescriptorToSecurityDescriptorW(
+  StringSecurityDescriptor: PWideChar; StringSDRevision: DWORD;
+  var SecurityDescriptor: Pointer; SecurityDescriptorSize: Pointer): BOOL; stdcall;
+  external 'advapi32.dll';
 {$ENDIF}
 
 function RALSelfSignedDefaultFolder: string;
@@ -297,18 +310,16 @@ end;
 
 { files }
 
-/// Leaves AFileName readable by its owner only.
-procedure RestrictToOwner(const AFileName: string);
+/// Leaves AFolder to its owner only (POSIX: 0700); Windows: nothing.
+procedure RestrictFolder(const AFolder: string);
 begin
-  { the key is readable by its owner only; Windows already keeps a profile
-    folder to its user }
   {$IFDEF FPC}
     {$IFDEF UNIX}
-  FpChmod(AFileName, &600);
+  FpChmod(AFolder, &700);
     {$ENDIF}
   {$ELSE}
     {$IFDEF POSIX}
-  chmod(PAnsiChar(UTF8Encode(AFileName)), $180);
+  chmod(PAnsiChar(UTF8Encode(AFolder)), $1C0);
     {$ENDIF}
   {$ENDIF}
 end;
@@ -324,18 +335,111 @@ begin
   {$ENDIF}
 end;
 
+{ Creates AFileName (it must not exist) readable by its owner only from the
+  first byte: POSIX mode 0600, a Windows DACL of the owner and the system -
+  never a file that someone else could open before a chmod }
+procedure WritePrivateFile(const AFileName: string; const AData: TBytes);
+var
+  vDone, vCount: integer;
+  {$IFDEF RALWindows}
+  vSD: Pointer;
+  vSA: TSecurityAttributes;
+  vHandle: THandle;
+  vWritten: DWORD;
+  {$ELSE}
+  vFD: integer;
+  {$ENDIF}
+begin
+  {$IFDEF RALWindows}
+  vSD := nil;
+  if not ConvertStringSecurityDescriptorToSecurityDescriptorW(PWideChar(cOwnerOnlySDDL),
+     1, vSD, nil) then
+    raise ERALException.CreateFmt(ecSelfSignedWriteFailed, [AFileName,
+      SysErrorMessage(LastOSError)]);
+  try
+    FillChar(vSA, SizeOf(vSA), 0);
+    vSA.nLength := SizeOf(vSA);
+    vSA.lpSecurityDescriptor := vSD;
+    vHandle := CreateFileW(PWideChar(WideString(AFileName)), GENERIC_WRITE, 0, @vSA,
+      CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+    if vHandle = INVALID_HANDLE_VALUE then
+      raise ERALException.CreateFmt(ecSelfSignedWriteFailed, [AFileName,
+        SysErrorMessage(LastOSError)]);
+    try
+      vDone := 0;
+      while vDone < Length(AData) do
+      begin
+        vCount := Length(AData) - vDone;
+        if not WriteFile(vHandle, AData[vDone], DWORD(vCount), vWritten, nil) or
+           (vWritten = 0) then
+          raise ERALException.CreateFmt(ecSelfSignedWriteFailed, [AFileName,
+            SysErrorMessage(LastOSError)]);
+        Inc(vDone, integer(vWritten));
+      end;
+    finally
+      CloseHandle(vHandle);
+    end;
+  finally
+    LocalFree(HLOCAL(vSD));
+  end;
+  {$ELSE}
+    {$IFDEF FPC}
+  vFD := FpOpen(PChar(AFileName), O_WRONLY or O_CREAT or O_EXCL, &600);
+    {$ELSE}
+  vFD := __open(PAnsiChar(UTF8Encode(AFileName)), O_WRONLY or O_CREAT or O_EXCL, $180);
+    {$ENDIF}
+  if vFD < 0 then
+    raise ERALException.CreateFmt(ecSelfSignedWriteFailed, [AFileName,
+      SysErrorMessage(LastOSError)]);
+  try
+    vDone := 0;
+    while vDone < Length(AData) do
+    begin
+      {$IFDEF FPC}
+      vCount := FpWrite(vFD, AData[vDone], Length(AData) - vDone);
+      {$ELSE}
+      vCount := __write(vFD, @AData[vDone], Length(AData) - vDone);
+      {$ENDIF}
+      if vCount <= 0 then
+        raise ERALException.CreateFmt(ecSelfSignedWriteFailed, [AFileName,
+          SysErrorMessage(LastOSError)]);
+      Inc(vDone, vCount);
+    end;
+  finally
+    {$IFDEF FPC}
+    FpClose(vFD);
+    {$ELSE}
+    __close(vFD);
+    {$ENDIF}
+  end;
+  {$ENDIF}
+end;
+
 { writes next to the file and then replaces it, so a reader never finds half
   a certificate }
 procedure WriteFileReplacing(const AFileName: string; const AData: TBytes;
   APrivate: boolean);
 var
-  vTemp: string;
+  vTemp, vFolder: string;
 begin
-  ForceDirectories(ExtractFilePath(ExpandFileName(AFileName)));
+  vFolder := ExtractFilePath(ExpandFileName(AFileName));
+  if not DirectoryExists(vFolder) then
+  begin
+    ForceDirectories(vFolder);
+    // a folder made for a key is its owner's only; one that was there is left alone
+    if APrivate then
+      RestrictFolder(vFolder);
+  end;
   vTemp := AFileName + '.tmp';
-  RALWriteFileBytes(vTemp, AData);
   if APrivate then
-    RestrictToOwner(vTemp);
+  begin
+    // a leftover of a process killed here, whatever it was made with
+    if FileExists(vTemp) then
+      DeleteFile(vTemp);
+    WritePrivateFile(vTemp, AData);
+  end
+  else
+    RALWriteFileBytes(vTemp, AData);
   if FileExists(AFileName) and not DeleteFile(AFileName) then
   begin
     DeleteFile(vTemp);
