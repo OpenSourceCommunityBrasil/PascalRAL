@@ -60,7 +60,8 @@ type
     procedure SetBroker(AValue: TRALMQTTBroker);
     /// Topic of the path after APrefix, URL-decoded.
     function TopicOf(ARequest: TRALRequest; const APrefix: StringRAL): StringRAL;
-    /// User the broker permissions are checked for: the Basic user or the token subject.
+    { User the broker permissions are checked for: the identity an authenticator
+      accepted (Basic user, token subject), empty without one }
     function UserOf(ARequest: TRALRequest): StringRAL;
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -193,14 +194,12 @@ end;
 
 function TRALMQTTRestModule.UserOf(ARequest: TRALRequest): StringRAL;
 begin
-  // the user of the HTTP request: Basic's name or the token's subject
-  Result := '';
-  if ARequest.Authorization = nil then
-    Exit;
-  if ARequest.Authorization.AsAuthBasic <> nil then
-    Result := ARequest.Authorization.AsAuthBasic.UserName
-  else if ARequest.Authorization.AsAuthBearer <> nil then
-    Result := ARequest.Authorization.AsAuthBearer.Payload.Subject;
+  { the user an authenticator of the server accepted (Basic's name, the token's
+    subject...); a name in an Authorization header nobody checked is nobody's }
+  if ARequest.HasIdentity then
+    Result := ARequest.Identity.Name
+  else
+    Result := '';
 end;
 
 function TRALMQTTRestModule.ParamText(ARequest: TRALRequest;

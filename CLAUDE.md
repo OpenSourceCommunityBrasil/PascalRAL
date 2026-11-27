@@ -1122,7 +1122,12 @@ they raise `ERALSocketError`/`ERALTLSError`/
 DISCONNECT reason. `TRALMQTTSSL`/`TRALMQTTProxy` are empty subclasses of the net ones;
 published enum values keep their old names (`mtv12`, `mpkHTTP`), which forms stream. `TRALMQTTBroker` is a `TRALServer`:
 each CONNECT runs `ValidateRequest`/`ProcessCommands` on an internal route, so the
-server's plugins and authenticators judge MQTT logins. A PUBLISH is never a packet object on the way out: the message builds its topic and 5.0 properties once (`PrepareWire`, under the broker's lock) and `QueuePublish` writes each copy straight into the connection's outbox, adding packet id, Message Expiry left and Subscription Identifiers. Only a session that outlives its connection is journaled (`FJournaled`). The client's certificate rule is
+server's plugins and authenticators judge MQTT logins. The user `Permissions` judge is
+`TRALMQTTBrokerClient.User`, what the authentication proved (the authenticator's
+`Identity.Name`, the `Users` entry, the SCRAM user), never the declared user name; a
+client identifier belongs to the user of its session (`FUserName`; `FClaimable` for one
+the journal restored without a user); `%u`/`%c` are one literal level. Handlers read
+`AConnection.FSession` under `FLock`: a takeover sets it to nil. A PUBLISH is never a packet object on the way out: the message builds its topic and 5.0 properties once (`PrepareWire`, under the broker's lock) and `QueuePublish` writes each copy straight into the connection's outbox, adding packet id, Message Expiry left and Subscription Identifiers. Only a session that outlives its connection is journaled (`FJournaled`). The client's certificate rule is
 `TRALClient`'s. The MQTT-SN gateway is a `TRALMQTTBrokerExtension` (sessions of the
 broker itself; the wake callback runs under the broker's lock). Wire text is
 `AnsiString`/`StringRAL`, never `string` (UTF-16 on Delphi). Guide and traps:

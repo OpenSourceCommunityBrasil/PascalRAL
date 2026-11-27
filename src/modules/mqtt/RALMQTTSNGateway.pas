@@ -1147,6 +1147,23 @@ var
 begin
   vPeer := TRALMQTTSNPeer(APeer);
   vPeer.Session := FBroker.AttachSession(vPeer.ClientID, vPeer.CleanStart, vPeer.Expiry, vPresent);
+  if vPeer.Session = nil then
+  begin
+    // the identifier belongs to the session of another user
+    vReply := TRALMQTTSNPacket.Create(snkCONNACK);
+    try
+      if vPeer.Version = sv12 then
+        vReply.ReturnCode := MQTTSN_NotSupported
+      else
+        vReply.ReturnCode := MQTTRC_ClientIdNotValid;
+      vReply.CorrelationId := vPeer.Correlation;
+      Send(vPeer, vReply);
+    finally
+      vReply.Free;
+    end;
+    vPeer.State := spsLost;
+    Exit;
+  end;
   FBroker.SetExternal(vPeer.Session, {$IFDEF FPC}@{$ENDIF}WakeSession);
   if not vPresent then
     vPeer.Topics.Clear;

@@ -40,8 +40,10 @@ type
 
   { A rule of TRALMQTTBroker.Permissions. The first rule that applies to the
     client and the topic decides; with rules and none applying, the answer is
-    no. '%u' and '%c' in TopicFilter stand for the user name and the client
-    identifier; '*' in User or ClientID is anyone }
+    no. '%u' and '%c' in TopicFilter stand for the user and the client
+    identifier as one literal level: a rule with them does not apply to an
+    empty value nor to one holding '+', '#' or '/' (CVE-2017-7650). '*' in User
+    or ClientID is anyone }
   TRALMQTTPermissionItem = class(TCollectionItem)
   private
     FAccess: TRALMQTTAccess;
@@ -64,7 +66,7 @@ type
     property ClientID: StringRAL read FClientID write FClientID;
     /// Topics it covers (wildcards allowed, %u and %c replaced).
     property TopicFilter: StringRAL read FTopicFilter write FTopicFilter;
-    /// User it applies to; '*' or empty is any.
+    /// User it applies to (case-sensitive); '*' or empty is any.
     property User: StringRAL read FUser write FUser;
   end;
 
@@ -132,6 +134,7 @@ type
     FListener: StringRAL;
     FPort: IntegerRAL;
     FProperties: TRALMQTTProperties;
+    FUser: StringRAL;
     FUserName: StringRAL;
     FVersion: TRALMQTTVersion;
   public
@@ -152,7 +155,13 @@ type
     property Port: IntegerRAL read FPort;
     /// Properties of the CONNECT (5.0).
     property Properties: TRALMQTTProperties read FProperties;
-    /// User name.
+    { User the permissions judge and the client identifier belongs to: the one
+      the authentication proved (the authenticator's identity, the entry of
+      Users, the SCRAM user), empty when nothing proved one (anonymous). An
+      OnConnect or OnAuthChallenge handler that authenticates the client itself
+      sets it; the declared UserName never counts on its own }
+    property User: StringRAL read FUser write FUser;
+    /// User name the CONNECT declared.
     property UserName: StringRAL read FUserName;
     /// Version spoken.
     property Version: TRALMQTTVersion read FVersion;
@@ -265,6 +274,9 @@ type
   private
     /// Broker of the session.
     FBroker: TRALMQTTBroker;
+    { Restored from a journal that did not keep its user: the first user that
+      resumes it owns it }
+    FClaimable: boolean;
     FClientID: StringRAL;
     FConnection: TRALMQTTBrokerConnection;
     /// Tick of the disconnection; 0 while connected.
@@ -290,7 +302,12 @@ type
     FShortLived: boolean;
     /// Subscriptions by filter.
     FSubscriptions: TStringList;
-    /// User of the session, for the permissions.
+    { An extension's session a connection took over: out of the broker's
+      tables, it takes no publication nor subscription, and DetachSession frees it }
+    FTakenOver: boolean;
+    { User that owns the session (TRALMQTTBrokerClient.User of the connection
+      that opened it): the permissions judge it, and nobody else resumes,
+      takes over or cleans the client identifier }
     FUserName: StringRAL;
     /// Protocol version of the session.
     FVersion: TRALMQTTVersion;
@@ -515,6 +532,9 @@ type
     procedure DetachSub(ASub: TObject);
     /// Removes every subscription of ASession.
     procedure DropSubscriptions(ASession: TRALMQTTBrokerSession);
+    { Drops from a claimed session (FClaimable) what was queued or in flight
+      for its former user and its new one may not read; under FLock }
+    procedure DropUnreadable(ASession: TRALMQTTBrokerSession);
     /// A message as the journal keeps it: a 5.0 PUBLISH.
     function EncodeMessage(AMessage: TRALMQTTBrokerMessage): TBytes;
     /// Sends queued messages of ASession while its window allows.
@@ -588,7 +608,13 @@ type
     procedure Stat(AIndex: IntegerRAL; ADelta: Int64RAL = 1);
     /// Closes the listeners and the connections.
     procedure StopAll;
-    /// Whether the user of ASession may publish or subscribe to ATopic.
+    { Under FLock: whoever holds ASession lets it go [MQTT-3.1.4-3]. A connection
+      gets Session Taken Over and nothing more it sends is served; an
+      extension's session leaves the broker's tables (the extension still holds
+      it, DetachSession frees it) and nil is returned, else ASession }
+    function TakeOver(ASession: TRALMQTTBrokerSession): TRALMQTTBrokerSession;
+    { Whether the user of ASession may publish or subscribe to ATopic; nil is the
+      broker itself, which only the broker's own calls pass }
     function UserAllowed(ASession: TRALMQTTBrokerSession; const ATopic: StringRAL;
       AAccess: TRALMQTTAccess): boolean;
   protected
@@ -601,10 +627,13 @@ type
 
     /// Registers an extension (the MQTT-SN gateway).
     procedure AddExtension(AExtension: TRALMQTTBrokerExtension);
-    { For an extension: a client connected some other way (MQTT-SN) takes a
-      session; returns it with ASessionPresent. Under the broker's rules }
+    { For an extension: a client connected some other way (MQTT-SN), as AUser
+      (empty: anonymous), takes a session; returns it with ASessionPresent. Under
+      the broker's rules: nil when the identifier belongs to another user's
+      session, and a connection on it is taken over }
     function AttachSession(const AClientID: StringRAL; ACleanStart: boolean;
-      AExpiry: Cardinal; out ASessionPresent: boolean): TRALMQTTBrokerSession;
+      AExpiry: Cardinal; out ASessionPresent: boolean;
+      const AUser: StringRAL = ''): TRALMQTTBrokerSession;
     /// Whether AUser/AClientID may access ATopic by Permissions.
     function CheckPermission(const AUser, AClientID, ATopic: StringRAL; AAccess: TRALMQTTAccess): boolean;
     /// Removes the retained message of ATopic, or all of them with an empty ATopic.
@@ -697,9 +726,11 @@ type
     property MaxQueuedMessages: IntegerRAL read FMaxQueuedMessages write FMaxQueuedMessages default 1000;
     /// Longest session expiry granted, in seconds; 0 is what the client asks.
     property MaxSessionExpiry: Cardinal read FMaxSessionExpiry write FMaxSessionExpiry default 0;
-    /// Answers a step of a custom enhanced authentication.
+    { Answers a step of a custom enhanced authentication; the handler sets
+      AClient.User to the user it proved }
     property OnAuthChallenge: TRALMQTTBrokerAuthEvent read FOnAuthChallenge write FOnAuthChallenge;
-    /// Fired when a client is accepted (poll thread).
+    { Fired when a client is accepted (poll thread); a handler that vouches for
+      the client sets AClient.User }
     property OnConnect: TRALMQTTBrokerConnectEvent read FOnConnect write FOnConnect;
     /// Fired when a client leaves (poll thread).
     property OnDisconnect: TRALMQTTBrokerDisconnectEvent read FOnDisconnect write FOnDisconnect;
@@ -714,7 +745,9 @@ type
     { The password is a token: it goes to the authenticators as a Bearer
       instead of Basic (a JWT checked by TRALServerJWTAuth) }
     property PasswordIsToken: boolean read FPasswordIsToken write FPasswordIsToken default False;
-    /// Rules of who may publish and subscribe where.
+    { Rules of who may publish and subscribe where, for the user the
+      authentication proved (TRALMQTTBrokerClient.User), never the declared
+      user name }
     property Permissions: TRALMQTTPermissions read FPermissions write SetPermissions;
     /// Queue QoS 0 messages for a client away too.
     property QueueQoS0: boolean read FQueueQoS0 write FQueueQoS0 default False;
@@ -749,7 +782,7 @@ type
     /// Topic aliases a client may use.
     property TopicAliasMaximum: Word read FTopicAliasMaximum write FTopicAliasMaximum default 10;
     { Users and passwords (name=password) checked when no authenticator is
-      linked; also the SCRAM users }
+      linked; also the SCRAM users. Names are case-sensitive, as MQTT's are }
     property Users: TStrings read FUsers write SetUsers;
     /// Path of MQTT over WebSocket.
     property WebSocketPath: StringRAL read FWebSocketPath write FWebSocketPath;
@@ -960,6 +993,42 @@ begin
   Result := TRALMQTTPermissionItem(inherited Add);
 end;
 
+{ AFilter of a rule with '%u' and '%c' replaced by AUser and AClientID, each a
+  literal level; False when the rule cannot apply: an empty value, or one with
+  '+', '#' or '/', would not stand for one level of its own (CVE-2017-7650) }
+function RALMQTTRuleFilter(const AFilter, AUser, AClientID: StringRAL;
+  out AResult: StringRAL): boolean;
+var
+  vInt, vLen, vStart: IntegerRAL;
+  vValue: StringRAL;
+begin
+  Result := False;
+  AResult := '';
+  vLen := Length(AFilter);
+  vStart := 1;
+  vInt := 1;
+  while vInt < vLen do
+  begin
+    if (AFilter[vInt] = '%') and ((AFilter[vInt + 1] = 'u') or (AFilter[vInt + 1] = 'c')) then
+    begin
+      if AFilter[vInt + 1] = 'u' then
+        vValue := AUser
+      else
+        vValue := AClientID;
+      if (vValue = '') or RALMQTTHasWildcard(vValue) or (Pos(StringRAL('/'), vValue) > 0) then
+        Exit;
+      // runs of the rule are copied whole: a UTF8String + AnsiChar goes through the ANSI page
+      AResult := AResult + Copy(AFilter, vStart, vInt - vStart) + vValue;
+      Inc(vInt, 2);
+      vStart := vInt;
+    end
+    else
+      Inc(vInt);
+  end;
+  AResult := AResult + Copy(AFilter, vStart, MaxInt);
+  Result := True;
+end;
+
 function TRALMQTTPermissions.Allowed(const AUser, AClientID, ATopic: StringRAL;
   AAccess: TRALMQTTAccess): boolean;
 var
@@ -979,9 +1048,9 @@ begin
       Continue;
     // %u and %c stand for the user and the client; most rules have neither
     vFilter := vItem.TopicFilter;
-    if Pos(StringRAL('%'), vFilter) > 0 then
-      vFilter := StringRAL(StringReplace(StringReplace(string(vFilter), '%u', string(AUser),
-        [rfReplaceAll]), '%c', string(AClientID), [rfReplaceAll]));
+    if (Pos(StringRAL('%'), vFilter) > 0) and
+       not RALMQTTRuleFilter(vItem.TopicFilter, AUser, AClientID, vFilter) then
+      Continue;
     { a Topic Name is matched by the rule; a subscription filter is covered
       when it is the rule itself or something the rule matches }
     if (vFilter = ATopic) or RALMQTTTopicMatches(vFilter, ATopic) then
@@ -1532,6 +1601,8 @@ begin
   FTLSPort := RALMQTTTLSPort;
   FTopicAliasMaximum := 10;
   FUsers := TStringList.Create;
+  // user names are case-sensitive, as the permissions that judge them are
+  TStringList(FUsers).CaseSensitive := True;
   FWebSocketPath := RALMQTTWSPath;
   FWildcardSubscriptions := True;
   FLock := TCriticalSection.Create;
@@ -2004,6 +2075,9 @@ begin
     if (vResponse.StatusCode < HTTP_BadRequest) and not AEnhanced then
       ProcessCommands(vRequest, vResponse);
     vStatus := vResponse.StatusCode;
+    // the user is the one the authenticator accepted, never the declared name
+    if (vStatus < HTTP_BadRequest) and HasAuthentication and vRequest.HasIdentity then
+      AConnection.FClient.FUser := vRequest.Identity.Name;
   finally
     vRequest.Free;
     vResponse.Free;
@@ -2030,27 +2104,35 @@ begin
     Exit;
   end;
 
-  // with no authenticator: Users, or anonymous by AllowAnonymous
   if AEnhanced then
     Exit;
-  if not HasAuthentication then
+  if HasAuthentication then
   begin
-    if APacket.HasUserName then
+    { a user name the client declared is the one it proved: a token of another
+      subject, or a Basic name cut at a ':', is refused }
+    if APacket.HasUserName and (AConnection.FClient.FUser <> '') and
+       (APacket.UserName <> AConnection.FClient.FUser) then
+      Result := MQTTRC_BadUserNameOrPassword;
+    Exit;
+  end;
+  // with no authenticator: Users, or anonymous by AllowAnonymous
+  if APacket.HasUserName then
+  begin
+    vIndex := FUsers.IndexOfName(string(APacket.UserName));
+    if vIndex >= 0 then
     begin
-      vIndex := FUsers.IndexOfName(string(APacket.UserName));
-      if vIndex >= 0 then
-      begin
-        if not RALSameSecret(StringRAL(FUsers.ValueFromIndex[vIndex]), RALMQTTText(APacket.Password)) then
-          Result := MQTTRC_BadUserNameOrPassword;
-      end
-      else if FUsers.Count > 0 then
-        Result := MQTTRC_BadUserNameOrPassword
-      else if not FAllowAnonymous then
-        Result := MQTTRC_NotAuthorized;
+      if RALSameSecret(StringRAL(FUsers.ValueFromIndex[vIndex]), RALMQTTText(APacket.Password)) then
+        AConnection.FClient.FUser := APacket.UserName
+      else
+        Result := MQTTRC_BadUserNameOrPassword;
     end
+    else if FUsers.Count > 0 then
+      Result := MQTTRC_BadUserNameOrPassword
     else if not FAllowAnonymous then
       Result := MQTTRC_NotAuthorized;
-  end;
+  end
+  else if not FAllowAnonymous then
+    Result := MQTTRC_NotAuthorized;
 end;
 
 procedure TRALMQTTBroker.RefuseConnect(AConnection: TRALMQTTBrokerConnection;
@@ -2209,14 +2291,14 @@ procedure TRALMQTTBroker.FinishConnect(AConnection: TRALMQTTBrokerConnection;
   APacket: TRALMQTTConnectPacket; const AAuthData: TBytes);
 var
   vSession: TRALMQTTBrokerSession;
-  vOld: TRALMQTTBrokerConnection;
   vAck: TRALMQTTConnackPacket;
   vPresent: boolean;
-  vClientID: StringRAL;
+  vClientID, vUser: StringRAL;
   vExpiry: Cardinal;
   vKeepAlive: Word;
 begin
   vClientID := APacket.ClientID;
+  vUser := AConnection.FClient.FUser;
   vAck := TRALMQTTConnackPacket.Create;
   FLock.Acquire;
   try
@@ -2231,6 +2313,16 @@ begin
         vAck.Properties.AssignedClientId := vClientID;
     end;
     AConnection.FClient.FClientID := vClientID;
+    vSession := FindSession(vClientID);
+    { a client identifier belongs to the user whose session holds it: nobody
+      else resumes it, takes it over or cleans it (rules by ClientID and %c
+      protect nothing otherwise) }
+    if (vSession <> nil) and not vSession.FClaimable and (vSession.FUserName <> vUser) then
+    begin
+      RefuseConnect(AConnection, APacket.Version, MQTTRC_ClientIdNotValid,
+        StringRAL(emMQTTClientIdOwned));
+      Exit;
+    end;
 
     // session expiry: 3.1.1 keeps a session forever unless Clean Session
     if APacket.Version = mv50 then
@@ -2246,21 +2338,9 @@ begin
         vAck.Properties.SessionExpiry := vExpiry;
     end;
 
-    vSession := FindSession(vClientID);
     // the same identifier connected elsewhere: that one goes [MQTT-3.1.4-3]
-    if (vSession <> nil) and (vSession.FConnection <> nil) then
-    begin
-      vOld := vSession.FConnection;
-      SendDisconnect(vOld, MQTTRC_SessionTakenOver);
-      vOld.CloseAfterFlush := True;
-      vOld.FSession := nil;
-      vOld.FWillDiscard := False;
-      // the will of the one taken over is published, as for any connection lost
-      if vSession.FWill <> nil then
-        PublishWill(vSession);
-      vSession.FConnection := nil;
-      vOld.Wake;
-    end;
+    if vSession <> nil then
+      vSession := TakeOver(vSession);
     // [MQTT-3.1.2-4]: Clean Start drops what there was
     if (vSession <> nil) and APacket.CleanStart then
     begin
@@ -2273,8 +2353,14 @@ begin
       vSession := TRALMQTTBrokerSession.Create(Self, vClientID);
       FSessions.AddObject(string(vClientID), vSession);
     end;
+    vSession.FUserName := vUser;
+    if vSession.FClaimable then
+    begin
+      // claimed: what its former user was sent waits only if this one may read it
+      vSession.FClaimable := False;
+      DropUnreadable(vSession);
+    end;
     vSession.FVersion := APacket.Version;
-    vSession.FUserName := APacket.UserName;
     vSession.FExpiry := vExpiry;
     vSession.FPersistent := vExpiry > 0;
     vSession.FConnection := AConnection;
@@ -2385,7 +2471,11 @@ begin
         AConnection.CloseAfterFlush := True;
       Exit;
     end;
-    mbpConnected: ;
+    mbpConnected:
+      { taken over: nothing more it sends is served (the handlers check again
+        under the lock, where the takeover sets it) }
+      if AConnection.FSession = nil then
+        Exit;
   else
     Exit;
   end;
@@ -2432,7 +2522,6 @@ var
   vTopic: StringRAL;
   vDuplicate: boolean;
 begin
-  vSession := AConnection.FSession;
   // what this broker said it does not take [MQTT-3.2.2-12], [MQTT-3.2.2-13]
   if Ord(APacket.QoS) > Ord(FMaximumQoS) then
     RALMQTTMalformed(emMQTTQoSTooHigh, MQTTRC_QoSNotSupported);
@@ -2461,6 +2550,11 @@ begin
   vDuplicate := False;
   FLock.Acquire;
   try
+    { read under the lock: a takeover sets it to nil (and may free the session),
+      and a connection taken over is served no more }
+    vSession := AConnection.FSession;
+    if vSession = nil then
+      Exit;
     if APacket.QoS = mqQoS2 then
     begin
       vDuplicate := vSession.FIncoming.IndexOf(Pointer(NativeUInt(APacket.PacketId))) >= 0;
@@ -2534,7 +2628,6 @@ var
   vOut: TRALMQTTOutMessage;
   vReply: TRALMQTTAckPacket;
 begin
-  vSession := AConnection.FSession;
   if APacket.PacketType = mptPUBREL then
   begin
     // the end of a QoS 2 the client sent: forget its identifier, PUBCOMP [MQTT-4.3.3-11]
@@ -2543,6 +2636,10 @@ begin
       vReply.PacketId := APacket.PacketId;
       FLock.Acquire;
       try
+        // under the lock: a takeover sets it to nil (see HandlePublish)
+        vSession := AConnection.FSession;
+        if vSession = nil then
+          Exit;
         vInt := vSession.FIncoming.IndexOf(Pointer(NativeUInt(APacket.PacketId)));
         if vInt >= 0 then
           vSession.FIncoming.Delete(vInt)
@@ -2560,6 +2657,9 @@ begin
 
   FLock.Acquire;
   try
+    vSession := AConnection.FSession;
+    if vSession = nil then
+      Exit;
     vOut := nil;
     for vInt := 0 to vSession.FInflight.Count - 1 do
       if TRALMQTTOutMessage(vSession.FInflight[vInt]).PacketId = APacket.PacketId then
@@ -2626,16 +2726,25 @@ var
   vSub: TRALMQTTBrokerSub;
   vExisted: boolean;
   vSubId: Cardinal;
-  vRetained: TList;
+  vRetFilters: array of StringRAL;
+  vRetQoS: array of TRALMQTTQoS;
+  vRetCount: IntegerRAL;
 begin
-  vSession := AConnection.FSession;
   SetLength(vCodes, APacket.Count);
   vSubId := 0;
   if APacket.Properties.SubscriptionIdCount > 0 then
     vSubId := APacket.Properties.SubscriptionIds[0];
-  vRetained := TList.Create;
+  { the retained messages to send are kept as copies: the lock is let go for the
+    SUBACK, and a takeover may free the subscriptions meanwhile }
+  SetLength(vRetFilters, APacket.Count);
+  SetLength(vRetQoS, APacket.Count);
+  vRetCount := 0;
   FLock.Acquire;
   try
+    // under the lock: a takeover sets it to nil (see HandlePublish)
+    vSession := AConnection.FSession;
+    if vSession = nil then
+      Exit;
     for vInt := 0 to APacket.Count - 1 do
     begin
       vItem := APacket[vInt];
@@ -2693,7 +2802,11 @@ begin
       // retained messages, by Retain Handling [MQTT-3.3.1-9..11]; never for a share
       if (vShare = '') and ((vItem.RetainHandling = mrhSendOnSubscribe) or
          ((vItem.RetainHandling = mrhSendIfNew) and not vExisted)) then
-        vRetained.Add(vSub);
+      begin
+        vRetFilters[vRetCount] := vFilter;
+        vRetQoS[vRetCount] := vQoS;
+        Inc(vRetCount);
+      end;
     end;
   finally
     FLock.Release;
@@ -2707,17 +2820,16 @@ begin
   finally
     vAck.Free;
   end;
-  // the retained ones after the SUBACK
+  if vRetCount = 0 then
+    Exit;
+  // the retained ones after the SUBACK, if the session is still this connection's
   FLock.Acquire;
   try
-    for vInt := 0 to vRetained.Count - 1 do
-    begin
-      vSub := TRALMQTTBrokerSub(vRetained[vInt]);
-      SendRetained(vSession, vSub.Filter, vSub.QoS, vSub.SubId);
-    end;
+    if AConnection.FSession = vSession then
+      for vInt := 0 to vRetCount - 1 do
+        SendRetained(vSession, vRetFilters[vInt], vRetQoS[vInt], vSubId);
   finally
     FLock.Release;
-    vRetained.Free;
   end;
 end;
 
@@ -2730,10 +2842,13 @@ var
   vInt, vIndex: IntegerRAL;
   vSub: TRALMQTTBrokerSub;
 begin
-  vSession := AConnection.FSession;
   SetLength(vCodes, APacket.Filters.Count);
   FLock.Acquire;
   try
+    // under the lock: a takeover sets it to nil (see HandlePublish)
+    vSession := AConnection.FSession;
+    if vSession = nil then
+      Exit;
     for vInt := 0 to APacket.Filters.Count - 1 do
     begin
       vIndex := vSession.FSubscriptions.IndexOf(APacket.Filters[vInt]);
@@ -2772,6 +2887,7 @@ var
   vResult: TRALMQTTAuthStepResult;
   vReply: TRALMQTTAuthPacket;
   vPending: TRALMQTTConnectPacket;
+  vUser: StringRAL;
 begin
   // the method must stay the one of the CONNECT [MQTT-4.12.0-5], [MQTT-4.12.1-1]
   if (AConnection.FAuthMethod = '') or
@@ -2797,6 +2913,7 @@ begin
   Inc(AConnection.FAuthStep);
   vResult := masFail;
   vResponse := nil;
+  vUser := AConnection.FClient.FUser;
   try
     if AConnection.FAuthExchange <> nil then
     begin
@@ -2805,13 +2922,36 @@ begin
       if not vAuth.SCRAM.Done then
         vResult := masContinue
       else if vAuth.SCRAM.Accepted then
+      begin
         vResult := masSuccess;
+        AConnection.FClient.FUser := vAuth.SCRAM.UserName;
+      end;
     end
     else if Assigned(FOnAuthChallenge) then
       FOnAuthChallenge(Self, AConnection.FClient, AConnection.FAuthMethod,
         AConnection.FAuthStep, APacket.Properties.AuthData, vResponse, vResult);
   except
     vResult := masFail;
+  end;
+  if vResult = masSuccess then
+  begin
+    { the user proved is the user: the CONNECT's declared name must be the SCRAM
+      one (a custom handler decides that itself), and a re-authentication
+      cannot change who owns the connection }
+    if AConnection.FPhase = mbpAuth then
+    begin
+      if (AConnection.FAuthExchange <> nil) and AConnection.FPendingConnect.HasUserName and
+         (AConnection.FPendingConnect.UserName <> AConnection.FClient.FUser) then
+      begin
+        RefuseConnect(AConnection, mv50, MQTTRC_BadUserNameOrPassword);
+        Exit;
+      end;
+    end
+    else if AConnection.FClient.FUser <> vUser then
+    begin
+      AConnection.FClient.FUser := vUser;
+      vResult := masFail;
+    end;
   end;
 
   case vResult of
@@ -2868,23 +3008,26 @@ procedure TRALMQTTBroker.HandleDisconnect(AConnection: TRALMQTTBrokerConnection;
 var
   vSession: TRALMQTTBrokerSession;
 begin
-  vSession := AConnection.FSession;
   // a normal DISCONNECT discards the will; 0x04 keeps it [MQTT-3.14.4-3]
   AConnection.FWillDiscard := APacket.ReasonCode <> MQTTRC_DisconnectWithWill;
   AConnection.FDisconnectReason := APacket.ReasonCode;
-  if (vSession <> nil) and (AConnection.FVersion = mv50) and
-     APacket.Properties.Has(MQTTP_SessionExpiry) then
+  if (AConnection.FVersion = mv50) and APacket.Properties.Has(MQTTP_SessionExpiry) then
   begin
-    // 0 in the CONNECT cannot become non-zero in the DISCONNECT (3.14.2.2.2)
-    if (vSession.FExpiry = 0) and (APacket.Properties.SessionExpiry > 0) then
-      RALMQTTMalformed(emMQTTSessionExpiryChange, MQTTRC_ProtocolError);
     FLock.Acquire;
     try
-      vSession.FExpiry := APacket.Properties.SessionExpiry;
-      vSession.FPersistent := vSession.FExpiry > 0;
-      // the new expiry is what a restart must see (0: the session goes at the close)
-      if (FStore <> nil) and vSession.FJournaled and vSession.FPersistent then
-        FStore.SessionPut(vSession.FClientID, vSession.FExpiry, vSession.FVersion);
+      // under the lock: a takeover sets it to nil (see HandlePublish)
+      vSession := AConnection.FSession;
+      if vSession <> nil then
+      begin
+        // 0 in the CONNECT cannot become non-zero in the DISCONNECT (3.14.2.2.2)
+        if (vSession.FExpiry = 0) and (APacket.Properties.SessionExpiry > 0) then
+          RALMQTTMalformed(emMQTTSessionExpiryChange, MQTTRC_ProtocolError);
+        vSession.FExpiry := APacket.Properties.SessionExpiry;
+        vSession.FPersistent := vSession.FExpiry > 0;
+        // the new expiry is what a restart must see (0: the session goes at the close)
+        if (FStore <> nil) and vSession.FJournaled and vSession.FPersistent then
+          FStore.SessionPut(vSession.FClientID, vSession.FExpiry, vSession.FVersion);
+      end;
     finally
       FLock.Release;
     end;
@@ -3023,6 +3166,71 @@ begin
     ASession.FSubscriptions.Objects[vInt].Free;
   end;
   ASession.FSubscriptions.Clear;
+end;
+
+procedure TRALMQTTBroker.DropUnreadable(ASession: TRALMQTTBrokerSession);
+var
+  vInt: IntegerRAL;
+  vOut: TRALMQTTOutMessage;
+begin
+  // with no rule everything may be read
+  if FPermissions.Count = 0 then
+    Exit;
+  for vInt := ASession.FInflight.Count - 1 downto 0 do
+  begin
+    vOut := TRALMQTTOutMessage(ASession.FInflight[vInt]);
+    if UserAllowed(ASession, vOut.Message.FTopic, maRead) then
+      Continue;
+    ASession.FInflight.Delete(vInt);
+    ASession.FIds.Release(vOut.PacketId);
+    if (FStore <> nil) and ASession.FPersistent then
+      FStore.OutDone(ASession.FClientID, vOut.JournalId);
+    vOut.Free;
+  end;
+  for vInt := ASession.FQueue.Count - 1 downto 0 do
+  begin
+    vOut := TRALMQTTOutMessage(ASession.FQueue[vInt]);
+    if UserAllowed(ASession, vOut.Message.FTopic, maRead) then
+      Continue;
+    ASession.FQueue.Delete(vInt);
+    if (FStore <> nil) and ASession.FPersistent then
+      FStore.OutDone(ASession.FClientID, vOut.JournalId);
+    vOut.Free;
+  end;
+end;
+
+function TRALMQTTBroker.TakeOver(ASession: TRALMQTTBrokerSession): TRALMQTTBrokerSession;
+var
+  vOld: TRALMQTTBrokerConnection;
+  vIndex: IntegerRAL;
+begin
+  Result := ASession;
+  vOld := ASession.FConnection;
+  if vOld <> nil then
+  begin
+    SendDisconnect(vOld, MQTTRC_SessionTakenOver);
+    vOld.CloseAfterFlush := True;
+    // its handlers find no session: what it still sends is not served
+    vOld.FSession := nil;
+    vOld.FWillDiscard := False;
+    // the will of the one taken over is published, as for any connection lost
+    if ASession.FWill <> nil then
+      PublishWill(ASession);
+    ASession.FConnection := nil;
+    vOld.Wake;
+  end
+  else if ASession.FExternal then
+  begin
+    { an extension's client (MQTT-SN): the extension still holds the session,
+      so it is not freed nor reused here - it leaves the tables, and a new one
+      is made }
+    DropSubscriptions(ASession);
+    vIndex := FSessions.IndexOf(string(ASession.FClientID));
+    if (vIndex >= 0) and (FSessions.Objects[vIndex] = ASession) then
+      FSessions.Delete(vIndex);
+    ASession.FTakenOver := True;
+    Result := nil;
+  end;
 end;
 
 procedure TRALMQTTBroker.RemoveSession(ASession: TRALMQTTBrokerSession);
@@ -3669,11 +3877,21 @@ begin
 end;
 
 function TRALMQTTBroker.AttachSession(const AClientID: StringRAL; ACleanStart: boolean;
-  AExpiry: Cardinal; out ASessionPresent: boolean): TRALMQTTBrokerSession;
+  AExpiry: Cardinal; out ASessionPresent: boolean; const AUser: StringRAL): TRALMQTTBrokerSession;
 begin
+  ASessionPresent := False;
   FLock.Acquire;
   try
     Result := FindSession(AClientID);
+    // the identifier belongs to the user whose session holds it (see FinishConnect)
+    if (Result <> nil) and not Result.FClaimable and (Result.FUserName <> AUser) then
+    begin
+      Result := nil;
+      Exit;
+    end;
+    // a connection on it goes; the extension's own session is resumed as it is
+    if (Result <> nil) and (Result.FConnection <> nil) then
+      TakeOver(Result);
     if (Result <> nil) and ACleanStart then
     begin
       RemoveSession(Result);
@@ -3684,6 +3902,12 @@ begin
     begin
       Result := TRALMQTTBrokerSession.Create(Self, AClientID);
       FSessions.AddObject(string(AClientID), Result);
+    end;
+    Result.FUserName := AUser;
+    if Result.FClaimable then
+    begin
+      Result.FClaimable := False;
+      DropUnreadable(Result);
     end;
     Result.FExpiry := AExpiry;
     Result.FPersistent := False; // an SN client's session lives in memory
@@ -3700,7 +3924,8 @@ procedure TRALMQTTBroker.DetachSession(ASession: TRALMQTTBrokerSession; AClean: 
 begin
   FLock.Acquire;
   try
-    if AClean then
+    // a session taken over is out of the tables: nothing would ever free it
+    if AClean or ASession.FTakenOver then
       RemoveSession(ASession)
     else
       ASession.FDisconnectedAt := RALMQTTNow;
@@ -3724,7 +3949,8 @@ begin
   FLock.Acquire;
   try
     RALMQTTSplitShared(AFilter, vShare, vFilter);
-    if not UserAllowed(ASession, vFilter, maRead) then
+    // a session taken over subscribes nothing: it is no longer the client's
+    if ASession.FTakenOver or not UserAllowed(ASession, vFilter, maRead) then
     begin
       Result := MQTTRC_NotAuthorized;
       Exit;
@@ -3786,7 +4012,8 @@ begin
   end;
   FLock.Acquire;
   try
-    if not UserAllowed(ASession, ATopic, maWrite) then
+    // a session taken over publishes nothing: it is no longer the client's
+    if ((ASession <> nil) and ASession.FTakenOver) or not UserAllowed(ASession, ATopic, maWrite) then
     begin
       Result := MQTTRC_NotAuthorized;
       Exit;
@@ -4131,6 +4358,8 @@ begin
       vSession.FPersistent := True;
       vSession.FJournaled := True;
       vSession.FVersion := TRALMQTTVersion(vInfo.Version);
+      // the journal does not keep the user: the first user that resumes it owns it
+      vSession.FClaimable := True;
       vSession.FDisconnectedAt := RALMQTTNow; // the clock of expiry starts again here
       FSessions.AddObject(string(vInfo.ClientID), vSession);
       for vMsg := 0 to vInfo.Subs.Count - 1 do

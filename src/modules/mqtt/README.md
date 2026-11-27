@@ -79,10 +79,24 @@ are hidden in the IDE (`IsPropertyRelevant`).
 - Ports: `Port` (TCP), `TLSPort` (needs `SSL.Enabled` and a certificate),
   `WebSocketPort` (`WebSocketTLS` for wss, `WebSocketPath`).
 - Users: an authenticator linked to the server, else `Users` (`name=password`, also the
-  SCRAM users), else `OnConnect`. `AllowAnonymous` is False by default, as in Mosquitto 2.
+  SCRAM users; names are case-sensitive), else `OnConnect`. `AllowAnonymous` is False by
+  default, as in Mosquitto 2.
+- The user is what the authentication proved (`TRALMQTTBrokerClient.User`): the
+  authenticator's `Identity.Name` (a token's subject), the `Users` entry, the SCRAM user;
+  `OnConnect`/`OnAuthChallenge` set it when they authenticate. The declared user name
+  never counts on its own: one that differs from the proved user is refused (0x86), and
+  an anonymous client is the user `''`. A client identifier belongs to the user whose
+  session holds it: another user cannot resume, take over or clean it (0x85). A session
+  restored from the journal has no user yet: the first user that resumes it owns it, and
+  what was queued for it and that user may not read is dropped.
 - `Permissions`: rules of user, client id, topic filter (`%u`, `%c` stand for the user
-  and the client), access and allow; the first that matches decides. With no rule
-  everything is allowed; with rules, what no rule matches is refused.
+  and the client as one literal level: a rule with them does not apply when the value
+  is empty or holds `+`, `#` or `/`), access and allow; the first that matches decides.
+  With no rule everything is allowed; with rules, what no rule matches is refused.
+- Takeover: the connection taken over gets 0x8E and nothing more it sends is served;
+  handlers read `FSession` under `FLock` (a takeover with Clean Start frees it). An
+  MQTT-SN session taken over by a TCP client leaves the tables (`FTakenOver`) and is freed
+  by the gateway's `DetachSession`.
 - Retained messages, will with delay, shared subscriptions, session expiry, topic
   aliases, Receive Maximum, `$SYS` topics (`SysTopics`), takeover of a client id.
 - The journal (`SessionStore = mskFile`, in `DataFolder`) keeps sessions, queued
@@ -125,7 +139,8 @@ this package.
 `POST <Domain>/publish/<topic>` (`qos`, `retain` from the query or `X-MQTT-QoS`,
 `X-MQTT-Retain`), `GET <Domain>/retained/<topic>`, `GET <Domain>/clients`,
 `GET <Domain>/stats`. The server's plugins and authentication apply; the topic goes
-through the broker's `Permissions` with the HTTP user (Basic name or token subject).
+through the broker's `Permissions` with the HTTP user, the identity an authenticator
+accepted (Basic name or token subject; none: `''`), never an unchecked header.
 
 ## Traps
 

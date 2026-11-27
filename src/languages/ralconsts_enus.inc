@@ -528,6 +528,7 @@
   emMQTTReceiveMaximum = 'The client sent more QoS 2 messages than the Receive Maximum.';
   emMQTTNoLocalShared = 'No Local cannot be set on a shared subscription.';
   emMQTTSessionExpiryChange = 'A Session Expiry of zero in the CONNECT cannot become non-zero in the DISCONNECT.';
+  emMQTTClientIdOwned = 'The client identifier belongs to the session of another user.';
   emMQTTSNNoCodec = 'The MQTT-SN codec of this version is not linked (RALMQTTSNPacket12 or RALMQTTSNPacket20).';
   emMQTTSNNotInVersion = 'The %s packet does not exist in MQTT-SN %s.';
   emMQTTSNUnknownType = 'Unknown or forbidden MQTT-SN packet type 0x%x.';

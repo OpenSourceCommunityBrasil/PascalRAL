@@ -528,6 +528,7 @@
   emMQTTReceiveMaximum = 'O cliente mandou mais mensagens QoS 2 que o Receive Maximum.';
   emMQTTNoLocalShared = 'No Local não pode ser usado numa assinatura compartilhada.';
   emMQTTSessionExpiryChange = 'Uma expiração de sessão zero no CONNECT não pode virar outra no DISCONNECT.';
+  emMQTTClientIdOwned = 'O identificador do cliente pertence à sessão de outro usuário.';
   emMQTTSNNoCodec = 'O codec MQTT-SN desta versão não está ligado (RALMQTTSNPacket12 ou RALMQTTSNPacket20).';
   emMQTTSNNotInVersion = 'O pacote %s não existe no MQTT-SN %s.';
   emMQTTSNUnknownType = 'Tipo de pacote MQTT-SN desconhecido ou proibido: 0x%x.';
