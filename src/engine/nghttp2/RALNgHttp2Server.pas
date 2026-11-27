@@ -78,6 +78,17 @@ type
     procedure Release;
   end;
 
+  { Header fields as they travel (UTF-8 bytes, names in lower case), in an array
+    that grows by doubling: no conversion and no search for '=' per field. }
+  TRALNgHttp2Pairs = record
+    /// The names.
+    Names: array of StringRAL;
+    /// The values, at the index of their name.
+    Values: array of StringRAL;
+    /// The fields in use.
+    Count: IntegerRAL;
+  end;
+
   { One HTTP/2 stream: the request as it arrives, then the answer a worker writes
     under the link's lock and nghttp2 reads. Counted by reference. }
   TRALNgHttp2Stream = class
@@ -97,8 +108,8 @@ type
     FDrained: TEvent;
     /// The answer ended (no more data will come).
     FEnded: boolean;
-    /// The response fields (name=value, lower case names).
-    FHeaders: TStringList;
+    /// The response fields (lower case names).
+    FHeaders: TRALNgHttp2Pairs;
     /// The size of the request's header list so far (name + value + 32 each).
     FHeaderSize: Int64RAL;
     { The header list passed MaxHeaderListSize: the rest was not kept and the
@@ -132,8 +143,8 @@ type
     FQueued: boolean;
     /// References.
     FRefCount: IntegerRAL;
-    /// The request fields (name=value).
-    FRequestHeaders: TStringList;
+    /// The request fields, but the pseudo-headers.
+    FRequestHeaders: TRALNgHttp2Pairs;
     /// :scheme.
     FScheme: StringRAL;
     /// A whole answer's body read in place (buffered answers), owned.
@@ -235,8 +246,11 @@ type
     FMaxHeaderListSize: IntegerRAL;
     FPollThreads: IntegerRAL;
     FPoolCount: IntegerRAL;
-    /// The requests waiting for a worker.
+    { The requests waiting for a worker, from FQueueHead on: taken by moving
+      the head, not by deleting the first item (which moves all the others) }
     FQueue: TList;
+    /// The next request of FQueue a worker takes.
+    FQueueHead: IntegerRAL;
     /// Signals a request in FQueue.
     FQueueEvent: TEvent;
     /// Guards FQueue.
@@ -315,6 +329,12 @@ const
   cHopByHop: array[0..5] of StringRAL = ('connection', 'keep-alive', 'proxy-connection',
     'transfer-encoding', 'upgrade', 'te');
 
+var
+  { the field names an answer carries, given once at initialization: Delphi
+    copies a literal each time one is assigned }
+  gNameStatus, gNameContentType, gNameContentEncoding, gNameContentDisposition,
+  gNameContentEncription, gNameContentLength, gNameSetCookie, gTextPlain: StringRAL;
+
 type
   /// A worker thread of the server.
   TRALNgHttp2Worker = class(TThread)
@@ -356,7 +376,9 @@ type
     /// The fields.
     Items: array of nghttp2_nv;
     /// The bytes they point at.
-    Texts: array of RawByteString;
+    Texts: array of StringRAL;
+    /// The fields added.
+    Count: IntegerRAL;
   end;
 
 /// Whether ANAme may not go in an HTTP/2 message.
@@ -373,24 +395,60 @@ begin
   Result := False;
 end;
 
-/// Adds a field to AFields (the name in lower case).
-procedure AddField(var AFields: TRALNgHttp2Fields; const AName, AValue: RawByteString);
+{ AName with A..Z in lower case, as HTTP/2 wants a field name; the same string,
+  not a copy, when it has none (the usual case) }
+function LowerName(const AName: StringRAL): StringRAL;
 var
-  vCount: IntegerRAL;
+  vInt: IntegerRAL;
 begin
-  vCount := Length(AFields.Items);
-  SetLength(AFields.Items, vCount + 1);
-  SetLength(AFields.Texts, (vCount + 1) * 2);
-  AFields.Texts[vCount * 2] := RawByteString(LowerCase(string(AName)));
-  AFields.Texts[vCount * 2 + 1] := AValue;
+  Result := AName;
+  for vInt := 1 to Length(Result) do
+    if Result[vInt] in ['A'..'Z'] then
+      Result[vInt] := CharRAL(Ord(Result[vInt]) + 32);
 end;
 
-/// Points the fields at their texts (after every AddField: the array may move).
+/// Adds a field to APairs, doubling the room when it is full.
+procedure AddPair(var APairs: TRALNgHttp2Pairs; const AName, AValue: StringRAL);
+var
+  vRoom: IntegerRAL;
+begin
+  vRoom := Length(APairs.Names);
+  if APairs.Count = vRoom then
+  begin
+    if vRoom < 8 then
+      vRoom := 8
+    else
+      vRoom := vRoom * 2;
+    SetLength(APairs.Names, vRoom);
+    SetLength(APairs.Values, vRoom);
+  end;
+  APairs.Names[APairs.Count] := AName;
+  APairs.Values[APairs.Count] := AValue;
+  Inc(APairs.Count);
+end;
+
+/// Room for ACount fields in AFields, given once.
+procedure InitFields(var AFields: TRALNgHttp2Fields; ACount: IntegerRAL);
+begin
+  SetLength(AFields.Items, ACount);
+  SetLength(AFields.Texts, ACount * 2);
+  AFields.Count := 0;
+end;
+
+/// Adds a field to AFields, sized by InitFields (the name in lower case).
+procedure AddField(var AFields: TRALNgHttp2Fields; const AName, AValue: StringRAL);
+begin
+  AFields.Texts[AFields.Count * 2] := LowerName(AName);
+  AFields.Texts[AFields.Count * 2 + 1] := AValue;
+  Inc(AFields.Count);
+end;
+
+/// Points the fields at their texts.
 procedure BindFields(var AFields: TRALNgHttp2Fields);
 var
   vInt: IntegerRAL;
 begin
-  for vInt := 0 to High(AFields.Items) do
+  for vInt := 0 to AFields.Count - 1 do
   begin
     AFields.Items[vInt].name := PByte(Pointer(AFields.Texts[vInt * 2]));
     AFields.Items[vInt].namelen := Length(AFields.Texts[vInt * 2]);
@@ -457,7 +515,7 @@ begin
   begin
     if (vName = 'host') and (vStream.FAuthority = '') then
       vStream.FAuthority := vValue;
-    vStream.FRequestHeaders.Add(string(vName) + '=' + string(vValue));
+    AddPair(vStream.FRequestHeaders, vName, vValue);
   end;
 end;
 
@@ -607,13 +665,12 @@ begin
       begin
         // trailers end the stream instead of the last DATA
         data_flags^ := data_flags^ or NGHTTP2_DATA_FLAG_NO_END_STREAM;
-        vFields.Items := nil;
-        vFields.Texts := nil;
+        InitFields(vFields, vStream.FTrailers.Count);
         for vInt := 0 to vStream.FTrailers.Count - 1 do
-          AddField(vFields, RawByteString(vStream.FTrailers.Names[vInt]),
-            RawByteString(vStream.FTrailers.ValueFromIndex[vInt]));
+          AddField(vFields, StringRAL(vStream.FTrailers.Names[vInt]),
+            StringRAL(vStream.FTrailers.ValueFromIndex[vInt]));
         BindFields(vFields);
-        nghttp2_submit_trailer(session, stream_id, @vFields.Items[0], System.Length(vFields.Items));
+        nghttp2_submit_trailer(session, stream_id, @vFields.Items[0], vFields.Count);
       end;
     end;
   finally
@@ -706,8 +763,6 @@ begin
   FRefCount := 1;
   FBody := TMemoryStream.Create;
   FOut := TMemoryStream.Create;
-  FRequestHeaders := TStringList.Create;
-  FHeaders := TStringList.Create;
   FStatus := HTTP_OK;
 end;
 
@@ -716,8 +771,6 @@ begin
   FBody.Free;
   FOut.Free;
   FSource.Free;
-  FRequestHeaders.Free;
-  FHeaders.Free;
   FTrailers.Free;
   FDrained.Free;
   FLink.Release;
@@ -803,15 +856,15 @@ begin
   FStream.FLink.FLock.Acquire;
   try
     FStream.FStatus := AStatusCode;
-    FStream.FHeaders.Clear;
+    FStream.FHeaders.Count := 0;
     if vResponse.ContentType <> '' then
-      FStream.FHeaders.Add('content-type=' + string(vResponse.ContentType));
+      AddPair(FStream.FHeaders, gNameContentType, vResponse.ContentType);
     if vResponse.ContentEncoding <> '' then
-      FStream.FHeaders.Add('content-encoding=' + string(vResponse.ContentEncoding));
+      AddPair(FStream.FHeaders, gNameContentEncoding, vResponse.ContentEncoding);
     if vResponse.ContentDisposition <> '' then
-      FStream.FHeaders.Add('content-disposition=' + string(vResponse.ContentDisposition));
+      AddPair(FStream.FHeaders, gNameContentDisposition, vResponse.ContentDisposition);
     if vResponse.ContentEncription <> '' then
-      FStream.FHeaders.Add('content-encription=' + string(vResponse.ContentEncription));
+      AddPair(FStream.FHeaders, gNameContentEncription, vResponse.ContentEncription);
     vHasCookies := False;
     for vInt := 0 to vResponse.Params.Count - 1 do
     begin
@@ -821,8 +874,8 @@ begin
       if (vParam.Kind = rpkHEADER) and (vParam.ParamName <> '') and
          not IsHopByHop(vParam.ParamName) and
          not RALSameName(vParam.ParamName, 'content-length') then
-        FStream.FHeaders.Add(LowerCase(string(vParam.ParamName)) + '=' +
-          string(RALSafeHeaderText(vParam.AsString)));
+        AddPair(FStream.FHeaders, LowerName(vParam.ParamName),
+          RALSafeHeaderText(vParam.AsString));
     end;
     if vHasCookies then
     begin
@@ -830,7 +883,7 @@ begin
       try
         vResponse.GetParamsCookies(vCookies, IncMinute(Now, FServer.CookieLife));
         for vInt := 0 to vCookies.Count - 1 do
-          FStream.FHeaders.Add('set-cookie=' + vCookies[vInt]);
+          AddPair(FStream.FHeaders, gNameSetCookie, StringRAL(vCookies[vInt]));
       finally
         vCookies.Free;
       end;
@@ -1258,14 +1311,19 @@ var
   vInt: IntegerRAL;
   vNoBody: boolean;
 begin
-  vFields.Items := nil;
-  vFields.Texts := nil;
   FLink.FLock.Acquire;
   try
-    AddField(vFields, ':status', RawByteString(IntToStr(AStream.FStatus)));
+    // the names are lower case already (FillHead); the texts are references, no copy
+    InitFields(vFields, AStream.FHeaders.Count + 1);
+    vFields.Texts[0] := gNameStatus;
+    vFields.Texts[1] := StringRAL(IntToStr(AStream.FStatus));
+    vFields.Count := 1;
     for vInt := 0 to AStream.FHeaders.Count - 1 do
-      AddField(vFields, RawByteString(AStream.FHeaders.Names[vInt]),
-        RawByteString(AStream.FHeaders.ValueFromIndex[vInt]));
+    begin
+      vFields.Texts[vFields.Count * 2] := AStream.FHeaders.Names[vInt];
+      vFields.Texts[vFields.Count * 2 + 1] := AStream.FHeaders.Values[vInt];
+      Inc(vFields.Count);
+    end;
     AStream.FHeadSent := True;
     vNoBody := AStream.FNoBody and ((AStream.FTrailers = nil) or (AStream.FTrailers.Count = 0));
   finally
@@ -1401,11 +1459,16 @@ begin
   begin
     FQueueLock.Acquire;
     try
-      if FQueue.Count > 0 then
+      if FQueueHead < FQueue.Count then
       begin
-        Result := TRALNgHttp2Stream(FQueue[0]);
-        FQueue.Delete(0);
-        if FQueue.Count > 0 then
+        Result := TRALNgHttp2Stream(FQueue[FQueueHead]);
+        Inc(FQueueHead);
+        if FQueueHead = FQueue.Count then
+        begin
+          FQueue.Count := 0;
+          FQueueHead := 0;
+        end
+        else
           FQueueEvent.SetEvent;
         Exit;
       end;
@@ -1422,9 +1485,20 @@ begin
 end;
 
 procedure TRALNgHttp2Server.QueueRequest(AStream: TRALNgHttp2Stream);
+var
+  vInt: IntegerRAL;
 begin
   FQueueLock.Acquire;
   try
+    { a queue that never empties: once half of it was taken, the rest moves
+      down - one move for many takes }
+    if (FQueueHead >= 64) and (FQueueHead * 2 >= FQueue.Count) then
+    begin
+      for vInt := FQueueHead to FQueue.Count - 1 do
+        FQueue[vInt - FQueueHead] := FQueue[vInt];
+      FQueue.Count := FQueue.Count - FQueueHead;
+      FQueueHead := 0;
+    end;
     FQueue.Add(AStream);
   finally
     FQueueLock.Release;
@@ -1470,8 +1544,8 @@ begin
       vCookies := '';
       for vInt := 0 to AStream.FRequestHeaders.Count - 1 do
       begin
-        vName := StringRAL(AStream.FRequestHeaders.Names[vInt]);
-        vValue := StringRAL(AStream.FRequestHeaders.ValueFromIndex[vInt]);
+        vName := AStream.FRequestHeaders.Names[vInt];
+        vValue := AStream.FRequestHeaders.Values[vInt];
         if vName = 'content-type' then
           vRequest.ContentType := vValue
         else if vName = 'content-encoding' then
@@ -1530,7 +1604,7 @@ begin
           AStream.FLink.FLock.Acquire;
           try
             if vWire <> nil then
-              AStream.FHeaders.Add('content-length=' + IntToStr(vWire.Size));
+              AddPair(AStream.FHeaders, gNameContentLength, StringRAL(IntToStr(vWire.Size)));
             if (vWire <> nil) and (vWire.Size > 0) and not vWriter.HeadOnly then
             begin
               vWire.Position := 0;
@@ -1563,8 +1637,8 @@ begin
           if not AStream.FHeadReady then
           begin
             AStream.FStatus := HTTP_InternalError;
-            AStream.FHeaders.Clear;
-            AStream.FHeaders.Add('content-type=text/plain');
+            AStream.FHeaders.Count := 0;
+            AddPair(AStream.FHeaders, gNameContentType, gTextPlain);
             AStream.FHeadReady := True;
             AStream.FEnded := True;
             AStream.FNoBody := True;
@@ -1648,9 +1722,10 @@ begin
     FWorkers.Clear;
     FQueueLock.Acquire;
     try
-      for vInt := 0 to FQueue.Count - 1 do
+      for vInt := FQueueHead to FQueue.Count - 1 do
         TRALNgHttp2Stream(FQueue[vInt]).Release;
       FQueue.Clear;
+      FQueueHead := 0;
     finally
       FQueueLock.Release;
     end;
@@ -1687,5 +1762,15 @@ function TRALNgHttp2Server.TLSProvisioning: TRALTLSProvisioning;
 begin
   Result := tpPEMFiles;
 end;
+
+initialization
+  gNameStatus := ':status';
+  gNameContentType := 'content-type';
+  gNameContentEncoding := 'content-encoding';
+  gNameContentDisposition := 'content-disposition';
+  gNameContentEncription := 'content-encription';
+  gNameContentLength := 'content-length';
+  gNameSetCookie := 'set-cookie';
+  gTextPlain := 'text/plain';
 
 end.

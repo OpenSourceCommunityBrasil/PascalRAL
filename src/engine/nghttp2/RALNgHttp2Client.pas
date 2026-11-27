@@ -55,8 +55,9 @@ type
     FBody: TStream;
     /// The caller gave up (cancel or timeout): reset the stream.
     FCancelled: boolean;
-    /// The pieces of the answer not yet taken by the caller.
-    FChunks: TList;
+    { The bytes of the answer not yet taken by the caller, up to Position: one
+      buffer the caller swaps with its own, so no frame allocates }
+    FPending: TMemoryStream;
     /// The stream ended (the answer is whole).
     FEnded: boolean;
     /// Why the stream or the connection failed; empty when it did not.
@@ -301,19 +302,17 @@ function OnDataChunk(session: pnghttp2_session; flags: Byte; stream_id: Integer;
   data: PByte; len: nghttp2_size_t; user_data: Pointer): Integer; cdecl;
 var
   vCall: TRALNgHttp2ClientCall;
-  vChunk: TMemoryStream;
   vLink: TRALNgHttp2ClientLink;
 begin
   Result := 0;
   vCall := CallOf(session, stream_id);
   if vCall = nil then
     Exit;
-  vChunk := TMemoryStream.Create;
-  vChunk.WriteBuffer(data^, len);
   vLink := TRALNgHttp2ClientConn(user_data).FLink;
   vLink.FLock.Acquire;
   try
-    vCall.FChunks.Add(vChunk);
+    // appended after what the caller has not taken; the buffer only grows
+    vCall.FPending.WriteBuffer(data^, len);
   finally
     vLink.FLock.Release;
   end;
@@ -407,18 +406,14 @@ end;
 constructor TRALNgHttp2ClientCall.Create;
 begin
   inherited Create;
-  FChunks := TList.Create;
+  FPending := TMemoryStream.Create;
   FEvent := TEvent.Create(nil, False, False, '');
   FRefCount := 1;
 end;
 
 destructor TRALNgHttp2ClientCall.Destroy;
-var
-  vInt: IntegerRAL;
 begin
-  for vInt := 0 to FChunks.Count - 1 do
-    TObject(FChunks[vInt]).Free;
-  FChunks.Free;
+  FPending.Free;
   FEvent.Free;
   FBody.Free;
   FTrailers.Free;
@@ -820,7 +815,7 @@ var
   vBody: TRALBodyStream;
   vSink: TRALClientStreamSink;
   vTarget: TStream;
-  vChunks: TList;
+  vChunk, vSwap: TMemoryStream;
   vEnded, vHead, vStale: boolean;
   vScheme: string;
   vError: StringRAL;
@@ -1040,7 +1035,7 @@ begin
     else
       vWait := INFINITE;
     vHead := False;
-    vChunks := TList.Create;
+    vChunk := TMemoryStream.Create;
     try
       repeat
         if vCall.FEvent.WaitFor(vWait) <> wrSignaled then
@@ -1057,8 +1052,12 @@ begin
         end;
         vLink.FLock.Acquire;
         try
-          vChunks.Assign(vCall.FChunks);
-          vCall.FChunks.Clear;
+          { what came leaves with its buffer, and the call keeps this side's
+            empty one: the two swap, nothing is copied or allocated }
+          vSwap := vCall.FPending;
+          vCall.FPending := vChunk;
+          vCall.FPending.Position := 0;
+          vChunk := vSwap;
           vEnded := vCall.FEnded;
           vError := vCall.FError;
           if not vHead and vCall.FHeadReady then
@@ -1084,28 +1083,11 @@ begin
           vHeaders := '';
         end;
         try
-          for vInt := 0 to vChunks.Count - 1 do
-          begin
-            TMemoryStream(vChunks[vInt]).Position := 0;
-            if TMemoryStream(vChunks[vInt]).Size > 0 then
-              vTarget.WriteBuffer(TMemoryStream(vChunks[vInt]).Memory^,
-                TMemoryStream(vChunks[vInt]).Size);
-          end;
+          if vChunk.Position > 0 then
+            vTarget.WriteBuffer(vChunk.Memory^, vChunk.Position);
         except
-          on E: ERALStreamCancelled do
-          begin
-            vLink.FLock.Acquire;
-            try
-              vCall.FCancelled := True;
-            finally
-              vLink.FLock.Release;
-            end;
-            vLink.Wake;
-            SetTransportError(AResponse, rteCancelled, -1, StringRAL(E.Message));
-            Exit;
-          end;
-          { the body refused a piece (MaxResponseSize): the stream is reset,
-            nothing more is kept }
+          { a stream handler cancelled, or the body refused a piece
+            (MaxResponseSize): the stream is reset, nothing more is kept }
           on E: Exception do
           begin
             vLink.FLock.Acquire;
@@ -1115,18 +1097,16 @@ begin
               vLink.FLock.Release;
             end;
             vLink.Wake;
-            SetTransportError(AResponse, rteOther, -1, StringRAL(E.Message));
+            if E is ERALStreamCancelled then
+              SetTransportError(AResponse, rteCancelled, -1, StringRAL(E.Message))
+            else
+              SetTransportError(AResponse, rteOther, -1, StringRAL(E.Message));
             Exit;
           end;
         end;
-        for vInt := 0 to vChunks.Count - 1 do
-          TObject(vChunks[vInt]).Free;
-        vChunks.Clear;
       until vEnded;
     finally
-      for vInt := 0 to vChunks.Count - 1 do
-        TObject(vChunks[vInt]).Free;
-      vChunks.Free;
+      vChunk.Free;
     end;
     if vError <> '' then
     begin
