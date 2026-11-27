@@ -249,6 +249,9 @@ type
     function OnRead: TPollAsyncSocketOnReadWrite; override;
   public
     procedure Recycle(const aRemoteIP: TNetAddr); override;
+    { The peer's address as text: mORMot2's async connections leave a loopback
+      peer as '' whatever RemoteIPLocalHostAsVoidInServers says }
+    procedure SetPeerIP(const aRemoteIP: TNetAddr);
   end;
 
   /// The connections of TRALAsyncHttpServer.
@@ -314,7 +317,19 @@ threadvar
 
 procedure TRALThreadHttpServer.Process(ClientSock: THttpServerSocket;
   ConnectionID: THttpServerConnectionID; ConnectionThread: TSynThread);
+var
+  vPeer: TNetAddr;
+  vIP: RawUtf8;
 begin
+  { mORMot2 leaves a loopback peer as '' (RemoteIPLocalHostAsVoidInServers,
+    a process-wide setting this engine does not change): the address is
+    asked of the socket }
+  if (ClientSock.RemoteIP = '') and (ClientSock.Sock <> nil) and
+     (ClientSock.Sock^.GetPeer(vPeer) = nrOk) then
+  begin
+    vPeer.IP(vIP, False);
+    ClientSock.RemoteIP := vIP;
+  end;
   GRALThreadSock := ClientSock;
   try
     inherited Process(ClientSock, ConnectionID, ConnectionThread);
@@ -449,6 +464,12 @@ begin
   EndUpgrade;
   inherited Recycle(aRemoteIP);
   ResetRequestDefaults;
+end;
+
+procedure TRALAsyncConnection.SetPeerIP(const aRemoteIP: TNetAddr);
+begin
+  if fRemoteIP = '' then
+    aRemoteIP.IP(fRemoteIP, False);
 end;
 
 function TRALAsyncConnection.DecodeHeaders: integer;
@@ -608,6 +629,9 @@ begin
   end;
   {$ENDIF}
   Result := inherited ConnectionCreate(aSocket, aRemoteIp, aConnection);
+  // a new connection and a recycled one both come through here
+  if Result and (aConnection is TRALAsyncConnection) then
+    TRALAsyncConnection(aConnection).SetPeerIP(aRemoteIp);
 end;
 
 { TRALSynopseServer }
@@ -656,9 +680,10 @@ begin
                  hsoThreadSmooting, hsoHeadersUnfiltered];
     //                 hsoThreadCpuAffinity, hsoThreadSocketAffinity];
 
-    // variavel definida mormot.net.sock
-    RemoteIPLocalHostAsVoidInServers := False;
-
+    { mORMot2's RemoteIPLocalHostAsVoidInServers is left as it is: it is
+      process-wide, and every mode asks the peer's address itself
+      (TRALThreadHttpServer.Process, TRALAsyncConnection.SetPeerIP, the
+      http.sys request) }
     if SSL.Enabled then
       vOptions := vOptions + [hsoEnableTls];
 
@@ -1175,9 +1200,9 @@ begin
   try
     try
       vRequest.AddHeader('RALEngine', ENGINESYNOPSE);
+      { empty when the address is unknown: never taken for the loopback, which
+        would make an unknown client local to the address lists }
       vRequest.ClientInfo.IP := RawUtf8(AContext.RemoteIP);
-      if vRequest.ClientInfo.IP = EmptyStr then
-        vRequest.ClientInfo.IP := '127.0.0.1';
       vRequest.ClientInfo.Port := 0;
       { The connection underneath. The socket modes fill it from their
         connection object; smHttpSys overrides it below with the peer's
@@ -1282,6 +1307,9 @@ begin
         begin
           vPeer := vApiReq^.Address.pRemoteAddress;
           vRequest.ClientInfo.Port := vPeer^.Port;
+          // mORMot2 leaves a loopback peer as '': the address itself
+          if vRequest.ClientInfo.IP = '' then
+            vRequest.ClientInfo.IP := StringRAL(vPeer^.IP(False));
           if vPeer^.Family = nfIP4 then
             vRequest.ClientInfo.ConnectionID :=
               (Int64RAL(vPeer^.IP4) shl 16) or vPeer^.Port
