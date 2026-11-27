@@ -1642,12 +1642,14 @@ var
   vQuery: TDataSet;
   vJSON: TRALJSONArray;
   vjObj: TRALJSONObject;
+  vParams: TParams;
 begin
   vDB := ARequest.Database;
   vSchema := ARequest.ParamByName('schema').AsString;
   vSystem := ARequest.ParamByName('system').AsBoolean;
   vQuery := nil;
   vJSON := nil;
+  vParams := nil;
 
   vSQL := TStringList.Create;
   try
@@ -1682,14 +1684,19 @@ begin
           vSQL.Add('      n.nspname <> ''pg_catalog'' and n.nspname <> ''dbo'' and');
           vSQL.Add('      n.nspname <> ''sys'' and substr(c.relname, 1, 3) <> ''pg_''');
         end;
+        // a param: QuotedStr is no escape where a backslash escapes the quote
         if vSchema <> '' then
-          vSQL.Add('  and lower(n.nspname) = '+QuotedStr(LowerCase(vSchema)));
+        begin
+          vSQL.Add('  and lower(n.nspname) = lower(:pschema)');
+          vParams := TParams.Create;
+          vParams.CreateParam(ftString, 'pschema', ptInput).AsString := string(vSchema);
+        end;
       end;
     end;
 
     // the catalog of the database is the application's to give, as a statement is
     CheckSQL(ARequest.Core, StringRAL(vSQL.Text));
-    vQuery := vDB.OpenNative(vSQL.Text, nil);
+    vQuery := vDB.OpenNative(vSQL.Text, vParams);
     try
       vJSON := TRALJSONArray.Create;
       try
@@ -1723,6 +1730,7 @@ begin
     end;
   finally
     FreeAndNil(vSQL);
+    FreeAndNil(vParams);
   end;
 end;
 
@@ -1732,6 +1740,7 @@ var
   vSQL: TStringList;
   vSchema, vTable: StringRAL;
   vQuery: TDataSet;
+  vParams: TParams;
   vFields: TRALDBInfoFields;
   vField: TRALDBInfoField;
   vInt: IntegerRAL;
@@ -1970,6 +1979,7 @@ begin
   vSchema := ARequest.ParamByName('schema').AsString;
   vTable := ARequest.ParamByName('table').AsString;
   vQuery := nil;
+  vParams := nil;
 
   { the name goes into the SQL text on SQLite and MySQL, so only an
     identifier is accepted - anything else would be a SQL injection }
@@ -2024,14 +2034,19 @@ begin
         vSQL.Add('left join pg_catalog.pg_attrdef d on d.adnum = a.attnum and d.adrelid = c.oid');
         vSQL.Add('where a.attnum > 0 and not a.attisdropped and');
         vSQL.Add('      lower(c.relname) = ' + QuotedStr(LowerCase(vTable)));
+        // a param: QuotedStr is no escape where a backslash escapes the quote
         if vSchema <> EmptyStr then
-          vSQL.Add('  and lower(n.nspname) = ' + QuotedStr(LowerCase(vSchema)));
+        begin
+          vSQL.Add('  and lower(n.nspname) = lower(:pschema)');
+          vParams := TParams.Create;
+          vParams.CreateParam(ftString, 'pschema', ptInput).AsString := string(vSchema);
+        end;
       end;
     end;
 
     // the catalog of the database is the application's to give, as a statement is
     CheckSQL(ARequest.Core, StringRAL(vSQL.Text));
-    vQuery := vDB.OpenNative(vSQL.Text, nil);
+    vQuery := vDB.OpenNative(vSQL.Text, vParams);
     try
       vFields := TRALDBInfoFields.Create;
       try
@@ -2081,6 +2096,7 @@ begin
     end;
   finally
     FreeAndNil(vSQL);
+    FreeAndNil(vParams);
   end;
 end;
 
