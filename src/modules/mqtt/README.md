@@ -142,7 +142,11 @@ this package.
 `X-MQTT-Retain`), `GET <Domain>/retained/<topic>`, `GET <Domain>/clients`,
 `GET <Domain>/stats`. The server's plugins and authentication apply; the topic goes
 through the broker's `Permissions` with the HTTP user, the identity an authenticator
-accepted (Basic name or token subject; none: `''`), never an unchecked header.
+accepted (Basic name or token subject; none: `''`), never an unchecked header. A `$`
+topic is refused (403), as for MQTT clients. A retained message keeps its publisher's
+Content Type only when it is JSON, plain text, octet-stream, PNG or JPEG (anyone who may
+publish there picks it, and it is served from the HTTP server's origin); the rest goes as
+`application/octet-stream`, the original in `X-MQTT-Content-Type`, always with `nosniff`.
 
 ## Traps
 

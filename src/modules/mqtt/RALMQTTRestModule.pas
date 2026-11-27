@@ -24,8 +24,11 @@ type
   { Routes, under Domain (default '/mqtt'):
     - POST publish/<topic>: the body is the content; qos (0-2) and retain
       (true/1) from the query or the headers X-MQTT-QoS and X-MQTT-Retain;
-    - GET retained/<topic>: the retained message (its content type when
-      the publisher gave one), 404 when there is none;
+      403 for a $ topic, which is the broker's;
+    - GET retained/<topic>: the retained message, 404 when there is none. Its
+      type is the publisher's Content Type only for JSON, plain text and PNG
+      or JPEG images, else application/octet-stream; X-MQTT-Content-Type
+      carries what the publisher said, X-Content-Type-Options is nosniff;
     - GET clients: the identifiers of the connected clients, as JSON;
     - GET stats: the broker's counters, as JSON.
     A topic of several levels is the rest of the path, percent-decoded }
@@ -83,6 +86,32 @@ implementation
 
 uses
   RALTools, RALUrlCoder;
+
+{ The type a retained message is served as: the Content Type of its publisher
+  only when it is one no browser runs as a page (bare, without parameters),
+  else application/octet-stream - any client that may publish there chooses it,
+  and the answer comes from the origin of the HTTP server }
+function SafeContentType(const AType: StringRAL): StringRAL;
+const
+  cSafe: array[0..4] of StringRAL = (rctAPPLICATIONJSON, rctTEXTPLAIN,
+    rctAPPLICATIONOCTETSTREAM, rctIMAGEPNG, rctIMAGEJPEG);
+var
+  vMedia: StringRAL;
+  vPos, vInt: IntegerRAL;
+begin
+  vPos := Pos(StringRAL(';'), AType);
+  if vPos > 0 then
+    vMedia := RALTrim(Copy(AType, 1, vPos - 1))
+  else
+    vMedia := RALTrim(AType);
+  for vInt := Low(cSafe) to High(cSafe) do
+    if RALSameName(vMedia, cSafe[vInt]) then
+    begin
+      Result := cSafe[vInt];
+      Exit;
+    end;
+  Result := rctAPPLICATIONOCTETSTREAM;
+end;
 
 const
   /// Path of the publish route.
@@ -241,6 +270,12 @@ begin
     Fail(AResponse, HTTP_BadRequest, StringRAL(Format(emMQTTInvalidTopic, [string(vTopic)])));
     Exit;
   end;
+  // $ topics are the broker's, as for its MQTT clients
+  if Pos(StringRAL('$'), vTopic) = 1 then
+  begin
+    Fail(AResponse, HTTP_Forbidden, StringRAL(emMQTTRestBrokerTopic));
+    Exit;
+  end;
   if not FBroker.CheckPermission(UserOf(ARequest), '', vTopic, maWrite) then
   begin
     Fail(AResponse, HTTP_Forbidden, StringRAL(emMQTTRestForbidden));
@@ -299,13 +334,15 @@ begin
     vType := '';
     if vMessage.Properties <> nil then
       vType := vMessage.Properties.ContentType;
-    if vType = '' then
-      vType := rctAPPLICATIONOCTETSTREAM;
     vStream := TMemoryStream.Create;
     if vMessage.Payload <> nil then
       vStream.WriteBuffer(vMessage.Payload[0], Length(vMessage.Payload));
     vStream.Position := 0;
-    AResponse.Answer(HTTP_OK, vStream, vType, True);
+    AResponse.Answer(HTTP_OK, vStream, SafeContentType(vType), True);
+    // the publisher's Content Type, as it said it, for whoever wants it
+    if vType <> '' then
+      AResponse.AddHeader('X-MQTT-Content-Type', vType);
+    AResponse.AddHeader('X-Content-Type-Options', 'nosniff');
   finally
     vMessage.Release;
   end;

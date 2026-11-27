@@ -542,6 +542,7 @@
   emMQTTSNMinusOneTopic = 'QoS -1 of MQTT-SN 1.2 needs a predefined or two-character topic.';
   emMQTTRestNoBroker = 'The MQTT REST module has no broker.';
   emMQTTRestForbidden = 'The broker''s permissions do not allow this topic.';
+  emMQTTRestBrokerTopic = 'Topics that start with $ belong to the broker.';
   emMQTTRestQoS = 'qos must be 0, 1 or 2.';
   cmMQTTTestConnection = 'Test connection';
   cmMQTTTestConnected = 'Connected with MQTT %s as "%s". Maximum QoS %d, largest packet %d bytes, Receive Maximum %d, retained messages: %s.';

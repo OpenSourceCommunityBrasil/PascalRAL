@@ -542,6 +542,7 @@
   emMQTTSNMinusOneTopic = 'O QoS -1 do MQTT-SN 1.2 precisa de tópico predefinido ou de dois caracteres.';
   emMQTTRestNoBroker = 'O módulo REST do MQTT não tem broker.';
   emMQTTRestForbidden = 'As permissões do broker não deixam usar este tópico.';
+  emMQTTRestBrokerTopic = 'Os tópicos que começam com $ são do broker.';
   emMQTTRestQoS = 'qos deve ser 0, 1 ou 2.';
   cmMQTTTestConnection = 'Testar conexão';
   cmMQTTTestConnected = 'Conectado com MQTT %s como "%s". QoS máximo %d, maior pacote %d bytes, Receive Maximum %d, mensagens retidas: %s.';
