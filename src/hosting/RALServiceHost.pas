@@ -16,7 +16,7 @@ uses
   {$IFDEF FPC}
   ctypes, BaseUnix, Sockets,
   {$ELSE}
-  Posix.Signal, Posix.SysSocket, Posix.SysUn, Posix.Unistd, Posix.Stdlib,
+  Posix.Base, Posix.Signal, Posix.SysSocket, Posix.SysUn, Posix.Unistd, Posix.Stdlib, Posix.Fcntl,
   {$ENDIF}
   {$ENDIF}
   RALTypes, RALCustomObjects, RALServer, RALExceptions, RALErrorCodes;
@@ -36,15 +36,19 @@ type
     FOnReload: TNotifyEvent;
     FOnStart: TNotifyEvent;
     FOnStop: TNotifyEvent;
-    /// Whether a reload was asked (SIGHUP or parameter change).
+    /// Whether a reload was asked (SIGHUP, parameter change, RequestReload).
     FReloadAsked: boolean;
     FServer: TRALServer;
     FServiceName: string;
     FShutdownTimeout: IntegerRAL;
     FStartArgs: string;
-    /// Set when the host must stop.
-    FStopEvent: TEvent;
+    /// Whether a stop was asked; it wins over a reload asked with it.
+    FStopAsked: boolean;
     FUnitDir: string;
+    {$IFDEF RALWindows}
+    /// Wakes the host's wait (elsewhere a pipe of the process does).
+    FWakeEvent: TEvent;
+    {$ENDIF}
 
     procedure SetServer(const AValue: TRALServer);
   protected
@@ -57,6 +61,11 @@ type
     procedure StartServer;
     /// Shuts the server down (ShutdownTimeout) and fires OnStop.
     procedure StopServer;
+    { Wakes the host's wait to read the flags; async-signal-safe off Windows (one
+      write() to a pipe), so a signal handler may call it. }
+    procedure Wake;
+    /// Waits ATimeout milliseconds at most for Wake; False when the time ran out.
+    function WaitWake(ATimeout: Cardinal): boolean;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -65,6 +74,9 @@ type
     class function CommandOf(const AArg: string): TRALServiceCommand;
     /// Installs the service (Windows) or writes the systemd unit (Linux).
     function Install: boolean;
+    { Asks the running host to reload (OnReload), as SIGHUP or the service
+      manager's parameter change do; a stop asked with it wins. }
+    procedure RequestReload;
     /// Asks the running host to stop (as the service manager or a signal does).
     procedure RequestStop;
     { Does what the command line asks and returns True; False when the program
@@ -215,9 +227,38 @@ function ChangeServiceConfig2W(AService: THandle; ALevel: DWORD; AInfo: Pointer)
   external cAdvapi;
 {$ENDIF}
 
+{$IFNDEF RALWindows}
+type
+  /// struct pollfd.
+  TRALHostPollFd = record
+    /// The descriptor.
+    fd: Integer;
+    /// The events asked for.
+    events: SmallInt;
+    /// The events that came.
+    revents: SmallInt;
+  end;
+
+const
+  /// POLLIN: data to read.
+  cHostPollIn = 1;
+
+{$IFNDEF FPC}
+/// The system poll.
+function sys_poll(AFds: Pointer; ACount: Cardinal; ATimeout: Integer): Integer; cdecl;
+  external libc name _PU + 'poll';
+{$ENDIF}
+{$ENDIF}
+
 var
   /// The host of this process: a service manager or a signal reaches it.
   gHost: TRALServiceHost;
+  {$IFNDEF RALWindows}
+  { The pipe that wakes the host's wait: the host reads [0], Wake and the signal
+    handler write [1] (non-blocking). Made once, never closed, so a signal that
+    comes while a host is freed never writes into a reused descriptor. }
+  gWakePipe: array[0..1] of Integer = (-1, -1);
+  {$ENDIF}
   {$IFDEF RALWindows}
   /// The status handle of the running service.
   gStatusHandle: THandle;
@@ -259,10 +300,7 @@ begin
       gHost.RequestStop;
     end;
     SERVICE_CONTROL_PARAMCHANGE_:
-    begin
-      gHost.FReloadAsked := True;
-      gHost.FStopEvent.SetEvent; // wakes the wait; it goes on after the reload
-    end;
+      gHost.RequestReload;
     SERVICE_CONTROL_INTERROGATE_:
       SetServiceStatus(gStatusHandle, gStatus);
   else
@@ -296,13 +334,51 @@ end;
 {$ENDIF}
 
 {$IFNDEF RALWindows}
-/// The handlers only raise flags: everything else runs on the host's thread.
-procedure RALSignalHandler(ASignal: {$IFDEF FPC}cint{$ELSE}Integer{$ENDIF}); cdecl;
+/// Makes gWakePipe once; without it the host still reads the flags at every timeout.
+procedure MakeWakePipe;
+var
+  {$IFDEF FPC}
+  vFds: TFilDes;
+  {$ELSE}
+  vFds: TPipeDescriptors;
+  {$ENDIF}
 begin
-  if gHost = nil then
+  if gWakePipe[0] >= 0 then
     Exit;
-  gHost.FReloadAsked := ASignal = SIGHUP;
-  gHost.FStopEvent.SetEvent;
+  {$IFDEF FPC}
+  if fpPipe(vFds) <> 0 then
+    Exit;
+  fpFcntl(vFds[1], F_SETFL, fpFcntl(vFds[1], F_GETFL) or O_NONBLOCK);
+  fpFcntl(vFds[0], F_SETFD, FD_CLOEXEC);
+  fpFcntl(vFds[1], F_SETFD, FD_CLOEXEC);
+  gWakePipe[1] := vFds[1];
+  gWakePipe[0] := vFds[0];
+  {$ELSE}
+  if pipe(vFds) <> 0 then
+    Exit;
+  fcntl(vFds.WriteDes, F_SETFL, fcntl(vFds.WriteDes, F_GETFL) or O_NONBLOCK);
+  fcntl(vFds.ReadDes, F_SETFD, FD_CLOEXEC);
+  fcntl(vFds.WriteDes, F_SETFD, FD_CLOEXEC);
+  gWakePipe[1] := vFds.WriteDes;
+  gWakePipe[0] := vFds.ReadDes;
+  {$ENDIF}
+end;
+
+{ Only async-signal-safe work: a flag of its own per request (a SIGTERM right
+  after a SIGHUP is not lost) and one write() to the pipe; everything else runs
+  on the host's thread. }
+procedure RALSignalHandler(ASignal: {$IFDEF FPC}cint{$ELSE}Integer{$ENDIF}); cdecl;
+var
+  vHost: TRALServiceHost;
+begin
+  vHost := gHost;
+  if vHost = nil then
+    Exit;
+  if ASignal = SIGHUP then
+    vHost.FReloadAsked := True
+  else
+    vHost.FStopAsked := True;
+  vHost.Wake;
 end;
 {$ENDIF}
 
@@ -370,14 +446,18 @@ begin
   inherited Create(AOwner);
   FShutdownTimeout := 30000;
   FServiceName := 'RALService';
-  FStopEvent := TEvent.Create(nil, False, False, '');
+  {$IFDEF RALWindows}
+  FWakeEvent := TEvent.Create(nil, False, False, '');
+  {$ENDIF}
 end;
 
 destructor TRALServiceHost.Destroy;
 begin
   if gHost = Self then
     gHost := nil;
-  FreeAndNil(FStopEvent);
+  {$IFDEF RALWindows}
+  FreeAndNil(FWakeEvent);
+  {$ENDIF}
   inherited;
 end;
 
@@ -428,10 +508,63 @@ begin
     Result := scNone;
 end;
 
+procedure TRALServiceHost.RequestReload;
+begin
+  FReloadAsked := True;
+  Wake;
+end;
+
 procedure TRALServiceHost.RequestStop;
 begin
-  FReloadAsked := False;
-  FStopEvent.SetEvent;
+  FStopAsked := True;
+  Wake;
+end;
+
+procedure TRALServiceHost.Wake;
+{$IFNDEF RALWindows}
+var
+  vByte: Byte;
+{$ENDIF}
+begin
+  {$IFDEF RALWindows}
+  FWakeEvent.SetEvent;
+  {$ELSE}
+  { a full pipe already holds a wake, and the host drains it at every wake; a
+    write() that succeeds leaves errno alone }
+  vByte := 1;
+  if gWakePipe[1] >= 0 then
+    {$IFDEF FPC}
+    fpWrite(gWakePipe[1], vByte, 1);
+    {$ELSE}
+    __write(gWakePipe[1], @vByte, 1);
+    {$ENDIF}
+  {$ENDIF}
+end;
+
+function TRALServiceHost.WaitWake(ATimeout: Cardinal): boolean;
+{$IFNDEF RALWindows}
+var
+  vPoll: TRALHostPollFd;
+  vBuf: array[0..63] of Byte;
+{$ENDIF}
+begin
+  {$IFDEF RALWindows}
+  Result := FWakeEvent.WaitFor(ATimeout) = wrSignaled;
+  {$ELSE}
+  vPoll.fd := gWakePipe[0];
+  vPoll.events := cHostPollIn;
+  vPoll.revents := 0;
+  // a signal that interrupts the wait (EINTR) is read in the flags all the same
+  {$IFDEF FPC}
+  Result := fpPoll(ppollfd(@vPoll), 1, ATimeout) > 0;
+  if Result then
+    fpRead(gWakePipe[0], vBuf, SizeOf(vBuf));
+  {$ELSE}
+  Result := sys_poll(@vPoll, 1, ATimeout) > 0;
+  if Result then
+    __read(gWakePipe[0], @vBuf, SizeOf(vBuf));
+  {$ENDIF}
+  {$ENDIF}
 end;
 
 procedure TRALServiceHost.StartServer;
@@ -462,7 +595,9 @@ var
 begin
   Result := True;
   gHost := Self;
-  FStopEvent.ResetEvent;
+  {$IFNDEF RALWindows}
+  MakeWakePipe;
+  {$ENDIF}
   StartServer;
   {$IFDEF RALWindows}
   if ADaemon then
@@ -475,11 +610,13 @@ begin
     vWait := vWatchdog
   else
     vWait := 1000;
+  { the flags are read before each wait, so one asked before the run is not
+    lost; a stop wins over a reload asked with it }
   repeat
-    if FStopEvent.WaitFor(vWait) = wrSignaled then
+    if FStopAsked then
+      Break;
+    if FReloadAsked then
     begin
-      if not FReloadAsked then
-        Break;
       FReloadAsked := False;
       RALSystemdNotify('RELOADING=1');
       Log(FServiceName + ' reloading');
@@ -487,9 +624,11 @@ begin
         FOnReload(Self);
       RALSystemdNotify('READY=1');
     end
-    else if vWatchdog > 0 then
+    else if (not WaitWake(vWait)) and (vWatchdog > 0) then
       RALSystemdNotify('WATCHDOG=1');
   until False;
+  FStopAsked := False;
+  FReloadAsked := False;
   RALSystemdNotify('STOPPING=1');
   StopServer;
 end;
