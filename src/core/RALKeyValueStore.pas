@@ -54,6 +54,16 @@ type
 
   /// One entry of TRALMemoryStore.
   TRALStoreEntry = class
+  private
+    /// Hash of FKey (RALKeyedHash).
+    FHash: Cardinal;
+    FKey: StringRAL;
+    /// The entry written after this one, in its shard.
+    FNewer: TRALStoreEntry;
+    /// The next entry of the same bucket.
+    FNext: TRALStoreEntry;
+    /// The entry written before this one, in its shard.
+    FOlder: TRALStoreEntry;
   public
     /// When it expires, in the store's milliseconds; 0 = never.
     Expires: Int64RAL;
@@ -61,25 +71,44 @@ type
     Value: RawByteString;
   end;
 
+  /// One shard of TRALMemoryStore: a hash table, and its entries from the oldest.
+  TRALStoreShard = record
+    /// Chains of entries by hash; a power of two long.
+    Buckets: array of TRALStoreEntry;
+    /// Number of entries.
+    Count: IntegerRAL;
+    /// Guards the shard.
+    Lock: TCriticalSection;
+    /// The entry written last.
+    Newest: TRALStoreEntry;
+    /// The entry written first.
+    Oldest: TRALStoreEntry;
+    /// Writes since the shard was last pruned.
+    Writes: IntegerRAL;
+  end;
+  /// A shard, where TRALMemoryStore keeps it.
+  PRALStoreShard = ^TRALStoreShard;
+
   { The store in memory, in 16 shards with a lock each, so threads on different
-    keys do not wait for one another. Expired keys go when they are read, and
-    a shard prunes itself every PruneEvery writes. }
+    keys do not wait for one another. A shard is a hash table keyed per process
+    (keys come from clients: addresses, users), so every operation costs the
+    same however many keys there are. Expired keys go when they are read, and a
+    shard prunes itself every PruneEvery writes. }
   TRALMemoryStore = class(TRALKeyValueStore)
   private
-    /// The lock of each shard.
-    FLocks: array[0..15] of TCriticalSection;
     FPruneEvery: IntegerRAL;
-    /// The entries, in 16 shards by key hash.
-    FShards: array[0..15] of TStringList;
-    /// Writes of each shard since it was last pruned.
-    FWrites: array[0..15] of IntegerRAL;
+    FShards: array[0..15] of TRALStoreShard;
 
-    /// Entry of AKey in shard AShard, nil when missing or expired (which it removes).
-    function Live(AShard: IntegerRAL; const AKey: StringRAL; ANow: Int64RAL): TRALStoreEntry;
-    /// Shard of AKey.
-    function ShardOf(const AKey: StringRAL): IntegerRAL;
+    /// The entry of AKey (hash AHash) in AShard, nil when missing or expired (which it removes).
+    function Live(AShard: PRALStoreShard; const AKey: StringRAL; AHash: Cardinal;
+      ANow: Int64RAL): TRALStoreEntry;
+    /// A new entry of AKey in AShard.
+    function NewEntry(AShard: PRALStoreShard; const AKey: StringRAL;
+      AHash: Cardinal): TRALStoreEntry;
+    /// Unlinks AEntry from AShard and frees it.
+    procedure Remove(AShard: PRALStoreShard; AEntry: TRALStoreEntry);
     /// Counts a write in AShard and prunes it when PruneEvery is reached.
-    procedure Wrote(AShard: IntegerRAL; ANow: Int64RAL);
+    procedure Wrote(AShard: PRALStoreShard; ANow: Int64RAL);
   protected
     function NowMs: Int64RAL; override;
   public
@@ -176,25 +205,16 @@ begin
   inherited Create(AOwner);
   FPruneEvery := 1024;
   for vInt := 0 to 15 do
-  begin
-    FLocks[vInt] := TCriticalSection.Create;
-    FShards[vInt] := TStringList.Create;
-    FShards[vInt].Sorted := True;
-    FShards[vInt].CaseSensitive := True;
-    FShards[vInt].Duplicates := dupIgnore;
-    FShards[vInt].OwnsObjects := True;
-  end;
+    FShards[vInt].Lock := TCriticalSection.Create;
 end;
 
 destructor TRALMemoryStore.Destroy;
 var
   vInt: IntegerRAL;
 begin
+  Clear;
   for vInt := 0 to 15 do
-  begin
-    FreeAndNil(FShards[vInt]);
-    FreeAndNil(FLocks[vInt]);
-  end;
+    FreeAndNil(FShards[vInt].Lock);
   inherited Destroy;
 end;
 
@@ -203,67 +223,130 @@ begin
   Result := RALTickMicro div 1000;
 end;
 
-function TRALMemoryStore.ShardOf(const AKey: StringRAL): IntegerRAL;
-var
-  vInt: IntegerRAL;
-  vHash: Cardinal;
-  vP: PByte;
-begin
-  {$IFOPT Q+}{$DEFINE RALStoreQ}{$Q-}{$ENDIF}
-  {$IFOPT R+}{$DEFINE RALStoreR}{$R-}{$ENDIF}
-  vHash := 2166136261;
-  vP := PByte(Pointer(AKey));
-  for vInt := 0 to Length(AKey) - 1 do
-    vHash := (vHash xor vP[vInt]) * 16777619;
-  Result := IntegerRAL(vHash and 15);
-  {$IFDEF RALStoreQ}{$Q+}{$UNDEF RALStoreQ}{$ENDIF}
-  {$IFDEF RALStoreR}{$R+}{$UNDEF RALStoreR}{$ENDIF}
-end;
-
-function TRALMemoryStore.Live(AShard: IntegerRAL; const AKey: StringRAL;
-  ANow: Int64RAL): TRALStoreEntry;
-var
-  vIdx: Integer;
+function TRALMemoryStore.Live(AShard: PRALStoreShard; const AKey: StringRAL;
+  AHash: Cardinal; ANow: Int64RAL): TRALStoreEntry;
 begin
   Result := nil;
-  if not FShards[AShard].Find(string(AKey), vIdx) then
+  if AShard^.Count = 0 then
     Exit;
-  Result := TRALStoreEntry(FShards[AShard].Objects[vIdx]);
-  if (Result.Expires <> 0) and (Result.Expires <= ANow) then
+  // the low four bits chose the shard: the bucket comes from the others
+  Result := AShard^.Buckets[(AHash shr 4) and Cardinal(High(AShard^.Buckets))];
+  while (Result <> nil) and ((Result.FHash <> AHash) or (Result.FKey <> AKey)) do
+    Result := Result.FNext;
+  if (Result <> nil) and (Result.Expires <> 0) and (Result.Expires <= ANow) then
   begin
-    FShards[AShard].Delete(vIdx);
+    Remove(AShard, Result);
     Result := nil;
   end;
 end;
 
-procedure TRALMemoryStore.Wrote(AShard: IntegerRAL; ANow: Int64RAL);
+function TRALMemoryStore.NewEntry(AShard: PRALStoreShard; const AKey: StringRAL;
+  AHash: Cardinal): TRALStoreEntry;
 var
-  vInt: IntegerRAL;
-  vEntry: TRALStoreEntry;
+  vEntry, vNext: TRALStoreEntry;
+  vSize: IntegerRAL;
 begin
-  Inc(FWrites[AShard]);
-  if (FPruneEvery <= 0) or (FWrites[AShard] < FPruneEvery) then
-    Exit;
-  FWrites[AShard] := 0;
-  for vInt := FShards[AShard].Count - 1 downto 0 do
+  { one bucket per entry at most: the table doubles, and the entries go back
+    in from the oldest, a walk that costs no hash }
+  if AShard^.Count >= Length(AShard^.Buckets) then
   begin
-    vEntry := TRALStoreEntry(FShards[AShard].Objects[vInt]);
+    vSize := 2 * Length(AShard^.Buckets);
+    if vSize < 16 then
+      vSize := 16;
+    AShard^.Buckets := nil;
+    SetLength(AShard^.Buckets, vSize);
+    vEntry := AShard^.Oldest;
+    while vEntry <> nil do
+    begin
+      vNext := vEntry.FNewer;
+      vEntry.FNext := AShard^.Buckets[(vEntry.FHash shr 4) and Cardinal(vSize - 1)];
+      AShard^.Buckets[(vEntry.FHash shr 4) and Cardinal(vSize - 1)] := vEntry;
+      vEntry := vNext;
+    end;
+  end;
+
+  Result := TRALStoreEntry.Create;
+  Result.FKey := AKey;
+  Result.FHash := AHash;
+  Result.FNext := AShard^.Buckets[(AHash shr 4) and Cardinal(High(AShard^.Buckets))];
+  AShard^.Buckets[(AHash shr 4) and Cardinal(High(AShard^.Buckets))] := Result;
+  Result.FOlder := AShard^.Newest;
+  if AShard^.Newest <> nil then
+    AShard^.Newest.FNewer := Result
+  else
+    AShard^.Oldest := Result;
+  AShard^.Newest := Result;
+  Inc(AShard^.Count);
+end;
+
+procedure TRALMemoryStore.Remove(AShard: PRALStoreShard; AEntry: TRALStoreEntry);
+var
+  vIdx: IntegerRAL;
+  vAt: TRALStoreEntry;
+begin
+  vIdx := (AEntry.FHash shr 4) and Cardinal(High(AShard^.Buckets));
+  if AShard^.Buckets[vIdx] = AEntry then
+    AShard^.Buckets[vIdx] := AEntry.FNext
+  else
+  begin
+    vAt := AShard^.Buckets[vIdx];
+    while vAt.FNext <> AEntry do
+      vAt := vAt.FNext;
+    vAt.FNext := AEntry.FNext;
+  end;
+  if AEntry.FOlder <> nil then
+    AEntry.FOlder.FNewer := AEntry.FNewer
+  else
+    AShard^.Oldest := AEntry.FNewer;
+  if AEntry.FNewer <> nil then
+    AEntry.FNewer.FOlder := AEntry.FOlder
+  else
+    AShard^.Newest := AEntry.FOlder;
+  Dec(AShard^.Count);
+  AEntry.Free;
+end;
+
+procedure TRALMemoryStore.Wrote(AShard: PRALStoreShard; ANow: Int64RAL);
+var
+  vEntry, vNewer: TRALStoreEntry;
+begin
+  Inc(AShard^.Writes);
+  if (FPruneEvery <= 0) or (AShard^.Writes < FPruneEvery) then
+    Exit;
+  AShard^.Writes := 0;
+  // every entry once, each expired one unlinked where it is: nothing moves
+  vEntry := AShard^.Oldest;
+  while vEntry <> nil do
+  begin
+    vNewer := vEntry.FNewer;
     if (vEntry.Expires <> 0) and (vEntry.Expires <= ANow) then
-      FShards[AShard].Delete(vInt);
+      Remove(AShard, vEntry);
+    vEntry := vNewer;
   end;
 end;
 
 procedure TRALMemoryStore.Clear;
 var
   vInt: IntegerRAL;
+  vEntry, vNewer: TRALStoreEntry;
 begin
   for vInt := 0 to 15 do
   begin
-    FLocks[vInt].Enter;
+    FShards[vInt].Lock.Enter;
     try
-      FShards[vInt].Clear;
+      vEntry := FShards[vInt].Oldest;
+      while vEntry <> nil do
+      begin
+        vNewer := vEntry.FNewer;
+        vEntry.Free;
+        vEntry := vNewer;
+      end;
+      FShards[vInt].Oldest := nil;
+      FShards[vInt].Newest := nil;
+      FShards[vInt].Count := 0;
+      FShards[vInt].Buckets := nil;
     finally
-      FLocks[vInt].Leave;
+      FShards[vInt].Lock.Leave;
     end;
   end;
 end;
@@ -275,42 +358,47 @@ begin
   Result := 0;
   for vInt := 0 to 15 do
   begin
-    FLocks[vInt].Enter;
+    FShards[vInt].Lock.Enter;
     try
       Inc(Result, FShards[vInt].Count);
     finally
-      FLocks[vInt].Leave;
+      FShards[vInt].Lock.Leave;
     end;
   end;
 end;
 
 function TRALMemoryStore.Delete(const AKey: StringRAL): boolean;
 var
-  vShard: IntegerRAL;
-  vIdx: Integer;
+  vHash: Cardinal;
+  vShard: PRALStoreShard;
+  vEntry: TRALStoreEntry;
 begin
-  vShard := ShardOf(AKey);
-  FLocks[vShard].Enter;
+  vHash := RALKeyedHash(AKey, False);
+  vShard := @FShards[vHash and 15];
+  vShard^.Lock.Enter;
   try
-    Result := Live(vShard, AKey, Current) <> nil;
-    if Result and FShards[vShard].Find(string(AKey), vIdx) then
-      FShards[vShard].Delete(vIdx);
+    vEntry := Live(vShard, AKey, vHash, Current);
+    Result := vEntry <> nil;
+    if Result then
+      Remove(vShard, vEntry);
   finally
-    FLocks[vShard].Leave;
+    vShard^.Lock.Leave;
   end;
 end;
 
 function TRALMemoryStore.Expire(const AKey: StringRAL; ATTL: Int64RAL): boolean;
 var
-  vShard: IntegerRAL;
+  vHash: Cardinal;
+  vShard: PRALStoreShard;
   vEntry: TRALStoreEntry;
   vNow: Int64RAL;
 begin
-  vShard := ShardOf(AKey);
-  FLocks[vShard].Enter;
+  vHash := RALKeyedHash(AKey, False);
+  vShard := @FShards[vHash and 15];
+  vShard^.Lock.Enter;
   try
     vNow := Current;
-    vEntry := Live(vShard, AKey, vNow);
+    vEntry := Live(vShard, AKey, vHash, vNow);
     Result := vEntry <> nil;
     if Result then
     begin
@@ -320,46 +408,49 @@ begin
         vEntry.Expires := 0;
     end;
   finally
-    FLocks[vShard].Leave;
+    vShard^.Lock.Leave;
   end;
 end;
 
 function TRALMemoryStore.Get(const AKey: StringRAL; out AValue: RawByteString): boolean;
 var
-  vShard: IntegerRAL;
+  vHash: Cardinal;
+  vShard: PRALStoreShard;
   vEntry: TRALStoreEntry;
 begin
   AValue := '';
-  vShard := ShardOf(AKey);
-  FLocks[vShard].Enter;
+  vHash := RALKeyedHash(AKey, False);
+  vShard := @FShards[vHash and 15];
+  vShard^.Lock.Enter;
   try
-    vEntry := Live(vShard, AKey, Current);
+    vEntry := Live(vShard, AKey, vHash, Current);
     Result := vEntry <> nil;
     if Result then
       AValue := vEntry.Value;
   finally
-    FLocks[vShard].Leave;
+    vShard^.Lock.Leave;
   end;
 end;
 
 function TRALMemoryStore.Increment(const AKey: StringRAL; ADelta: Int64RAL;
   ATTL: Int64RAL): Int64RAL;
 var
-  vShard: IntegerRAL;
+  vHash: Cardinal;
+  vShard: PRALStoreShard;
   vEntry: TRALStoreEntry;
   vNow: Int64RAL;
 begin
-  vShard := ShardOf(AKey);
-  FLocks[vShard].Enter;
+  vHash := RALKeyedHash(AKey, False);
+  vShard := @FShards[vHash and 15];
+  vShard^.Lock.Enter;
   try
     vNow := Current;
-    vEntry := Live(vShard, AKey, vNow);
+    vEntry := Live(vShard, AKey, vHash, vNow);
     if vEntry = nil then
     begin
-      vEntry := TRALStoreEntry.Create;
+      vEntry := NewEntry(vShard, AKey, vHash);
       if ATTL > 0 then
         vEntry.Expires := vNow + ATTL;
-      FShards[vShard].AddObject(string(AKey), vEntry);
       Result := ADelta;
     end
     else
@@ -367,7 +458,7 @@ begin
     vEntry.Value := RawByteString(IntToStr(Result));
     Wrote(vShard, vNow);
   finally
-    FLocks[vShard].Leave;
+    vShard^.Lock.Leave;
   end;
 end;
 
@@ -377,12 +468,12 @@ var
 begin
   for vInt := 0 to 15 do
   begin
-    FLocks[vInt].Enter;
+    FShards[vInt].Lock.Enter;
     try
-      FWrites[vInt] := FPruneEvery;
-      Wrote(vInt, Current);
+      FShards[vInt].Writes := FPruneEvery;
+      Wrote(@FShards[vInt], Current);
     finally
-      FLocks[vInt].Leave;
+      FShards[vInt].Lock.Leave;
     end;
   end;
 end;
@@ -390,20 +481,19 @@ end;
 procedure TRALMemoryStore.Put(const AKey: StringRAL; const AValue: RawByteString;
   ATTL: Int64RAL);
 var
-  vShard: IntegerRAL;
+  vHash: Cardinal;
+  vShard: PRALStoreShard;
   vEntry: TRALStoreEntry;
   vNow: Int64RAL;
 begin
-  vShard := ShardOf(AKey);
-  FLocks[vShard].Enter;
+  vHash := RALKeyedHash(AKey, False);
+  vShard := @FShards[vHash and 15];
+  vShard^.Lock.Enter;
   try
     vNow := Current;
-    vEntry := Live(vShard, AKey, vNow);
+    vEntry := Live(vShard, AKey, vHash, vNow);
     if vEntry = nil then
-    begin
-      vEntry := TRALStoreEntry.Create;
-      FShards[vShard].AddObject(string(AKey), vEntry);
-    end;
+      vEntry := NewEntry(vShard, AKey, vHash);
     vEntry.Value := AValue;
     if ATTL > 0 then
       vEntry.Expires := vNow + ATTL
@@ -411,21 +501,23 @@ begin
       vEntry.Expires := 0;
     Wrote(vShard, vNow);
   finally
-    FLocks[vShard].Leave;
+    vShard^.Lock.Leave;
   end;
 end;
 
 function TRALMemoryStore.TimeToLive(const AKey: StringRAL): Int64RAL;
 var
-  vShard: IntegerRAL;
+  vHash: Cardinal;
+  vShard: PRALStoreShard;
   vEntry: TRALStoreEntry;
   vNow: Int64RAL;
 begin
-  vShard := ShardOf(AKey);
-  FLocks[vShard].Enter;
+  vHash := RALKeyedHash(AKey, False);
+  vShard := @FShards[vHash and 15];
+  vShard^.Lock.Enter;
   try
     vNow := Current;
-    vEntry := Live(vShard, AKey, vNow);
+    vEntry := Live(vShard, AKey, vHash, vNow);
     if vEntry = nil then
       Result := -2
     else if vEntry.Expires = 0 then
@@ -433,7 +525,7 @@ begin
     else
       Result := vEntry.Expires - vNow;
   finally
-    FLocks[vShard].Leave;
+    vShard^.Lock.Leave;
   end;
 end;
 

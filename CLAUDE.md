@@ -164,7 +164,8 @@ Routing details (`RALRoutes`):
   A `ppValidate` answer below 400 does not end the request: a redirect answers in
   `ppProcess` with `AHandled`. The text body of an answer is `Params.SingleBody`, not a
   `ral_body` param. Shared state lives in a `TRALKeyValueStore` (`TRALMemoryStore`,
-  `TRALFileStore` for several processes).
+  `TRALFileStore` for several processes). `TRALMemoryStore` is 16 hash tables keyed by
+  `RALKeyedHash` (keys come from clients), entries in write order.
 - What became what: `TRALLimitsPlugin.MaxRequestSize` (MsQuic reads it through
   `FindPlugin` while receiving), `TRALCompressPlugin.CompressType` (`ctNone` follows the
   client; it owns the 415/406 checks), `TRALCriptoPlugin.Key` (handed to
