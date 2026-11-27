@@ -69,7 +69,7 @@ type
     /// The keeper thread that renews leases.
     FKeeper: TRALJobKeeper;
     FLeaseTime: IntegerRAL;
-    /// Guards FRunning, FWorkers and the store calls on running jobs.
+    /// Guards FRunning and FWorkers; never held across a call to the store.
     FLock: TCriticalSection;
     FMaxAttempts: IntegerRAL;
     FOnError: TRALOnJobQueueError;
@@ -80,6 +80,9 @@ type
     /// The worker identity in the store's leases.
     FOwnerId: StringRAL;
     FPollInterval: IntegerRAL;
+    { Held while the keeper extends one lease: a worker that ends that job waits
+      for it, so it files the outcome with the lease the store holds. }
+    FRenewLock: TCriticalSection;
     FRetryDelay: IntegerRAL;
     FRetryMaxDelay: IntegerRAL;
     /// The jobs being run (TRALJob).
@@ -270,6 +273,7 @@ begin
   inherited;
   FHandlers := TRALJobHandlers.Create(Self, TRALJobHandler);
   FLock := TCriticalSection.Create;
+  FRenewLock := TCriticalSection.Create;
   FRunning := TList.Create;
   FWorkers := TList.Create;
   FLeaseTime := 60000;
@@ -286,6 +290,7 @@ begin
   FreeAndNil(FInternal);
   FreeAndNil(FWorkers);
   FreeAndNil(FRunning);
+  FreeAndNil(FRenewLock);
   FreeAndNil(FLock);
   FreeAndNil(FHandlers);
   inherited;
@@ -449,21 +454,45 @@ end;
 
 procedure TRALJobQueue.RenewLeases;
 var
+  vJobs: TList;
   vInt: IntegerRAL;
+  vRunning: boolean;
   vStore: TRALJobStore;
 begin
   vStore := JobStore;
-  FLock.Acquire;
+  vJobs := TList.Create;
   try
-    for vInt := 0 to FRunning.Count - 1 do
+    FLock.Acquire;
+    try
+      vJobs.Assign(FRunning);
+    finally
+      FLock.Release;
+    end;
+    // one lease at a time and outside FLock: claiming and starting jobs never wait for the store
+    for vInt := 0 to vJobs.Count - 1 do
+    begin
+      FRenewLock.Acquire;
       try
-        vStore.Renew(TRALJob(FRunning[vInt]), FLeaseTime);
-      except
-        on E: Exception do
-          ReportError(E);
+        // a job that ended meanwhile was freed: its lease is not the keeper's any more
+        FLock.Acquire;
+        try
+          vRunning := FRunning.IndexOf(vJobs[vInt]) >= 0;
+        finally
+          FLock.Release;
+        end;
+        if vRunning then
+          try
+            vStore.Renew(TRALJob(vJobs[vInt]), FLeaseTime);
+          except
+            on E: Exception do
+              ReportError(E);
+          end;
+      finally
+        FRenewLock.Release;
       end;
+    end;
   finally
-    FLock.Release;
+    vJobs.Free;
   end;
 end;
 
@@ -562,20 +591,25 @@ begin
     end;
 
   vRunning := nil;
-  FLock.Acquire;
+  // after a renewal in course: the running copy then holds the lease the store has
+  FRenewLock.Acquire;
   try
-    // the keeper may have renewed the lease: the running copy holds the current one
-    for vInt := 0 to FRunning.Count - 1 do
-      if TRALJob(FRunning[vInt]).Id = AJob.Id then
-      begin
-        vRunning := TRALJob(FRunning[vInt]);
-        AJob.Tag := vRunning.Tag;
-        AJob.LeaseUntil := vRunning.LeaseUntil;
-        FRunning.Delete(vInt);
-        Break;
-      end;
+    FLock.Acquire;
+    try
+      for vInt := 0 to FRunning.Count - 1 do
+        if TRALJob(FRunning[vInt]).Id = AJob.Id then
+        begin
+          vRunning := TRALJob(FRunning[vInt]);
+          AJob.Tag := vRunning.Tag;
+          AJob.LeaseUntil := vRunning.LeaseUntil;
+          FRunning.Delete(vInt);
+          Break;
+        end;
+    finally
+      FLock.Release;
+    end;
   finally
-    FLock.Release;
+    FRenewLock.Release;
     vRunning.Free;
   end;
 
