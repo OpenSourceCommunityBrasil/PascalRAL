@@ -20,7 +20,15 @@ uses
   Classes, SysUtils, DateUtils,
   RALTypes, RALConsts, RALTools, RALThreadSafe, RALPlugin, RALRequest, RALResponse;
 
+const
+  /// Default MaxEntries of the brute force and flood protections.
+  RALSecurityDefaultMaxEntries = 0;
+  /// Default IPv6Prefix of the protections that count per address.
+  RALSecurityDefaultIPv6Prefix = 128;
+
 type
+  /// An address as 16 bytes; an IPv4 one as ::ffff:a.b.c.d.
+  TRALIPBytes = array[0..15] of Byte;
 
   /// When an address was last seen, per address, by the flood protection
   TRALClientList = class
@@ -42,6 +50,37 @@ type
   published
     /// Failed attempts counted for the client.
     property NumTry: IntegerRAL read FNumTry write FNumTry;
+  end;
+
+  { The per-address state of a protection: TRALClientList objects (owned) by
+    key, in 16 lists picked by a hash of the key, each with its own lock, so
+    two requests wait for each other only when their keys share a list. At
+    most MaxEntries keys (0 = no limit): a key that finds its list full takes
+    the place of the one seen longest ago. }
+  TRALAddressTable = class
+  private
+    FLists: array[0..15] of TRALStringListSafe;
+    FMaxEntries: IntegerRAL;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    /// Forgets every key.
+    procedure Clear;
+    /// Keys kept.
+    function Count: IntegerRAL;
+    /// Whether no key is kept, without a lock.
+    function IsEmpty: boolean;
+    /// The list (with its lock) that keeps AKey.
+    function ListOf(const AKey: StringRAL): TRALStringListSafe;
+    { Room for one more key in AList, which the caller holds locked: when it is
+      full, the key seen longest ago goes. }
+    procedure MakeRoom(AList: TStringList);
+    /// Drops every key idle for AIdle ms or more.
+    procedure PruneIdle(AIdle: Int64RAL; ANow: TDateTime);
+
+    /// Most keys kept; 0 is no limit.
+    property MaxEntries: IntegerRAL read FMaxEntries write FMaxEntries;
   end;
 
   /// Base of the plugins that hold a list of addresses
@@ -92,14 +131,18 @@ type
     nothing; an accepted secret clears the count. }
   TRALBruteForcePlugin = class(TRALPlugin)
   private
-    /// Failed attempts per client address.
-    FBlocked: TRALStringListSafe;
+    /// Failed attempts per client (address or prefix).
+    FBlocked: TRALAddressTable;
     FExpirationTime: IntegerRAL;
+    FIPv4Prefix: IntegerRAL;
+    FIPv6Prefix: IntegerRAL;
     /// Tick of the last prune of FBlocked.
     FLastPrune: Cardinal;
     FMaxTry: IntegerRAL;
 
     function GetBlockedCount: IntegerRAL;
+    function GetMaxEntries: IntegerRAL;
+    procedure SetMaxEntries(AValue: IntegerRAL);
   protected
     class function DefaultPriority: IntegerRAL; override;
     function Phases: TRALPluginPhases; override;
@@ -128,12 +171,22 @@ type
     procedure Unblock(const AClientIP: StringRAL);
     procedure ValidateRequest(ARequest: TRALRequest; AResponse: TRALResponse); override;
 
-    /// Addresses with a count, bounded by ExpirationTime
+    /// Addresses with a count, bounded by ExpirationTime and MaxEntries
     property BlockedCount: IntegerRAL read GetBlockedCount;
   published
     { Milliseconds after the last failed try before the count is forgotten;
       zero keeps it forever. }
     property ExpirationTime: IntegerRAL read FExpirationTime write FExpirationTime;
+    /// Leading bits of an IPv4 address that make one client (32: the address).
+    property IPv4Prefix: IntegerRAL read FIPv4Prefix write FIPv4Prefix default 32;
+    { Leading bits of an IPv6 address that make one client: a host is given a
+      whole /64, and counting each address of it would let it guess forever }
+    property IPv6Prefix: IntegerRAL read FIPv6Prefix write FIPv6Prefix
+      default RALSecurityDefaultIPv6Prefix;
+    { Clients counted at once; past it the one seen longest ago is forgotten.
+      0 is no limit }
+    property MaxEntries: IntegerRAL read GetMaxEntries write SetMaxEntries
+      default RALSecurityDefaultMaxEntries;
     /// Failed tries that block an address (below 1 behaves as 1)
     property MaxTry: IntegerRAL read FMaxTry write FMaxTry;
   end;
@@ -149,14 +202,16 @@ type
       load: the addresses are spread over FloodStripes lists, each with its
       lock, and two requests only wait for each other when their addresses
       share a list }
-    FFlood: array[0..FloodStripes - 1] of TRALStringListSafe;
+    FFlood: TRALAddressTable;
     FInterval: IntegerRAL;
+    FIPv4Prefix: IntegerRAL;
+    FIPv6Prefix: IntegerRAL;
     /// Tick of the last prune of the address list.
     FLastPrune: Cardinal;
 
     function GetFloodCount: IntegerRAL;
-    /// The list that keeps AClientIP
-    function StripeOf(const AClientIP: StringRAL): TRALStringListSafe;
+    function GetMaxEntries: IntegerRAL;
+    procedure SetMaxEntries(AValue: IntegerRAL);
   protected
     class function DefaultPriority: IntegerRAL; override;
     function Phases: TRALPluginPhases; override;
@@ -174,11 +229,20 @@ type
     procedure PruneOnRequest;
     procedure ValidateRequest(ARequest: TRALRequest; AResponse: TRALResponse); override;
 
-    /// Addresses being watched, bounded by Prune
+    /// Addresses being watched, bounded by Prune and MaxEntries
     property FloodCount: IntegerRAL read GetFloodCount;
   published
     /// Milliseconds a request must wait after the previous one of its address
     property Interval: IntegerRAL read FInterval write FInterval;
+    /// Leading bits of an IPv4 address that make one client (32: the address).
+    property IPv4Prefix: IntegerRAL read FIPv4Prefix write FIPv4Prefix default 32;
+    /// Leading bits of an IPv6 address that make one client (a host has a /64).
+    property IPv6Prefix: IntegerRAL read FIPv6Prefix write FIPv6Prefix
+      default RALSecurityDefaultIPv6Prefix;
+    { Clients watched at once; past it the one seen longest ago is forgotten.
+      0 is no limit }
+    property MaxEntries: IntegerRAL read GetMaxEntries write SetMaxEntries
+      default RALSecurityDefaultMaxEntries;
   end;
 
   /// Refuses (403) a route that tries to climb out of its folder ('../')
@@ -210,7 +274,215 @@ type
     property Headers: TRALSecurityHeaders read FHeaders write FHeaders default [];
   end;
 
+{ AIP as 16 bytes (IPv4 as ::ffff:a.b.c.d); brackets and a zone ('%eth0') are
+  left out. False when it is not an address. }
+function RALParseIP(const AIP: StringRAL; out ABytes: TRALIPBytes): boolean;
+{ The client key of AIP for a protection that counts per client: the address
+  cut to its first AIPv4Prefix (IPv4) or AIPv6Prefix (IPv6) bits, so every
+  address of one /64 is one client. AIP itself when nothing is cut or it is
+  not an address. }
+function RALClientPrefix(const AIP: StringRAL; AIPv4Prefix, AIPv6Prefix: IntegerRAL): StringRAL;
+
 implementation
+
+/// AText[AFrom..ATo] as the four bytes of an IPv4 address, at ABytes[AAt].
+function ParseIPv4At(const AText: StringRAL; AFrom, ATo: IntegerRAL;
+  var ABytes: TRALIPBytes; AAt: IntegerRAL): boolean;
+var
+  vInt, vPart, vNum, vDigits: IntegerRAL;
+begin
+  Result := False;
+  vPart := 0;
+  vNum := 0;
+  vDigits := 0;
+  for vInt := AFrom to ATo + 1 do
+    if (vInt > ATo) or (AText[vInt] = '.') then
+    begin
+      if (vDigits = 0) or (vPart > 3) then
+        Exit;
+      ABytes[AAt + vPart] := vNum;
+      Inc(vPart);
+      vNum := 0;
+      vDigits := 0;
+    end
+    else if (AText[vInt] >= '0') and (AText[vInt] <= '9') then
+    begin
+      vNum := vNum * 10 + Ord(AText[vInt]) - Ord('0');
+      Inc(vDigits);
+      if (vDigits > 3) or (vNum > 255) then
+        Exit;
+    end
+    else
+      Exit;
+  Result := vPart = 4;
+end;
+
+function RALParseIP(const AIP: StringRAL; out ABytes: TRALIPBytes): boolean;
+var
+  vFrom, vTo, vInt, vStart, vCount, vGap, vTail, vDigit: IntegerRAL;
+  vWords: array[0..7] of IntegerRAL;
+  vV4: TRALIPBytes;
+  vHasColon, vHasDot: boolean;
+begin
+  Result := False;
+  FillChar(ABytes, SizeOf(ABytes), 0);
+  vFrom := POSINISTR;
+  vTo := RALHighStr(AIP);
+  if (vTo >= vFrom) and (AIP[vFrom] = '[') then
+  begin
+    Inc(vFrom);
+    if AIP[vTo] = ']' then
+      Dec(vTo);
+  end;
+  vHasColon := False;
+  for vInt := vFrom to vTo do
+    if AIP[vInt] = '%' then
+    begin
+      vTo := vInt - 1;
+      Break;
+    end
+    else if AIP[vInt] = ':' then
+      vHasColon := True;
+  if vTo < vFrom then
+    Exit;
+  if not vHasColon then
+  begin
+    ABytes[10] := $FF;
+    ABytes[11] := $FF;
+    Result := ParseIPv4At(AIP, vFrom, vTo, ABytes, 12);
+    Exit;
+  end;
+  // groups of up to four hex digits, '::' once, an IPv4 address as the last two
+  vCount := 0;
+  vGap := -1;
+  vInt := vFrom;
+  if AIP[vInt] = ':' then
+  begin
+    if (vInt + 1 > vTo) or (AIP[vInt + 1] <> ':') then
+      Exit;
+    vGap := 0;
+    Inc(vInt, 2);
+  end;
+  while vInt <= vTo do
+  begin
+    vStart := vInt;
+    vHasDot := False;
+    while (vInt <= vTo) and (AIP[vInt] <> ':') do
+    begin
+      if AIP[vInt] = '.' then
+        vHasDot := True;
+      Inc(vInt);
+    end;
+    if vHasDot then
+    begin
+      if (vInt <= vTo) or (vCount > 6) or not ParseIPv4At(AIP, vStart, vInt - 1, vV4, 0) then
+        Exit;
+      vWords[vCount] := (vV4[0] shl 8) or vV4[1];
+      vWords[vCount + 1] := (vV4[2] shl 8) or vV4[3];
+      Inc(vCount, 2);
+      Break;
+    end;
+    if (vInt = vStart) or (vInt - vStart > 4) or (vCount = 8) then
+      Exit;
+    vWords[vCount] := 0;
+    while vStart < vInt do
+    begin
+      case AIP[vStart] of
+        '0'..'9': vDigit := Ord(AIP[vStart]) - Ord('0');
+        'a'..'f': vDigit := Ord(AIP[vStart]) - Ord('a') + 10;
+        'A'..'F': vDigit := Ord(AIP[vStart]) - Ord('A') + 10;
+      else
+        Exit;
+      end;
+      vWords[vCount] := vWords[vCount] * 16 + vDigit;
+      Inc(vStart);
+    end;
+    Inc(vCount);
+    if vInt <= vTo then
+    begin
+      Inc(vInt); // the ':'
+      if vInt > vTo then
+        Exit; // a single ':' at the end
+      if AIP[vInt] = ':' then
+      begin
+        if vGap >= 0 then
+          Exit;
+        vGap := vCount;
+        Inc(vInt);
+      end;
+    end;
+  end;
+  if ((vGap < 0) and (vCount <> 8)) or ((vGap >= 0) and (vCount > 7)) then
+    Exit;
+  if vGap < 0 then
+    vGap := vCount;
+  vTail := vCount - vGap;
+  for vInt := 0 to vGap - 1 do
+  begin
+    ABytes[vInt * 2] := vWords[vInt] shr 8;
+    ABytes[vInt * 2 + 1] := vWords[vInt] and $FF;
+  end;
+  for vInt := 0 to vTail - 1 do
+  begin
+    ABytes[(8 - vTail + vInt) * 2] := vWords[vGap + vInt] shr 8;
+    ABytes[(8 - vTail + vInt) * 2 + 1] := vWords[vGap + vInt] and $FF;
+  end;
+  Result := True;
+end;
+
+function RALClientPrefix(const AIP: StringRAL; AIPv4Prefix, AIPv6Prefix: IntegerRAL): StringRAL;
+const
+  cHex: array[0..15] of AnsiChar = '0123456789abcdef';
+var
+  vBytes: TRALIPBytes;
+  vInt, vBits: IntegerRAL;
+  vV4: boolean;
+begin
+  Result := AIP;
+  { the common case costs one scan: an IPv4 address counted whole }
+  if (AIPv4Prefix >= 32) and (Pos(StringRAL(':'), AIP) = 0) then
+    Exit;
+  if not RALParseIP(AIP, vBytes) then
+    Exit;
+  vV4 := (vBytes[10] = $FF) and (vBytes[11] = $FF);
+  for vInt := 0 to 9 do
+    if vBytes[vInt] <> 0 then
+      vV4 := False;
+  if vV4 then
+  begin
+    if AIPv4Prefix >= 32 then
+      Exit;
+    if AIPv4Prefix < 0 then
+      AIPv4Prefix := 0;
+    vBits := 96 + AIPv4Prefix;
+  end
+  else
+  begin
+    if AIPv6Prefix >= 128 then
+      Exit;
+    if AIPv6Prefix < 0 then
+      AIPv6Prefix := 0;
+    vBits := AIPv6Prefix;
+  end;
+  for vInt := 0 to 15 do
+    if vInt * 8 >= vBits then
+      vBytes[vInt] := 0
+    else if vInt * 8 + 8 > vBits then
+      vBytes[vInt] := vBytes[vInt] and Byte($FF shl (8 - (vBits - vInt * 8)));
+  if vV4 then
+    Result := StringRAL(IntToStr(vBytes[12]) + '.' + IntToStr(vBytes[13]) + '.' +
+      IntToStr(vBytes[14]) + '.' + IntToStr(vBytes[15]) + '/' + IntToStr(AIPv4Prefix))
+  else
+  begin
+    SetLength(Result, 32);
+    for vInt := 0 to 15 do
+    begin
+      Result[POSINISTR + vInt * 2] := cHex[vBytes[vInt] shr 4];
+      Result[POSINISTR + vInt * 2 + 1] := cHex[vBytes[vInt] and 15];
+    end;
+    Result := Result + '/' + StringRAL(IntToStr(vBits));
+  end;
+end;
 
 { Drops every entry idle for AIdle ms or more, the objects included, under a
   single acquisition of the list's lock. }
@@ -267,6 +539,98 @@ begin
   vBrute := APlugin.Host.FindPlugin(TRALBruteForcePlugin);
   if vBrute <> nil then
     TRALBruteForcePlugin(vBrute).RegisterFailure(AClientIP);
+end;
+
+{ TRALAddressTable }
+
+constructor TRALAddressTable.Create;
+var
+  vInt: IntegerRAL;
+begin
+  inherited Create;
+  for vInt := 0 to High(FLists) do
+    FLists[vInt] := TRALStringListSafe.Create;
+end;
+
+destructor TRALAddressTable.Destroy;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to High(FLists) do
+  begin
+    FLists[vInt].Clear(True);
+    FreeAndNil(FLists[vInt]);
+  end;
+  inherited Destroy;
+end;
+
+procedure TRALAddressTable.Clear;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to High(FLists) do
+    FLists[vInt].Clear(True);
+end;
+
+function TRALAddressTable.Count: IntegerRAL;
+var
+  vInt: IntegerRAL;
+begin
+  Result := 0;
+  for vInt := 0 to High(FLists) do
+    Inc(Result, FLists[vInt].Count);
+end;
+
+function TRALAddressTable.IsEmpty: boolean;
+var
+  vInt: IntegerRAL;
+begin
+  Result := False;
+  for vInt := 0 to High(FLists) do
+    if not FLists[vInt].IsEmpty then
+      Exit;
+  Result := True;
+end;
+
+function TRALAddressTable.ListOf(const AKey: StringRAL): TRALStringListSafe;
+var
+  vHash: Cardinal;
+  vInt: IntegerRAL;
+begin
+  { the last bytes of an address are the ones that vary between clients of
+    one network; a sum of all of them is plenty for sixteen lists }
+  vHash := 0;
+  for vInt := POSINISTR to RALHighStr(AKey) do
+    vHash := (vHash * 31 + Ord(AKey[vInt])) and $FFFFFF;
+  Result := FLists[vHash mod Cardinal(Length(FLists))];
+end;
+
+procedure TRALAddressTable.MakeRoom(AList: TStringList);
+var
+  vInt, vOldest, vCap: IntegerRAL;
+begin
+  if FMaxEntries <= 0 then
+    Exit;
+  vCap := (FMaxEntries + High(FLists)) div Length(FLists);
+  while AList.Count >= vCap do
+  begin
+    vOldest := 0;
+    for vInt := 1 to AList.Count - 1 do
+      if TRALClientList(AList.Objects[vInt]).LastAccess <
+         TRALClientList(AList.Objects[vOldest]).LastAccess then
+        vOldest := vInt;
+    AList.Objects[vOldest].Free;
+    AList.Delete(vOldest);
+  end;
+end;
+
+procedure TRALAddressTable.PruneIdle(AIdle: Int64RAL; ANow: TDateTime);
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to High(FLists) do
+    if not FLists[vInt].IsEmpty then
+      RALSecurity.PruneIdle(FLists[vInt], AIdle, ANow);
 end;
 
 { TRALClientList }
@@ -366,14 +730,16 @@ end;
 constructor TRALBruteForcePlugin.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FBlocked := TRALStringListSafe.Create;
+  FBlocked := TRALAddressTable.Create;
+  FBlocked.MaxEntries := RALSecurityDefaultMaxEntries;
   FExpirationTime := 30 * 60 * 1000; // 30 minutes
+  FIPv4Prefix := 32;
+  FIPv6Prefix := RALSecurityDefaultIPv6Prefix;
   FMaxTry := 3;
 end;
 
 destructor TRALBruteForcePlugin.Destroy;
 begin
-  FBlocked.Clear(True);
   FreeAndNil(FBlocked);
   inherited Destroy;
 end;
@@ -399,13 +765,26 @@ begin
 end;
 
 function TRALBruteForcePlugin.GetBlockClient(const AClientIP: StringRAL): TRALClientBlockList;
+var
+  vKey: StringRAL;
 begin
-  Result := TRALClientBlockList(FBlocked.ObjectByItem(AClientIP));
+  vKey := RALClientPrefix(AClientIP, FIPv4Prefix, FIPv6Prefix);
+  Result := TRALClientBlockList(FBlocked.ListOf(vKey).ObjectByItem(vKey));
 end;
 
 function TRALBruteForcePlugin.GetBlockedCount: IntegerRAL;
 begin
   Result := FBlocked.Count;
+end;
+
+function TRALBruteForcePlugin.GetMaxEntries: IntegerRAL;
+begin
+  Result := FBlocked.MaxEntries;
+end;
+
+procedure TRALBruteForcePlugin.SetMaxEntries(AValue: IntegerRAL);
+begin
+  FBlocked.MaxEntries := AValue;
 end;
 
 function TRALBruteForcePlugin.IsBlocked(const AClientIP: StringRAL): boolean;
@@ -433,7 +812,7 @@ begin
   { expiration decides, zero means never; free when there is nothing counted }
   if (FExpirationTime <= 0) or FBlocked.IsEmpty then
     Exit;
-  PruneIdle(FBlocked, FExpirationTime, Now);
+  FBlocked.PruneIdle(FExpirationTime, Now);
 end;
 
 procedure TRALBruteForcePlugin.PruneOnRequest;
@@ -449,22 +828,27 @@ end;
 function TRALBruteForcePlugin.RegisterFailure(const AClientIP: StringRAL): boolean;
 var
   vBlock: TRALClientBlockList;
+  vStripe: TRALStringListSafe;
   vList: TStringList;
   vIndex, vMax: IntegerRAL;
+  vKey: StringRAL;
 begin
   vMax := FMaxTry;
   if vMax < 1 then
     vMax := 1;
+  vKey := RALClientPrefix(AClientIP, FIPv4Prefix, FIPv6Prefix);
+  vStripe := FBlocked.ListOf(vKey);
   { the whole check-and-insert under one lock, or two threads lose a count }
-  vList := FBlocked.Lock;
+  vList := vStripe.Lock;
   try
-    vIndex := vList.IndexOf(AClientIP);
+    vIndex := vList.IndexOf(vKey);
     if vIndex >= 0 then
       vBlock := TRALClientBlockList(vList.Objects[vIndex])
     else
     begin
+      FBlocked.MakeRoom(vList);
       vBlock := TRALClientBlockList.Create;
-      vList.AddObject(AClientIP, vBlock);
+      vList.AddObject(vKey, vBlock);
     end;
 
     vBlock.NumTry := vBlock.NumTry + 1;
@@ -473,37 +857,46 @@ begin
       blocked, who stopped is forgiven in time }
     vBlock.LastAccess := Now;
   finally
-    FBlocked.Unlock;
+    vStripe.Unlock;
   end;
 end;
 
 function TRALBruteForcePlugin.Tries(const AClientIP: StringRAL): IntegerRAL;
 var
+  vStripe: TRALStringListSafe;
   vList: TStringList;
   vIndex: IntegerRAL;
+  vKey: StringRAL;
 begin
   Result := 0;
   if FBlocked.IsEmpty then
     Exit;
+  vKey := RALClientPrefix(AClientIP, FIPv4Prefix, FIPv6Prefix);
+  vStripe := FBlocked.ListOf(vKey);
+  if vStripe.IsEmpty then
+    Exit;
   { NumTry read under the lock: the moment it is let go, the entry can be
     pruned or unblocked by another request - and its object freed }
-  vList := FBlocked.Lock;
+  vList := vStripe.Lock;
   try
-    vIndex := vList.IndexOf(AClientIP);
+    vIndex := vList.IndexOf(vKey);
     if vIndex >= 0 then
       Result := TRALClientBlockList(vList.Objects[vIndex]).NumTry;
   finally
-    FBlocked.Unlock;
+    vStripe.Unlock;
   end;
 end;
 
 procedure TRALBruteForcePlugin.Unblock(const AClientIP: StringRAL);
+var
+  vKey: StringRAL;
 begin
   { runs on every accepted login: with nothing counted, the normal state of a
     server, it must not take a lock }
   if FBlocked.IsEmpty then
     Exit;
-  FBlocked.Remove(AClientIP, True);
+  vKey := RALClientPrefix(AClientIP, FIPv4Prefix, FIPv6Prefix);
+  FBlocked.ListOf(vKey).Remove(vKey, True);
 end;
 
 procedure TRALBruteForcePlugin.ValidateRequest(ARequest: TRALRequest;
@@ -517,38 +910,29 @@ end;
 { TRALFloodPlugin }
 
 constructor TRALFloodPlugin.Create(AOwner: TComponent);
-var
-  vInt: IntegerRAL;
 begin
   inherited Create(AOwner);
-  for vInt := 0 to FloodStripes - 1 do
-    FFlood[vInt] := TRALStringListSafe.Create;
+  FFlood := TRALAddressTable.Create;
+  FFlood.MaxEntries := RALSecurityDefaultMaxEntries;
   FInterval := 30; // milliseconds
+  FIPv4Prefix := 32;
+  FIPv6Prefix := RALSecurityDefaultIPv6Prefix;
 end;
 
 destructor TRALFloodPlugin.Destroy;
-var
-  vInt: IntegerRAL;
 begin
-  for vInt := 0 to FloodStripes - 1 do
-  begin
-    FFlood[vInt].Clear(True);
-    FreeAndNil(FFlood[vInt]);
-  end;
+  FreeAndNil(FFlood);
   inherited Destroy;
 end;
 
-function TRALFloodPlugin.StripeOf(const AClientIP: StringRAL): TRALStringListSafe;
-var
-  vHash: Cardinal;
-  vInt: IntegerRAL;
+function TRALFloodPlugin.GetMaxEntries: IntegerRAL;
 begin
-  { the last bytes of an address are the ones that vary between clients of
-    one network; a sum of all of them is plenty for sixteen lists }
-  vHash := 0;
-  for vInt := POSINISTR to RALHighStr(AClientIP) do
-    vHash := (vHash * 31 + Ord(AClientIP[vInt])) and $FFFFFF;
-  Result := FFlood[vHash mod FloodStripes];
+  Result := FFlood.MaxEntries;
+end;
+
+procedure TRALFloodPlugin.SetMaxEntries(AValue: IntegerRAL);
+begin
+  FFlood.MaxEntries := AValue;
 end;
 
 function TRALFloodPlugin.CheckFlood(const AClientIP: StringRAL): boolean;
@@ -558,15 +942,17 @@ var
   vList: TStringList;
   vIndex: IntegerRAL;
   vNow, vLastAccess: TDateTime;
+  vKey: StringRAL;
 begin
   { check-and-insert under one lock, and the previous access read and replaced
     inside it: two simultaneous requests must not measure against a value one
     of them already overwrote }
   vNow := Now;
-  vStripe := StripeOf(AClientIP);
+  vKey := RALClientPrefix(AClientIP, FIPv4Prefix, FIPv6Prefix);
+  vStripe := FFlood.ListOf(vKey);
   vList := vStripe.Lock;
   try
-    vIndex := vList.IndexOf(AClientIP);
+    vIndex := vList.IndexOf(vKey);
     if vIndex >= 0 then
     begin
       vFlood := TRALClientList(vList.Objects[vIndex]);
@@ -574,8 +960,9 @@ begin
     end
     else
     begin
+      FFlood.MakeRoom(vList);
       vFlood := TRALClientList.Create;
-      vList.AddObject(AClientIP, vFlood);
+      vList.AddObject(vKey, vFlood);
       { an address seen for the first time has no interval to measure }
       vLastAccess := 0;
     end;
@@ -594,17 +981,16 @@ begin
 end;
 
 function TRALFloodPlugin.GetClientList(const AClientIP: StringRAL): TRALClientList;
+var
+  vKey: StringRAL;
 begin
-  Result := TRALClientList(StripeOf(AClientIP).ObjectByItem(AClientIP));
+  vKey := RALClientPrefix(AClientIP, FIPv4Prefix, FIPv6Prefix);
+  Result := TRALClientList(FFlood.ListOf(vKey).ObjectByItem(vKey));
 end;
 
 function TRALFloodPlugin.GetFloodCount: IntegerRAL;
-var
-  vInt: IntegerRAL;
 begin
-  Result := 0;
-  for vInt := 0 to FloodStripes - 1 do
-    Inc(Result, FFlood[vInt].Count);
+  Result := FFlood.Count;
 end;
 
 function TRALFloodPlugin.Phases: TRALPluginPhases;
@@ -615,18 +1001,13 @@ end;
 procedure TRALFloodPlugin.Prune;
 var
   vIdle: Int64RAL;
-  vNow: TDateTime;
-  vInt: IntegerRAL;
 begin
   { an entry matters for Interval after its last access: one idle for a minute
     (or a generous multiple of the interval) is dropped }
   vIdle := 60000;
   if Int64RAL(FInterval) * 10 > vIdle then
     vIdle := Int64RAL(FInterval) * 10;
-  vNow := Now;
-  for vInt := 0 to FloodStripes - 1 do
-    if not FFlood[vInt].IsEmpty then
-      PruneIdle(FFlood[vInt], vIdle, vNow);
+  FFlood.PruneIdle(vIdle, Now);
 end;
 
 procedure TRALFloodPlugin.PruneOnRequest;

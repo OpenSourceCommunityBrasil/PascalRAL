@@ -10,7 +10,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALMIMETypes, RALPlugin, RALRequest, RALResponse,
-  RALRoutes, RALParams, RALUrlCoder, RALKeyValueStore;
+  RALRoutes, RALParams, RALUrlCoder, RALKeyValueStore, RALSecurity;
 
 const
   /// Priority of the method override: before anything reads the method.
@@ -78,6 +78,8 @@ type
   TRALRateLimitPlugin = class(TRALPlugin)
   private
     FAlgorithm: TRALRateLimitAlgorithm;
+    FIPv4Prefix: IntegerRAL;
+    FIPv6Prefix: IntegerRAL;
     FKey: TRALRateLimitKey;
     FKeyHeader: StringRAL;
     FLimit: IntegerRAL;
@@ -113,6 +115,12 @@ type
   published
     /// How the requests are counted.
     property Algorithm: TRALRateLimitAlgorithm read FAlgorithm write FAlgorithm default rlFixedWindow;
+    /// rkIP: leading bits of an IPv4 address that make one client (32: the address).
+    property IPv4Prefix: IntegerRAL read FIPv4Prefix write FIPv4Prefix default 32;
+    { rkIP: leading bits of an IPv6 address that make one client; a host has a
+      whole /64, and each of its addresses would get a limit of its own }
+    property IPv6Prefix: IntegerRAL read FIPv6Prefix write FIPv6Prefix
+      default RALSecurityDefaultIPv6Prefix;
     /// What identifies a client.
     property Key: TRALRateLimitKey read FKey write FKey default rkIP;
     /// Header of rkHeader ('X-API-Key').
@@ -299,6 +307,8 @@ begin
   FOwnStore := TRALMemoryStore.Create(nil);
   FRules := TRALRateLimitRules.Create(Self, TRALRateLimitRule);
   FAlgorithm := rlFixedWindow;
+  FIPv4Prefix := 32;
+  FIPv6Prefix := RALSecurityDefaultIPv6Prefix;
   FKey := rkIP;
   FLimit := 100;
   FWindow := 60000;
@@ -373,7 +383,7 @@ begin
     rkRoute:
       Result := 'r:' + ARequest.Query;
   else
-    Result := 'ip:' + ARequest.ClientInfo.IP;
+    Result := 'ip:' + RALClientPrefix(ARequest.ClientInfo.IP, FIPv4Prefix, FIPv6Prefix);
   end;
   if Assigned(FOnGetKey) then
     FOnGetKey(Self, ARequest, Result);
