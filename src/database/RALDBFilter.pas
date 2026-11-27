@@ -448,6 +448,7 @@ var
   vName: StringRAL;
   vArgs: TStringList;
   vChildren: TObjectList;
+  vChild: TRALDBFilterNode;
   vStart: IntegerRAL;
   vQuote: AnsiChar;
   vOp: TRALDBFilterOp;
@@ -501,7 +502,14 @@ begin
     while (APos <= Length(AText)) and (AText[APos] <> ')') do
     begin
       if vIsGroup then
-        vChildren.Add(ParseRQLNode(AText, APos, ANesting + 1))
+      begin
+        vChild := ParseRQLNode(AText, APos, ANesting + 1);
+        // sort() and limit() leave no node: they belong to the query, not to a group
+        if vChild = nil then
+          raise ERALDBFilterError.CreateFmt('RQL sort() and limit() cannot be inside %s(), at %d',
+            [string(vName), APos]);
+        vChildren.Add(vChild);
+      end
       else
         vArgs.Add(FromRAL(Literal));
       while (APos <= Length(AText)) and (AText[APos] = ' ') do
