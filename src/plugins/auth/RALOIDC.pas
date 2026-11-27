@@ -20,6 +20,10 @@ uses
   RALPlugin, RALAuthBase, RALKeyValueStore, RALAuthentication, RALOAuth2, RALClient;
 
 const
+  /// Default TRALOIDCLogin.MaxLoginsPerIP.
+  RALOIDCMaxLoginsPerIP = 1000;
+  /// Default TRALOIDCLogin.MaxPendingLogins.
+  RALOIDCMaxPendingLogins = 100000;
   /// Longest return path a login keeps; a longer one goes to PostLoginRedirect.
   RALOIDCMaxReturn = 2048;
 
@@ -123,6 +127,8 @@ type
     FLoginRoute: TRALRoute;
     /// Route that ends the session.
     FLogoutRoute: TRALRoute;
+    FMaxLoginsPerIP: IntegerRAL;
+    FMaxPendingLogins: IntegerRAL;
     FOnError: TRALOnOIDCError;
     FOnLogin: TRALOnOIDCLogin;
     FOnValidateFetchCert: TRALOnValidateCert;
@@ -202,6 +208,14 @@ type
     property LoginPath: StringRAL index 0 read GetPath write SetPath;
     /// Path that logs out.
     property LogoutPath: StringRAL index 2 read GetPath write SetPath;
+    { Logins one client address may start in ten minutes (429 past it); each
+      waits in Store until its answer. Default 1000; 0 = no limit. }
+    property MaxLoginsPerIP: IntegerRAL read FMaxLoginsPerIP write FMaxLoginsPerIP
+      default RALOIDCMaxLoginsPerIP;
+    { Logins all clients may start in ten minutes (429 past it). Default
+      100 000; 0 = no limit. }
+    property MaxPendingLogins: IntegerRAL read FMaxPendingLogins write FMaxPendingLogins
+      default RALOIDCMaxPendingLogins;
     /// The login failed.
     property OnError: TRALOnOIDCError read FOnError write FOnError;
     /// A user logged in; may refuse or change the page to go to.
@@ -626,6 +640,8 @@ begin
   FDiscovery := TRALOIDCDiscovery.Create;
   FFetchSSL := TRALOAuth2FetchSSL.Create;
   FCacheMinutes := 60;
+  FMaxLoginsPerIP := RALOIDCMaxLoginsPerIP;
+  FMaxPendingLogins := RALOIDCMaxPendingLogins;
   FScope := 'openid profile email';
   FPostLoginRedirect := '/';
   FProvider := opGeneric;
@@ -799,6 +815,16 @@ var
   vState, vNonce, vVerifier, vBinding, vReturn, vURL: StringRAL;
   vCookie: TRALCookie;
 begin
+  { anyone may start a login, and each waits ten minutes in the store: so many
+    per client address, so many in all }
+  if ((FMaxLoginsPerIP > 0) and (UsedStore.Increment('oidc.ip:' +
+       ARequest.ClientInfo.IP, 1, cStateTTL) > FMaxLoginsPerIP)) or
+     ((FMaxPendingLogins > 0) and (UsedStore.Increment('oidc.logins', 1,
+       cStateTTL) > FMaxPendingLogins)) then
+  begin
+    Fail(ARequest, AResponse, HTTP_TooManyRequests, emOIDCTooManyLogins);
+    Exit;
+  end;
   if not Discover then
   begin
     Fail(ARequest, AResponse, HTTP_BadGateway, emOIDCDiscovery);
