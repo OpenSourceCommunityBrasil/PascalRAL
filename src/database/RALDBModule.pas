@@ -60,9 +60,13 @@ type
 
     /// Whether AName passes Filter (case insensitive; * and ? masks)
     function AllowsName(const AName: StringRAL): boolean;
-    /// Whether ASchema is one of Schemas; any when Schemas is empty
+    { Whether a procedure of ASchema is reachable: one Schemas lists, or, with
+      Schemas empty, any but a system schema (pg_*, information_schema, mysql,
+      sys, performance_schema) }
     function AllowsSchema(const ASchema: StringRAL): boolean;
     procedure Assign(ASource: TPersistent); override;
+    /// Whether Schemas lists ASchema (case insensitive)
+    function ListsSchema(const ASchema: StringRAL): boolean;
   published
     { Minutes the module keeps what the catalog said of a procedure; 0 asks on every
       call }
@@ -74,8 +78,10 @@ type
     property Filter: TStrings read FFilter write SetFilter;
     /// Prefix of the route: Route/name
     property Route: StringRAL read FRoute write SetRoute stored IsRouteStored;
-    { Schemas whose procedures are reachable, one per line; empty is the connection's
-      default }
+    { Schemas whose procedures are reachable, one per line; only a schema listed
+      here may be named in the call (schema.name). Empty is the schemas the
+      connection searches, never a system one (pg_*, information_schema, mysql,
+      sys, performance_schema): list one to reach it }
     property Schemas: TStrings read FSchemas write SetSchemas;
     { Storage of the answer to a plain HTTP client whose Accept names none; empty is
       JSON }
@@ -490,20 +496,18 @@ end;
 
 function TRALDBProcOptions.AllowsSchema(const ASchema: StringRAL): boolean;
 var
-  vInt: IntegerRAL;
+  vSchema: string;
 begin
-  Result := True;
-  for vInt := 0 to Pred(FSchemas.Count) do
+  if Trim(FSchemas.Text) <> '' then
   begin
-    if Trim(FSchemas[vInt]) = '' then
-      Continue;
-    Result := False;
-    if SameText(string(ASchema), Trim(FSchemas[vInt])) then
-    begin
-      Result := True;
-      Exit;
-    end;
+    Result := ListsSchema(ASchema);
+    Exit;
   end;
+  { PostgreSQL reserves pg_ for itself; the catalog's functions (query_to_xml,
+    pg_sleep, pg_read_file) run SQL or reach the server's files }
+  vSchema := LowerCase(string(ASchema));
+  Result := (Copy(vSchema, 1, 3) <> 'pg_') and (vSchema <> 'information_schema') and
+    (vSchema <> 'mysql') and (vSchema <> 'sys') and (vSchema <> 'performance_schema');
 end;
 
 procedure TRALDBProcOptions.Assign(ASource: TPersistent);
@@ -521,6 +525,21 @@ begin
   end
   else
     inherited Assign(ASource);
+end;
+
+function TRALDBProcOptions.ListsSchema(const ASchema: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
+begin
+  Result := False;
+  if ASchema = '' then
+    Exit;
+  for vInt := 0 to Pred(FSchemas.Count) do
+    if SameText(string(ASchema), Trim(FSchemas[vInt])) then
+    begin
+      Result := True;
+      Exit;
+    end;
 end;
 
 function TRALDBProcOptions.IsRouteStored: boolean;
@@ -896,7 +915,12 @@ begin
   vProcName := AName;
   vInt := Pos(StringRAL('.'), vProcName);
   if vInt > 0 then
+  begin
+    // a call names its schema only when Schemas lists it: pg_catalog.query_to_xml
+    if not FProcOptions.ListsSchema(Copy(vProcName, 1, vInt - 1)) then
+      raise ERALDBProcError.Create(HTTP_NotFound, Format(emDBProcNotFound, [string(AName)]));
     Delete(vProcName, 1, vInt);
+  end;
   if not FProcOptions.AllowsName(vProcName) then
     raise ERALDBProcError.Create(HTTP_NotFound, Format(emDBProcNotFound, [string(AName)]));
 
