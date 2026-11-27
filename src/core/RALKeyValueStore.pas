@@ -10,7 +10,7 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs, DateUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALCustomObjects;
+  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALCustomObjects;
 
 type
   /// The clock of a store, in milliseconds; a test sets one to move time by hand.
@@ -81,7 +81,7 @@ type
     Lock: TCriticalSection;
     /// The entry written last.
     Newest: TRALStoreEntry;
-    /// The entry written first.
+    /// The entry written first, the next one a full shard lets go of.
     Oldest: TRALStoreEntry;
     /// Writes since the shard was last pruned.
     Writes: IntegerRAL;
@@ -93,16 +93,18 @@ type
     keys do not wait for one another. A shard is a hash table keyed per process
     (keys come from clients: addresses, users), so every operation costs the
     same however many keys there are. Expired keys go when they are read, and a
-    shard prunes itself every PruneEvery writes. }
+    shard prunes itself every PruneEvery writes; past MaxKeys a new key pushes
+    the oldest one out. }
   TRALMemoryStore = class(TRALKeyValueStore)
   private
+    FMaxKeys: IntegerRAL;
     FPruneEvery: IntegerRAL;
     FShards: array[0..15] of TRALStoreShard;
 
     /// The entry of AKey (hash AHash) in AShard, nil when missing or expired (which it removes).
     function Live(AShard: PRALStoreShard; const AKey: StringRAL; AHash: Cardinal;
       ANow: Int64RAL): TRALStoreEntry;
-    /// A new entry of AKey in AShard.
+    /// A new entry of AKey in AShard, which makes room for it under MaxKeys.
     function NewEntry(AShard: PRALStoreShard; const AKey: StringRAL;
       AHash: Cardinal): TRALStoreEntry;
     /// Unlinks AEntry from AShard and frees it.
@@ -129,6 +131,10 @@ type
       ATTL: Int64RAL = 0); override;
     function TimeToLive(const AKey: StringRAL): Int64RAL; override;
   published
+    { Most keys kept (DEFAULTSTOREMAXKEYS, a million); a new key past it pushes
+      out the oldest one written, so keys a client makes up cannot exhaust the
+      memory. 0 keeps every key. }
+    property MaxKeys: IntegerRAL read FMaxKeys write FMaxKeys default DEFAULTSTOREMAXKEYS;
     /// Writes to a shard between two prunes of its expired keys.
     property PruneEvery: IntegerRAL read FPruneEvery write FPruneEvery default 1024;
   end;
@@ -184,7 +190,7 @@ uses
   {$IFNDEF FPC}
   IOUtils,
   {$ENDIF}
-  RALConsts, RALTools;
+  RALTools;
 
 { TRALKeyValueStore }
 
@@ -204,6 +210,7 @@ var
 begin
   inherited Create(AOwner);
   FPruneEvery := 1024;
+  FMaxKeys := DEFAULTSTOREMAXKEYS;
   for vInt := 0 to 15 do
     FShards[vInt].Lock := TCriticalSection.Create;
 end;
@@ -246,6 +253,10 @@ var
   vEntry, vNext: TRALStoreEntry;
   vSize: IntegerRAL;
 begin
+  // a full shard lets go of the entry written first
+  if (FMaxKeys > 0) and (AShard^.Count >= (FMaxKeys + 15) div 16) then
+    Remove(AShard, AShard^.Oldest);
+
   { one bucket per entry at most: the table doubles, and the entries go back
     in from the oldest, a walk that costs no hash }
   if AShard^.Count >= Length(AShard^.Buckets) then

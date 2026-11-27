@@ -117,6 +117,9 @@ const
   DEFAULTSTREAMSENDTIMEOUT = 30000;
   /// Default TRALServer.StreamMaxPending: bytes a pull engine queues before Send waits.
   DEFAULTSTREAMMAXPENDING = 1048576;
+  { Default TRALMemoryStore.MaxKeys: a million keys, about 140 MB with short
+    values (measured on Win64); past it a new key pushes the oldest out. }
+  DEFAULTSTOREMAXKEYS = 1000000;
   /// Default TRALDBModule.ProcOptions.Route, the prefix of the stored procedure route.
   DEFAULTDBPROCROUTE = 'proc';
   /// Default TRALDBModule.ProcOptions.CatalogLife, in minutes.

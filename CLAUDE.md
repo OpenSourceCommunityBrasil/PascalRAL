@@ -165,7 +165,8 @@ Routing details (`RALRoutes`):
   `ppProcess` with `AHandled`. The text body of an answer is `Params.SingleBody`, not a
   `ral_body` param. Shared state lives in a `TRALKeyValueStore` (`TRALMemoryStore`,
   `TRALFileStore` for several processes). `TRALMemoryStore` is 16 hash tables keyed by
-  `RALKeyedHash` (keys come from clients), entries in write order.
+  `RALKeyedHash` (keys come from clients), entries in write order: past `MaxKeys` (a
+  million by default) a new key pushes the oldest out.
 - What became what: `TRALLimitsPlugin.MaxRequestSize` (MsQuic reads it through
   `FindPlugin` while receiving), `TRALCompressPlugin.CompressType` (`ctNone` follows the
   client; it owns the 415/406 checks), `TRALCriptoPlugin.Key` (handed to
