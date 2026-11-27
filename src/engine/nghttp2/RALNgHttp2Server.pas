@@ -110,6 +110,9 @@ type
     FHeadSent: boolean;
     /// The stream id.
     FId: Integer;
+    { The request runs on the poll thread (ExecuteInPollThread): its answer has
+      no live writer, which would wait on the thread that drains it }
+    FInPollThread: boolean;
     /// The link of the connection.
     FLink: TRALNgHttp2Link;
     /// :method.
@@ -263,12 +266,17 @@ type
 
     function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
     function GetTLSCertificate(out ACertificate: TRALTLSCertificate): boolean; override;
+    /// True with ExecuteInPollThread: the plugins answer at once, never wait.
+    function RunsOnEventLoop: boolean; override;
     function SetTLSCertificate(const ACertificate: TRALTLSCertificate): TRALTLSApplyResult; override;
     class function SupportsLiveStream: boolean; override;
     function TLSProvisioning: TRALTLSProvisioning; override;
   published
     { Runs each request on the poll thread that read it, not on a worker; a slow
-      handler stalls the other connections of that thread. }
+      handler stalls the other connections of that thread. Nothing may wait
+      there: a streamed answer (Send) goes out whole when the handler returns,
+      Detach raises, and RunsOnEventLoop is True (a full concurrency gate
+      answers 503 at once). }
     property ExecuteInPollThread: boolean read FExecuteInPollThread
       write FExecuteInPollThread default False;
     /// Milliseconds a connection may stay with no stream open before GOAWAY; 0 = never.
@@ -1226,6 +1234,7 @@ begin
   if FServer.FExecuteInPollThread then
   begin
     // on this thread: the answer is drained right after the read
+    AStream.FInPollThread := True;
     FServer.RunRequest(AStream);
     Exit;
   end;
@@ -1346,7 +1355,10 @@ end;
 function TRALNgHttp2Server.CreateStreamWriter(ARequest: TRALRequest;
   AResponse: TRALResponse): TRALStreamWriter;
 begin
-  if AResponse.EngineContext is TRALNgHttp2Stream then
+  { on the poll thread the stream is buffered: a live writer would wait for
+    the thread it runs on to drain it, and a Detach would hold that thread }
+  if (AResponse.EngineContext is TRALNgHttp2Stream) and
+     not TRALNgHttp2Stream(AResponse.EngineContext).FInPollThread then
   begin
     Result := TRALNgHttp2StreamWriter.Create(Self, TRALNgHttp2Stream(AResponse.EngineContext),
       AResponse);
@@ -1375,6 +1387,11 @@ end;
 function TRALNgHttp2Server.IPv6IsImplemented: boolean;
 begin
   Result := False;
+end;
+
+function TRALNgHttp2Server.RunsOnEventLoop: boolean;
+begin
+  Result := FExecuteInPollThread;
 end;
 
 function TRALNgHttp2Server.NextRequest: TRALNgHttp2Stream;
