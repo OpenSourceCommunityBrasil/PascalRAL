@@ -3213,7 +3213,9 @@ begin
     begin
       FEOF := True;
       FReusable := False;
-      if FFrame.Kind = fkClose then
+      { an answer that ends with the connection is whole only when TLS said
+        so: a FIN without close_notify may be anyone's (RFC 8446 6.1) }
+      if (FFrame.Kind = fkClose) and ((FTLS = nil) or FTLS.PeerClosedCleanly) then
         FFrame.Done := True
       else
       begin

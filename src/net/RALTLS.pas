@@ -216,6 +216,9 @@ type
       again (WantedEvents says for what). Raises when it failed }
     function HandshakeStep: boolean;
     function HasBuffered: boolean; override;
+    { Whether the peer ended TLS with close_notify; after a read gave 0, False
+      means the connection was cut (a FIN nobody can tell from a forged one) }
+    function PeerClosedCleanly: boolean;
     { The server certificate as TRALClient describes it, with Trusted = the
       chain verified and the name matched, and Error saying why not }
     function PeerCertificate: TRALCertInfo;
@@ -581,6 +584,8 @@ var
   SSL_shutdown: function(ssl: Pointer): Integer; cdecl;
   /// OpenSSL SSL_pending.
   SSL_pending: function(ssl: Pointer): Integer; cdecl;
+  /// OpenSSL SSL_get_shutdown.
+  SSL_get_shutdown: function(ssl: Pointer): Integer; cdecl;
   /// OpenSSL SSL_ctrl.
   SSL_ctrl: function(ssl: Pointer; cmd: Integer; larg: NativeInt; parg: Pointer): NativeInt; cdecl;
   /// OpenSSL SSL_set1_host.
@@ -929,6 +934,7 @@ begin
   LoadProc(@SSL_get_error, 'SSL_get_error');
   LoadProc(@SSL_shutdown, 'SSL_shutdown');
   LoadProc(@SSL_pending, 'SSL_pending');
+  LoadProc(@SSL_get_shutdown, 'SSL_get_shutdown');
   LoadProc(@SSL_ctrl, 'SSL_ctrl');
   LoadProc(@SSL_set1_host, 'SSL_set1_host');
   LoadProc(@SSL_get0_param, 'SSL_get0_param');
@@ -2202,6 +2208,12 @@ begin
   end;
   if CheckIO(vRes, 'handshake') <> RALSocketWouldBlock then
     raise ERALTLSError.Create(ecTLSClosed);
+end;
+
+function TRALTLSChannel.PeerClosedCleanly: boolean;
+begin
+  // SSL_RECEIVED_SHUTDOWN
+  Result := Assigned(SSL_get_shutdown) and ((SSL_get_shutdown(FSSL) and 2) <> 0);
 end;
 
 function TRALTLSChannel.HasBuffered: boolean;
