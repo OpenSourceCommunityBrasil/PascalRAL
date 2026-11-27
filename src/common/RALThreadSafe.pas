@@ -26,7 +26,8 @@ type
     procedure Unlock;
   end;
 
-  /// A string list whose every operation takes its lock.
+  { A sorted string list whose every operation takes its lock. Items compare as
+    RALSameName does (ASCII case folded, no locale). }
   TRALStringListSafe = class(TRALThreadSafe)
   private
     /// The list.
@@ -99,6 +100,57 @@ type
   end;
 
 implementation
+
+type
+  { A string list that compares as RALSameName does: ASCII letters folded,
+    every other character as it is. The locale comparison it replaces costs a
+    system call per comparison, and the security lists compare on every
+    request, under their lock }
+  TRALOrdinalStringList = class(TStringList)
+  protected
+    {$IFDEF FPC}
+    function DoCompareText(const s1, s2: string): PtrInt; override;
+    {$ELSE}
+    function CompareStrings(const S1, S2: string): Integer; override;
+    {$ENDIF}
+  end;
+
+/// S1 against S2 with only 'A'..'Z' folded: below 0, 0 or above 0.
+function OrdinalCompareText(const S1, S2: string): Integer;
+var
+  vInt, vLen, vChr1, vChr2: Integer;
+begin
+  vLen := Length(S1);
+  if Length(S2) < vLen then
+    vLen := Length(S2);
+  for vInt := 0 to vLen - 1 do
+  begin
+    vChr1 := Ord(S1[POSINISTR + vInt]);
+    vChr2 := Ord(S2[POSINISTR + vInt]);
+    if (vChr1 >= Ord('A')) and (vChr1 <= Ord('Z')) then
+      Inc(vChr1, 32);
+    if (vChr2 >= Ord('A')) and (vChr2 <= Ord('Z')) then
+      Inc(vChr2, 32);
+    if vChr1 <> vChr2 then
+    begin
+      Result := vChr1 - vChr2;
+      Exit;
+    end;
+  end;
+  Result := Length(S1) - Length(S2);
+end;
+
+{$IFDEF FPC}
+function TRALOrdinalStringList.DoCompareText(const s1, s2: string): PtrInt;
+begin
+  Result := OrdinalCompareText(s1, s2);
+end;
+{$ELSE}
+function TRALOrdinalStringList.CompareStrings(const S1, S2: string): Integer;
+begin
+  Result := OrdinalCompareText(S1, S2);
+end;
+{$ENDIF}
 
 { The pointer swapped with a full barrier, so a reader on another core that
   sees the new version also sees everything written into it before }
@@ -205,7 +257,7 @@ end;
 constructor TRALStringListSafe.Create;
 begin
   inherited Create;
-  FValue := TStringList.Create;
+  FValue := TRALOrdinalStringList.Create;
   FValue.Sorted := True;
 end;
 
