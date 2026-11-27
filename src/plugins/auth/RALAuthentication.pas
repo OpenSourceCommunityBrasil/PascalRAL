@@ -58,6 +58,11 @@ type
     /// The PEM keys loaded, made on first use.
     FJWSKey: TRALJWSKey;
     FKeyID: StringRAL;
+    /// FKeyText is the private key (else the public one).
+    FKeyPrivate: boolean;
+    { The PEM text JWSKey loads, taken once a text finished changing: never the
+      TStrings while someone writes it }
+    FKeyText: StringRAL;
     FNotBefore: TDateTime;
     FPrivateKey: TStrings;
     FPublicKey: TStrings;
@@ -102,11 +107,15 @@ type
     property Secret: StringRAL read FSecret write FSecret;
   end;
 
-  /// The keys of TRALServerJWTAuth.
+  { The keys of TRALServerJWTAuth. Requests read them under a lock: at run time
+    add keys with AddSecret/AddPrivateKey and retire them with Retired; Add
+    and Delete on the collection itself only while the server is stopped. }
   TRALJWTKeys = class(TOwnedCollection)
   private
-    /// Guards the loaded keys.
+    /// Guards the loaded keys and the reads of the list.
     FLock: TCriticalSection;
+    /// Loaded keys replaced by a new PEM text: a request may still use them.
+    FRetired: TList;
 
     function GetKey(AIndex: IntegerRAL): TRALJWTKeyItem;
   public
@@ -416,9 +425,29 @@ begin
 end;
 
 procedure TRALJWTKeyItem.KeyChanged(Sender: TObject);
+var
+  vKeys: TRALJWTKeys;
 begin
-  { the loaded key does not match the text: made again on the next use }
-  FreeAndNil(FJWSKey);
+  { the loaded key does not match the text: made again on the next use. A
+    request may be verifying with it right now: it is retired, not freed }
+  vKeys := TRALJWTKeys(Collection);
+  if vKeys <> nil then
+    vKeys.FLock.Acquire;
+  try
+    FKeyPrivate := Trim(FPrivateKey.Text) <> '';
+    if FKeyPrivate then
+      FKeyText := StringRAL(FPrivateKey.Text)
+    else
+      FKeyText := StringRAL(FPublicKey.Text);
+    if (FJWSKey <> nil) and (vKeys <> nil) then
+      vKeys.FRetired.Add(FJWSKey)
+    else
+      FJWSKey.Free;
+    FJWSKey := nil;
+  finally
+    if vKeys <> nil then
+      vKeys.FLock.Release;
+  end;
 end;
 
 procedure TRALJWTKeyItem.SetPrivateKey(const AValue: TStrings);
@@ -481,10 +510,10 @@ begin
     begin
       FJWSKey := TRALJWSKey.Create;
       try
-        if Trim(FPrivateKey.Text) <> '' then
-          FJWSKey.LoadPrivateKeyPEM(StringRAL(FPrivateKey.Text))
+        if FKeyPrivate then
+          FJWSKey.LoadPrivateKeyPEM(FKeyText)
         else
-          FJWSKey.LoadPublicKeyPEM(StringRAL(FPublicKey.Text));
+          FJWSKey.LoadPublicKeyPEM(FKeyText);
         FJWSKey.KeyID := FKeyID;
       except
         FreeAndNil(FJWSKey);
@@ -511,13 +540,19 @@ end;
 
 constructor TRALJWTKeys.Create(AOwner: TPersistent);
 begin
-  inherited Create(AOwner, TRALJWTKeyItem);
   FLock := TCriticalSection.Create;
+  FRetired := TList.Create;
+  inherited Create(AOwner, TRALJWTKeyItem);
 end;
 
 destructor TRALJWTKeys.Destroy;
+var
+  vInt: IntegerRAL;
 begin
   inherited;
+  for vInt := 0 to FRetired.Count - 1 do
+    TObject(FRetired[vInt]).Free;
+  FreeAndNil(FRetired);
   FreeAndNil(FLock);
 end;
 
@@ -529,32 +564,48 @@ end;
 function TRALJWTKeys.AddSecret(const AKeyID, ASecret: StringRAL;
   AAlgorithm: TRALJWTAlgorithm): TRALJWTKeyItem;
 begin
-  Result := TRALJWTKeyItem(Add);
-  Result.KeyID := AKeyID;
-  Result.Secret := ASecret;
-  Result.Algorithm := AAlgorithm;
+  // under the lock the readers take: Add may move the list they walk
+  FLock.Acquire;
+  try
+    Result := TRALJWTKeyItem(Add);
+    Result.KeyID := AKeyID;
+    Result.Secret := ASecret;
+    Result.Algorithm := AAlgorithm;
+  finally
+    FLock.Release;
+  end;
 end;
 
 function TRALJWTKeys.AddPrivateKey(const AKeyID, APEM: StringRAL;
   AAlgorithm: TRALJWTAlgorithm): TRALJWTKeyItem;
 begin
-  Result := TRALJWTKeyItem(Add);
-  Result.KeyID := AKeyID;
-  Result.Algorithm := AAlgorithm;
-  Result.PrivateKey.Text := string(APEM);
+  FLock.Acquire;
+  try
+    Result := TRALJWTKeyItem(Add);
+    Result.KeyID := AKeyID;
+    Result.Algorithm := AAlgorithm;
+    Result.PrivateKey.Text := string(APEM);
+  finally
+    FLock.Release;
+  end;
 end;
 
 function TRALJWTKeys.Find(const AKeyID: StringRAL): TRALJWTKeyItem;
 var
   vInt: IntegerRAL;
 begin
-  for vInt := 0 to Count - 1 do
-  begin
-    Result := Keys[vInt];
-    if (not Result.Retired) and (Result.KeyID = AKeyID) then
-      Exit;
+  FLock.Acquire;
+  try
+    for vInt := 0 to Count - 1 do
+    begin
+      Result := Keys[vInt];
+      if (not Result.Retired) and (Result.KeyID = AKeyID) then
+        Exit;
+    end;
+    Result := nil;
+  finally
+    FLock.Release;
   end;
-  Result := nil;
 end;
 
 function TRALJWTKeys.Signer(ANow: TDateTime): TRALJWTKeyItem;
@@ -563,12 +614,17 @@ var
   vKey: TRALJWTKeyItem;
 begin
   Result := nil;
-  for vInt := 0 to Count - 1 do
-  begin
-    vKey := Keys[vInt];
-    if vKey.ActiveAt(ANow) and
-       ((Result = nil) or (vKey.NotBefore >= Result.NotBefore)) then
-      Result := vKey;
+  FLock.Acquire;
+  try
+    for vInt := 0 to Count - 1 do
+    begin
+      vKey := Keys[vInt];
+      if vKey.ActiveAt(ANow) and
+         ((Result = nil) or (vKey.NotBefore >= Result.NotBefore)) then
+        Result := vKey;
+    end;
+  finally
+    FLock.Release;
   end;
 end;
 
@@ -578,14 +634,19 @@ var
   vKey: TRALJWTKeyItem;
 begin
   Result := '';
-  for vInt := 0 to Count - 1 do
-  begin
-    vKey := Keys[vInt];
-    if vKey.Retired or not vKey.IsAsymmetric then
-      Continue;
-    if Result <> '' then
-      Result := Result + ',';
-    Result := Result + vKey.JWSKey.AsJWK(TRALJWT.AlgorithmName(vKey.Algorithm));
+  FLock.Acquire;
+  try
+    for vInt := 0 to Count - 1 do
+    begin
+      vKey := Keys[vInt];
+      if vKey.Retired or not vKey.IsAsymmetric then
+        Continue;
+      if Result <> '' then
+        Result := Result + ',';
+      Result := Result + vKey.JWSKey.AsJWK(TRALJWT.AlgorithmName(vKey.Algorithm));
+    end;
+  finally
+    FLock.Release;
   end;
   Result := '{"keys":[' + Result + ']}';
 end;
@@ -1349,8 +1410,7 @@ var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
   vStatus, vConta: IntegerRAL;
-  vJson: TRALJSONObject;
-  vValue: TRALJSONValue;
+  vJson, vValue: TRALJSONValue;
   vParam: TRALParam;
 begin
   Result := 0; // no http error code
@@ -1383,12 +1443,18 @@ begin
 
       if (Result = 0) and (vStatus = HTTP_OK) and (not vResponse.Body.IsNilOrEmpty) then
       begin
-        vJson := TRALJSONObject(TRALJSON.ParseJSON(vResponse.Body.AsString));
+        { whatever the server answered: only an object holds the token, and an
+          answer that is not JSON at all holds none }
         try
-          if vJson <> nil then
+          vJson := TRALJSON.ParseJSON(vResponse.Body.AsString);
+        except
+          vJson := nil;
+        end;
+        try
+          if vJson is TRALJSONObject then
           begin
-            vValue := vJson.Get(FJSONKey);
-            if vValue <> nil then
+            vValue := TRALJSONObject(vJson).Get(FJSONKey);
+            if (vValue <> nil) and not (vValue.JsonType in [rjtObject, rjtArray]) then
               Token := vValue.AsString;
           end;
         finally

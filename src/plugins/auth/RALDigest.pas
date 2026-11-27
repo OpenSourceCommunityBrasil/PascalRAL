@@ -23,6 +23,8 @@ type
   TRALServerDigest = class(TRALAuthServer)
   private
     FAlgorithms: TRALDigestAlgorithms;
+    /// Unix second of the last PruneUsed.
+    FLastPrune: Int64RAL;
     /// Guards FUsed.
     FLock: TCriticalSection;
     FNonceLifetime: IntegerRAL;
@@ -36,7 +38,7 @@ type
     /// Random key of the nonce HMAC.
     FSecret: StringRAL;
     FSessionAlgorithms: boolean;
-    /// Last nc seen per nonce (ReplayProtection).
+    /// Nonces seen (sorted), with the last nc of each in Objects (ReplayProtection).
     FUsed: TStringList;
     FUserHash: boolean;
     FUserName: StringRAL;
@@ -51,7 +53,7 @@ type
     function NonceSignature(const ATimestamp: StringRAL): StringRAL;
     /// Timestamp of ANonce; 0 when it is not one.
     function NonceTime(const ANonce: StringRAL): Int64RAL;
-    /// Drops the nonces of FUsed that expired.
+    /// Drops the nonces of FUsed that expired, at most once a second.
     procedure PruneUsed;
     /// Answers 401 with the challenges; AStale adds stale=true.
     procedure Refuse(AResponse: TRALResponse; AStale: boolean);
@@ -223,6 +225,7 @@ begin
   FOpaque := RALBase64UrlEncode(RandomBytes(16));
   FUsed := TStringList.Create;
   FUsed.Sorted := True;
+  FUsed.CaseSensitive := True;
   FUsed.Duplicates := dupIgnore;
 end;
 
@@ -266,24 +269,27 @@ function TRALServerDigest.CheckReplay(const ANonce: StringRAL; ANC: Int64RAL): b
 var
   vInt: IntegerRAL;
 begin
+  { nc is 8 hex digits (RFC 7616 3.4): it fits the pointer of Objects on every
+    platform }
+  if (ANC <= 0) or (ANC > $FFFFFFFF) then
+  begin
+    Result := False;
+    Exit;
+  end;
   FLock.Acquire;
   try
     PruneUsed;
-    vInt := FUsed.IndexOfName(ANonce);
-    if vInt >= 0 then
+    // a binary search: this runs for every request
+    if FUsed.Find(ANonce, vInt) then
     begin
-      Result := ANC > StrToInt64Def(FUsed.ValueFromIndex[vInt], 0);
+      Result := ANC > Int64RAL(NativeUInt(FUsed.Objects[vInt]));
       if Result then
-      begin
-        FUsed.Delete(vInt);
-        FUsed.Add(ANonce + '=' + IntToStr(ANC));
-      end;
+        FUsed.Objects[vInt] := TObject(NativeUInt(ANC));
     end
     else
     begin
-      Result := ANC > 0;
-      if Result then
-        FUsed.Add(ANonce + '=' + IntToStr(ANC));
+      Result := True;
+      FUsed.AddObject(ANonce, TObject(NativeUInt(ANC)));
     end;
   finally
     FLock.Release;
@@ -335,16 +341,20 @@ end;
 procedure TRALServerDigest.PruneUsed;
 var
   vInt: IntegerRAL;
-  vLimit: Int64RAL;
+  vLimit, vNow: Int64RAL;
 begin
   // under FLock
   if FUsed.Count = 0 then
     Exit;
+  vNow := UnixNow;
+  if vNow = FLastPrune then
+    Exit;
+  FLastPrune := vNow;
   { a nonce past its lifetime is answered stale anyway, before its nc is ever
     looked at: its entry can go }
-  vLimit := UnixNow - FNonceLifetime - 60;
+  vLimit := vNow - FNonceLifetime - 60;
   for vInt := Pred(FUsed.Count) downto 0 do
-    if NonceTime(FUsed.Names[vInt]) < vLimit then
+    if NonceTime(FUsed[vInt]) < vLimit then
       FUsed.Delete(vInt);
 end;
 

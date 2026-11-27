@@ -44,11 +44,13 @@ type
     FKeys: TRALJWKSet;
     /// When FKeys was fetched.
     FKeysAt: TDateTime;
+    /// The JSON FKeys was read from: the same text again replaces nothing.
+    FKeysText: StringRAL;
     /// When the discovery document was read.
     FLoadedAt: TDateTime;
     /// Guards the document and the keys.
     FLock: TCriticalSection;
-    /// Key sets replaced, freed with the object.
+    /// Key sets replaced, the last cRetiredSets, freed with the object.
     FRetired: TList;
     FTokenEndpoint: StringRAL;
     FUserinfoEndpoint: StringRAL;
@@ -337,6 +339,8 @@ const
   { Name of the cookie that ties a login to the browser that started it,
     followed by the start of the state }
   cBindCookie = 'raloidc_';
+  /// Key sets replaced that TRALOIDCDiscovery keeps alive.
+  cRetiredSets = 16;
 
 /// ABytes random bytes in base64url.
 function RandomText(ABytes: IntegerRAL): StringRAL;
@@ -599,6 +603,17 @@ begin
   vText := RALOAuth2Fetch(FJwksURI, nil, '', '', AEngine, ASSL, AOnCert, vStatus);
   if vStatus <> HTTP_OK then
     Exit;
+  FLock.Acquire;
+  try
+    // the same set again (the hourly read, an invented kid): nothing replaced
+    if (FKeys <> nil) and (vText = FKeysText) then
+    begin
+      Result := FKeys.Find(AKeyID);
+      Exit;
+    end;
+  finally
+    FLock.Release;
+  end;
   vNew := TRALJWKSet.Create;
   try
     vNew.LoadFromJSON(vText);
@@ -608,10 +623,17 @@ begin
   end;
   FLock.Acquire;
   try
-    { a set may be in use by another request: retired, not freed }
+    { a set may be in use by another request: retired, not freed - the last
+      few, since only a rotation at the provider retires one }
     if FKeys <> nil then
       FRetired.Add(FKeys);
+    if FRetired.Count > cRetiredSets then
+    begin
+      TObject(FRetired[0]).Free;
+      FRetired.Delete(0);
+    end;
     FKeys := vNew;
+    FKeysText := vText;
     Result := FKeys.Find(AKeyID);
   finally
     FLock.Release;

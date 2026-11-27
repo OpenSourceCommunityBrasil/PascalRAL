@@ -65,14 +65,17 @@ type
   private
     /// Codes and their tickets.
     FCodes: TStringList;
+    /// When Prune last walked the lists.
+    FLastPrune: TDateTime;
     /// Guards the three lists.
     FLock: TCriticalSection;
     /// Refresh tokens and their tickets.
     FRefresh: TStringList;
-    /// Revoked jti and their expiration.
+    /// Hashes of the revoked jti, with a ticket holding when each expires.
     FRevoked: TStringList;
 
-    /// Drops expired entries; the lock taken.
+    { Drops expired entries, at most once a second (a lookup still refuses an
+      expired one); the lock taken. }
     procedure Prune;
     /// Takes AKey out of AList with its ticket; nil when unknown or expired.
     function Take(AList: TStringList; const AKey: StringRAL): TRALOAuth2Ticket;
@@ -188,8 +191,10 @@ type
     FRemoteKeys: TRALJWKSet;
     /// When FRemoteKeys was fetched.
     FRemoteKeysAt: TDateTime;
+    /// The JSON FRemoteKeys was read from: the same text again replaces nothing.
+    FRemoteKeysText: StringRAL;
     FResourceMetadata: StringRAL;
-    /// Keys replaced, kept until the plugin is freed.
+    /// Keys and key sets replaced, the last cRetiredKept (Retire).
     FRetired: TList;
     FRevocationStore: TRALKeyValueStore;
     /// Route of the revocation endpoint.
@@ -246,6 +251,9 @@ type
     function RemoteKey(const AKeyID: StringRAL): TRALJWSKey;
     /// Scopes RouteScopes asks for the route of ARequest.
     function RequiredScope(ARequest: TRALRequest): StringRAL;
+    { Keeps a key or key set replaced alive for the requests using it, the
+      last cRetiredKept of them; FLock held. }
+    procedure Retire(AObject: TObject);
     procedure SetFetchSSL(AValue: TRALOAuth2FetchSSL);
     procedure SetPath(AIndex: IntegerRAL; const AValue: StringRAL);
     procedure SetPrivateKey(AValue: TStrings);
@@ -704,6 +712,9 @@ begin
   FRefresh.Sorted := True;
   FRevoked := TStringList.Create;
   FRevoked.Sorted := True;
+  FCodes.CaseSensitive := True;
+  FRefresh.CaseSensitive := True;
+  FRevoked.CaseSensitive := True;
 end;
 
 destructor TRALOAuth2Store.Destroy;
@@ -714,6 +725,8 @@ begin
     FCodes.Objects[vInt].Free;
   for vInt := 0 to Pred(FRefresh.Count) do
     FRefresh.Objects[vInt].Free;
+  for vInt := 0 to Pred(FRevoked.Count) do
+    FRevoked.Objects[vInt].Free;
   FreeAndNil(FCodes);
   FreeAndNil(FRefresh);
   FreeAndNil(FRevoked);
@@ -722,14 +735,16 @@ begin
 end;
 
 function TRALOAuth2Store.IsRevoked(const AJTI: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
 begin
   if AJTI = '' then
     Exit(False);
   FLock.Acquire;
   try
-    { by the hash: a jti is base64, and its "=" padding broke the name=value
-      lines - IndexOfName never found a revoked token }
-    Result := FRevoked.IndexOfName(TokenKey(AJTI)) >= 0;
+    { by the hash, with a binary search: this runs for every request of the
+      resource server }
+    Result := FRevoked.Find(TokenKey(AJTI), vInt);
   finally
     FLock.Release;
   end;
@@ -743,8 +758,8 @@ begin
   FLock.Acquire;
   try
     Prune;
-    vInt := FRefresh.IndexOf(TokenKey(AToken));
-    if vInt >= 0 then
+    if FRefresh.Find(TokenKey(AToken), vInt) and
+       (TRALOAuth2Ticket(FRefresh.Objects[vInt]).Expires >= Now) then
       Result := TRALOAuth2Ticket(FRefresh.Objects[vInt]).Clone;
   finally
     FLock.Release;
@@ -753,12 +768,12 @@ end;
 
 procedure TRALOAuth2Store.Prune;
 
-  procedure PruneList(AList: TStringList);
+  procedure PruneList(AList: TStringList; ANow: TDateTime);
   var
     vInt: IntegerRAL;
   begin
     for vInt := Pred(AList.Count) downto 0 do
-      if TRALOAuth2Ticket(AList.Objects[vInt]).Expires < Now then
+      if TRALOAuth2Ticket(AList.Objects[vInt]).Expires < ANow then
       begin
         AList.Objects[vInt].Free;
         AList.Delete(vInt);
@@ -766,25 +781,34 @@ procedure TRALOAuth2Store.Prune;
   end;
 
 var
-  vInt: IntegerRAL;
+  vNow: TDateTime;
 begin
-  // under FLock
-  PruneList(FCodes);
-  PruneList(FRefresh);
-  for vInt := Pred(FRevoked.Count) downto 0 do
-    if StrToFloatDef(FRevoked.ValueFromIndex[vInt], 0) < Now then
-      FRevoked.Delete(vInt);
+  // under FLock; refresh tokens live 14 days: walking them all per call was the cost
+  vNow := Now;
+  if (vNow >= FLastPrune) and (vNow < IncSecond(FLastPrune, 1)) then
+    Exit;
+  FLastPrune := vNow;
+  PruneList(FCodes, vNow);
+  PruneList(FRefresh, vNow);
+  PruneList(FRevoked, vNow);
 end;
 
 procedure TRALOAuth2Store.Revoke(const AJTI: StringRAL; AExpires: TDateTime);
+var
+  vInt: IntegerRAL;
+  vTicket: TRALOAuth2Ticket;
 begin
   if AJTI = '' then
     Exit;
   FLock.Acquire;
   try
     Prune;
-    if FRevoked.IndexOfName(TokenKey(AJTI)) < 0 then
-      FRevoked.Add(TokenKey(AJTI) + '=' + FloatToStr(AExpires));
+    if not FRevoked.Find(TokenKey(AJTI), vInt) then
+    begin
+      vTicket := TRALOAuth2Ticket.Create;
+      vTicket.Expires := AExpires;
+      FRevoked.AddObject(TokenKey(AJTI), vTicket);
+    end;
   finally
     FLock.Release;
   end;
@@ -822,12 +846,13 @@ begin
   try
     Prune;
     { kept by the hash of the token, never the token itself: a dump of this
-      list is no key to anything }
-    vInt := AList.IndexOf(TokenKey(AKey));
-    if vInt >= 0 then
+      list is no key to anything. Expired and not pruned yet: no ticket }
+    if AList.Find(TokenKey(AKey), vInt) then
     begin
       Result := TRALOAuth2Ticket(AList.Objects[vInt]);
       AList.Delete(vInt);
+      if Result.Expires < Now then
+        FreeAndNil(Result);
     end;
   finally
     FLock.Release;
@@ -1828,6 +1853,18 @@ begin
   vText := Fetch(FJWKSURL, nil, '', '', vStatus);
   if vStatus <> HTTP_OK then
     Exit;
+  { the same set again (the hourly read, an invented kid): nothing replaced,
+    nothing retired }
+  FLock.Acquire;
+  try
+    if (FRemoteKeys <> nil) and (vText = FRemoteKeysText) then
+    begin
+      Result := FRemoteKeys.Find(AKeyID);
+      Exit;
+    end;
+  finally
+    FLock.Release;
+  end;
   vNew := TRALJWKSet.Create;
   try
     vNew.LoadFromJSON(vText);
@@ -1841,11 +1878,24 @@ begin
     { the old set may be in the hands of a request verifying right now: it is
       retired, not freed }
     if FRemoteKeys <> nil then
-      FRetired.Add(FRemoteKeys);
+      Retire(FRemoteKeys);
     FRemoteKeys := vNew;
+    FRemoteKeysText := vText;
     Result := FRemoteKeys.Find(AKeyID);
   finally
     FLock.Release;
+  end;
+end;
+
+procedure TRALServerOAuth2.Retire(AObject: TObject);
+begin
+  { only a change of keys retires one, and no request holds a key through
+    cRetiredKept of them: past that the oldest goes }
+  FRetired.Add(AObject);
+  if FRetired.Count > cRetiredKept then
+  begin
+    TObject(FRetired[0]).Free;
+    FRetired.Delete(0);
   end;
 end;
 
@@ -1946,7 +1996,7 @@ begin
     FPrivateKey.Assign(AValue);
     { read again on the next use; the old key may be signing right now }
     if FKey <> nil then
-      FRetired.Add(FKey);
+      Retire(FKey);
     FKey := nil;
   finally
     FLock.Release;
@@ -2032,7 +2082,7 @@ begin
       setter, so the key is compared with the text it was read from }
     if (FKey <> nil) and (FKeyText <> StringRAL(FPrivateKey.Text)) then
     begin
-      FRetired.Add(FKey);
+      Retire(FKey);
       FKey := nil;
     end;
     if (FKey = nil) and (Trim(FPrivateKey.Text) <> '') then
