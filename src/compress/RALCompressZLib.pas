@@ -41,6 +41,87 @@ const
   GZipHeader: array [0 .. 9] of byte = ($1F, $8B, $08, $00, $00, $00, $00, $00, $04, $FF);
   // 1F8B08 = gzip signature | 04 = fastest | FF = source is stream | 00 = fill the gaps
 
+{$IFDEF FPC}
+{ The size of the gzip header at the start of AHead (RFC 1952): -1 while it is
+  not all there, 0 when it is no gzip header }
+function GZipHeaderSize(const AHead: RawByteString): IntegerRAL;
+var
+  vLen, vPos: IntegerRAL;
+  vFlags: Byte;
+
+  function B(AIndex: IntegerRAL): Byte;
+  begin
+    Result := Ord(AHead[AIndex + 1]);
+  end;
+
+  { past the zero that ends the text at vPos, or False when it is not there yet }
+  function SkipText: boolean;
+  begin
+    while (vPos < vLen) and (B(vPos) <> 0) do
+      Inc(vPos);
+    Result := vPos < vLen;
+    Inc(vPos);
+  end;
+
+begin
+  Result := -1;
+  vLen := Length(AHead);
+  if vLen < 10 then
+    Exit;
+  if (B(0) <> $1F) or (B(1) <> $8B) or (B(2) <> 8) then
+  begin
+    Result := 0;
+    Exit;
+  end;
+  vFlags := B(3);
+  vPos := 10;
+  if (vFlags and 4) <> 0 then // FEXTRA
+  begin
+    if vLen < vPos + 2 then
+      Exit;
+    vPos := vPos + 2 + B(vPos) + (B(vPos + 1) shl 8);
+  end;
+  if ((vFlags and 8) <> 0) and (not SkipText) then // FNAME
+    Exit;
+  if ((vFlags and 16) <> 0) and (not SkipText) then // FCOMMENT
+    Exit;
+  if (vFlags and 2) <> 0 then // FHCRC
+    vPos := vPos + 2;
+  if vLen < vPos then
+    Exit;
+  Result := vPos;
+end;
+
+{ Where the deflate data of the whole gzip member in AStream starts: past its
+  header, however long the optional fields (FEXTRA, FNAME, FCOMMENT, FHCRC)
+  make it, up to 1 MB. Raises when the stream holds no gzip header }
+function GZipDataStart(AStream: TStream): IntegerRAL;
+var
+  vHead: RawByteString;
+  vWant, vMost: IntegerRAL;
+begin
+  // the trailer's 8 bytes are no part of the header
+  if AStream.Size - 2 * SizeOf(LongWord) > 1048576 then
+    vMost := 1048576
+  else
+    vMost := AStream.Size - 2 * SizeOf(LongWord);
+  vWant := 512;
+  repeat
+    if vWant > vMost then
+      vWant := vMost;
+    SetLength(vHead, vWant);
+    AStream.Position := 0;
+    AStream.ReadBuffer(vHead[1], vWant);
+    Result := GZipHeaderSize(vHead);
+    if (Result >= 0) or (vWant >= vMost) then
+      Break;
+    vWant := vWant * 4;
+  until False;
+  if Result <= 0 then
+    raise ERALException.Create(ecContentCheckError);
+end;
+{$ENDIF}
+
 { TRALCompressZLib }
 
 {$IF Defined(FPC) or Defined(DELPHIXE2UP)}
@@ -304,6 +385,7 @@ var
   vCRCFile, vFileSize, vCRCFinal: LongWord;
   vCRC32: TRALCRC32;
   vDigest: TBytes;
+  vStart: IntegerRAL;
   {$ENDIF}
 begin
   vFormat := Format;
@@ -321,14 +403,17 @@ begin
   begin
     if AInStream.Size < Length(GZipHeader) + 2 * SizeOf(LongWord) then
       raise ERALException.Create(ecContentCheckError);
+    { the header is read, not assumed to be the 10 bytes RAL writes: the gzip
+      tool adds the file name (FNAME) unless told not to }
+    vStart := GZipDataStart(AInStream);
     AInStream.Position := AInStream.Size - (2 * SizeOf(LongWord));
     AInStream.ReadBuffer(vCRCFile, SizeOf(vCRCFile));
     AInStream.ReadBuffer(vFileSize, SizeOf(vFileSize));
     { FPC's TDecompressionStream reads raw deflate: it gets a window over the
       data between the gzip header and the trailer, which leaves the caller's
       stream (possibly a read-only view of an engine's buffer) untouched }
-    vSource := RALStreamSlice(AInStream, Length(GZipHeader),
-      AInStream.Size - Length(GZipHeader) - 2 * SizeOf(LongWord));
+    vSource := RALStreamSlice(AInStream, vStart,
+      AInStream.Size - vStart - 2 * SizeOf(LongWord));
     vCRC32 := TRALCRC32.Create;
     vCRC32.OutputType := rhotNone;
     vCRC32.HashBegin;
@@ -469,58 +554,6 @@ type
     procedure Finish(AOutput: TStream); override;
     procedure Update(const ABuffer; ASize: IntegerRAL; AOutput: TStream); override;
   end;
-
-{$IFDEF FPC}
-{ The size of the gzip header at the start of AHead (RFC 1952): -1 while it is
-  not all there, 0 when it is no gzip header }
-function GZipHeaderSize(const AHead: RawByteString): IntegerRAL;
-var
-  vLen, vPos: IntegerRAL;
-  vFlags: Byte;
-
-  function B(AIndex: IntegerRAL): Byte;
-  begin
-    Result := Ord(AHead[AIndex + 1]);
-  end;
-
-  { past the zero that ends the text at vPos, or False when it is not there yet }
-  function SkipText: boolean;
-  begin
-    while (vPos < vLen) and (B(vPos) <> 0) do
-      Inc(vPos);
-    Result := vPos < vLen;
-    Inc(vPos);
-  end;
-
-begin
-  Result := -1;
-  vLen := Length(AHead);
-  if vLen < 10 then
-    Exit;
-  if (B(0) <> $1F) or (B(1) <> $8B) or (B(2) <> 8) then
-  begin
-    Result := 0;
-    Exit;
-  end;
-  vFlags := B(3);
-  vPos := 10;
-  if (vFlags and 4) <> 0 then // FEXTRA
-  begin
-    if vLen < vPos + 2 then
-      Exit;
-    vPos := vPos + 2 + B(vPos) + (B(vPos + 1) shl 8);
-  end;
-  if ((vFlags and 8) <> 0) and (not SkipText) then // FNAME
-    Exit;
-  if ((vFlags and 16) <> 0) and (not SkipText) then // FCOMMENT
-    Exit;
-  if (vFlags and 2) <> 0 then // FHCRC
-    vPos := vPos + 2;
-  if vLen < vPos then
-    Exit;
-  Result := vPos;
-end;
-{$ENDIF}
 
 { TRALZLibStreamDecoder }
 
