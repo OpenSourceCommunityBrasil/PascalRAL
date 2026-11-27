@@ -375,7 +375,13 @@ begin
   try
     if RALTrim(AVariables) <> '' then
     begin
-      vVars := TRALJSON.ParseJSON(AVariables);
+      try
+        vVars := TRALJSON.ParseJSON(AVariables);
+      except
+        // the client's mistake: a request error, not a 500 that HideErrorDetails hides
+        Result := '{"errors":[{"message":"Variables are invalid JSON."}]}';
+        Exit;
+      end;
       if vVars is TRALJSONObject then
         vExec.Variables := TRALJSONObject(vVars);
     end;
@@ -389,6 +395,7 @@ begin
     vExec.Request := ARequest;
     vExec.Context := FContext;
     vExec.OnResolveType := FOnResolveType;
+    vExec.OnErrorText := {$IFDEF FPC}@{$ENDIF}ErrorText;
     Result := vExec.Run;
   finally
     vExec.Free;
@@ -496,9 +503,9 @@ begin
   except
     on e: Exception do
     begin
-      // a wrong schema or variables that are not JSON
+      // a wrong schema, an exception of OnResolveType: the server's rule for its text
       AResponse.Answer(HTTP_InternalError, '{"errors":[{"message":' +
-        RALGraphQLQuote(StringRAL(e.Message)) + '}]}', rctAPPLICATIONJSON);
+        RALGraphQLQuote(ErrorText(e)) + '}]}', rctAPPLICATIONJSON);
       Exit;
     end;
   end;

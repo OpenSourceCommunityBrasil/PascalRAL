@@ -81,6 +81,8 @@ type
     property Selection: TRALGQLSelection read FSelection;
   end;
 
+  /// The text an exception raised by a resolver answers (TRALModuleRoutes.ErrorText).
+  TRALGraphQLOnErrorText = function(AException: Exception): StringRAL of object;
   /// Resolves a field.
   TRALGraphQLOnResolve = procedure(AInfo: TRALGraphQLResolve) of object;
   { Says which object type an interface or union value is (ATypeName); without
@@ -181,6 +183,7 @@ type
     FMaxDepth: IntegerRAL;
     FMaxErrors: IntegerRAL;
     FMaxTokens: IntegerRAL;
+    FOnErrorText: TRALGraphQLOnErrorText;
     FOnResolveType: TRALGraphQLOnResolveType;
     /// The operation chosen to run.
     FOperation: TRALGQLExecutable;
@@ -270,6 +273,10 @@ type
       with a syntax error past them, before the document takes memory; 0 is no
       limit. }
     property MaxTokens: IntegerRAL read FMaxTokens write FMaxTokens;
+    { Gives the text of an exception a resolver raised (the module's ErrorText,
+      generic under HideErrorDetails); unassigned, its message. Fail answers
+      its text as it is. }
+    property OnErrorText: TRALGraphQLOnErrorText read FOnErrorText write FOnErrorText;
     /// See TRALGraphQLOnResolveType.
     property OnResolveType: TRALGraphQLOnResolveType read FOnResolveType write FOnResolveType;
     /// The operation to run when the document has several.
@@ -1960,7 +1967,10 @@ begin
             vResolver(vInfo);
           except
             on e: Exception do
-              vInfo.Fail(StringRAL(e.Message));
+              if Assigned(FOnErrorText) then
+                vInfo.Fail(FOnErrorText(e))
+              else
+                vInfo.Fail(StringRAL(e.Message));
           end
         else if (AParent <> nil) and (AParent.Kind = rjkObject) then
           // the default resolver: the field of the parent's value
