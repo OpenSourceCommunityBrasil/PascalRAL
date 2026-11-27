@@ -596,18 +596,6 @@ begin
   SetLength(Result, Written);
 end;
 
-/// UTF-8 bytes as UTF-16; raises for invalid UTF-8.
-function DecodeUTF8(const Bytes: RawByteString): UnicodeString;
-begin
-  Result := DecodeUTF8Range(Bytes, 1, Length(Bytes));
-end;
-
-/// StringRAL as UTF-16.
-function UnicodeText(const Text: StringRAL): UnicodeString;
-begin
-  Result := DecodeUTF8(RawByteString(Text));
-end;
-
 procedure TRALJSONTextBuffer.Grow(Needed: Integer);
 var
   Capacity: Integer;
@@ -713,6 +701,27 @@ begin
   Result := Index;
 end;
 
+{ Raises unless the CountBytes bytes of Bytes from Start are valid UTF-8,
+  checked where they are: valid text decoded to UTF-16 and encoded again is the
+  same bytes, so nothing is built to know it. }
+procedure ValidateUTF8Range(
+  const Bytes: RawByteString;
+  Start: Integer;
+  CountBytes: Integer
+);
+var
+  I: Integer;
+  Last: Integer;
+begin
+  I := Start;
+  Last := Start + CountBytes - 1;
+  while I <= Last do
+    if Ord(Bytes[I]) < $80 then
+      Inc(I)
+    else
+      I := UTF8SequenceEnd(Bytes, I, Last);
+end;
+
 { Appends Text as a quoted, escaped JSON string, straight over its UTF-8 bytes:
   only '"', '\' and the controls are escaped, and they are ASCII. Raises for
   invalid UTF-8. }
@@ -788,12 +797,18 @@ end;
 
 class function TRALJSON.DecodeUTF8(const Bytes: RawByteString): StringRAL;
 begin
-  Result := NativeText(DecodeUTF8Range(Bytes, 1, Length(Bytes)));
+  ValidateUTF8Range(Bytes, 1, Length(Bytes));
+  { the bytes copied, never assigned: a RawByteString may carry another code
+    page, which the assignment would convert from }
+  SetLength(Result, Length(Bytes));
+  if Bytes <> '' then
+    Move(Pointer(Bytes)^, Pointer(Result)^, Length(Bytes));
 end;
 
 class function TRALJSON.EncodeUTF8(const Text: StringRAL): RawByteString;
 begin
-  Result := UTF8Encode(UnicodeText(Text));
+  ValidateUTF8Range(Text, 1, Length(Text));
+  Result := Text;
 end;
 
 class function TRALJSON.ParseJSON(const Text: StringRAL;
@@ -2078,10 +2093,9 @@ begin
       begin
         if not FTokenHasEscape then
         begin
-          if FTokenIsASCII then
-            Text := TokenText(2, FTokenLength - 2)
-          else
-            Text := NativeText(DecodeUTF8Range(FToken, 2, FTokenLength - 2));
+          if not FTokenIsASCII then
+            ValidateUTF8Range(FToken, 2, FTokenLength - 2);
+          Text := TokenText(2, FTokenLength - 2);
         end
         else
         begin
