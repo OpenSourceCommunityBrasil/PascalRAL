@@ -59,6 +59,10 @@ type
     FConsole: boolean;
     /// Log file; empty writes none.
     FFileName: string;
+    /// Milliseconds the lines may wait in FPending; 0 writes each at once.
+    FFlushInterval: IntegerRAL;
+    /// Tick of the last write to the file.
+    FFlushTick: Int64RAL;
     /// Text or JSON lines.
     FFormat: TRALLogFormat;
     /// Serialises the writes and the snapshots.
@@ -77,6 +81,8 @@ type
     FOnLog: TRALOnLogLine;
     /// The plugin; nil once it went away.
     FOwner: TObject;
+    /// Lines not written to the file yet (FlushInterval).
+    FPending: StringRAL;
     /// Header and field names whose values are hidden.
     FRedact: TStringList;
     /// Holders of the sink; the last one frees it.
@@ -90,6 +96,8 @@ type
     /// Day FStream was opened, for daily rotation.
     FStreamDay: IntegerRAL;
 
+    /// Writes FPending to the file, the lock taken.
+    procedure Flush;
     /// Opens (or rotates) the file for a line written now.
     procedure OpenFile;
     /// Moves name.log to name.1.log and so on, keeping MaxFiles.
@@ -127,6 +135,7 @@ type
 
     function GetConsole: boolean;
     function GetFileName: string;
+    function GetFlushInterval: IntegerRAL;
     function GetFormat: TRALLogFormat;
     function GetLogBodies: boolean;
     function GetLogHeaders: boolean;
@@ -139,6 +148,7 @@ type
     procedure RedactChanged(Sender: TObject);
     procedure SetConsole(const AValue: boolean);
     procedure SetFileName(const AValue: string);
+    procedure SetFlushInterval(const AValue: IntegerRAL);
     procedure SetFormat(const AValue: TRALLogFormat);
     procedure SetLogBodies(const AValue: boolean);
     procedure SetLogHeaders(const AValue: boolean);
@@ -173,9 +183,15 @@ type
     property MaxBodyLog: IntegerRAL read GetMaxBodyLog write SetMaxBodyLog default 1024;
     /// Rotated files kept (name.1.log ...).
     property MaxFiles: IntegerRAL read GetMaxFiles write SetMaxFiles default 7;
+    { Milliseconds between writes to FileName: lines wait in memory (64 KB at
+      most) until a later line finds the time passed, or the plugin goes, so
+      most requests write nothing themselves. 0, the default, writes each line
+      at once }
+    property FlushInterval: IntegerRAL read GetFlushInterval write SetFlushInterval default 0;
     /// Bytes from which the file rotates; 0 = no limit.
     property MaxFileSize: Int64RAL read GetMaxFileSize write SetMaxFileSize;
-    /// Fired for each line, on the thread that served the request.
+    { Fired for each line, on the thread that served the request, outside the
+      log's lock: requests of other threads may fire it at the same time }
     property OnLog: TRALOnLogLine read GetOnLog write SetOnLog;
     /// Headers written as '***'.
     property RedactHeaders: TStrings read FRedactHeaders write SetRedactHeaders;
@@ -336,7 +352,8 @@ type
   /// Lines a TRALMetricsPlugin adds to its output (each a full sample or a # comment).
   TRALOnMetricsCollect = procedure(Sender: TObject; AOutput: TStrings) of object;
 
-  { Prometheus metrics at Path (GET, public): request counts, duration histograms
+  { Prometheus metrics at Path (GET; behind the server's authentication unless
+    PublicPath): request counts, duration histograms
     and requests in flight, labelled by method, route (the route path such as
     /users/:id, never the URL) and status; PhaseTimes adds the phase histogram. }
   TRALMetricsPlugin = class(TRALPlugin)
@@ -344,12 +361,14 @@ type
     FOnCollect: TRALOnMetricsCollect;
     FPath: StringRAL;
     FPhaseTimes: boolean;
+    FPublicPath: boolean;
     /// The counters, shared with the requests in flight.
     FRegistry: TRALMetricsRegistry;
     /// The metrics route.
     FRoutes: TRALRoutes;
 
     procedure SetPath(const AValue: StringRAL);
+    procedure SetPublicPath(const AValue: boolean);
   protected
     function Phases: TRALPluginPhases; override;
   public
@@ -370,6 +389,10 @@ type
     { Times the before, handler and after phases of each request whose handler ran,
       in ral_http_request_phase_seconds; costs two clock reads per request. }
     property PhaseTimes: boolean read FPhaseTimes write FPhaseTimes default False;
+    { Answers Path without authentication (a scraper without credentials). Off,
+      the default, the server's authentication applies: the route names and
+      error counts tell an attacker where to look }
+    property PublicPath: boolean read FPublicPath write SetPublicPath default False;
   end;
 
   TRALHealthCheck = class;
@@ -528,6 +551,12 @@ end;
 
 destructor TRALLogSink.Destroy;
 begin
+  if (FPending <> '') and (FFileName <> '') then
+    try
+      Flush;
+    except
+      // a log that fails never breaks the shutdown
+    end;
   FreeAndNil(FStream);
   FreeAndNil(FSnapshots);
   FreeAndNil(FRedact);
@@ -683,24 +712,75 @@ begin
   end;
 end;
 
+procedure TRALLogSink.Flush;
+begin
+  OpenFile;
+  if FPending <> '' then
+    FStream.WriteBuffer(Pointer(FPending)^, Length(FPending));
+  FPending := '';
+  FFlushTick := RALTickMicro div 1000;
+end;
+
 procedure TRALLogSink.Write(ARequest: TRALRequest; const ALine: StringRAL);
 var
-  vText: StringRAL;
+  vNow: Int64RAL;
 begin
+  // the application's code runs outside the lock: a slow handler stalls only its request
+  if Assigned(FOnLog) then
+    FOnLog(FOwner, ARequest, ALine);
+  if (not FConsole) and (FFileName = '') then
+    Exit;
   FLock.Enter;
   try
-    if Assigned(FOnLog) then
-      FOnLog(FOwner, ARequest, ALine);
     if FConsole then
       WriteLn(string(ALine));
     if FFileName <> '' then
     begin
-      OpenFile;
-      vText := ALine + #10;
-      FStream.WriteBuffer(Pointer(vText)^, Length(vText));
+      FPending := FPending + ALine + #10;
+      vNow := RALTickMicro div 1000;
+      if (FFlushInterval <= 0) or (Length(FPending) >= 65536) or
+         (vNow - FFlushTick >= FFlushInterval) then
+        Flush;
     end;
   finally
     FLock.Leave;
+  end;
+end;
+
+{ AText inside a field of a common or combined line: '"', '\', control bytes
+  and DEL as \xHH, as NGINX writes them, and with ABlank (a field without
+  quotes) the space too, so no value can end a field or the line early }
+function LogEscaped(const AText: StringRAL; ABlank: boolean): StringRAL;
+var
+  vInt: IntegerRAL;
+  vChar: AnsiChar;
+  vPlain: boolean;
+begin
+  vPlain := True;
+  for vInt := POSINISTR to RALHighStr(AText) do
+  begin
+    vChar := AText[vInt];
+    if (vChar < ' ') or (vChar = '"') or (vChar = '\') or (vChar = #127) or
+       (ABlank and (vChar = ' ')) then
+    begin
+      vPlain := False;
+      Break;
+    end;
+  end;
+  if vPlain then
+  begin
+    Result := AText;
+    Exit;
+  end;
+  Result := '';
+  for vInt := POSINISTR to RALHighStr(AText) do
+  begin
+    vChar := AText[vInt];
+    if (vChar < ' ') or (vChar = '"') or (vChar = '\') or (vChar = #127) or
+       (ABlank and (vChar = ' ')) then
+      Result := Result + '\x' + StringRAL(IntToHex(Ord(vChar), 2))
+    else
+      Result := Result + vChar;
   end;
 end;
 
@@ -735,10 +815,10 @@ begin
   case FFormat of
     lfCommon, lfCombined:
       begin
-        Result := ARequest.ClientInfo.IP + ' - ' + vUser + ' [' +
+        Result := ARequest.ClientInfo.IP + ' - ' + LogEscaped(vUser, True) + ' [' +
           StringRAL(FormatDateTime('dd', vNow) + '/' + cMonths[MonthOf(vNow)] + '/' +
           FormatDateTime('yyyy:hh:nn:ss', vNow)) + ' +0000] "' +
-          RALMethodToHTTPMethod(ARequest.Method) + ' ' + ARequest.Query + ' HTTP/' +
+          RALMethodToHTTPMethod(ARequest.Method) + ' ' + LogEscaped(ARequest.Query, False) + ' HTTP/' +
           ProtocolOf(ARequest) + '" ' + StringRAL(IntToStr(ARequest.ResponseStatus)) + ' ' + vBytes;
         if FFormat = lfCombined then
         begin
@@ -747,7 +827,8 @@ begin
             vReferer := '-';
           if vAgent = '' then
             vAgent := '-';
-          Result := Result + ' "' + vReferer + '" "' + vAgent + '"';
+          Result := Result + ' "' + LogEscaped(vReferer, False) + '" "' +
+            LogEscaped(vAgent, False) + '"';
         end;
       end;
   else
@@ -879,6 +960,17 @@ end;
 function TRALLogPlugin.GetMaxBodyLog: IntegerRAL;
 begin
   Result := FSink.FMaxBodyLog;
+end;
+
+function TRALLogPlugin.GetFlushInterval: IntegerRAL;
+begin
+  Result := FSink.FFlushInterval;
+end;
+
+procedure TRALLogPlugin.SetFlushInterval(const AValue: IntegerRAL);
+begin
+  if AValue >= 0 then
+    FSink.FFlushInterval := AValue;
 end;
 
 function TRALLogPlugin.GetMaxFiles: IntegerRAL;
@@ -1625,7 +1717,14 @@ begin
   vRoute := TRALRoute(FRoutes.Add);
   vRoute.Route := FPath;
   vRoute.AllowedMethods := [amGET, amHEAD];
-  vRoute.SkipAuthMethods := [amALL];
+  if FPublicPath then
+    vRoute.SkipAuthMethods := [amALL];
+end;
+
+procedure TRALMetricsPlugin.SetPublicPath(const AValue: boolean);
+begin
+  FPublicPath := AValue;
+  SetPath(FPath);
 end;
 
 procedure TRALMetricsPlugin.ValidateRequest(ARequest: TRALRequest; AResponse: TRALResponse);
