@@ -482,10 +482,12 @@ begin
     Exit;
   { a body that is not an object, or not JSON at all, is left alone: the route
     still has it in Body, and answering 400 is its call }
-  if Pos(StringRAL('json'), LowerCase(ARequest.ContentType)) = 0 then
+  { RALPosText and RALTrim, not the RTL's LowerCase and Trim: on Delphi those
+    take the whole body through UTF-16 and back, twice }
+  if RALPosText('json', ARequest.ContentType) = 0 then
     Exit;
-  vText := Trim(ARequest.Body.AsString);
-  if Copy(vText, 1, 1) <> '{' then
+  vText := RALTrim(ARequest.Body.AsString);
+  if (vText = '') or (vText[POSINISTR] <> '{') then
     Exit;
 
   vValue := nil;
