@@ -184,6 +184,13 @@ Routing details (`RALRoutes`):
   free notifications go out, so references are cleared in `PluginRemoved`. Roles of a
   JSON array claim are whole elements (`RALAddRolesOfClaim`: `"IT admin"` is never
   `admin`); a text claim (a scope) is split at blanks and commas.
+- **Unlinking under load** (`TRALServer.QuiesceRequests`): a plugin (`RemovePlugin`) or
+  a module (`DelSubRoute`) leaves in `BeforeDestruction`, before a descendant frees its
+  state, and the call waits for every request `ValidateRequest` let in before it (two
+  halves of a gate, the request's finish handler leaves its half; the caller's own
+  request and one waiting there too are not waited for; 60 s at most). The linked
+  modules are a published snapshot (`TRALModuleSnapshot`). Routes of a collection still
+  change without it: change routes with the server stopped.
 - **The white list is a pass** (`TRALRequest.Trusted`): black list, brute force and flood
   leave a trusted request alone; path traversal still refuses it. Each protection prunes
   its list at most once a second under one lock (`PruneOnRequest`, `PruneIdle`).
@@ -512,7 +519,10 @@ fields, guarded by an `SO_TYPE` check.
 - **`OnBeforeExecute`/`OnAfterExecute`** run per attempt on the calling thread, always
   paired; `ACancel` fails with `rteCancelled`. `CopyProperties` carries them.
 - An object that passes a method as a callback calls `DropCallbacks(Self)` in its
-  destructor; `Destroy` waits for pending requests.
+  destructor; `Destroy` (`WaitPendingRequests`) cancels the pending requests - a stream
+  stops at its next piece, no retry or other `BaseURL` - and waits for their threads
+  with no deadline: an engine reads its client until the end. A client freed from its
+  own `OnResponse` does not wait for that thread.
 
 ### Which server certificate a client accepts
 

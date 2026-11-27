@@ -350,6 +350,9 @@ type
   private
     /// Engine that sends the request.
     FClient: TRALClientHTTP;
+    { True while OnResponse runs, on the main thread: a client freed from that
+      callback does not wait for this thread, which is inside it. }
+    FDelivering: boolean;
     /// Message of the failure, empty on success.
     FException: StringRAL;
     /// FClient came from the client's pool and goes back to it.
@@ -368,7 +371,7 @@ type
   protected
     procedure Execute; override;
     procedure SetRequest(const AValue: TRALRequest);
-    /// Delivers the answer to OnResponse and leaves the client's thread list.
+    /// Delivers the answer to OnResponse; the destructor leaves the client's thread list.
     procedure OnTerminateThread(Sender: TObject);
 
     /// BaseURL entry the request reached.
@@ -525,6 +528,9 @@ type
     FAcceptEncoding: StringRAL;
     FAuthentication: TRALAuthClient;
     FBaseURL: TStrings;
+    { Set while WaitPendingRequests waits: the requests still running stop at
+      their next piece or attempt (rteCancelled). }
+    FCancelPending: boolean;
     FCircuitBreaker: TRALClientCircuitBreaker;
     FCompressType: TRALCompressType;
     FConnectTimeout: IntegerRAL;
@@ -705,8 +711,11 @@ type
     /// Sends a QUERY and hands the answer to AOnResponse.
     procedure Query(ARoute: StringRAL; AOnResponse: TRALThreadClientResponse = nil;
                     AExecBehavior : TRALExecBehavior = ebSingleThread); overload;
-    { Waits for the request threads still running, without calling them back,
-      for at most ConnectTimeout + RequestTimeout. }
+    { Cancels the request threads still running and waits for them to end,
+      without calling them back: a streamed answer stops at its next piece, and
+      no retry nor other BaseURL is tried (rteCancelled); an attempt under way
+      ends by its answer or its timeouts. Destroy calls it, so no thread is left
+      using a freed client. }
     procedure WaitPendingRequests;
 
     { Request of the calling thread; another thread's first read copies the
@@ -1155,11 +1164,8 @@ begin
   SetKeepAliveInterval(FKeepAliveInterval);
 end;
 
-{ Nil-checked because a request thread can still be finishing while the client
-  is being destroyed: WaitPendingRequests only clears FParent on the threads
-  still in the list, and one that has already delivered its answer has left it
-  while its own destructor has not run yet. That thread then calls back into a
-  client whose fields are going away. }
+{ Nil-checked because the lock is freed last in Destroy, after everything that
+  could still take it (WaitPendingRequests leaves no request thread behind). }
 procedure TRALClient.LockSession;
 begin
   if FCritSession <> nil then
@@ -1245,6 +1251,9 @@ begin
   else
     vThread.OnResponse := {$IFDEF FPC}@{$ENDIF}OnThreadResponse;
 
+  { listed only once it will run: WaitPendingRequests waits for every thread
+    of the list to free itself }
+  ThreadStarted(vThread);
   vThread.Start;
 end;
 
@@ -1889,11 +1898,9 @@ end;
 
 destructor TRALClient.Destroy;
 begin
+  // every request thread ended: nothing below is used by another thread
   WaitPendingRequests;
   DropEngine;
-  { FThreads first: a thread still finishing holds a pointer to this client and
-    calls ReleaseEngine from its own destructor, so the pool has to outlive the
-    thread list, not the other way round }
   FreeAndNil(FThreads);
   FreeAndNil(FEnginePool);
   FreeAndNil(FPoolConnection);
@@ -1965,50 +1972,55 @@ end;
 procedure TRALClient.WaitPendingRequests;
 var
   vList: TList;
-  vInt: IntegerRAL;
-  vRemaining: IntegerRAL;
-  vPending: IntegerRAL;
-  vMainThread: boolean;
+  vInt, vPending: IntegerRAL;
+  vThread: TRALThreadClient;
+  vMainThread, vFirst: boolean;
 begin
   if FThreads = nil then
     Exit;
 
-  vList := FThreads.LockList;
-  try
-    for vInt := 0 to Pred(vList.Count) do
-      TRALThreadClient(vList[vInt]).FOnResponse := nil;
-    vPending := vList.Count;
-  finally
-    FThreads.UnlockList;
-  end;
-
   { OnTerminate of a thread is delivered through Synchronize, so from the main
     thread the queue has to be pumped here or the wait never ends }
   vMainThread := {$IF (DEFINED(FPC)) OR (NOT DEFINED(DELPHIXE3UP))}TThread.CurrentThread.ThreadID{$ELSE}TThread.Current.ThreadID{$IFEND} = MainThreadID;
-  vRemaining := FConnectTimeout + FRequestTimeout + 1000;
-  while (vPending > 0) and (vRemaining > 0) do
-  begin
-    if vMainThread then
-      CheckSynchronize(10)
-    else
-      Sleep(10);
-    Dec(vRemaining, 10);
-    vList := FThreads.LockList;
-    try
-      vPending := vList.Count;
-    finally
-      FThreads.UnlockList;
-    end;
-  end;
-
-  { whatever still runs after the timeouts is on its own: it must not report
-    back to a client being freed }
-  vList := FThreads.LockList;
+  { no deadline: a thread outliving the wait would go on reading the fields of
+    a freed client (its engine reads BaseURL, Retry, the cookie lock...). The
+    threads are cancelled instead, so the wait ends within one attempt }
+  FCancelPending := True;
   try
-    for vInt := 0 to Pred(vList.Count) do
-      TRALThreadClient(vList[vInt]).FParent := nil;
+    vFirst := True;
+    repeat
+      vPending := 0;
+      vList := FThreads.LockList;
+      try
+        for vInt := vList.Count - 1 downto 0 do
+        begin
+          vThread := TRALThreadClient(vList[vInt]);
+          if vFirst then
+            vThread.FOnResponse := nil;
+          { a thread whose callback runs on this very thread - the client is
+            freed from OnResponse - would be waited for forever: it leaves the
+            list, and touches this client no more once the callback returns }
+          if vMainThread and vThread.FDelivering then
+          begin
+            vThread.FParent := nil;
+            vList.Delete(vInt);
+          end
+          else
+            Inc(vPending);
+        end;
+      finally
+        FThreads.UnlockList;
+      end;
+      vFirst := False;
+      if vPending = 0 then
+        Break;
+      if vMainThread then
+        CheckSynchronize(10)
+      else
+        Sleep(10);
+    until False;
   finally
-    FThreads.UnlockList;
+    FCancelPending := False;
   end;
 end;
 
@@ -2376,6 +2388,9 @@ var
 begin
   if ASize <= 0 then
     Exit;
+  // the client is being freed: the stream ends here (WaitPendingRequests)
+  if FEngine.Parent.FCancelPending then
+    Cancel;
   if FKeep then
     FBody.WriteBuffer(ABuffer, ASize);
   if FParser <> nil then
@@ -2874,6 +2889,9 @@ begin
 
     if Assigned(FParent.OnBeforeExecute) then
       FParent.OnBeforeExecute(FParent, ARequest, vInfo, vCancel, vCancelReason);
+    // the client is being freed: no new attempt (WaitPendingRequests)
+    if FParent.FCancelPending then
+      vCancel := True;
 
     vDone := False;
     vParams := TStringList.Create;
@@ -3213,8 +3231,16 @@ begin
       vRetryAfter := StrToIntDef(string(RALTrim(vParam.AsString)), -1);
     Inc(vAttempt);
     vWait := vRetry.DelayFor(vAttempt, vRetryAfter);
-    if vWait > 0 then
-      Sleep(vWait);
+    { in slices, so a client being freed does not wait out a long Retry-After:
+      the next attempt then refuses itself as cancelled }
+    while (vWait > 0) and (not FParent.FCancelPending) do
+    begin
+      if vWait > 50 then
+        Sleep(50)
+      else
+        Sleep(vWait);
+      Dec(vWait, 50);
+    end;
     // a clean answer for the next attempt
     AResponse.Params.ClearParams;
     AResponse.StatusCode := -1;
@@ -3401,44 +3427,40 @@ begin
 
   { given back here, not in the destructor: the destructor runs after
     OnTerminate, which lets the caller send the next request, and the pool
-    would not have the engine in time for it }
-  if FFromPool and (FParent <> nil) then
-  begin
-    FParent.ReleaseEngine(FClient);
-    FClient := nil;
-  end;
+    would not have the engine in time for it. An engine of its own goes here
+    too: its destructor may read the client (OkHttp does), and once the
+    callback ran the client may be gone }
+  if FFromPool then
+    FParent.ReleaseEngine(FClient)
+  else
+    FClient.Free;
+  FClient := nil;
 end;
 
 procedure TRALThreadClient.OnTerminateThread(Sender: TObject);
 var
   vAnswer: TRALThreadClientResponse;
-  vParent: TRALClient;
 begin
-  { the callback is read under the client's lock because DropCallbacks and
-    WaitPendingRequests clear it from another context: an object that has
-    been freed in the meantime must not be called back }
-  vParent := FParent;
-  if vParent <> nil then
-  begin
-    { the failover index first, and whatever the callback is: a request that
-      found its server dead must leave the next one pointing past it, and the
-      callback is often what issues that next one }
-    vParent.AdvanceIndexUrl(FIndexUrlStart, FIndexUrl);
-    vParent.FThreads.LockList;
-    try
-      vAnswer := FOnResponse;
-    finally
-      vParent.FThreads.UnlockList;
-    end;
-  end
-  else
+  { the failover index first, and whatever the callback is: a request that
+    found its server dead must leave the next one pointing past it, and the
+    callback is often what issues that next one. The callback is read under
+    the client's lock because DropCallbacks and WaitPendingRequests clear it
+    from another context: an object freed in the meantime must not be called
+    back }
+  FParent.AdvanceIndexUrl(FIndexUrlStart, FIndexUrl);
+  FParent.FThreads.LockList;
+  try
     vAnswer := FOnResponse;
-
+    FDelivering := Assigned(vAnswer);
+  finally
+    FParent.FThreads.UnlockList;
+  end;
   if Assigned(vAnswer) then
-    vAnswer(Self, FResponse, FException);
-
-  if vParent <> nil then
-    vParent.ThreadFinished(Self);
+    try
+      vAnswer(Self, FResponse, FException);
+    finally
+      FDelivering := False;
+    end;
 end;
 
 constructor TRALThreadClient.Create(AOwner: TRALClient);
@@ -3466,16 +3488,14 @@ begin
     server this client has since found dead: it starts from the client's
     index, exactly as the two single-thread paths do (see ExecuteThread) }
   FClient.IndexUrl := FIndexUrl;
-  FParent.ThreadStarted(Self);
 end;
 
 destructor TRALThreadClient.Destroy;
 var
   vParent: TRALClient;
 begin
-  { given back rather than freed, so the next request on this client finds the
-    connection open. FParent is cleared when the client goes away first - then
-    there is no pool to give it back to and the engine is closed. }
+  { Execute gave the engine back; one is left only by a thread never started.
+    FParent is nil when the client was freed from this thread's own callback }
   vParent := FParent;
   if FFromPool and (vParent <> nil) then
   begin
@@ -3485,6 +3505,9 @@ begin
   FreeAndNil(FClient);
   FreeAndNil(FResponse);
   FreeAndNil(FRequest);
+  { last: the client being freed waits for this, and may go once it is done }
+  if vParent <> nil then
+    vParent.ThreadFinished(Self);
   inherited Destroy;
 end;
 

@@ -220,6 +220,15 @@ type
     property Source: TRALApiVersionSource read FSource write FSource default avPath;
   end;
 
+  { The linked modules as requests read them, never changed once published: a
+    module linked or unlinked while the server runs does not move the list a
+    request is walking (TRALServer keeps the replaced ones until it goes). }
+  TRALModuleSnapshot = class
+  public
+    /// The linked modules, in linking order.
+    Modules: array of TRALModuleRoutes;
+  end;
+
   { Base of the RAL servers: routes, modules, plugins and the request pipeline; the
     engines descend from it. }
   TRALServer = class(TRALPluginHost)
@@ -239,10 +248,24 @@ type
     FEngine: StringRAL;
     FErrorFormat: TRALErrorFormat;
     FExceptionMap: TRALExceptionMap;
+    { Requests ValidateRequest let in, by the half of the gate they entered
+      (FGateEpoch at that moment): QuiesceRequests waits for one half to empty. }
+    FGate: array[0..1] of IntegerRAL;
+    /// Which half of FGate a new request enters (its lowest bit).
+    FGateEpoch: IntegerRAL;
+    /// One QuiesceRequests at a time.
+    FGateLock: TCriticalSection;
+    { Requests of each half waiting inside QuiesceRequests themselves (a route
+      handler unlinking a module): they touch nothing until it returns. }
+    FGateParked: array[0..1] of IntegerRAL;
     FHideErrorDetails: boolean;
     FIPConfig: TRALIPConfig;
-    /// Modules linked to the server.
+    /// Modules linked to the server; written under FModulesLock.
     FListSubModules: TList;
+    /// The current TRALModuleSnapshot, what requests read.
+    FModules: TRALSnapshots;
+    /// Guards FListSubModules and the publishing of FModules.
+    FModulesLock: TCriticalSection;
     FOnClientBlock: TRALOnClientBlock;
     FOnFormatError: TRALOnFormatError;
     FOnGetStackTrace: TRALOnGetStackTrace;
@@ -279,10 +302,12 @@ type
     procedure CheckWebSocketRoutes;
     /// First module of the modules loop: -1, the internal module, when it has work.
     function FirstModule: IntegerRAL;
-    /// Module at AIndex: -1 is the internal module, from 0 on the linked ones.
-    function GetModule(AIndex: IntegerRAL): TRALModuleRoutes;
+    /// The linked modules, as requests read them.
+    function Modules: TRALModuleSnapshot;
     /// Calls ServerActivating or ServerDeactivating on the linked modules.
     procedure NotifyModules(AActive: boolean);
+    /// Publishes FListSubModules as the modules requests read; under FModulesLock.
+    procedure PublishModules;
     /// A stream closed: it leaves the list, and OnStreamClosed hears it.
     procedure StreamClosed(AStream: TRALResponseStream; AReason: TRALStreamCloseReason);
     procedure WriteActive(const AValue: boolean);
@@ -307,8 +332,15 @@ type
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure PluginError(AError: Exception); override;
     procedure PluginRemoved(APlugin: TRALServerPlugin); override;
-    /// A request handed by ValidateRequest is done (its finish handler).
+    { Waits, while the server runs, for every request let in before the call to
+      be done: what was unlinked a moment before (a module, a plugin) may then
+      be freed, since no request still uses it. A request of this server that
+      calls it is not waited for; neither is one waiting here itself. }
+    procedure QuiesceRequests; override;
+    /// A request that entered the first half of the gate is done (its finish handler).
     procedure RequestFinished(ARequest: TRALRequest);
+    /// A request that entered the second half of the gate is done (its finish handler).
+    procedure RequestFinishedOdd(ARequest: TRALRequest);
     /// Starts or stops the server; plugins and modules hear it before the engine opens.
     procedure SetActive(const AValue: boolean); virtual;
     procedure SetApiVersioning(const AValue: TRALApiVersioning);
@@ -693,6 +725,9 @@ type
     procedure AfterExecute(ARequest: TRALRequest; AResponse: TRALResponse); virtual;
     /// Answers a route of the module that has no handler: 404, a file in TRALWebModule.
     procedure AnswerUnhandled(ARequest: TRALRequest; AResponse: TRALResponse); virtual;
+    { Leaves the server before any destructor runs - a descendant frees its own
+      state first - and after the requests that may still use the module. }
+    procedure BeforeDestruction; override;
     /// Runs before each route of the module, after the plugins.
     procedure BeforeExecute(ARequest: TRALRequest; AResponse: TRALResponse); virtual;
     /// Route of the module that answers ARequest, or nil; fires OnBeforeAnswer.
@@ -739,6 +774,21 @@ implementation
 
 uses
   RALNetwork, RALJson;
+
+const
+  { Most milliseconds TRALServer.QuiesceRequests waits for the requests let in
+    before it; past it, it returns anyway rather than hang the application. }
+  cQuiesceMaxWait = 60000;
+
+threadvar
+  /// The request ValidateRequest let in last on this thread.
+  gGateRequest: Pointer;
+  /// The half of the gate that request entered.
+  gGateSlot: IntegerRAL;
+  /// The server whose ProcessCommands runs on this thread, or nil.
+  gInsideServer: Pointer;
+  /// The half of the gate of that request; -1 when the engine did not say.
+  gInsideSlot: IntegerRAL;
 
 /// AText with the HTML special characters escaped.
 function RALHtmlEscape(const AText: StringRAL): StringRAL; forward;
@@ -888,6 +938,10 @@ begin
   FDeveloperMode := False;
   FHideErrorDetails := True;
   FListSubModules := TList.Create;
+  FModulesLock := TCriticalSection.Create;
+  FModules := TRALSnapshots.Create;
+  FModules.Publish(TRALModuleSnapshot.Create);
+  FGateLock := TCriticalSection.Create;
   FRoutes := TRALRoutes.Create(Self);
   FServerStatus := TStringList.Create;
   FResponsePages := TRALResponsePages.Create(Self);
@@ -920,10 +974,13 @@ begin
   FreeAndNil(FServerStatus);
   FreeAndNil(FIPConfig);
   FreeAndNil(FListSubModules);
+  FreeAndNil(FModules);
+  FreeAndNil(FModulesLock);
   FreeAndNil(FResponsePages);
   CloseStreams(srServerStopped);
   FreeAndNil(FStreams);
   FreeAndNil(FStreamsLock);
+  FreeAndNil(FGateLock);
 
   inherited;
 end;
@@ -959,12 +1016,14 @@ procedure TRALServer.CheckWebSocketRoutes;
 
 var
   vInt: IntegerRAL;
+  vMods: TRALModuleSnapshot;
 begin
   if (csDesigning in ComponentState) or WebSocketAvailable then
     Exit;
   CheckRoutes(FRoutes);
-  for vInt := 0 to FListSubModules.Count - 1 do
-    CheckRoutes(TRALModuleRoutes(FListSubModules.Items[vInt]).Routes);
+  vMods := Modules;
+  for vInt := 0 to High(vMods.Modules) do
+    CheckRoutes(vMods.Modules[vInt].Routes);
 end;
 
 function TRALServer.TakeUpgrade(ARequest: TRALRequest;
@@ -1059,25 +1118,30 @@ procedure TRALServer.CloseStreams(AReason: TRALStreamCloseReason);
 var
   vObjs: array of TRALResponseStream;
   vRefs: array of IRALResponseStream;
-  vInt: IntegerRAL;
+  vInt, vCount: IntegerRAL;
 begin
   if FStreamsLock = nil then
     Exit;
-  { held by reference while they are aborted: a stream in the list is open, so
-    someone still holds it, and it cannot go away under this loop }
+  { held by reference while they are aborted, outside the lock (aborting one
+    calls StreamClosed). A stream whose last holder let go is in the list
+    until its destructor reaches StreamClosed: TryHold leaves it alone, and the
+    destructor closes it }
   FStreamsLock.Enter;
   try
     SetLength(vObjs, FStreams.Count);
     SetLength(vRefs, FStreams.Count);
+    vCount := 0;
     for vInt := 0 to FStreams.Count - 1 do
     begin
-      vObjs[vInt] := TRALResponseStream(FStreams.Items[vInt]);
-      vRefs[vInt] := vObjs[vInt];
+      vObjs[vCount] := TRALResponseStream(FStreams.Items[vInt]);
+      vRefs[vCount] := vObjs[vCount].TryHold;
+      if vRefs[vCount] <> nil then
+        Inc(vCount);
     end;
   finally
     FStreamsLock.Leave;
   end;
-  for vInt := 0 to High(vObjs) do
+  for vInt := 0 to vCount - 1 do
     vObjs[vInt].Abort(AReason);
   vRefs := nil;
 end;
@@ -1129,8 +1193,16 @@ end;
 
 procedure TRALServer.AddSubRoute(ASubRoute: TRALModuleRoutes);
 begin
-  if FListSubModules.IndexOf(ASubRoute) < 0 then
-    FListSubModules.Add(ASubRoute);
+  FModulesLock.Enter;
+  try
+    if FListSubModules.IndexOf(ASubRoute) < 0 then
+    begin
+      FListSubModules.Add(ASubRoute);
+      PublishModules;
+    end;
+  finally
+    FModulesLock.Leave;
+  end;
 end;
 
 procedure TRALServer.ClientBlocked(const AClientIP: StringRAL);
@@ -1141,7 +1213,7 @@ end;
 
 function TRALServer.CountSubModules: IntegerRAL;
 begin
-  Result := FListSubModules.Count;
+  Result := Length(Modules.Modules);
 end;
 
 function TRALServer.CreateRALSSL: TRALSSL;
@@ -1265,9 +1337,20 @@ procedure TRALServer.DelSubRoute(ASubRoute: TRALModuleRoutes);
 var
   vInt: IntegerRAL;
 begin
-  vInt := FListSubModules.IndexOf(ASubRoute);
-  if vInt >= 0 then
+  if FListSubModules = nil then
+    Exit;
+  FModulesLock.Enter;
+  try
+    vInt := FListSubModules.IndexOf(ASubRoute);
+    if vInt < 0 then
+      Exit;
     FListSubModules.Delete(vInt);
+    PublishModules;
+  finally
+    FModulesLock.Leave;
+  end;
+  // a request that took the module a moment before finishes before it can be freed
+  QuiesceRequests;
 end;
 
 function TRALServer.FirstModule: IntegerRAL;
@@ -1283,12 +1366,21 @@ begin
   Result := FSSL;
 end;
 
-function TRALServer.GetModule(AIndex: IntegerRAL): TRALModuleRoutes;
+function TRALServer.Modules: TRALModuleSnapshot;
 begin
-  if AIndex < 0 then
-    Result := FBaseModule
-  else
-    Result := TRALModuleRoutes(FListSubModules.Items[AIndex]);
+  Result := TRALModuleSnapshot(FModules.Current);
+end;
+
+procedure TRALServer.PublishModules;
+var
+  vSnap: TRALModuleSnapshot;
+  vInt: IntegerRAL;
+begin
+  vSnap := TRALModuleSnapshot.Create;
+  SetLength(vSnap.Modules, FListSubModules.Count);
+  for vInt := 0 to FListSubModules.Count - 1 do
+    vSnap.Modules[vInt] := TRALModuleRoutes(FListSubModules.Items[vInt]);
+  FModules.Publish(vSnap);
 end;
 
 function TRALServer.GetServerAddress(AMode: TRALIpMode): StringRAL;
@@ -1316,10 +1408,13 @@ begin
 end;
 
 function TRALServer.GetSubModule(AIndex: IntegerRAL): TRALModuleRoutes;
+var
+  vMods: TRALModuleSnapshot;
 begin
   Result := nil;
-  if (AIndex >= 0) and (AIndex < FListSubModules.Count) then
-    Result := TRALModuleRoutes(FListSubModules.Items[AIndex]);
+  vMods := Modules;
+  if (AIndex >= 0) and (AIndex <= High(vMods.Modules)) then
+    Result := vMods.Modules[AIndex];
 end;
 
 function TRALServer.IPv6IsImplemented: boolean;
@@ -1332,12 +1427,17 @@ function TRALServer.LookupRoute(ARequest: TRALRequest; AResponse: TRALResponse;
 var
   vInt: IntegerRAL;
   vModule: TRALModuleRoutes;
+  vMods: TRALModuleSnapshot;
 begin
   { The order of the modules loop, then the routes plugins keep (the JWT token
     route): a route of the application or a module with the same path wins. }
-  for vInt := FirstModule to Pred(FListSubModules.Count) do
+  vMods := Modules;
+  for vInt := FirstModule to High(vMods.Modules) do
   begin
-    vModule := GetModule(vInt);
+    if vInt < 0 then
+      vModule := FBaseModule
+    else
+      vModule := vMods.Modules[vInt];
     Result := vModule.CanAnswerRoute(ARequest, AResponse);
     if Result <> nil then
     begin
@@ -1540,8 +1640,10 @@ end;
 procedure TRALServer.ProcessCommands(ARequest: TRALRequest; AResponse: TRALResponse);
 var
   vPlugins: TRALPluginList;
-  vInt: IntegerRAL;
+  vInt, vOuterSlot: IntegerRAL;
   vHandled: boolean;
+  vMods: TRALModuleSnapshot;
+  vOuterServer: Pointer;
 begin
   // set first: a request refused by a validator still reports its status at the end
   AResponse.StreamRequest := ARequest;
@@ -1553,6 +1655,16 @@ begin
     FormatError(ARequest, AResponse, HTTP_BadRequest, ARequest.Params.BodyError, nil);
     Exit;
   end;
+  { this thread runs a request of this server: one that unlinks a module or a
+    plugin waits for the others (QuiesceRequests), not for itself }
+  vOuterServer := gInsideServer;
+  vOuterSlot := gInsideSlot;
+  gInsideServer := Self;
+  if gGateRequest = Pointer(ARequest) then
+    gInsideSlot := gGateSlot
+  else
+    gInsideSlot := -1;
+  try
   try
     { the route is looked up once and kept in the request, before OnRequest,
       so OnRequest, the handler and OnResponse can read it }
@@ -1576,10 +1688,14 @@ begin
     { the modules - the server's own routes first - until one owns the route.
       A plugin that already asked for the route (FindRoute) left it in the
       request, and only its module goes past the first test }
+    vMods := Modules;
     vInt := FirstModule;
-    while (not vHandled) and (vInt < FListSubModules.Count) do
+    while (not vHandled) and (vInt <= High(vMods.Modules)) do
     begin
-      vHandled := GetModule(vInt).ProcessRequest(ARequest, AResponse);
+      if vInt < 0 then
+        vHandled := FBaseModule.ProcessRequest(ARequest, AResponse)
+      else
+        vHandled := vMods.Modules[vInt].ProcessRequest(ARequest, AResponse);
       Inc(vInt);
     end;
 
@@ -1622,15 +1738,21 @@ begin
         raise;
     end;
   end;
+  finally
+    gInsideServer := vOuterServer;
+    gInsideSlot := vOuterSlot;
+  end;
 end;
 
 procedure TRALServer.NotifyModules(AActive: boolean);
 var
   vInt, vDone: IntegerRAL;
   vModule: TRALModuleRoutes;
+  vMods: TRALModuleSnapshot;
 begin
   if csDesigning in ComponentState then
     Exit;
+  vMods := Modules;
 
   if AActive then
   begin
@@ -1639,9 +1761,9 @@ begin
       heard about the start hear about the stop }
     vDone := 0;
     try
-      while vDone < FListSubModules.Count do
+      while vDone <= High(vMods.Modules) do
       begin
-        vModule := TRALModuleRoutes(FListSubModules.Items[vDone]);
+        vModule := vMods.Modules[vDone];
         if vModule.CanNotify then
           vModule.ServerActivating;
         Inc(vDone);
@@ -1650,7 +1772,7 @@ begin
       FActive := False;
       for vInt := 0 to vDone - 1 do
       begin
-        vModule := TRALModuleRoutes(FListSubModules.Items[vInt]);
+        vModule := vMods.Modules[vInt];
         if vModule.CanNotify then
           try
             vModule.ServerDeactivating;
@@ -1665,9 +1787,9 @@ begin
   begin
     { a failure on the way down must never keep a server running: it is
       reported and the others are told anyway }
-    for vInt := 0 to FListSubModules.Count - 1 do
+    for vInt := 0 to High(vMods.Modules) do
     begin
-      vModule := TRALModuleRoutes(FListSubModules.Items[vInt]);
+      vModule := vMods.Modules[vInt];
       if vModule.CanNotify then
         try
           vModule.ServerDeactivating;
@@ -1755,6 +1877,66 @@ end;
 procedure TRALServer.RequestFinished(ARequest: TRALRequest);
 begin
   RALAtomicDec(FActiveRequests);
+  RALAtomicDec(FGate[0]);
+end;
+
+procedure TRALServer.RequestFinishedOdd(ARequest: TRALRequest);
+begin
+  RALAtomicDec(FActiveRequests);
+  RALAtomicDec(FGate[1]);
+end;
+
+procedure TRALServer.QuiesceRequests;
+var
+  vOld, vMine: IntegerRAL;
+  vStart: Int64RAL;
+  vMain: boolean;
+begin
+  // a server being freed runs no request any more
+  if (FGateLock = nil) or (csDestroying in ComponentState) then
+    Exit;
+  { the request this thread runs (a route handler unlinking a module) waits
+    here as well: it counts as done, in its half of the gate - in both when
+    the engine did not say which }
+  vMine := -2;
+  if gInsideServer = Pointer(Self) then
+    vMine := gInsideSlot;
+  if vMine >= 0 then
+    RALAtomicInc(FGateParked[vMine])
+  else if vMine = -1 then
+  begin
+    RALAtomicInc(FGateParked[0]);
+    RALAtomicInc(FGateParked[1]);
+  end;
+  try
+    vMain := {$IF (DEFINED(FPC)) OR (NOT DEFINED(DELPHIXE3UP))}TThread.CurrentThread.ThreadID{$ELSE}TThread.Current.ThreadID{$IFEND} = MainThreadID;
+    FGateLock.Enter;
+    try
+      { new requests go to the other half; the ones let in before are all in
+        this one (the previous call emptied the other), and are waited for -
+        cQuiesceMaxWait at most, so an engine that never calls Finish cannot
+        hang the application }
+      vOld := FGateEpoch and 1;
+      RALAtomicInc(FGateEpoch);
+      vStart := RALTickMicro;
+      while (FGate[vOld] > FGateParked[vOld]) and
+            ((RALTickMicro - vStart) div 1000 < cQuiesceMaxWait) do
+        if vMain then
+          CheckSynchronize(1)
+        else
+          Sleep(1);
+    finally
+      FGateLock.Leave;
+    end;
+  finally
+    if vMine >= 0 then
+      RALAtomicDec(FGateParked[vMine])
+    else if vMine = -1 then
+    begin
+      RALAtomicDec(FGateParked[0]);
+      RALAtomicDec(FGateParked[1]);
+    end;
+  end;
 end;
 
 function TRALServer.Shutdown(ATimeout: IntegerRAL): boolean;
@@ -1899,15 +2081,30 @@ end;
 procedure TRALServer.ValidateRequest(ARequest: TRALRequest; AResponse: TRALResponse);
 var
   vPath: StringRAL;
-  vLen: IntegerRAL;
+  vLen, vSlot: IntegerRAL;
 begin
   // the clock of the request starts here: every engine calls ValidateRequest first
   if ARequest.StartTick = 0 then
     ARequest.StartTick := RALTickMicro;
   AResponse.StreamRequest := ARequest;
-  { counted until Finish, so Shutdown knows when the last one is done }
+  { counted until Finish, so Shutdown knows when the last one is done, and in
+    the half of the gate it entered, so QuiesceRequests knows when every
+    request let in before a change is done. The half is read again after
+    entering it: one that flipped meanwhile is entered anew }
   RALAtomicInc(FActiveRequests);
-  ARequest.AddFinishHandler({$IFDEF FPC}@{$ENDIF}RequestFinished);
+  repeat
+    vSlot := FGateEpoch and 1;
+    RALAtomicInc(FGate[vSlot]);
+    if (FGateEpoch and 1) = vSlot then
+      Break;
+    RALAtomicDec(FGate[vSlot]);
+  until False;
+  if vSlot = 0 then
+    ARequest.AddFinishHandler({$IFDEF FPC}@{$ENDIF}RequestFinished)
+  else
+    ARequest.AddFinishHandler({$IFDEF FPC}@{$ENDIF}RequestFinishedOdd);
+  gGateRequest := ARequest;
+  gGateSlot := vSlot;
   if FShuttingDown then
   begin
     AResponse.Answer(HTTP_ServiceUnavailable);
@@ -2466,6 +2663,13 @@ end;
 procedure TRALModuleRoutes.AfterExecute(ARequest: TRALRequest; AResponse: TRALResponse);
 begin
   // a module that needs it overrides this
+end;
+
+procedure TRALModuleRoutes.BeforeDestruction;
+begin
+  inherited;
+  if FServer <> nil then
+    FServer.DelSubRoute(Self);
 end;
 
 procedure TRALModuleRoutes.BeforeExecute(ARequest: TRALRequest; AResponse: TRALResponse);

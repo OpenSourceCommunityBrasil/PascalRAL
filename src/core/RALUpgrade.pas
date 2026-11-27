@@ -22,6 +22,8 @@ type
   TRALUpgradeTransport = class
   private
     FClosed: boolean;
+    /// Calls of Close so far: the one that makes it 1 calls DoClose.
+    FCloseCalls: IntegerRAL;
     /// Serialises the writes (and the TLS reads).
     FLock: TCriticalSection;
     FRemoteIP: StringRAL;
@@ -126,14 +128,14 @@ begin
 end;
 
 procedure TRALUpgradeTransport.Close;
-var
-  vWasClosed: boolean;
 begin
   { not under the lock: a write blocked on a peer that reads nothing holds it,
-    and closing is what makes that write return }
-  vWasClosed := FClosed;
+    and closing is what makes that write return. The count decides who
+    closes: a failed write on one thread and the end of the read loop on
+    another may both get here, and the handle must be closed once - closed
+    twice, it may already belong to another connection }
   FClosed := True;
-  if not vWasClosed then
+  if RALAtomicInc(FCloseCalls) = 1 then
     try
       DoClose;
     except

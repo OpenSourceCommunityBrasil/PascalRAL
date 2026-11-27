@@ -743,14 +743,24 @@ begin
   end;
 
   { what the handler set before the first Send goes first; with no body the
-    content type is the one chosen, not the empty one of an empty body }
-  vType := ContentType;
-  vBody := TakeWireStream;
-  if vBody = nil then
-    ContentType := vType;
+    content type is the one chosen, not the empty one of an empty body. The
+    writer has no owner until the channel takes it: a wire handler or the
+    encoder that raises here frees it, and the error answers as any other }
+  vBody := nil;
   vEncoder := nil;
-  if vCompress <> ctNone then
-    vEncoder := RALCreateStreamEncoder(vCompress);
+  try
+    vType := ContentType;
+    vBody := TakeWireStream;
+    if vBody = nil then
+      ContentType := vType;
+    if vCompress <> ctNone then
+      vEncoder := RALCreateStreamEncoder(vCompress);
+  except
+    vEncoder.Free;
+    vBody.Free;
+    vWriter.Free;
+    raise;
+  end;
   // after TakeWireStream: the header only, the channel compresses
   if vEncoder <> nil then
     ContentEncoding := TRALCompress.CompressToString(vCompress);

@@ -145,6 +145,10 @@ type
     { Compresses every piece from here with AEncoder (gzip or deflate, flushed per
       piece), which the channel owns; set by the commit, before the first piece }
     procedure SetEncoder(AEncoder: TRALStreamCoder);
+    { A reference to the stream, or nil when its last holder let go of it and it
+      is being destroyed: what a list that does not hold its streams (the
+      server's) takes before it uses one. Never counts up from zero. }
+    function TryHold: IRALResponseStream;
     { Waits up to ATimeout milliseconds for the stream to close; True once it is
       closed. INFINITE waits for good }
     function WaitClosed(ATimeout: Cardinal): boolean;
@@ -174,7 +178,7 @@ function RALChunkTrailer: RawByteString;
 implementation
 
 uses
-  RALStream;
+  RALStream, RALTools;
 
 function RALChunkHeader(ASize: IntegerRAL): RawByteString;
 begin
@@ -424,6 +428,24 @@ begin
     if vRead > 0 then
       Result := SendBuffer(vBuffer[0], vRead);
   until (vRead <= 0) or (not Result);
+end;
+
+function TRALResponseStream.TryHold: IRALResponseStream;
+var
+  vCount: IntegerRAL;
+begin
+  Result := nil;
+  { one more reference, only while there is one: a count that reached zero
+    belongs to a destructor already running, which takes it out of the
+    server's list - counting up from there would free it twice }
+  repeat
+    vCount := FRefCount;
+    if vCount <= 0 then
+      Exit;
+  until RALAtomicCompareExchange(FRefCount, vCount + 1, vCount) = vCount;
+  // the reference taken above goes to Result, which counts one of its own
+  Result := Self;
+  _Release;
 end;
 
 function TRALResponseStream.WaitClosed(ATimeout: Cardinal): boolean;

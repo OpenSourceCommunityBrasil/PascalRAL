@@ -124,6 +124,9 @@ type
     /// ppAuthenticate: decides ARequest, whose route is ARoute.
     function Authenticate(ARequest: TRALRequest; AResponse: TRALResponse;
       ARoute: TRALRoute): TRALAuthResult; virtual;
+    { Leaves the host before any destructor runs - a descendant frees its own
+      state first - and after the requests that may still call it. }
+    procedure BeforeDestruction; override;
     /// False while designing, loading or destroying, when no lifecycle hook is called.
     function CanNotify: boolean;
     /// ppProcess: set AHandled to answer the request here.
@@ -211,6 +214,10 @@ type
     procedure PluginError(AError: Exception); virtual;
     /// A plugin left the host, removed or freed: clear any reference kept to it.
     procedure PluginRemoved(APlugin: TRALServerPlugin); virtual;
+    { Waits until no request uses what left the host a moment before (a plugin
+      that is about to be freed); TRALServer waits for the requests in flight,
+      the base waits for nothing. }
+    procedure QuiesceRequests; virtual;
     /// Runs the ppValidate plugins; False when one refused the request.
     function RunValidate(ARequest: TRALRequest; AResponse: TRALResponse): boolean;
     /// Current snapshot; read it once per request and walk that one.
@@ -258,6 +265,13 @@ begin
   TStringList(FIncludePaths).OnChange := {$IFDEF FPC}@{$ENDIF}PathsChanged;
   FExcludePaths := TStringList.Create;
   TStringList(FExcludePaths).OnChange := {$IFDEF FPC}@{$ENDIF}PathsChanged;
+end;
+
+procedure TRALServerPlugin.BeforeDestruction;
+begin
+  inherited;
+  if FHost <> nil then
+    FHost.RemovePlugin(Self);
 end;
 
 destructor TRALServerPlugin.Destroy;
@@ -716,6 +730,11 @@ begin
   // a descendant that keeps its own reference to a plugin overrides this
 end;
 
+procedure TRALPluginHost.QuiesceRequests;
+begin
+  // a host that runs requests overrides this (TRALServer)
+end;
+
 procedure TRALPluginHost.Rebuild;
 var
   vNew: TRALPluginSnapshot;
@@ -793,6 +812,9 @@ begin
     FLock.Release;
   end;
   PluginRemoved(APlugin);
+  { the requests that took the old snapshot may still call it: they finish
+    before the plugin can be freed }
+  QuiesceRequests;
 end;
 
 function TRALPluginHost.RunValidate(ARequest: TRALRequest; AResponse: TRALResponse): boolean;
