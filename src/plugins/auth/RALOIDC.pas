@@ -394,8 +394,8 @@ begin
     vList.Text := StringReplace(string(ARolesClaims), ',', sLineBreak, [rfReplaceAll]);
     for vInt := 0 to vList.Count - 1 do
       if Trim(vList[vInt]) <> '' then
-        AIdentity.AddRoles(RALRolesOfClaim(RALOIDCClaimPath(AClaims,
-          StringRAL(Trim(vList[vInt])))));
+        RALAddRolesOfClaim(AIdentity, RALOIDCClaimPath(AClaims,
+          StringRAL(Trim(vList[vInt]))));
   finally
     vList.Free;
   end;

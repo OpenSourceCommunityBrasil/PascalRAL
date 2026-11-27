@@ -1159,8 +1159,10 @@ begin
   end;
   vMethod := ARequest.Method;
   vKeyText := '';
+  { the key of the path only: on the route without it, a client's ?ral_key=
+    would turn a list into a read, an update or a delete }
   vParam := ARequest.Params.Get[cKeyParam];
-  if vParam <> nil then
+  if (vParam <> nil) and vParam.FromRoute then
     vKeyText := vParam.AsString;
   vHasKey := vKeyText <> '';
   if vHasKey then

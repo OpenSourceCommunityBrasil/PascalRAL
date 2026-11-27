@@ -616,7 +616,8 @@ begin
         ClientInfo.MACAddress := '';
         ClientInfo.UserAgent := ParamByName('User-Agent').AsString;
 
-        Query := sg_httpreq_path(Areq);
+        // the library cut the query string off the path (sg_httpreq_params)
+        SetDecodedPath(sg_httpreq_path(Areq));
         Method := HTTPMethodToRALMethod(sg_httpreq_method(Areq));
 
         { the real size, read before ValidateRequest; a form or multipart reaches the

@@ -113,7 +113,7 @@ type
     { Whether the plugin acts on the path of ARequest, by IncludePaths and
       ExcludePaths; True when both are empty. The host asks it before
       ValidateRequest and ProcessRequest. }
-    function AppliesTo(ARequest: TRALRequest): boolean;
+    function AppliesTo(ARequest: TRALRequest): boolean; virtual;
     { ppAuthenticate: what the request this authenticator decided means to brute
       force. AOnOwnRoute is True on the plugin's own routes; the default is raaNone. }
     function AttemptOf(ARequest: TRALRequest; AResponse: TRALResponse;
@@ -150,8 +150,9 @@ type
       everything under it, '/api/*/admin' matches one segment at the '*'. }
     property ExcludePaths: TStrings read FExcludePaths write SetExcludePaths;
     { Paths the plugin acts on, one per line (as ExcludePaths); empty = every
-      path. Applies to the validation and process phases, not to authentication
-      (routes and groups have SkipAuthMethods). }
+      path. Applies to the validation and process phases, not to authentication:
+      an authenticator ignores it and ExcludePaths (routes and groups have
+      SkipAuthMethods). }
     property IncludePaths: TStrings read FIncludePaths write SetIncludePaths;
     /// Running order: higher runs first (see the RALPriority* constants).
     property Priority: IntegerRAL read FPriority write SetPriority;

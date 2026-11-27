@@ -148,6 +148,20 @@ function RALAtomicDec(var ATarget: IntegerRAL): IntegerRAL; overload;
 { Adds to a 64-bit counter. Only the addition is atomic: a reader still sees
   the value move under it, which is what the statistics counters expect. }
 function RALAtomicInc(var ATarget: Int64RAL; AValue: Int64RAL): Int64RAL; overload;
+/// Sets ATarget to AValue when it holds AComparand, atomically; returns what it held.
+function RALAtomicCompareExchange(var ATarget: IntegerRAL;
+  AValue, AComparand: IntegerRAL): IntegerRAL;
+
+{ HalfSipHash-2-4, the 32-bit SipHash (Aumasson and Bernstein), of ALen bytes at
+  AData under the 64-bit key AKey0 (its first four bytes, little endian) and
+  AKey1 (the last four); AFold reads A..Z as a..z. }
+function RALHalfSipHash(AKey0, AKey1: Cardinal; AData: Pointer; ALen: IntegerRAL;
+  AFold: boolean): Cardinal;
+{ The hash of a table whose keys come from the network (param names, client
+  addresses): RALHalfSipHash under a key drawn at random when the process
+  starts, so nobody can choose keys that collide. AFold folds A..Z as
+  RALSameName does, so names it calls equal hash alike. }
+function RALKeyedHash(const AValue: StringRAL; AFold: boolean): Cardinal;
 
 var
   { How a number goes on the wire as text: '.' for decimals, ',' for
@@ -1446,6 +1460,124 @@ begin
   {$ENDIF}
 end;
 
+function RALAtomicCompareExchange(var ATarget: IntegerRAL;
+  AValue, AComparand: IntegerRAL): IntegerRAL;
+begin
+  {$IFDEF FPC}
+  Result := InterLockedCompareExchange(ATarget, AValue, AComparand);
+  {$ELSE}
+  {$IFDEF DELPHIXE3UP}
+  Result := AtomicCmpExchange(ATarget, AValue, AComparand);
+  {$ELSE}
+  Result := TInterlocked.CompareExchange(ATarget, AValue, AComparand);
+  {$ENDIF}
+  {$ENDIF}
+end;
+
+var
+  /// The key of RALKeyedHash, drawn when the process starts.
+  gHashKey0, gHashKey1: Cardinal;
+  /// Each byte as RALHalfSipHash reads it with AFold: A..Z as a..z.
+  gHashFold: array[0..255] of Byte;
+  /// Each byte as it is.
+  gHashSame: array[0..255] of Byte;
+
+{ The arithmetic of the hash wraps: overflow and range checks are off here. }
+{$IFOPT Q+}{$DEFINE RALTOOLS_Q}{$Q-}{$ENDIF}
+{$IFOPT R+}{$DEFINE RALTOOLS_R}{$R-}{$ENDIF}
+function RALHalfSipHash(AKey0, AKey1: Cardinal; AData: Pointer; ALen: IntegerRAL;
+  AFold: boolean): Cardinal;
+var
+  v0, v1, v2, v3, vWord: Cardinal;
+  vP, vTable: PByte;
+  vLeft, vFill, vRound: IntegerRAL;
+  vLast: boolean;
+begin
+  v0 := AKey0;
+  v1 := AKey1;
+  v2 := Cardinal($6C796765) xor AKey0;
+  v3 := Cardinal($74656462) xor AKey1;
+  if AFold then
+    vTable := @gHashFold[0]
+  else
+    vTable := @gHashSame[0];
+  vP := PByte(AData);
+  vLeft := ALen;
+  { words of four bytes, little endian, two rounds each; the last one holds
+    the bytes left over (none when the length is a multiple of four) and the
+    length in its top byte. The rounds are written out: a call per round
+    cost as much as the hash }
+  repeat
+    vWord := 0;
+    vFill := 0;
+    while (vFill < 4) and (vLeft > 0) do
+    begin
+      vWord := vWord or (Cardinal(vTable[vP^]) shl (8 * vFill));
+      Inc(vP);
+      Dec(vLeft);
+      Inc(vFill);
+    end;
+    vLast := vFill < 4;
+    if vLast then
+      vWord := vWord or (Cardinal(ALen) shl 24);
+    v3 := v3 xor vWord;
+    for vRound := 1 to 2 do
+    begin
+      v0 := v0 + v1; v1 := (v1 shl 5) or (v1 shr 27); v1 := v1 xor v0;
+      v0 := (v0 shl 16) or (v0 shr 16);
+      v2 := v2 + v3; v3 := (v3 shl 8) or (v3 shr 24); v3 := v3 xor v2;
+      v0 := v0 + v3; v3 := (v3 shl 7) or (v3 shr 25); v3 := v3 xor v0;
+      v2 := v2 + v1; v1 := (v1 shl 13) or (v1 shr 19); v1 := v1 xor v2;
+      v2 := (v2 shl 16) or (v2 shr 16);
+    end;
+    v0 := v0 xor vWord;
+  until vLast;
+  v2 := v2 xor $FF;
+  for vRound := 1 to 4 do
+  begin
+    v0 := v0 + v1; v1 := (v1 shl 5) or (v1 shr 27); v1 := v1 xor v0;
+    v0 := (v0 shl 16) or (v0 shr 16);
+    v2 := v2 + v3; v3 := (v3 shl 8) or (v3 shr 24); v3 := v3 xor v2;
+    v0 := v0 + v3; v3 := (v3 shl 7) or (v3 shr 25); v3 := v3 xor v0;
+    v2 := v2 + v1; v1 := (v1 shl 13) or (v1 shr 19); v1 := v1 xor v2;
+    v2 := (v2 shl 16) or (v2 shr 16);
+  end;
+  Result := v1 xor v3;
+end;
+{$IFDEF RALTOOLS_Q}{$Q+}{$UNDEF RALTOOLS_Q}{$ENDIF}
+{$IFDEF RALTOOLS_R}{$R+}{$UNDEF RALTOOLS_R}{$ENDIF}
+
+function RALKeyedHash(const AValue: StringRAL; AFold: boolean): Cardinal;
+begin
+  Result := RALHalfSipHash(gHashKey0, gHashKey1, Pointer(AValue), Length(AValue), AFold);
+end;
+
+/// Draws the key of RALKeyedHash and fills its tables.
+procedure InitHashKey;
+var
+  vKey: TBytes;
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to 255 do
+  begin
+    gHashSame[vInt] := vInt;
+    if (vInt >= Ord('A')) and (vInt <= Ord('Z')) then
+      gHashFold[vInt] := vInt + 32
+    else
+      gHashFold[vInt] := vInt;
+  end;
+  try
+    vKey := RandomBytes(8);
+    Move(vKey[0], gHashKey0, 4);
+    Move(vKey[4], gHashKey1, 4);
+  except
+    { no system generator at start-up: the clock and where the stack is, which
+      still differ from one process to the next }
+    gHashKey0 := Cardinal(RALTickMicro);
+    gHashKey1 := Cardinal(Trunc(Frac(Now) * 86400000)) xor Cardinal(NativeUInt(@vKey));
+  end;
+end;
+
 initialization
   RALInvariantFormat := {$IFDEF FPC}DefaultFormatSettings{$ELSE}FormatSettings{$ENDIF};
   RALInvariantFormat.DecimalSeparator := '.';
@@ -1453,6 +1585,7 @@ initialization
   {$IF DEFINED(FPC) AND NOT DEFINED(CPU64)}
   System.InitCriticalSection(gAtomic64);
   {$IFEND}
+  InitHashKey;
 
 {$IF (DEFINED(FPC) AND NOT DEFINED(CPU64)) OR NOT DEFINED(RALWindows)}
 finalization

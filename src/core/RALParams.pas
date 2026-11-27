@@ -51,6 +51,7 @@ type
     /// Made from a pending header block and not in the list yet.
     FDetached: Boolean;
     FFileName: StringRAL;
+    FFromRoute: Boolean;
     /// Hash of the name, for the index of the owning list.
     FHash: Cardinal;
     /// Whether the param is in the name index of its list.
@@ -183,6 +184,9 @@ type
     property ContentType: StringRAL read FContentType write FContentType;
     /// File name of the value, sent in Content-Disposition.
     property FileName: StringRAL read FFileName write FFileName;
+    { A value the route took from the path (':name', '*rest', ral_uriparamN), which
+      its constraints checked: found before any other param of its name. }
+    property FromRoute: Boolean read FFromRoute;
     /// True while the value is kept as text, False when it is a stream.
     property IsText: Boolean read FIsText;
     /// Where the param travels.
@@ -234,7 +238,8 @@ type
     end;
   private
     FBodyError: StringRAL;
-    /// Buckets of the name index; each chains its params through FNextSame.
+    { Buckets of the name index; each chains its params through FNextSame, the
+      route params first, then by creation order. }
     FBuckets: array of TRALParam;
     /// Streams the body params are windows over, freed after them.
     FBuffers: TList;
@@ -299,7 +304,7 @@ type
     procedure FlushPending;
     function GetDecoded: TStream;
     function GetList: TList;
-    /// Adds AParam to the name index, keeping its chain in creation order.
+    /// Adds AParam to the name index, keeping its chain in order (see FBuckets).
     procedure IndexAdd(AParam: TRALParam; AHash: Cardinal);
     /// Rebuilds the name index at a size for the current list.
     procedure IndexBuild;
@@ -382,6 +387,10 @@ type
     /// Adds or replaces the param of AName and AKind with AValue, typed as AType.
     function AddParam(const AName: StringRAL; const AValue: Variant;
                       AKind: TRALParamKind; AType: TRALParamType): TRALParam; overload;
+    { Adds the value a route took from the path, as rpkQUERY: it replaces a query
+      param of the same name the client sent, and Get, GetKind and ParamByName
+      find it before any header, cookie or field of that name (FromRoute). }
+    function AddRouteParam(const AName, AValue: StringRAL): TRALParam;
     /// Adds a param with a generated name and the text AContent; rpkNONE is not sent.
     function AddValue(const AContent: StringRAL; AKind: TRALParamKind = rpkNONE): TRALParam; overload;
     /// Adds a param with a generated name and a copy of AContent; rpkNONE is not sent.
@@ -498,9 +507,10 @@ type
     property BodyError: StringRAL read FBodyError;
     /// The body received, decoded by DecodeBody; owned by the params.
     property Decoded: TStream read GetDecoded;
-    /// First param named AName, of any kind, or nil.
+    { First param named AName, of any kind, or nil: a route param (FromRoute)
+      first, then the others in the order they were added. }
     property Get[const AName: StringRAL]: TRALParam read GetParam;
-    /// First param named AName of AKind, or nil.
+    /// First param named AName of AKind, or nil; a route param first, as Get.
     property GetKind[const AName: StringRAL; AKind: TRALParamKind]: TRALParam read GetParam;
     /// Param at AIndex, or nil.
     property Index[AIndex: IntegerRAL]: TRALParam read GetParam;
@@ -556,25 +566,14 @@ var
   /// The generated names ral_param1 to ral_param32, shared.
   gParamNames: array[1..cRALParamNames] of StringRAL;
 
-{ FNV-1a of AName with $20 set in every byte, so names RALSameName calls equal hash
-  alike. The arithmetic wraps: overflow and range checks are off here. }
-{$IFOPT Q+}{$DEFINE RALPARAMS_Q}{$Q-}{$ENDIF}
-{$IFOPT R+}{$DEFINE RALPARAMS_R}{$R-}{$ENDIF}
+{ The hash of AName for the name index: keyed per process, so a client cannot
+  send names that all fall in one chain, and with A..Z folded exactly as
+  RALSameName folds them - names it calls equal hash alike, and names it tells
+  apart ('@' and '`', 'A' and #1) do not hash alike for every key. }
 function ParamNameHash(const AName: StringRAL): Cardinal;
-var
-  vByte: PByte;
-  vInt: IntegerRAL;
 begin
-  Result := 2166136261;
-  vByte := PByte(Pointer(AName));
-  for vInt := 1 to Length(AName) do
-  begin
-    Result := (Result xor Cardinal(vByte^ or $20)) * Cardinal(16777619);
-    Inc(vByte);
-  end;
+  Result := RALKeyedHash(AName, True);
 end;
-{$IFDEF RALPARAMS_Q}{$Q+}{$UNDEF RALPARAMS_Q}{$ENDIF}
-{$IFDEF RALPARAMS_R}{$R+}{$UNDEF RALPARAMS_R}{$ENDIF}
 
 /// ADateTime, in local time, as an HTTP date in GMT.
 function DateTimeToCookieExpireDate(ADateTime: TDateTime): StringRAL;
@@ -757,6 +756,8 @@ begin
   ASource.ContentDispositionInline := Self.ContentDispositionInline;
   ASource.FileName := Self.FileName;
   ASource.Kind := Self.Kind;
+  // before the name, which places it in the index
+  ASource.FFromRoute := FFromRoute;
   ASource.ParamName := Self.ParamName;
 
   // content first: writing it drops a typed marker, so the type goes after
@@ -1506,6 +1507,36 @@ end;
 
 { TRALParams }
 
+function TRALParams.AddRouteParam(const AName, AValue: StringRAL): TRALParam;
+var
+  vInt: IntegerRAL;
+  vParam: TRALParam;
+begin
+  { the client's query params of the name go: what the route checked is the
+    value of the name (a route that repeats a name keeps each of its own) }
+  vParam := nil;
+  if AName <> '' then
+    vParam := IndexFind(AName, ParamNameHash(AName), rpkQUERY, False);
+  if vParam <> nil then
+    for vInt := FParams.Count - 1 downto 0 do
+    begin
+      vParam := TRALParam(FParams.Items[vInt]);
+      if (vParam.FKind = rpkQUERY) and (not vParam.FFromRoute) and
+         RALSameName(vParam.FParamName, AName) then
+      begin
+        if vParam.FIndexed then
+          IndexRemove(vParam);
+        vParam.Free;
+        FParams.Delete(vInt);
+      end;
+    end;
+  Result := NewParam;
+  Result.FFromRoute := True;
+  Result.FKind := rpkQUERY;
+  Result.ParamName := AName;
+  Result.AsString := AValue;
+end;
+
 function TRALParams.ReplaceParam(const AName, AValue: StringRAL;
   AKind: TRALParamKind): TRALParam;
 begin
@@ -2065,14 +2096,18 @@ begin
       Put(ANameSeparator);
       Put(RALSafeHeaderText(vParam.AsString));
     end
+    else if AUrlEncoded then
+    begin
+      // the name too: an '&', '=' or '#' in it would add params of its own
+      Put(TRALHTTPCoder.EncodeURL(vParam.ParamName));
+      Put(ANameSeparator);
+      Put(TRALHTTPCoder.EncodeURL(vParam.AsString));
+    end
     else
     begin
       Put(vParam.ParamName);
       Put(ANameSeparator);
-      if AUrlEncoded then
-        Put(TRALHTTPCoder.EncodeURL(vParam.AsString))
-      else
-        Put(vParam.AsString);
+      Put(vParam.AsString);
     end;
   end;
   SetLength(Result, vUsed);
@@ -3079,7 +3114,8 @@ begin
   vHash := ParamNameHash(AName);
   Result := IndexFind(AName, vHash, AKind, False);
   { parsing a pending block: past what is older than the block, see FFlushBase.
-    The chain is in creation order, so the rest of it is younger }
+    The chain is in creation order after its route params, which are older
+    than any block (adding one parses the block), so the rest is younger }
   if FFlushing then
     while (Result <> nil) and (Result.FSeq < FFlushBase) do
     begin
@@ -3101,6 +3137,16 @@ begin
     Result.FParamName := AName;
 end;
 
+{ Whether A comes before B in a chain of the name index: a route param before
+  any other, and then the older one. }
+function ParamBefore(A, B: TRALParam): Boolean;
+begin
+  if A.FFromRoute <> B.FFromRoute then
+    Result := A.FFromRoute
+  else
+    Result := A.FSeq < B.FSeq;
+end;
+
 procedure TRALParams.IndexAdd(AParam: TRALParam; AHash: Cardinal);
 var
   vIdx: IntegerRAL;
@@ -3108,18 +3154,19 @@ var
 begin
   AParam.FHash := AHash;
   vIdx := AHash and Cardinal(High(FBuckets));
-  { each chain is kept in the order the params were created, so the first
-    param of a name is still the first one found. Chains hold about one
-    param, so walking one is cheaper than keeping a second link per param }
+  { each chain is kept with the route params first and then in the order the
+    params were created, so the first param of a name is the one found.
+    Chains hold about one param, so walking one is cheaper than keeping a
+    second link per param }
   vAt := FBuckets[vIdx];
-  if (vAt = nil) or (vAt.FSeq > AParam.FSeq) then
+  if (vAt = nil) or ParamBefore(AParam, vAt) then
   begin
     AParam.FNextSame := vAt;
     FBuckets[vIdx] := AParam;
   end
   else
   begin
-    while (vAt.FNextSame <> nil) and (vAt.FNextSame.FSeq < AParam.FSeq) do
+    while (vAt.FNextSame <> nil) and ParamBefore(vAt.FNextSame, AParam) do
       vAt := vAt.FNextSame;
     AParam.FNextSame := vAt.FNextSame;
     vAt.FNextSame := AParam;
@@ -3149,7 +3196,7 @@ end;
 
 procedure TRALParams.IndexBuild;
 var
-  vSize, vInt, vIdx: IntegerRAL;
+  vSize, vInt, vIdx, vPass: IntegerRAL;
   vParam: TRALParam;
 begin
   { two buckets per param or more, so a chain stays about one long; small to
@@ -3162,17 +3209,19 @@ begin
   { growing is only redistributing: every indexed param keeps its hash. The
     list is in creation order - params are only ever appended - so walking it
     backwards and putting each one at the head of its chain leaves every
-    chain in creation order too, with no hash and no comparison }
-  for vInt := FList.Count - 1 downto 0 do
-  begin
-    vParam := TRALParam(FList.Items[vInt]);
-    if vParam.FIndexed then
+    chain in creation order too, with no hash and no comparison; the route
+    params go in a second pass, ahead of the others }
+  for vPass := 0 to 1 do
+    for vInt := FList.Count - 1 downto 0 do
     begin
-      vIdx := vParam.FHash and Cardinal(vSize - 1);
-      vParam.FNextSame := FBuckets[vIdx];
-      FBuckets[vIdx] := vParam;
+      vParam := TRALParam(FList.Items[vInt]);
+      if vParam.FIndexed and (vParam.FFromRoute = (vPass = 1)) then
+      begin
+        vIdx := vParam.FHash and Cardinal(vSize - 1);
+        vParam.FNextSame := FBuckets[vIdx];
+        FBuckets[vIdx] := vParam;
+      end;
     end;
-  end;
   { the detached ones, in no list: IndexAdd keeps each chain in creation
     order. They are few, and only while a header block is pending - or being
     parsed, when the ones that joined the list already were placed above }

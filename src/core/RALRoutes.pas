@@ -511,12 +511,15 @@ type
 /// Allow header text of AMethods, in TRALMethod order; amALL spelled out as every method.
 function RALAllowedMethodsText(AMethods: TRALMethods): StringRAL;
 
-{ The path of ARequest in segments, as it came (ARaw) and trimmed (ATrimmed):
-  split once per request and kept in it for every later lookup. }
+{ The path of ARequest in segments, as it came: split once per request and kept
+  in it for every later lookup. ATrimmed is the same array as ARaw: a request's
+  segments are not trimmed, so a blank or a control byte at the end of a segment
+  keeps it from matching the segment without it. }
 procedure RALSplitRequestPath(ARequest: TRALRequest; out ARaw, ATrimmed: TRALRouteSegments);
 /// Whether APath (segments) is under APattern (segments; '*' takes one segment).
 function RALPathUnder(const APath, APattern: TRALRouteSegments): boolean;
-/// APath in trimmed segments, as the route lookup reads a request path.
+{ APath in trimmed segments: a path pattern of the configuration (IncludePaths,
+  cache routes...), which a request's segments are compared with. }
 function RALPathSegments(const APath: StringRAL): TRALRouteSegments;
 
 var
@@ -1462,32 +1465,23 @@ begin
   Result := True;
 end;
 
-{ Adds the URI params of the answering route: the ':name' ones, trimmed (an
-  optional one only when present), the wildcard with the rest of the path, then
-  each segment past the route as ral_uriparam1, 2... }
+{ Adds the URI params of the answering route: the ':name' ones (an optional one
+  only when present), the wildcard with the rest of the path, then each segment
+  past the route as ral_uriparam1, 2... Each replaces a query param of its name
+  and is found first by name (TRALParams.AddRouteParam): the value the route's
+  constraints checked is the one a handler reads. }
 procedure AddURIParams(ARoute: TRALBaseRoute; const ARaw, APath: TRALRouteSegments;
   AParams: TRALParams);
 var
   vInt, vIdx: IntegerRAL;
-  vParam: TRALParam;
 begin
   for vInt := 0 to High(ARoute.FSegments) do
     case ARoute.FSegKinds[vInt] of
       rskParam, rskOptional:
         if vInt <= High(APath) then
-        begin
-          vParam := AParams.NewParam;
-          vParam.ParamName := Copy(ARoute.FSegments[vInt], 2, MaxInt);
-          vParam.AsString := APath[vInt];
-          vParam.Kind := rpkQUERY;
-        end;
+          AParams.AddRouteParam(Copy(ARoute.FSegments[vInt], 2, MaxInt), APath[vInt]);
       rskWildcard:
-        begin
-          vParam := AParams.NewParam;
-          vParam.ParamName := Copy(ARoute.FSegments[vInt], 2, MaxInt);
-          vParam.AsString := JoinRest(ARaw, vInt);
-          vParam.Kind := rpkQUERY;
-        end;
+        AParams.AddRouteParam(Copy(ARoute.FSegments[vInt], 2, MaxInt), JoinRest(ARaw, vInt));
     end;
 
   if (not ARoute.AllowURIParams) or ARoute.FSegWildcard then
@@ -1495,10 +1489,7 @@ begin
   vIdx := 1;
   for vInt := Length(ARoute.FSegments) to High(ARaw) do
   begin
-    vParam := AParams.NewParam;
-    vParam.ParamName := 'ral_uriparam' + IntToStr(vIdx);
-    vParam.AsString := ARaw[vInt];
-    vParam.Kind := rpkQUERY;
+    AParams.AddRouteParam('ral_uriparam' + StringRAL(IntToStr(vIdx)), ARaw[vInt]);
     Inc(vIdx);
   end;
 end;
@@ -1551,36 +1542,19 @@ begin
       Result := Result + sLineBreak + TRALRoute(Self.Items[vInt]).GetFullRoute;
 end;
 
-/// Splits the request path once: ARaw as it came, APath trimmed for matching.
+{ Splits the request path once. APath is ARaw, the same array: the segments are
+  matched as they came, so '/admin%20' (or %09, %00) is not '/admin' - a proxy
+  or a rule outside RAL that tells them apart sees what RAL sees. }
 procedure SplitRequestPath(ARequest: TRALRequest; out ARaw, APath: TRALRouteSegments);
 var
-  vInt: IntegerRAL;
-  vTrim, vQuery: StringRAL;
-  vOwn: boolean;
+  vQuery: StringRAL;
 begin
   // every module asks: the request keeps the split of its path
   vQuery := ARequest.Query;
   if ARequest.TryGetPathSegments(vQuery, ARaw, APath) then
     Exit;
   ARaw := SplitPath(FixRoute(vQuery), False);
-  { the trimmed segments are the raw ones until one of them has blanks to
-    lose - a path never has, so the two share one array. Written only after a
-    Copy: a dynamic array assigned is the same array, not a copy on write }
   APath := ARaw;
-  vOwn := False;
-  for vInt := 0 to High(ARaw) do
-  begin
-    vTrim := RALTrim(ARaw[vInt]);
-    if Length(vTrim) <> Length(ARaw[vInt]) then
-    begin
-      if not vOwn then
-      begin
-        APath := Copy(ARaw, 0, Length(ARaw));
-        vOwn := True;
-      end;
-      APath[vInt] := vTrim;
-    end;
-  end;
   ARequest.SetPathSegments(vQuery, ARaw, APath);
 end;
 

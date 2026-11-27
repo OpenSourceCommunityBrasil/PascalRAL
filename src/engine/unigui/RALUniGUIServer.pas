@@ -98,8 +98,8 @@ begin
       AcceptEncoding := ARequestInfo.AcceptEncoding;
       ContentSize := ARequestInfo.ContentLength;
 
-      Query := Copy(ARequestInfo.Document, 5, Length(ARequestInfo.Document));
-      Query := FixRoute(Query);
+      // Indy decoded the path, the query string came apart (QueryParams)
+      SetDecodedPath(Copy(ARequestInfo.Document, 5, Length(ARequestInfo.Document)));
 
       Method := HTTPMethodToRALMethod(ARequestInfo.Command);
 

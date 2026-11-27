@@ -78,6 +78,8 @@ type
     constructor Create;
     destructor Destroy; override;
 
+    /// Adds ARole whole, blanks and commas included; a repeated one is kept once.
+    procedure AddRole(const ARole: StringRAL);
     { Adds every role of AText, separated by commas or blanks; repeated ones are kept
       once. }
     procedure AddRoles(const AText: StringRAL);
@@ -138,7 +140,7 @@ type
     FPathKey: StringRAL;
     /// The path split as it came, for the route lookup.
     FPathRaw: TRALPathSegments;
-    /// The path split and each segment trimmed.
+    /// The path split for matching; the route lookup keeps FPathRaw here too.
     FPathTrimmed: TRALPathSegments;
     FQuery: StringRAL;
     FResolvedRoute: TObject;
@@ -199,6 +201,11 @@ type
     function GetRequestEncText(const AEncode: boolean = true): StringRAL; virtual; abstract;
     /// True when an Identity was created (an authenticator filled it).
     function HasIdentity: boolean;
+    { Sets the path an engine already URL-decoded, its query string handed over
+      apart (Indy's Document, libmicrohttpd's path, a CGI PATH_INFO): a '?' in it
+      came from a %3F of the path, and is part of the path, not a query string
+      to parse - and decode - again. Query parses the '?' of a raw path. }
+    procedure SetDecodedPath(const APath: StringRAL);
     /// Keeps the path APath split as ARaw and ATrimmed, for the next route lookup.
     procedure SetPathSegments(const APath: StringRAL; const ARaw, ATrimmed: TRALPathSegments);
     /// Records the route that answers the request, and its owner; called once.
@@ -267,7 +274,9 @@ type
     property HttpVersion: StringRAL read FHttpVersion write FHttpVersion;
     /// HTTP method.
     property Method: TRALMethod read FMethod write FMethod;
-    /// Path of the request; the query string after '?' goes to the params.
+    { Path of the request, as it is on the wire: the query string after '?'
+      goes to the params. An engine whose path is decoded already calls
+      SetDecodedPath. }
     property Query: StringRAL read FQuery write SetQuery;
   end;
 
@@ -326,19 +335,22 @@ begin
   inherited;
 end;
 
+procedure TRALIdentity.AddRole(const ARole: StringRAL);
+begin
+  if (ARole <> '') and not HasRole(ARole) then
+    FRoles.Add(string(ARole));
+end;
+
 procedure TRALIdentity.AddRoles(const AText: StringRAL);
 var
   vInt, vStart: IntegerRAL;
-  vRole: StringRAL;
 begin
   vStart := POSINISTR;
   for vInt := POSINISTR to RALHighStr(AText) + 1 do
   begin
     if (vInt > RALHighStr(AText)) or (AText[vInt] in [',', ' ', ';', #9]) then
     begin
-      vRole := Copy(AText, vStart, vInt - vStart);
-      if (vRole <> '') and not HasRole(vRole) then
-        FRoles.Add(string(vRole));
+      AddRole(Copy(AText, vStart, vInt - vStart));
       vStart := vInt + 1;
     end;
   end;
@@ -473,6 +485,11 @@ begin
   else
     Result := LowerCase(FHttpVersion) + '://';
   Result := Result + FHost + FQuery;
+end;
+
+procedure TRALRequest.SetDecodedPath(const APath: StringRAL);
+begin
+  FQuery := FixRoute(APath);
 end;
 
 procedure TRALRequest.SetPathSegments(const APath: StringRAL; const ARaw,

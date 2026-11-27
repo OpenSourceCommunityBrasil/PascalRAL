@@ -484,15 +484,17 @@ begin
               vContext := TRALFastCGIContext.Create;
               try
                 vPath := vEnv.Values['REQUEST_URI'];
-                if vPath = '' then
+                if vPath <> '' then
+                  vRequest.Query := StringRAL(vPath)
+                else
                 begin
-                  vPath := vEnv.Values['SCRIPT_NAME'] + vEnv.Values['PATH_INFO'];
-                  if vEnv.Values['QUERY_STRING'] <> '' then
-                    vPath := vPath + '?' + vEnv.Values['QUERY_STRING'];
+                  { the CGI variables come decoded: the path as it is (a '?' in
+                    it was a %3F), the query string apart }
+                  vRequest.SetDecodedPath(StringRAL(vEnv.Values['SCRIPT_NAME'] +
+                    vEnv.Values['PATH_INFO']));
+                  vRequest.Params.AppendParamsText(StringRAL(vEnv.Values['QUERY_STRING']),
+                    rpkQUERY);
                 end;
-                if vPath = '' then
-                  vPath := '/';
-                vRequest.Query := StringRAL(vPath);
                 vRequest.Method := HTTPMethodToRALMethod(StringRAL(vEnv.Values['REQUEST_METHOD']));
                 vRequest.Protocol := StringRAL(vEnv.Values['SERVER_PROTOCOL']);
                 vRequest.Host := StringRAL(vEnv.Values['HTTP_HOST']);

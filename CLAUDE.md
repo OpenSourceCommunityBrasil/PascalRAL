@@ -100,6 +100,13 @@ Routing details (`RALRoutes`):
   may carry it: `:id<int:range(1,9)>`, `:b?` (optional, trailing only), `*rest`
   (wildcard, last segment); `SetRoute` reads it once into `URIParams`, and
   `GetFullRoute` stays clean (`:id`) for Swagger. A repeated param name keeps one param.
+- **Route params win** (`TRALParams.AddRouteParam`, `TRALParam.FromRoute`): the value a
+  route took from the path replaces the client's query param of that name and is found
+  first by `ParamByName`/`Get`/`GetKind` (route params lead every chain of the name
+  index), so a header or `?id=` of the same name never shadows what the constraints
+  checked. Request segments are matched as they came, never trimmed (`/admin%20` is not
+  `/admin`). An engine whose path is already decoded calls `TRALRequest.SetDecodedPath`
+  (Indy, Sagui, the CGI variables): `Query :=` would read a `%3F` as a query string.
 - **Choice**: lowest weight (10 per extra segment with `AllowURIParams`, 2 per missing
   optional, 1 + 10 per segment a wildcard takes), ties to the first route. From
   `RALRouteTreeAbove` (16) routes a `TRALRouteTree` narrows the candidates (built lazily
@@ -113,7 +120,7 @@ Routing details (`RALRoutes`):
   `OnBeforeExecute` (a status >= 400 there ends the request), handler, route and group
   `OnAfterExecute`, module `AfterExecute`. There are no per-route plugins:
   `TRALServerPlugin.IncludePaths`/`ExcludePaths` limit a plugin's validate and process
-  phases to paths.
+  phases to paths; an authenticator ignores them (`AppliesTo` is always True).
 - **`amQUERY`** sits just before `amUNKNOWN` (the QUIC frame carries the ordinal; an
   older RAL answers it 501). Clients ask `SupportsMethod`; Swagger (OpenAPI 3.1) leaves
   it out.
@@ -172,7 +179,9 @@ Routing details (`RALRoutes`):
   `Host.Authenticate`, which hears all (accepted when any accepts) and then runs
   `ppAuthResult`. Skipped: OPTIONS, methods outside `AllowedMethods`, `SkipAuthMethods`.
   With no authentication plugin nothing is asked. A plugin removes itself **before** its
-  free notifications go out, so references are cleared in `PluginRemoved`.
+  free notifications go out, so references are cleared in `PluginRemoved`. Roles of a
+  JSON array claim are whole elements (`RALAddRolesOfClaim`: `"IT admin"` is never
+  `admin`); a text claim (a scope) is split at blanks and commas.
 - **The white list is a pass** (`TRALRequest.Trusted`): black list, brute force and flood
   leave a trusted request alone; path traversal still refuses it. Each protection prunes
   its list at most once a second under one lock (`PruneOnRequest`, `PruneIdle`).
@@ -645,7 +654,10 @@ without copies and transforms happen at the edge, writing into the stream that g
 ### Params, compression, cookies
 
 - `TRALParams` holds query, header, body, field, cookie and file params, with a name
-  index (the first param of a name wins); received headers stay as text until looked up.
+  index (the first param of a name wins, a route param before any); received headers
+  stay as text until looked up. The index hashes with `RALKeyedHash` (HalfSipHash-2-4,
+  a key drawn per process, A..Z folded as `RALSameName`): names a client picks cannot
+  share one chain.
   Every engine files a param by where it came from, decoded once. A value derived from
   the token **replaces** what the client sent (`ReplaceParam`). A received multipart
   part's `FileName` is only its last component (`TRALMultipartFormData.RawFilename`
@@ -749,7 +761,8 @@ without copies and transforms happen at the edge, writing into the stream that g
   `BlockedExtensions`, `FollowLinks`, `CacheControl`, ETag/304/Range, `ServePrecompressed`,
   `MaxFileSize`; sessions only where a handler asks (`OpenSession`), `SameSite=Lax`.
 - `HideErrorDetails` hides exception text in 500s; `TRALServer.ErrorText` is the one rule,
-  also for modules.
+  also for modules. The status page and the error pages name no version of RAL or of
+  the engine.
 - The AES body cipher is AES-CBC with an IV and an HMAC checked in constant time;
   `RALCriptoKeyDerivation := rkdPBKDF2` (both ends) derives the key with PBKDF2.
 

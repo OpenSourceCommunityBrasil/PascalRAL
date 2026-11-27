@@ -529,7 +529,8 @@ begin
         AcceptEncoding := ARequestInfo.AcceptEncoding;
         ContentSize := ARequestInfo.ContentLength;
 
-        Query := ARequestInfo.Document;
+        // Indy decoded the path, the query string came apart (QueryParams)
+        SetDecodedPath(ARequestInfo.Document);
         Method := HTTPMethodToRALMethod(ARequestInfo.Command);
 
         if AContext.Data is TRALAuthorization then

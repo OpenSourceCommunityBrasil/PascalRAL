@@ -133,6 +133,10 @@ type
       is asked, in linking order, until one answers. }
     function AnswerRefusal(ARequest: TRALRequest; AResponse: TRALResponse;
       AResult: TRALAuthResult): boolean; virtual;
+    { Always True: IncludePaths and ExcludePaths do not limit authentication,
+      which runs for every route that does not skip it (SkipAuthMethods) - an
+      authenticator left out of a path would leave the path unauthenticated. }
+    function AppliesTo(ARequest: TRALRequest): boolean; override;
     { What a request this scheme already answered (AResult) means to the
       brute-force protection - see TRALServerPlugin.AttemptOf. The base rule:
       credentials of this scheme that were checked count, refused (401) as a
@@ -171,8 +175,14 @@ type
   authorization plugin leaves. A route that asks nothing is always authorized }
 function RALRouteAuthorized(ARequest: TRALRequest; ARoute: TRALBaseRoute): boolean;
 { The roles a claim holds as a list separated by commas: a JSON array of
-  strings ('["a","b"]'), a scope ('a b') or a list ('a,b') }
+  strings ('["a","b"]'), a scope ('a b') or a list ('a,b'). A role with a blank
+  or a comma in its name does not survive the list: RALAddRolesOfClaim keeps it. }
 function RALRolesOfClaim(const AValue: StringRAL): StringRAL;
+{ Adds the roles of a claim to AIdentity: each element of a JSON array whole
+  ('["IT admin"]' is the role 'IT admin', never 'IT' and 'admin'), nested
+  arrays included; any other value is a scope ('a b') or a list ('a,b'),
+  split at blanks and commas. }
+procedure RALAddRolesOfClaim(AIdentity: TRALIdentity; const AValue: StringRAL);
 { Fills AIdentity from the claims of a token AParams accepted: the name is sub,
   every claim is kept, and the roles come from the claims named in
   ARolesClaims (separated by commas: 'roles,groups,scope') }
@@ -187,6 +197,9 @@ procedure RALAddChallenge(AResponse: TRALResponse; const AChallenge: StringRAL);
 function RALChallengeText(const AValue: StringRAL): StringRAL;
 
 implementation
+
+uses
+  RALJson;
 
 { RFC 6750 only lets error_description carry printable ASCII other than '"' and
   '\', and the text comes from the language files. Works on the UTF-8 bytes, so
@@ -273,6 +286,54 @@ begin
     Delete(Result, RALHighStr(Result), 1);
 end;
 
+procedure RALAddRolesOfClaim(AIdentity: TRALIdentity; const AValue: StringRAL);
+
+  procedure AddArray(AArray: TRALJSONArray);
+  var
+    vInt: IntegerRAL;
+    vItem: TRALJSON;
+  begin
+    for vInt := 0 to AArray.Count - 1 do
+    begin
+      vItem := AArray.Get(vInt);
+      if vItem = nil then
+        Continue;
+      case vItem.Kind of
+        rjkArray:
+          AddArray(TRALJSONArray(vItem));
+        rjkString, rjkNumber, rjkBoolean:
+          AIdentity.AddRole(vItem.AsString);
+      end;
+    end;
+  end;
+
+var
+  vText: StringRAL;
+  vJson: TRALJSON;
+begin
+  vText := RALTrim(AValue);
+  if (vText = '') or (vText[POSINISTR] <> '[') then
+  begin
+    AIdentity.AddRoles(AValue);
+    Exit;
+  end;
+  vJson := nil;
+  try
+    try
+      vJson := TRALJSON.ParseJSON(vText);
+    except
+      vJson := nil;
+    end;
+    if vJson is TRALJSONArray then
+      AddArray(TRALJSONArray(vJson))
+    else
+      // not a JSON array after all: read as the old list was
+      AIdentity.AddRoles(RALRolesOfClaim(AValue));
+  finally
+    vJson.Free;
+  end;
+end;
+
 procedure RALIdentityFromClaims(AIdentity: TRALIdentity; AParams: TRALJWTParams;
   const ARolesClaims: StringRAL; AScheme: TRALAuthTypes);
 var
@@ -298,7 +359,7 @@ begin
     begin
       vName := StringRAL(Trim(vList[vInt]));
       if vName <> '' then
-        AIdentity.AddRoles(RALRolesOfClaim(AParams.GetClaim(vName)));
+        RALAddRolesOfClaim(AIdentity, AParams.GetClaim(vName));
     end;
   finally
     vList.Free;
@@ -566,6 +627,13 @@ function TRALAuthServer.AnswerRefusal(ARequest: TRALRequest; AResponse: TRALResp
   AResult: TRALAuthResult): boolean;
 begin
   Result := False;
+end;
+
+function TRALAuthServer.AppliesTo(ARequest: TRALRequest): boolean;
+begin
+  { the first authenticator asks for the verdict of all: skipped on a path,
+    nobody would ask there }
+  Result := True;
 end;
 
 function TRALAuthServer.GetAuthRoute: TRALBaseRoute;
