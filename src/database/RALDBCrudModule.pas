@@ -1590,14 +1590,19 @@ begin
                     vAuto := vDialect.Quote(vInfo[vInt].Name);
                 vSQL := vDialect.InsertedKeysSQL(vResource.TableName, vKeyList, vAuto);
                 if vSQL <> '' then
-                begin
-                  vQuery := vDB.OpenCompatible(vSQL, nil);
+                  { the row went in: a read back that fails (a SQLite table
+                    WITHOUT ROWID has no rowid) is a key that cannot be told,
+                    never a 500 that makes the client insert the row again }
                   try
-                    vKnown := ReadKeys(vQuery);
-                  finally
-                    vQuery.Free;
+                    vQuery := vDB.OpenCompatible(vSQL, nil);
+                    try
+                      vKnown := ReadKeys(vQuery);
+                    finally
+                      vQuery.Free;
+                    end;
+                  except
+                    vKnown := False;
                   end;
-                end;
               end;
             end;
             // the row went in: a key that cannot be told answers 201 without it
