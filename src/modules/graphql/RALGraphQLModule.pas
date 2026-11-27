@@ -91,6 +91,8 @@ type
     FLock: TCriticalSection;
     FMaxComplexity: IntegerRAL;
     FMaxDepth: IntegerRAL;
+    FMaxErrors: IntegerRAL;
+    FMaxTokens: IntegerRAL;
     FOnResolveType: TRALGraphQLOnResolveType;
     FResolvers: TRALGraphQLResolvers;
     /// Schemas replaced, kept until the module dies (a request may be using one).
@@ -143,6 +145,11 @@ type
       default RALGraphQLDefaultMaxComplexity;
     /// Deepest nesting of fields an operation may have; 0 is no limit.
     property MaxDepth: IntegerRAL read FMaxDepth write FMaxDepth default RALGraphQLDefaultMaxDepth;
+    /// Most errors the validation reports before it stops; 0 is no limit.
+    property MaxErrors: IntegerRAL read FMaxErrors write FMaxErrors default RALGraphQLDefaultMaxErrors;
+    { Most tokens a document may have: past them parsing stops with a syntax
+      error, before the document takes memory; 0 is no limit. }
+    property MaxTokens: IntegerRAL read FMaxTokens write FMaxTokens default RALGraphQLDefaultMaxTokens;
     /// See TRALGraphQLOnResolveType.
     property OnResolveType: TRALGraphQLOnResolveType read FOnResolveType write FOnResolveType;
     /// Path of the endpoint, under Domain.
@@ -229,6 +236,8 @@ begin
   FIntrospection := True;
   FMaxDepth := RALGraphQLDefaultMaxDepth;
   FMaxComplexity := RALGraphQLDefaultMaxComplexity;
+  FMaxErrors := RALGraphQLDefaultMaxErrors;
+  FMaxTokens := RALGraphQLDefaultMaxTokens;
   // the routes are the module's own: Routes is not published
   FRoute := CreateRoute(RALGraphQLDefaultPath, {$IFDEF FPC}@{$ENDIF}Reply);
   FRoute.AllowedMethods := [amGET, amPOST, amHEAD, amOPTIONS];
@@ -373,6 +382,8 @@ begin
     vExec.OperationName := AOperationName;
     vExec.MaxDepth := FMaxDepth;
     vExec.MaxComplexity := FMaxComplexity;
+    vExec.MaxErrors := FMaxErrors;
+    vExec.MaxTokens := FMaxTokens;
     vExec.Introspection := FIntrospection;
     vExec.AllowMutation := AAllowMutation;
     vExec.Request := ARequest;

@@ -160,6 +160,8 @@ type
     answer (the JSON text of the data and the errors). }
   TRALGraphQLExecution = class
   private
+    /// The validation reached MaxErrors and stopped.
+    FAborted: boolean;
     FAllowMutation: boolean;
     FComplexity: IntegerRAL;
     FContext: TObject;
@@ -177,6 +179,8 @@ type
     FIntrospection: boolean;
     FMaxComplexity: IntegerRAL;
     FMaxDepth: IntegerRAL;
+    FMaxErrors: IntegerRAL;
+    FMaxTokens: IntegerRAL;
     FOnResolveType: TRALGraphQLOnResolveType;
     /// The operation chosen to run.
     FOperation: TRALGQLExecutable;
@@ -187,6 +191,8 @@ type
     FRootValue: TRALJSON;
     /// The schema the document runs against.
     FSchema: TRALGraphQLSchema;
+    /// True while Validate runs: its errors count against MaxErrors.
+    FValidating: boolean;
     /// The coerced variables.
     FVariables: TRALJSONObject;
     FVariablesIn: TRALJSONObject;
@@ -257,6 +263,13 @@ type
     { Deepest nesting of fields; 0 is no limit, but selection sets and spreads
       nested deeper than RALGraphQLMaxNesting are refused anyway. }
     property MaxDepth: IntegerRAL read FMaxDepth write FMaxDepth;
+    { Most errors the validation reports (RALGraphQLDefaultMaxErrors): then it
+      stops, with one error more that says so; 0 is no limit. }
+    property MaxErrors: IntegerRAL read FMaxErrors write FMaxErrors;
+    { Most tokens a document may have (RALGraphQLDefaultMaxTokens): parsing stops
+      with a syntax error past them, before the document takes memory; 0 is no
+      limit. }
+    property MaxTokens: IntegerRAL read FMaxTokens write FMaxTokens;
     /// See TRALGraphQLOnResolveType.
     property OnResolveType: TRALGraphQLOnResolveType read FOnResolveType write FOnResolveType;
     /// The operation to run when the document has several.
@@ -273,6 +286,11 @@ type
 function RALGraphQLPrintValue(AValue: TRALGQLValue): StringRAL;
 
 const
+  /// TRALGraphQLExecution.MaxErrors when nobody says otherwise (graphql-js stops at 100 too).
+  RALGraphQLDefaultMaxErrors = 100;
+  { TRALGraphQLExecution.MaxTokens when nobody says otherwise: the GraphiQL
+    introspection has about 300 tokens, a field in a list literal about 4. }
+  RALGraphQLDefaultMaxTokens = 50000;
   { Most introspection fields an operation may select (each spread of a fragment
     counting its fields); the GraphiQL introspection selects 190. }
   RALGraphQLIntrospectionMaxFields = 500;
@@ -808,6 +826,8 @@ begin
   FFragments := NewNameList;
   FAllowMutation := True;
   FIntrospection := True;
+  FMaxErrors := RALGraphQLDefaultMaxErrors;
+  FMaxTokens := RALGraphQLDefaultMaxTokens;
 end;
 
 destructor TRALGraphQLExecution.Destroy;
@@ -827,6 +847,18 @@ var
   vInt: IntegerRAL;
   vIndex: Int64;
 begin
+  if FValidating and (FMaxErrors > 0) and (FErrors.Count >= FMaxErrors) then
+  begin
+    // as graphql-js: one error more says the validation stopped, then nothing
+    if not FAborted then
+    begin
+      FAborted := True;
+      vError := TRALJSONObject.Create;
+      vError.Add('message', StringRAL('Too many validation errors, error limit reached. Validation aborted.'));
+      FErrors.Add(vError);
+    end;
+    Exit;
+  end;
   vError := TRALJSONObject.Create;
   vError.Add('message', AMessage);
   if (ANode <> nil) and (ANode.Line > 0) then
@@ -1000,6 +1032,8 @@ begin
   vTypeDef := FSchema.FindType(AType);
   for vInt := 0 to ASelections.Count - 1 do
   begin
+    if FAborted then
+      Break;
     vSel := TRALGQLSelection(ASelections[vInt]);
     CheckDirectives(vSel.Directives);
     NoteDirectiveVariables(vSel.Directives);
@@ -1183,6 +1217,7 @@ begin
   vUsed := NewNameList;
   vDefined := NewNameList;
   vNames := NewNameList;
+  FValidating := True;
   try
     FFragments.Clear;
     for vInt := 0 to FDocument.Definitions.Count - 1 do
@@ -1263,6 +1298,7 @@ begin
           AddError('Introspection may select "' + cOnceNames[vOnce] + '" only once.', vDef, nil);
     end;
   finally
+    FValidating := False;
     vNames.Free;
     vDefined.Free;
     vUsed.Free;
@@ -2415,7 +2451,7 @@ begin
   try
     vData := nil;
     try
-      FDocument := RALGraphQLParse(FQuery, True, False);
+      FDocument := RALGraphQLParse(FQuery, True, False, FMaxTokens);
     except
       on e: ERALGraphQLSyntax do
       begin

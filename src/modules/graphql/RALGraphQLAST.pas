@@ -265,8 +265,10 @@ type
   end;
 
 { Parses ASource. AExecutable accepts operations and fragments, ASchema type
-  system definitions; the other kind raises ERALGraphQLSyntax. }
-function RALGraphQLParse(const ASource: StringRAL; AExecutable, ASchema: boolean): TRALGQLDocument;
+  system definitions; the other kind raises ERALGraphQLSyntax, and so does a
+  document of more than AMaxTokens tokens (0 is no limit). }
+function RALGraphQLParse(const ASource: StringRAL; AExecutable, ASchema: boolean;
+  AMaxTokens: IntegerRAL = 0): TRALGQLDocument;
 /// A string as a GraphQL (and JSON) string literal, with its quotes.
 function RALGraphQLQuote(const AText: StringRAL): StringRAL;
 
@@ -287,6 +289,8 @@ type
     FLine: IntegerRAL;
     /// Start of the current line (byte index), for columns.
     FLineStart: IntegerRAL;
+    /// Most tokens the document may have; 0 is no limit.
+    FMaxTokens: IntegerRAL;
     /// Levels open around the current token (see RALGraphQLMaxNesting).
     FNesting: IntegerRAL;
     /// Current byte position in the source.
@@ -299,6 +303,8 @@ type
     FText: StringRAL;
     /// Line and column where the current token starts.
     FTokLine, FTokCol: IntegerRAL;
+    /// Tokens read so far.
+    FTokens: IntegerRAL;
 
     /// Opens a level of nesting; a syntax error past RALGraphQLMaxNesting.
     procedure Enter;
@@ -935,6 +941,9 @@ begin
     FText := '';
     Exit;
   end;
+  Inc(FTokens);
+  if (FMaxTokens > 0) and (FTokens > FMaxTokens) then
+    Error('Document contains more than ' + IntToStr(FMaxTokens) + ' tokens.');
   vChar := AnsiChar(FSource[FPos]);
   case vChar of
     '!', '$', '&', '(', ')', ':', '=', '@', '[', ']', '{', '|', '}':
@@ -1630,7 +1639,8 @@ begin
   end;
 end;
 
-function RALGraphQLParse(const ASource: StringRAL; AExecutable, ASchema: boolean): TRALGQLDocument;
+function RALGraphQLParse(const ASource: StringRAL; AExecutable, ASchema: boolean;
+  AMaxTokens: IntegerRAL): TRALGQLDocument;
 var
   vParser: TRALGQLParser;
 begin
@@ -1638,6 +1648,7 @@ begin
   try
     vParser.FExecutable := AExecutable;
     vParser.FSchema := ASchema;
+    vParser.FMaxTokens := AMaxTokens;
     Result := vParser.Parse;
   finally
     vParser.Free;
