@@ -13,8 +13,9 @@ uses
 
 const
   { Deepest nesting of selection sets, list and object values and list types:
-    a document nested deeper is a syntax error, so no recursion over it can run
-    out of stack. }
+    a document nested deeper is a syntax error (and the validation refuses
+    selection sets nested deeper once fragments are spread), so no recursion
+    over it can run out of stack. }
   RALGraphQLMaxNesting = 256;
 
 type

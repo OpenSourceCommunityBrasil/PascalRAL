@@ -133,6 +133,17 @@ type
     property SubscriptionType: StringRAL read FSubscriptionType;
   end;
 
+  { What a selection set costs, fragments it spreads included; the validation
+    works it out once per fragment, so a spread costs no more than a lookup. }
+  TRALGraphQLCost = record
+    /// Levels of fields, the selection set itself being the first.
+    Depth: IntegerRAL;
+    /// Fields selected, introspection left out; it saturates instead of overflowing.
+    Fields: Int64;
+    /// Levels of selection sets and fragment spreads, the selection set itself being the first.
+    Nesting: IntegerRAL;
+  end;
+
   { One execution of a document: build it, set the limits, call Run, read the
     answer (the JSON text of the data and the errors). }
   TRALGraphQLExecution = class
@@ -145,6 +156,12 @@ type
     FDocument: TRALGQLDocument;
     /// The errors collected so far.
     FErrors: TRALJSONArray;
+    /// Cost of each fragment of FFragments, once its state is cFragmentDone.
+    FFragmentCosts: array of TRALGraphQLCost;
+    /// Fragment name -> TRALGQLExecutable (the first of a name), sorted; built by Validate.
+    FFragments: TStringList;
+    /// Validation state of each fragment of FFragments (cFragment* constants).
+    FFragmentStates: array of Byte;
     FMaxComplexity: IntegerRAL;
     FMaxDepth: IntegerRAL;
     FOnResolveType: TRALGraphQLOnResolveType;
@@ -174,9 +191,10 @@ type
     function CoerceLiteral(AValue: TRALGQLValue; AType: TRALGQLTypeRef; out AResult: TRALJSON): StringRAL;
     /// Coerces the variables of the request; false when one is invalid.
     function CoerceVariables: boolean;
-    /// Groups the fields of the selections by response name, following fragments.
-    procedure CollectFields(const AType: StringRAL; ASelections: TObjectList; AGroups: TStringList;
-      AVisited: TStrings);
+    { Groups the fields of the selections by response name, following fragments:
+      AGroups in the order of the document, AKeys the same lists sorted by name. }
+    procedure CollectFields(const AType: StringRAL; ASelections: TObjectList; AGroups,
+      AKeys: TStringList; AVisited: TStrings);
     /// Completes a resolved value against its type; false on a non-null violation.
     function CompleteValue(AType: TRALGQLTypeRef; AValue: TRALJSON; AFields: TList;
       APath: TStrings; const AField: StringRAL; ANode: TRALGQLNode; out AResult: TRALJSON): boolean;
@@ -188,18 +206,19 @@ type
     /// Executes the grouped selections against a value, producing a JSON object.
     function ExecuteSelections(const AType: StringRAL; AValue: TRALJSON; AFields: TList;
       APath: TStrings; out AResult: TRALJSON): boolean;
+    /// The fragment AName (its index in FFragments in AIndex), or nil.
+    function FindFragment(const AName: StringRAL; out AIndex: Integer): TRALGQLExecutable;
     /// Answers the schema, type and type name fields of the introspection.
     procedure Introspect(AInfo: TRALGraphQLResolve; AField: TRALGQLFieldDef);
-    /// Returns the cost of the selections, checking the depth limit.
-    function Measure(const AType: StringRAL; ASelections: TObjectList; ADepth: IntegerRAL;
-      AVisited: TStrings): IntegerRAL;
     /// Picks the operation to run from the document and the operation name.
     function SelectOperation: boolean;
-    /// Validates the document against the schema before running it.
+    /// Validates the document against the schema before running it, limits included.
     procedure Validate;
-    /// Validates the selections of a type, field by field.
-    procedure ValidateSelections(const AType: StringRAL; ASelections: TObjectList; AVisited: TStrings;
-      AUsed: TStrings);
+    { Validates the selections of a type, field by field, and returns what they
+      cost; ANesting levels of selection sets and spreads are open around them,
+      and the names of the variables they use go to AUsed. }
+    function ValidateSelections(const AType: StringRAL; ASelections: TObjectList;
+      ANesting: IntegerRAL; AUsed: TStrings): TRALGraphQLCost;
   public
     /// An execution of AQuery against ASchema.
     constructor Create(ASchema: TRALGraphQLSchema; const AQuery: StringRAL);
@@ -216,9 +235,10 @@ type
     property Context: TObject read FContext write FContext;
     /// Depth of the operation, after Run.
     property Depth: IntegerRAL read FDepth;
-    /// Most fields selected; 0 is no limit.
+    /// Most fields selected, each spread of a fragment counting its fields; 0 is no limit.
     property MaxComplexity: IntegerRAL read FMaxComplexity write FMaxComplexity;
-    /// Deepest nesting of fields; 0 is no limit.
+    { Deepest nesting of fields; 0 is no limit, but selection sets and spreads
+      nested deeper than RALGraphQLMaxNesting are refused anyway. }
     property MaxDepth: IntegerRAL read FMaxDepth write FMaxDepth;
     /// See TRALGraphQLOnResolveType.
     property OnResolveType: TRALGraphQLOnResolveType read FOnResolveType write FOnResolveType;
@@ -273,6 +293,27 @@ const
   /// Names of the type kinds in the introspection.
   cKindNames: array[TRALGQLTypeKind] of StringRAL = ('SCALAR', 'OBJECT', 'INTERFACE', 'UNION',
     'ENUM', 'INPUT_OBJECT');
+  /// Validation states of a fragment: not reached yet, being validated, validated.
+  cFragmentNew = 0;
+  cFragmentVisiting = 1;
+  cFragmentDone = 2;
+
+/// A + B for costs that are never negative: High(Int64) instead of overflowing.
+function SumCost(A, B: Int64): Int64;
+begin
+  if A > High(Int64) - B then
+    Result := High(Int64)
+  else
+    Result := A + B;
+end;
+
+/// A sorted, case-sensitive string list (GraphQL names are case-sensitive).
+function NewNameList: TStringList;
+begin
+  Result := TStringList.Create;
+  Result.CaseSensitive := True;
+  Result.Sorted := True;
+end;
 
 function RALGraphQLPrintValue(AValue: TRALGQLValue): StringRAL;
 var
@@ -733,6 +774,7 @@ begin
   FSchema := ASchema;
   FQuery := AQuery;
   FErrors := TRALJSONArray.Create;
+  FFragments := NewNameList;
   FAllowMutation := True;
 end;
 
@@ -740,6 +782,7 @@ destructor TRALGraphQLExecution.Destroy;
 begin
   FreeAndNil(FDocument);
   FreeAndNil(FErrors);
+  FreeAndNil(FFragments);
   FreeAndNil(FVariables);
   inherited Destroy;
 end;
@@ -810,17 +853,44 @@ begin
   Result := (ACondition = '') or FSchema.IsPossible(ACondition, AType);
 end;
 
+function TRALGraphQLExecution.FindFragment(const AName: StringRAL; out AIndex: Integer): TRALGQLExecutable;
+begin
+  if FFragments.Find(string(AName), AIndex) then
+    Result := TRALGQLExecutable(FFragments.Objects[AIndex])
+  else
+    Result := nil;
+end;
+
 { ---- validation ---- }
 
-procedure TRALGraphQLExecution.ValidateSelections(const AType: StringRAL; ASelections: TObjectList;
-  AVisited: TStrings; AUsed: TStrings);
+function TRALGraphQLExecution.ValidateSelections(const AType: StringRAL; ASelections: TObjectList;
+  ANesting: IntegerRAL; AUsed: TStrings): TRALGraphQLCost;
 var
   vInt, vArg: IntegerRAL;
+  vIndex: Integer;
   vSel: TRALGQLSelection;
   vTypeDef, vTarget: TRALGQLTypeDef;
   vField, vArgDef: TRALGQLFieldDef;
   vFragment: TRALGQLExecutable;
   vNamed: StringRAL;
+  vCost, vSub: TRALGraphQLCost;
+
+  /// Adds vSub, the cost of a selection set ALevels below this one (0 or 1), to vCost.
+  procedure AddSub(ALevels: IntegerRAL);
+  begin
+    vCost.Fields := SumCost(vCost.Fields, vSub.Fields);
+    if vSub.Depth + ALevels > vCost.Depth then
+      vCost.Depth := vSub.Depth + ALevels;
+    if vSub.Nesting + 1 > vCost.Nesting then
+      vCost.Nesting := vSub.Nesting + 1;
+  end;
+
+  /// The error of selections nested deeper than RALGraphQLMaxNesting, at ANode.
+  procedure TooDeep(ANode: TRALGQLNode);
+  begin
+    AddError('Selections nest deeper than ' + StringRAL(IntToStr(RALGraphQLMaxNesting)) +
+      ' levels, fragments included.', ANode, nil);
+  end;
 
   procedure CheckDirectives(ADirectives: TObjectList);
   var
@@ -864,6 +934,18 @@ var
   end;
 
 begin
+  vCost.Depth := 1;
+  vCost.Fields := 0;
+  vCost.Nesting := 1;
+  Result := vCost;
+  if ANesting >= RALGraphQLMaxNesting then
+  begin
+    if ASelections.Count > 0 then
+      TooDeep(TRALGQLNode(ASelections[0]))
+    else
+      TooDeep(nil);
+    Exit;
+  end;
   vTypeDef := FSchema.FindType(AType);
   for vInt := 0 to ASelections.Count - 1 do
   begin
@@ -897,7 +979,12 @@ begin
               AddError('Field "' + vSel.Name + '" of type "' + vNamed + '" must have a selection of subfields.',
                 vSel, nil)
             else
-              ValidateSelections(vNamed, vSel.Selections, AVisited, AUsed);
+            begin
+              // introspection is left out of the cost, not of the nesting
+              vSub := ValidateSelections(vNamed, vSel.Selections, ANesting + 1, AUsed);
+              if vSub.Nesting + 1 > vCost.Nesting then
+                vCost.Nesting := vSub.Nesting + 1;
+            end;
             Continue;
           end;
           vField := nil;
@@ -923,6 +1010,7 @@ begin
               AddError('Field "' + vSel.Name + '" argument "' + vArgDef.Name + '" of type "' +
                 vArgDef.TypeRef.ToText + '" is required, but it was not provided.', vSel, nil);
           end;
+          vCost.Fields := SumCost(vCost.Fields, 1);
           vTarget := FSchema.FindType(vField.TypeRef.NamedType);
           if (vTarget <> nil) and (vTarget.Kind in [gkObject, gkInterface, gkUnion]) then
           begin
@@ -930,7 +1018,10 @@ begin
               AddError('Field "' + vSel.Name + '" of type "' + vField.TypeRef.ToText +
                 '" must have a selection of subfields. Did you mean "' + vSel.Name + ' { ... }"?', vSel, nil)
             else
-              ValidateSelections(vTarget.Name, vSel.Selections, AVisited, AUsed);
+            begin
+              vSub := ValidateSelections(vTarget.Name, vSel.Selections, ANesting + 1, AUsed);
+              AddSub(1);
+            end;
           end
           else if vSel.Selections.Count > 0 then
             AddError('Field "' + vSel.Name + '" must not have a selection since type "' +
@@ -938,29 +1029,40 @@ begin
         end;
       gsFragmentSpread:
         begin
-          vFragment := FDocument.Fragment(vSel.Name);
+          vFragment := FindFragment(vSel.Name, vIndex);
           if vFragment = nil then
           begin
             AddError('Unknown fragment "' + vSel.Name + '".', vSel, nil);
             Continue;
           end;
-          if AVisited.IndexOf(string(vSel.Name)) >= 0 then
-          begin
-            AddError('Cannot spread fragment "' + vSel.Name + '" within itself.', vSel, nil);
-            Continue;
+          case FFragmentStates[vIndex] of
+            cFragmentVisiting:
+              begin
+                AddError('Cannot spread fragment "' + vSel.Name + '" within itself.', vSel, nil);
+                Continue;
+              end;
+            cFragmentNew:
+              begin
+                // a fragment is validated (and measured) once, whatever spreads it
+                FFragmentStates[vIndex] := cFragmentVisiting;
+                vTarget := FSchema.FindType(vFragment.TypeCondition);
+                if (vTarget = nil) or not (vTarget.Kind in [gkObject, gkInterface, gkUnion]) then
+                  AddError('Unknown type "' + vFragment.TypeCondition + '".', vFragment, nil)
+                else
+                  FFragmentCosts[vIndex] := ValidateSelections(vTarget.Name, vFragment.Selections,
+                    ANesting + 1, AUsed);
+                FFragmentStates[vIndex] := cFragmentDone;
+              end;
+          else
+            // validated already: only how deep it lands here is new
+            if ANesting + 1 + FFragmentCosts[vIndex].Nesting > RALGraphQLMaxNesting then
+            begin
+              TooDeep(vSel);
+              Continue;
+            end;
           end;
-          vTarget := FSchema.FindType(vFragment.TypeCondition);
-          if (vTarget = nil) or not (vTarget.Kind in [gkObject, gkInterface, gkUnion]) then
-          begin
-            AddError('Unknown type "' + vFragment.TypeCondition + '".', vFragment, nil);
-            Continue;
-          end;
-          AVisited.Add(string(vSel.Name));
-          try
-            ValidateSelections(vTarget.Name, vFragment.Selections, AVisited, AUsed);
-          finally
-            AVisited.Delete(AVisited.Count - 1);
-          end;
+          vSub := FFragmentCosts[vIndex];
+          AddSub(0);
         end;
       gsInlineFragment:
         begin
@@ -975,39 +1077,54 @@ begin
             end;
             vNamed := vSel.TypeCondition;
           end;
-          ValidateSelections(vNamed, vSel.Selections, AVisited, AUsed);
+          vSub := ValidateSelections(vNamed, vSel.Selections, ANesting + 1, AUsed);
+          AddSub(0);
         end;
     end;
   end;
+  Result := vCost;
 end;
 
 procedure TRALGraphQLExecution.Validate;
 var
   vInt, vVar: IntegerRAL;
+  vIndex: Integer;
   vDef: TRALGQLExecutable;
   vRoot: StringRAL;
-  vVisited, vUsed: TStringList;
+  vUsed, vDefined, vNames: TStringList;
   vVarDef: TRALGQLVariableDef;
   vType: TRALGQLTypeDef;
-  vNames: TStringList;
+  vCost: TRALGraphQLCost;
 begin
-  vVisited := TStringList.Create;
-  vUsed := TStringList.Create;
-  vNames := TStringList.Create;
+  vUsed := NewNameList;
+  vDefined := NewNameList;
+  vNames := NewNameList;
   try
-    vNames.Sorted := True;
-    vNames.Duplicates := dupError;
+    FFragments.Clear;
     for vInt := 0 to FDocument.Definitions.Count - 1 do
     begin
       vDef := TRALGQLExecutable(FDocument.Definitions[vInt]);
-      if vDef.IsFragment and (vNames.IndexOf('fragment ' + string(vDef.Name)) >= 0) then
-        AddError('There can be only one fragment named "' + vDef.Name + '".', vDef, nil)
-      else if vDef.IsFragment then
-        vNames.Add('fragment ' + string(vDef.Name))
-      else if (vDef.Name <> '') and (vNames.IndexOf('op ' + string(vDef.Name)) >= 0) then
-        AddError('There can be only one operation named "' + vDef.Name + '".', vDef, nil)
+      if vDef.IsFragment then
+      begin
+        if FFragments.Find(string(vDef.Name), vIndex) then
+          AddError('There can be only one fragment named "' + vDef.Name + '".', vDef, nil)
+        else
+          FFragments.AddObject(string(vDef.Name), vDef);
+      end
       else if vDef.Name <> '' then
-        vNames.Add('op ' + string(vDef.Name));
+      begin
+        if vNames.Find(string(vDef.Name), vIndex) then
+          AddError('There can be only one operation named "' + vDef.Name + '".', vDef, nil)
+        else
+          vNames.Add(string(vDef.Name));
+      end;
+    end;
+    SetLength(FFragmentStates, FFragments.Count);
+    SetLength(FFragmentCosts, FFragments.Count);
+    if FFragments.Count > 0 then
+    begin
+      FillChar(FFragmentStates[0], Length(FFragmentStates) * SizeOf(Byte), cFragmentNew);
+      FillChar(FFragmentCosts[0], Length(FFragmentCosts) * SizeOf(TRALGraphQLCost), 0);
     end;
     vDef := FOperation;
     case vDef.Operation of
@@ -1031,77 +1148,31 @@ begin
       if (vType = nil) or not (vType.Kind in [gkScalar, gkEnum, gkInputObject]) then
         AddError('Variable "$' + vVarDef.Name + '" cannot be non-input type "' +
           vVarDef.TypeRef.ToText + '".', vVarDef, nil);
+      vDefined.Add(string(vVarDef.Name));
     end;
-    ValidateSelections(vRoot, vDef.Selections, vVisited, vUsed);
+    vCost := ValidateSelections(vRoot, vDef.Selections, 0, vUsed);
     for vVar := 0 to vUsed.Count - 1 do
-    begin
-      vInt := 0;
-      while (vInt < vDef.Variables.Count) and
-        (TRALGQLVariableDef(vDef.Variables[vInt]).Name <> StringRAL(vUsed[vVar])) do
-        Inc(vInt);
-      if vInt >= vDef.Variables.Count then
+      if not vDefined.Find(vUsed[vVar], vIndex) then
         AddError('Variable "$' + StringRAL(vUsed[vVar]) + '" is not defined.', vDef, nil);
-    end;
     // the limits, introspection left out
     if FErrors.Count = 0 then
     begin
-      vVisited.Clear;
-      FDepth := 0;
-      FComplexity := Measure(vRoot, vDef.Selections, 1, vVisited);
+      FDepth := vCost.Depth;
+      if vCost.Fields > High(IntegerRAL) then
+        FComplexity := High(IntegerRAL)
+      else
+        FComplexity := vCost.Fields;
       if (FMaxDepth > 0) and (FDepth > FMaxDepth) then
         AddError('Query is too deep: ' + StringRAL(IntToStr(FDepth)) + ' levels, the most is ' +
           StringRAL(IntToStr(FMaxDepth)) + '.', vDef, nil)
-      else if (FMaxComplexity > 0) and (FComplexity > FMaxComplexity) then
-        AddError('Query is too complex: ' + StringRAL(IntToStr(FComplexity)) + ' fields, the most is ' +
+      else if (FMaxComplexity > 0) and (vCost.Fields > FMaxComplexity) then
+        AddError('Query is too complex: ' + StringRAL(IntToStr(vCost.Fields)) + ' fields, the most is ' +
           StringRAL(IntToStr(FMaxComplexity)) + '.', vDef, nil);
     end;
   finally
     vNames.Free;
+    vDefined.Free;
     vUsed.Free;
-    vVisited.Free;
-  end;
-end;
-
-function TRALGraphQLExecution.Measure(const AType: StringRAL; ASelections: TObjectList;
-  ADepth: IntegerRAL; AVisited: TStrings): IntegerRAL;
-var
-  vInt: IntegerRAL;
-  vSel: TRALGQLSelection;
-  vField: TRALGQLFieldDef;
-  vFragment: TRALGQLExecutable;
-begin
-  Result := 0;
-  if ADepth > FDepth then
-    FDepth := ADepth;
-  for vInt := 0 to ASelections.Count - 1 do
-  begin
-    vSel := TRALGQLSelection(ASelections[vInt]);
-    case vSel.Kind of
-      gsField:
-        begin
-          if Copy(vSel.Name, 1, 2) = '__' then
-            Continue; // introspection costs nothing
-          Inc(Result);
-          vField := FSchema.FindField(AType, vSel.Name);
-          if (vField <> nil) and (vSel.Selections.Count > 0) then
-            Inc(Result, Measure(vField.TypeRef.NamedType, vSel.Selections, ADepth + 1, AVisited));
-        end;
-      gsFragmentSpread:
-        begin
-          vFragment := FDocument.Fragment(vSel.Name);
-          if (vFragment <> nil) and (AVisited.IndexOf(string(vSel.Name)) < 0) then
-          begin
-            AVisited.Add(string(vSel.Name));
-            Inc(Result, Measure(vFragment.TypeCondition, vFragment.Selections, ADepth, AVisited));
-            AVisited.Delete(AVisited.Count - 1);
-          end;
-        end;
-      gsInlineFragment:
-        if vSel.TypeCondition <> '' then
-          Inc(Result, Measure(vSel.TypeCondition, vSel.Selections, ADepth, AVisited))
-        else
-          Inc(Result, Measure(AType, vSel.Selections, ADepth, AVisited));
-    end;
   end;
 end;
 
@@ -1573,11 +1644,12 @@ begin
 end;
 
 procedure TRALGraphQLExecution.CollectFields(const AType: StringRAL; ASelections: TObjectList;
-  AGroups: TStringList; AVisited: TStrings);
+  AGroups, AKeys: TStringList; AVisited: TStrings);
 var
   vInt, vIdx: IntegerRAL;
   vSel: TRALGQLSelection;
   vFragment: TRALGQLExecutable;
+  vGroup: TList;
 begin
   for vInt := 0 to ASelections.Count - 1 do
   begin
@@ -1587,24 +1659,29 @@ begin
     case vSel.Kind of
       gsField:
         begin
-          vIdx := AGroups.IndexOf(string(vSel.ResponseKey));
-          if vIdx < 0 then
-            vIdx := AGroups.AddObject(string(vSel.ResponseKey), TList.Create);
-          TList(AGroups.Objects[vIdx]).Add(vSel);
+          if AKeys.Find(string(vSel.ResponseKey), vIdx) then
+            vGroup := TList(AKeys.Objects[vIdx])
+          else
+          begin
+            vGroup := TList.Create;
+            AGroups.AddObject(string(vSel.ResponseKey), vGroup);
+            AKeys.AddObject(string(vSel.ResponseKey), vGroup);
+          end;
+          vGroup.Add(vSel);
         end;
       gsFragmentSpread:
         begin
           if AVisited.IndexOf(string(vSel.Name)) >= 0 then
             Continue;
-          vFragment := FDocument.Fragment(vSel.Name);
+          vFragment := FindFragment(vSel.Name, vIdx);
           if (vFragment = nil) or not DoesApply(vFragment.TypeCondition, AType) then
             Continue;
           AVisited.Add(string(vSel.Name));
-          CollectFields(AType, vFragment.Selections, AGroups, AVisited);
+          CollectFields(AType, vFragment.Selections, AGroups, AKeys, AVisited);
         end;
       gsInlineFragment:
         if DoesApply(vSel.TypeCondition, AType) then
-          CollectFields(AType, vSel.Selections, AGroups, AVisited);
+          CollectFields(AType, vSel.Selections, AGroups, AKeys, AVisited);
     end;
   end;
 end;
@@ -1622,20 +1699,20 @@ end;
 function TRALGraphQLExecution.ExecuteSelections(const AType: StringRAL; AValue: TRALJSON;
   AFields: TList; APath: TStrings; out AResult: TRALJSON): boolean;
 var
-  vGroups: TStringList;
-  vVisited: TStringList;
+  vGroups, vKeys, vVisited: TStringList;
   vInt: IntegerRAL;
   vObj: TRALJSONObject;
   vValue: TRALJSON;
 begin
   Result := True;
   vGroups := TStringList.Create;
-  vVisited := TStringList.Create;
+  vKeys := NewNameList;
+  vVisited := NewNameList;
   vObj := TRALJSONObject.Create;
   AResult := vObj;
   try
     for vInt := 0 to AFields.Count - 1 do
-      CollectFields(AType, TObjectList(AFields[vInt]), vGroups, vVisited);
+      CollectFields(AType, TObjectList(AFields[vInt]), vGroups, vKeys, vVisited);
     for vInt := 0 to vGroups.Count - 1 do
     begin
       APath.Add(vGroups[vInt]);
@@ -1654,6 +1731,7 @@ begin
     end;
   finally
     FreeGroups(vGroups);
+    vKeys.Free;
     vVisited.Free;
   end;
 end;
