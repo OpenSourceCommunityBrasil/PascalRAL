@@ -562,8 +562,6 @@ begin
   vPeer.Key := vKey;
   vPeer.Socket := ASocket;
   vPeer.Secure := ASecure;
-  if ASecure then
-    vPeer.DTLS := TRALDTLSSession.Create(FDTLSContext, True);
   FPeers.AddObject(vKey, vPeer);
   Result := vPeer;
 end;
@@ -651,6 +649,8 @@ var
   vData, vOut: TBytes;
   vPeer: TRALMQTTSNPeer;
   vPlain: TList;
+  vSession: TRALDTLSSession;
+  vKey: StringRAL;
 begin
   repeat
     vRes := ASocket.ReceiveFrom(vBuf, SizeOf(vBuf), vFrom);
@@ -669,7 +669,28 @@ begin
       Continue;
     end;
     // DTLS: the session of this address undoes it
-    vPeer := TRALMQTTSNPeer(PeerOf(ASocket, vFrom, True, True));
+    vPeer := TRALMQTTSNPeer(PeerOf(ASocket, vFrom, True, False));
+    if vPeer = nil then
+    begin
+      { a new address: nothing is kept for it until its ClientHello comes
+        back with the cookie of the HelloVerifyRequest (a forged source never
+        sees it), so a flood of forged datagrams costs no state and gets a
+        few bytes back, never the certificate chain }
+      vKey := RALAddressText(vFrom) + '|' + StringRAL(IntToStr(RALAddressPort(vFrom)));
+      try
+        vSession := FDTLSContext.DTLSListen(vData, vKey, vOut);
+      except
+        vSession := nil;
+        vOut := nil;
+      end;
+      if vOut <> nil then
+        ASocket.SendTo(vOut[0], Length(vOut), vFrom);
+      if vSession = nil then
+        Continue;
+      vPeer := TRALMQTTSNPeer(PeerOf(ASocket, vFrom, True, True));
+      vPeer.DTLS := vSession;
+      vData := nil; // the ClientHello is in the session already
+    end;
     vPlain := TList.Create;
     try
       try
@@ -677,7 +698,8 @@ begin
       except
         // a handshake gone wrong starts over at the next datagram
         FreeAndNil(vPeer.DTLS);
-        vPeer.DTLS := TRALDTLSSession.Create(FDTLSContext, True);
+        vPeer.DTLS := TRALDTLSSession.Create(FDTLSContext, True, '',
+          RALAddressText(vFrom) + '|' + StringRAL(IntToStr(RALAddressPort(vFrom))));
       end;
       vOut := vPeer.DTLS.TakeOutput;
       if vOut <> nil then

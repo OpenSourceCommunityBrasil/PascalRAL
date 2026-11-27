@@ -83,6 +83,8 @@ type
   /// What an SSL_CTX is made for.
   TRALTLSRole = (mtrClient, mtrServer);
 
+  TRALDTLSSession = class;
+
   { An OpenSSL context: one per client connection, one per broker listener.
     Holds the certificate, key and trust settings; channels are made from it }
   TRALTLSContext = class
@@ -91,6 +93,8 @@ type
     /// CA file whose names a server asks a client certificate of.
     FClientCAFile: StringRAL;
     FContext: Pointer;
+    /// DTLS server: the secret the cookies of HelloVerifyRequest are signed with.
+    FCookieSecret: TBytes;
     /// Whether the context is DTLS.
     FDatagram: boolean;
     /// The password of the private key.
@@ -105,6 +109,8 @@ type
     FParent: TRALTLSContext;
     FRole: TRALTLSRole;
     FStrictServerName: boolean;
+    /// DTLS server: the session DTLSListen reads ClientHellos with.
+    FListener: TRALDTLSSession;
     /// The SSL_VERIFY_* flags.
     FVerifyMode: Integer;
 
@@ -127,6 +133,14 @@ type
     procedure AddCertificatePEM(const AServerName, ACertPEM, AKeyPEM: StringRAL);
     /// Server: the context that answers AServerName in SNI; nil for the default.
     function ContextFor(const AServerName: StringRAL): TRALTLSContext;
+    { DTLS server, the stateless door of RFC 6347 4.2.1: ADatagram came from
+      APeer (its address and port as text). A ClientHello without a valid
+      cookie for APeer is answered (AReply, a HelloVerifyRequest smaller than
+      the ClientHello) and leaves nothing behind; one with it comes back as a
+      session that goes on with the handshake (Feed(nil) answers it). nil for
+      anything else. Not thread safe: one thread reads the port }
+    function DTLSListen(const ADatagram: TBytes; const APeer: StringRAL;
+      out AReply: TBytes): TRALDTLSSession;
     /// Trusts the CA certificates in AFile (PEM) besides the system's.
     procedure LoadCAFile(const AFile: StringRAL);
     /// Trusts the system's CA certificates (the Windows root store included).
@@ -289,6 +303,8 @@ type
     /// The context.
     FContext: TRALTLSContext;
     FDone: boolean;
+    /// The address of the peer, which its cookie is bound to (server).
+    FPeer: StringRAL;
     /// The memory BIO the datagrams received go into.
     FRead: Pointer;
     /// Whether this end is the server.
@@ -302,9 +318,11 @@ type
     procedure Step;
   public
     { A session of AContext (made with ADatagram); AServer answers a client's
-      handshake, otherwise the session starts one for AServerName }
+      handshake, otherwise the session starts one for AServerName. APeer, on a
+      server, is the client's address and port as text: the cookie of its
+      HelloVerifyRequest is bound to it (TRALTLSContext.DTLSListen sets it) }
     constructor Create(AContext: TRALTLSContext; AServer: boolean;
-      const AServerName: StringRAL = '');
+      const AServerName: StringRAL = ''; const APeer: StringRAL = '');
     destructor Destroy; override;
 
     { Takes a datagram from the peer: handshake records advance the handshake,
@@ -362,7 +380,7 @@ uses
   {$IF Defined(POSIX) and not Defined(FPC)}
   Posix.Base,
   {$IFEND}
-  RALSHA2_32, RALNetwork, RALDynLibs;
+  RALSHA2_32, RALNetwork, RALDynLibs, RALTools;
 
 const
   /// OpenSSL SSL_ERROR_NONE.
@@ -415,6 +433,8 @@ const
   SSL_SESS_CACHE_NO_INTERNAL_STORE = $0200;
   /// OpenSSL SSL_OP_IGNORE_UNEXPECTED_EOF.
   SSL_OP_IGNORE_UNEXPECTED_EOF = $80;
+  /// OpenSSL SSL_OP_COOKIE_EXCHANGE.
+  SSL_OP_COOKIE_EXCHANGE = $2000;
   /// OpenSSL TLS1_2_VERSION.
   TLS1_2_VERSION = $0303;
   /// OpenSSL TLS1_3_VERSION.
@@ -604,6 +624,12 @@ var
   SSL_get_ex_data: function(ssl: Pointer; idx: Integer): Pointer; cdecl;
   /// OpenSSL SSL_CTX_set_options.
   SSL_CTX_set_options: function(ctx: Pointer; op: UInt64): UInt64; cdecl;
+  /// OpenSSL SSL_CTX_set_cookie_generate_cb.
+  SSL_CTX_set_cookie_generate_cb: procedure(ctx: Pointer; cb: Pointer); cdecl;
+  /// OpenSSL SSL_CTX_set_cookie_verify_cb.
+  SSL_CTX_set_cookie_verify_cb: procedure(ctx: Pointer; cb: Pointer); cdecl;
+  /// OpenSSL DTLSv1_listen.
+  DTLSv1_listen: function(ssl: Pointer; client: Pointer): Integer; cdecl;
 
   /// Libcrypto.
   OpenSSL_version: function(t: Integer): PAnsiChar; cdecl;
@@ -671,6 +697,10 @@ var
   ERR_error_string_n: procedure(e: Cardinal; buf: PAnsiChar; len: NativeUInt); cdecl;
   /// OpenSSL ERR_clear_error.
   ERR_clear_error: procedure; cdecl;
+  /// OpenSSL BIO_ADDR_new.
+  BIO_ADDR_new: function: Pointer; cdecl;
+  /// OpenSSL BIO_ADDR_free.
+  BIO_ADDR_free: procedure(ap: Pointer); cdecl;
 
 {$IFDEF RALWindows}
 const
@@ -829,6 +859,8 @@ begin
   LoadProc(@ERR_get_error, 'ERR_get_error');
   LoadProc(@ERR_error_string_n, 'ERR_error_string_n');
   LoadProc(@ERR_clear_error, 'ERR_clear_error');
+  LoadProc(@BIO_ADDR_new, 'BIO_ADDR_new');
+  LoadProc(@BIO_ADDR_free, 'BIO_ADDR_free');
 end;
 
 { TRALTLSSSLLib }
@@ -917,6 +949,9 @@ begin
   LoadProc(@SSL_set_ex_data, 'SSL_set_ex_data');
   LoadProc(@SSL_get_ex_data, 'SSL_get_ex_data');
   LoadProc(@SSL_CTX_set_options, 'SSL_CTX_set_options');
+  LoadProc(@SSL_CTX_set_cookie_generate_cb, 'SSL_CTX_set_cookie_generate_cb');
+  LoadProc(@SSL_CTX_set_cookie_verify_cb, 'SSL_CTX_set_cookie_verify_cb');
+  LoadProc(@DTLSv1_listen, 'DTLSv1_listen');
 end;
 
 {$IFNDEF RALWindows}
@@ -1113,6 +1148,72 @@ begin
       Inc(vOffer, 1 + vOfferLen);
     end;
     Inc(vPos, 1 + vMineLen);
+  end;
+end;
+
+{ The cookie of a HelloVerifyRequest for APeer: HMAC-SHA256 of the minute and
+  the address under the context's secret, so it proves the client reads at the
+  address it claims, and lives a minute or two. AShift picks the minute
+  before (-1) }
+function DTLSCookie(AContext: TRALTLSContext; const APeer: StringRAL;
+  AShift: IntegerRAL): TBytes;
+var
+  vHash: TRALSHA2_32;
+  vMinute: Int64RAL;
+begin
+  while AContext.FParent <> nil do
+    AContext := AContext.FParent;
+  vMinute := RALSocketNow div 60000 + AShift;
+  vHash := TRALSHA2_32.Create;
+  try
+    vHash.HMACBegin(AContext.FCookieSecret);
+    vHash.HMACUpdate(@vMinute, SizeOf(vMinute));
+    if APeer <> '' then
+      vHash.HMACUpdate(Pointer(APeer), Length(APeer));
+    Result := vHash.HMACEnd;
+  finally
+    vHash.Free;
+  end;
+end;
+
+/// OpenSSL asks the cookie for the HelloVerifyRequest of a DTLS session.
+function CookieGenerateCallback(ssl: Pointer; cookie: PByte; cookie_len: PCardinal): Integer; cdecl;
+var
+  vSession: TRALDTLSSession;
+  vCookie: TBytes;
+begin
+  Result := 0;
+  try
+    vSession := TRALDTLSSession(SSL_get_ex_data(ssl, 0));
+    if vSession = nil then
+      Exit;
+    vCookie := DTLSCookie(vSession.FContext, vSession.FPeer, 0);
+    Move(vCookie[0], cookie^, Length(vCookie));
+    cookie_len^ := Length(vCookie);
+    Result := 1;
+  except
+    Result := 0; // nothing may unwind through OpenSSL
+  end;
+end;
+
+/// OpenSSL asks whether the cookie a ClientHello came back with is good.
+function CookieVerifyCallback(ssl: Pointer; cookie: PByte; cookie_len: Cardinal): Integer; cdecl;
+var
+  vSession: TRALDTLSSession;
+  vGot: TBytes;
+begin
+  Result := 0;
+  try
+    vSession := TRALDTLSSession(SSL_get_ex_data(ssl, 0));
+    if (vSession = nil) or (cookie_len = 0) then
+      Exit;
+    SetLength(vGot, cookie_len);
+    Move(cookie^, vGot[0], cookie_len);
+    if RALSameBytes(vGot, DTLSCookie(vSession.FContext, vSession.FPeer, 0)) or
+       RALSameBytes(vGot, DTLSCookie(vSession.FContext, vSession.FPeer, -1)) then
+      Result := 1;
+  except
+    Result := 0;
   end;
 end;
 
@@ -1597,6 +1698,16 @@ begin
   begin
     SSL_CTX_set_alpn_select_cb(FContext, @ALPNSelect, Self);
     FNamedLock := TCriticalSection.Create;
+    { DTLS: a ClientHello is answered with a HelloVerifyRequest until it comes
+      back with the cookie of its address (RFC 6347 4.2.1), so a forged source
+      gets a few bytes, never the certificate chain }
+    if ADatagram and Assigned(SSL_CTX_set_cookie_generate_cb) then
+    begin
+      FCookieSecret := RandomBytes(32);
+      SSL_CTX_set_options(FContext, SSL_OP_COOKIE_EXCHANGE);
+      SSL_CTX_set_cookie_generate_cb(FContext, @CookieGenerateCallback);
+      SSL_CTX_set_cookie_verify_cb(FContext, @CookieVerifyCallback);
+    end;
   end
   else if (not ADatagram) and Assigned(SSL_CTX_sess_set_new_cb) then
   begin
@@ -1619,9 +1730,49 @@ begin
     FreeAndNil(FNamed);
   end;
   FreeAndNil(FNamedLock);
+  FreeAndNil(FListener);
   if FContext <> nil then
     SSL_CTX_free(FContext);
   inherited Destroy;
+end;
+
+function TRALTLSContext.DTLSListen(const ADatagram: TBytes; const APeer: StringRAL;
+  out AReply: TBytes): TRALDTLSSession;
+var
+  vAddress: Pointer;
+  vRes: Integer;
+begin
+  Result := nil;
+  AReply := nil;
+  if (not FDatagram) or (FRole <> mtrServer) or (not Assigned(DTLSv1_listen)) then
+    raise ERALTLSError.CreateFmt(ecTLSError, ['DTLSListen', 'DTLS server only']);
+  if ADatagram = nil then
+    Exit;
+  if FListener = nil then
+    FListener := TRALDTLSSession.Create(Self, True, '', APeer)
+  else
+    FListener.FPeer := APeer;
+  BIO_write(FListener.FRead, @ADatagram[0], Length(ADatagram));
+  vAddress := BIO_ADDR_new();
+  try
+    ERR_clear_error;
+    vRes := DTLSv1_listen(FListener.FSSL, vAddress);
+  finally
+    BIO_ADDR_free(vAddress);
+  end;
+  AReply := FListener.TakeOutput;
+  if vRes > 0 then
+  begin
+    // the ClientHello stays in the session, which carries on from it
+    Result := FListener;
+    FListener := nil;
+  end
+  else
+  begin
+    ERR_clear_error;
+    if vRes < 0 then
+      FreeAndNil(FListener); // a broken state is not reused
+  end;
 end;
 
 function TRALTLSContext.GetALPN: StringRAL;
@@ -2250,16 +2401,19 @@ const
   DTLS_CTRL_HANDLE_TIMEOUT = 74;
 
 constructor TRALDTLSSession.Create(AContext: TRALTLSContext; AServer: boolean;
-  const AServerName: StringRAL);
+  const AServerName: StringRAL; const APeer: StringRAL);
 var
   vHost: AnsiString;
 begin
   inherited Create;
   FContext := AContext;
   FServer := AServer;
+  FPeer := APeer;
   FSSL := SSL_new(AContext.Handle);
   if FSSL = nil then
     RaiseTLS('SSL_new');
+  // the session behind the SSL, for the cookie callbacks
+  SSL_set_ex_data(FSSL, 0, Self);
   FRead := BIO_new(BIO_s_mem());
   FWrite := BIO_new(BIO_s_mem());
   SSL_set_bio(FSSL, FRead, FWrite);
