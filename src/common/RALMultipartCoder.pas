@@ -22,6 +22,7 @@ type
     FFilename: StringRAL;
     FFreeBuffer: boolean;
     FName: StringRAL;
+    FRawFilename: StringRAL;
   protected
     function GetBufferStream: TStream;
     function GetBufferString: StringRAL;
@@ -52,6 +53,9 @@ type
     property AsString: StringRAL read GetBufferString write SetBufferString;
     /// Whether the content is this part's own, freed with it
     property OwnsBuffer: boolean read FFreeBuffer;
+    { The filename parameter exactly as the sender wrote it, directories
+      included; Filename is what is safe to use. }
+    property RawFilename: StringRAL read FRawFilename;
   published
     /// The Content-Type of the part.
     property ContentType: StringRAL read FContentType write FContentType;
@@ -59,7 +63,8 @@ type
     property Description: StringRAL read FDescription write FDescription;
     /// The Content-Disposition type (form-data, attachment).
     property Disposition: StringRAL read FDisposition write FDisposition;
-    /// The file name of the part, empty for a field.
+    { The file name of the part, empty for a field. A received one is only its
+      last component, with no directory, drive or control byte (RFC 7578 4.2). }
     property Filename: StringRAL read FFilename write FFilename;
     /// The field name of the part.
     property Name: StringRAL read FName write FName;
@@ -80,6 +85,8 @@ type
     FClosed: boolean;
     /// Where the content of the current part starts in the body, or -1.
     FContentStart: Int64RAL;
+    /// '--' and the boundary, as a delimiter line starts (RFC 2046 5.1.1).
+    FDelimiter: StringRAL;
     /// The parts decoded, when the event does not take them.
     FFormData: TList;
     /// Bytes in FBuffer.
@@ -110,6 +117,10 @@ type
     procedure FinalizeItem(ALineStart: Int64RAL);
     /// Gets an item from the FormData based on the index provided
     function GetFormData(idx: Integer): TRALMultipartFormData;
+    { What the line in the buffer is: 0 content or a header, 1 a delimiter, 2
+      the close delimiter - each at the start of the line, followed only by
+      blanks and its line break }
+    function LineDelimiter: IntegerRAL;
     /// Main method that reads the Multipart
     procedure ProcessBuffer(AInput: PByte; AInputLen: IntegerRAL);
     /// Function that separates Multipart by its lines
@@ -468,36 +479,64 @@ begin
   inherited Destroy;
 end;
 
+{ The last component of a file name a sender gave: after the last '/', '\' or
+  ':' (a directory, a drive, an NTFS stream), without control bytes, and empty
+  for '.' and '..' }
+function SafeFileName(const AName: StringRAL): StringRAL;
+var
+  vInt, vStart, vOut: IntegerRAL;
+begin
+  vStart := POSINISTR;
+  for vInt := POSINISTR to RALHighStr(AName) do
+    if AName[vInt] in ['/', '\', ':'] then
+      vStart := vInt + 1;
+  SetLength(Result, RALHighStr(AName) - vStart + 1);
+  vOut := POSINISTR - 1;
+  for vInt := vStart to RALHighStr(AName) do
+    if (Ord(AName[vInt]) >= 32) and (Ord(AName[vInt]) <> 127) then
+    begin
+      Inc(vOut);
+      Result[vOut] := AName[vInt];
+    end;
+  SetLength(Result, vOut - POSINISTR + 1);
+  if (Result = '.') or (Result = '..') then
+    Result := '';
+end;
+
 procedure TRALMultipartFormData.ProcessHeader(AHeader: StringRAL);
 var
   vStr: StringRAL;
 
+  { the bytes are copied as they are: appending a CharRAL to a StringRAL goes
+    through the ANSI code page on Delphi and mangles every UTF-8 byte above 127 }
   function GetWord(var AStr: StringRAL): StringRAL;
   var
-    vInt, vLen: Integer;
+    vInt, vLen, vOut: Integer;
     vQuoted: boolean;
-    vChr: CharRAL;
+    vChr: AnsiChar;
   begin
-    Result := '';
     vLen := Length(AStr);
+    SetLength(Result, vLen);
+    vOut := 0;
     vQuoted := False;
     for vInt := 1 to vLen do
     begin
-      vChr := CharRAL(AStr[vInt]);
-      if (vChr = '"') then
+      vChr := AStr[vInt];
+      if vChr = '"' then
+        vQuoted := not vQuoted
+      else if vQuoted or not (vChr in [' ', '=', ';', ':']) then
       begin
-        vQuoted := not vQuoted;
+        Inc(vOut);
+        Result[vOut] := vChr;
       end
-      else if not(CharInSet(vChr, [' ', '=', ';', ':'])) or vQuoted then
-      begin
-        Result := Result + vChr;
-      end
-      else if (CharInSet(vChr, [';', ':', '='])) and (not vQuoted) then
+      else if vChr in [';', ':', '='] then
       begin
         Delete(AStr, 1, vInt);
+        SetLength(Result, vOut);
         Exit;
       end;
     end;
+    SetLength(Result, vOut);
     AStr := '';
   end;
 
@@ -509,7 +548,10 @@ var
     else if RALSameName(AHeader, 'name') then
       FName := AValue
     else if RALSameName(AHeader, 'filename') then
-      FFilename := AValue
+    begin
+      FRawFilename := AValue;
+      FFilename := SafeFileName(AValue);
+    end
     else if RALSameName(AHeader, 'content-description') then
       FDescription := AValue
     else if RALSameName(AHeader, 'content-type') then
@@ -519,7 +561,7 @@ var
   end;
 
 begin
-  AHeader := Trim(AHeader);
+  AHeader := RALTrim(AHeader);
   vStr := GetWord(AHeader);
   while (vStr <> '') do
   begin
@@ -703,63 +745,79 @@ begin
   end;
 end;
 
+function TRALMultipartDecoder.LineDelimiter: IntegerRAL;
+var
+  vLen, vPos: IntegerRAL;
+begin
+  Result := 0;
+  vLen := Length(FDelimiter);
+  if (FIndex < vLen) or not CompareMem(@FBuffer[0], Pointer(FDelimiter), vLen) then
+    Exit;
+  vPos := vLen;
+  if (vPos + 1 < FIndex) and (FBuffer[vPos] = Ord('-')) and (FBuffer[vPos + 1] = Ord('-')) then
+  begin
+    Result := 2;
+    Inc(vPos, 2);
+  end;
+  // transport padding (RFC 2046 5.1.1): blanks before the line break
+  while (vPos < FIndex) and (FBuffer[vPos] in [9, 32]) do
+    Inc(vPos);
+  if (vPos = FIndex - 2) and (FBuffer[vPos] = 13) and (FBuffer[vPos + 1] = 10) then
+  begin
+    if Result = 0 then
+      Result := 1;
+  end
+  // the close delimiter may also be the last bytes of the body, with no break
+  else if (Result <> 2) or (vPos <> FIndex) then
+    Result := 0;
+end;
+
 function TRALMultipartDecoder.ProcessLine: PByte;
 var
   vLine: StringRAL;
   vLineStart: Int64RAL;
 begin
   vLineStart := FAbs - FIndex;
-  if FIndex < MultipartLineLength then
+  { a line this long is content, not a delimiter; what follows the close
+    delimiter is the epilogue, never parsed }
+  if (FIndex >= MultipartLineLength) or FClosed then
   begin
-    // the line's own bytes, no more
-    SetLength(vLine, FIndex);
-    if FIndex > 0 then
-      Move(FBuffer[0], vLine[POSINISTR], FIndex);
-
-    // boundary end of file
-    if Pos('--' + FBoundary + '--', vLine) > 0 then
-    begin
-      FinalizeItem(vLineStart);
-      FClosed := True;
-      Result := ResetBuffer;
-    end
-    // boundary begin of file
-    else if Pos('--' + FBoundary + HTTPLineBreak, vLine) > 0 then
-    begin
-      FinalizeItem(vLineStart);
-      FItemForm := TRALMultipartFormData.Create;
-      FContentStart := -1;
-      FWaitSepEnd := True;
-      Result := ResetBuffer;
-    end
-    // line separator header e file
-    else if (vLine = HTTPLineBreak) and (FWaitSepEnd) then
+    Result := BurnBuffer;
+    Exit;
+  end;
+  case LineDelimiter of
+    2:
+      begin
+        FinalizeItem(vLineStart);
+        FClosed := True;
+        Result := ResetBuffer;
+      end;
+    1:
+      begin
+        FinalizeItem(vLineStart);
+        FItemForm := TRALMultipartFormData.Create;
+        FContentStart := -1;
+        FWaitSepEnd := True;
+        Result := ResetBuffer;
+      end;
+  else
+    if not FWaitSepEnd then
+      Result := BurnBuffer
+    // the blank line between the headers and the content
+    else if (FIndex = 2) and (FBuffer[0] = 13) and (FBuffer[1] = 10) then
     begin
       FWaitSepEnd := False;
       FContentStart := FAbs;
       Result := ResetBuffer;
     end
-    // line de headers
-    else if FWaitSepEnd then
-    begin
-      FItemForm.ProcessHeader(vLine);
-      Result := ResetBuffer;
-    end
-    // end of stream
     else
     begin
-      Result := BurnBuffer;
-    end
-  end
-  else
-  // a buffer of more than 500 chars is part of the file, not a new
-  // boundary
-  begin
-    {$IFDEF RAL_DEBUG}
-    vLine := BytesToStringUTF8(FBuffer);
-    SetLength(vLine, FIndex);
-    {$ENDIF}
-    Result := BurnBuffer;
+      // a header line: its own bytes, no more
+      SetLength(vLine, FIndex);
+      Move(FBuffer[0], vLine[POSINISTR], FIndex);
+      FItemForm.ProcessHeader(vLine);
+      Result := ResetBuffer;
+    end;
   end;
 end;
 
@@ -779,6 +837,7 @@ end;
 
 procedure TRALMultipartDecoder.BeginBody;
 begin
+  FDelimiter := '--' + FBoundary;
   FIndex := 0;
   FAbs := 0;
   FContentStart := -1;
