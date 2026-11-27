@@ -221,7 +221,8 @@ var
   vBuffer: Pointer;
 begin
   vBufLength := GetBufLength;
-  Inc(FLenBit, ALength * 8);
+  // in 64 bits: ALength * 8 overflows Integer from 256 MB on
+  Inc(FLenBit, UInt64RAL(ALength) * 8);
 
   while ALength > 0 do
   begin

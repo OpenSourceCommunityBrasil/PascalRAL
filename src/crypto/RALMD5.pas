@@ -167,7 +167,9 @@ begin
   if vIndex >= 56 then
     Compress;
 
+  // the whole 64-bit length, little-endian (RFC 1321 3.2)
   PCardinal(@FBuffer[56])^ := Cardinal(vLenBit);
+  PCardinal(@FBuffer[60])^ := Cardinal(vLenBit shr 32);
   Compress;
 
   SetLength(Result, FHashSize);

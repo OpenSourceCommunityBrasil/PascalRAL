@@ -153,7 +153,8 @@ begin
   if vIndex >= 56 then
     Compress;
 
-  PCardinal(@FBuffer[56])^ := 0;
+  // the whole 64-bit length, big-endian (FIPS 180-4 5.1.1)
+  PCardinal(@FBuffer[56])^ := Swap(cardinal(vLenBit shr 32));
   PCardinal(@FBuffer[60])^ := Swap(cardinal(vLenBit));
   Compress;
 
