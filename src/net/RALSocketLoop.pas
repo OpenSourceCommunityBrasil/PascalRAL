@@ -622,6 +622,7 @@ var
   vPoll: TRALPollItems;
   vInt: IntegerRAL;
   vSocket: TRALSocket;
+  vFailed: boolean;
 begin
   SetLength(vPoll, Length(FLoop.FListeners));
   for vInt := 0 to High(FLoop.FListeners) do
@@ -637,6 +638,7 @@ begin
       Sleep(50);
       Continue;
     end;
+    vFailed := False;
     for vInt := 0 to High(vPoll) do
       if (vPoll[vInt].Returned and RALPollIn) <> 0 then
       begin
@@ -644,7 +646,9 @@ begin
           try
             vSocket := FLoop.FListeners[vInt].Accept;
           except
+            // out of descriptors (EMFILE) or memory: the connection stays queued
             vSocket := nil;
+            vFailed := True;
           end;
           if vSocket <> nil then
           begin
@@ -655,6 +659,11 @@ begin
           end;
         until vSocket = nil;
       end;
+    { the queued connection keeps the listener readable, so the next poll
+      would return at once: a pause instead of a core spinning until
+      descriptors come back }
+    if vFailed then
+      Sleep(20);
   end;
 end;
 
