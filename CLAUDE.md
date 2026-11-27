@@ -1136,7 +1136,11 @@ is judged by `ValidateAddress` (a flood counts it again at the CONNECT) and, unt
 CONNECT is accepted, held to `MaxConnectSize`, `MaxPendingPerAddress` and
 `ConnectTimeout`. A PUBLISH is never a packet object on the way out: the message builds its topic and 5.0 properties once (`PrepareWire`, under the broker's lock) and `QueuePublish` writes each copy straight into the connection's outbox, adding packet id, Message Expiry left and Subscription Identifiers. Only a session that outlives its connection is journaled (`FJournaled`). The client's certificate rule is
 `TRALClient`'s. The MQTT-SN gateway is a `TRALMQTTBrokerExtension` (sessions of the
-broker itself; the wake callback runs under the broker's lock). Wire text is
+broker itself; the wake callback runs under the broker's lock): its CONNECT goes through
+`LoginClient` (the same judgement as a TCP CONNECT; 1.2 is anonymous, 2.0 PLAIN or
+SCRAM), its session is `AttachSession`'d as the user proved, a takeover wakes it
+(`TakenOver`), and QoS -1 is `PublishAs(QoSMinusOneUser)`, never the broker's own
+identity. Wire text is
 `AnsiString`/`StringRAL`, never `string` (UTF-16 on Delphi). Guide and traps:
 `src/modules/mqtt/README.md`; every statement of the standards:
 `.agents/MQTT_CONFORMANCE.md`; tests: orchestrator suite `mqtt`/`mqttfpc`.

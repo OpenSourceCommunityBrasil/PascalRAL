@@ -33,6 +33,9 @@ const
   MQTTSN_UnknownTopicAlias = $F0;
   /// 2.0 reason code: congestion.
   MQTTSN_CongestionCode = $F1;
+  { 2.0 Auth Method of a user name and password: SASL PLAIN (RFC 4616), judged by
+    the broker as the user name and password of a CONNECT }
+  RALMQTTSNAuthPlain = 'PLAIN';
 
 type
   /// Version of MQTT-SN.
@@ -190,6 +193,12 @@ procedure RALMQTTSNRegisterCodec(AVersion: TRALMQTTSNVersion; AClass: TRALMQTTSN
 function RALMQTTSNNewCodec(AVersion: TRALMQTTSNVersion): TRALMQTTSNCodec;
 /// Name of a packet kind.
 function RALMQTTSNKindName(AKind: TRALMQTTSNKind): StringRAL;
+/// The Auth Data of PLAIN for AUser and APassword: NUL, user, NUL, password (RFC 4616).
+function RALMQTTSNPlainData(const AUser: StringRAL; const APassword: TBytes): TBytes;
+{ Reads the Auth Data of PLAIN into AUser and APassword; False when it is not
+  three fields, or names an authorization identity other than AUser }
+function RALMQTTSNReadPlain(const AData: TBytes; out AUser: StringRAL;
+  out APassword: TBytes): boolean;
 
 implementation
 
@@ -273,6 +282,54 @@ begin
   SetLength(Result, 2);
   Result[1] := AnsiChar(AId shr 8);
   Result[2] := AnsiChar(AId and $FF);
+end;
+
+function RALMQTTSNPlainData(const AUser: StringRAL; const APassword: TBytes): TBytes;
+var
+  vLen: IntegerRAL;
+begin
+  vLen := Length(AUser);
+  SetLength(Result, vLen + Length(APassword) + 2);
+  Result[0] := 0;
+  if vLen > 0 then
+    Move(Pointer(AUser)^, Result[1], vLen);
+  Result[vLen + 1] := 0;
+  if APassword <> nil then
+    Move(APassword[0], Result[vLen + 2], Length(APassword));
+end;
+
+function RALMQTTSNReadPlain(const AData: TBytes; out AUser: StringRAL;
+  out APassword: TBytes): boolean;
+var
+  vFirst, vSecond, vInt: IntegerRAL;
+  vAuthz: StringRAL;
+begin
+  Result := False;
+  AUser := '';
+  APassword := nil;
+  vFirst := -1;
+  vSecond := -1;
+  for vInt := 0 to High(AData) do
+    if AData[vInt] = 0 then
+    begin
+      if vFirst < 0 then
+        vFirst := vInt
+      else if vSecond < 0 then
+        vSecond := vInt
+      else
+        Exit; // a NUL in the password: not PLAIN
+    end;
+  if vSecond < 0 then
+    Exit;
+  SetLength(vAuthz, vFirst);
+  if vFirst > 0 then
+    Move(AData[0], Pointer(vAuthz)^, vFirst);
+  SetLength(AUser, vSecond - vFirst - 1);
+  if AUser <> '' then
+    Move(AData[vFirst + 1], Pointer(AUser)^, Length(AUser));
+  APassword := Copy(AData, vSecond + 1, Length(AData) - vSecond - 1);
+  // acting as somebody else is not offered: the identity is the user that proves itself
+  Result := (vAuthz = '') or (vAuthz = AUser);
 end;
 
 procedure RALMQTTSNRegisterCodec(AVersion: TRALMQTTSNVersion; AClass: TRALMQTTSNCodecClass);

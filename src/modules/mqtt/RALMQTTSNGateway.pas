@@ -29,7 +29,11 @@ type
 
   { The MQTT-SN gateway, linked to a TRALMQTTBroker by Broker: it starts and
     stops with it. Port is plain UDP, DTLSPort UDP with DTLS (the broker's
-    certificate) }
+    certificate). A CONNECT is judged as the broker judges its own (plugins,
+    authenticators, Users, AllowAnonymous, OnConnect, Listener 'udp' or 'dtls'):
+    1.2 has no credentials, so its clients are anonymous; 2.0 authenticates by
+    PLAIN (a user name and password) or by a SCRAM method of AuthMethods. The
+    session belongs to the user proved }
   TRALMQTTSNGateway = class(TRALMQTTBrokerExtension)
   private
     FAdvertiseInterval: IntegerRAL;
@@ -40,6 +44,7 @@ type
     FMaxClients: IntegerRAL;
     FPort: IntegerRAL;
     FPredefinedTopics: TStrings;
+    FQoSMinusOneUser: StringRAL;
     FRetryCount: IntegerRAL;
     FRetryInterval: IntegerRAL;
     /// Thread that serves the clients.
@@ -75,6 +80,12 @@ type
     property Port: IntegerRAL read FPort write FPort default RALMQTTSNPort;
     /// Topics known beforehand, id=name (the same in the clients).
     property PredefinedTopics: TStrings read FPredefinedTopics write SetPredefinedTopics;
+    { User QoS -1 publications are judged as: they come with no connection, from a
+      UDP source anyone can forge, so nothing proves who sent them. The address
+      lists judge the source, then Permissions judge this user. Empty: an
+      anonymous client, taken only when the broker takes anonymous clients
+      (AllowAnonymous and no authenticator). Never $ topics }
+    property QoSMinusOneUser: StringRAL read FQoSMinusOneUser write FQoSMinusOneUser;
     /// Times a packet to a client is resent before it is taken as lost.
     property RetryCount: IntegerRAL read FRetryCount write FRetryCount default 5;
     /// Milliseconds between resends.
@@ -115,14 +126,17 @@ type
 
     /// Takes the acknowledgement APacket of a delivery to APeer.
     procedure Acked(APeer: TObject; APacket: TRALMQTTSNPacket);
-    /// Publishes a QoS -1 PUBLISH of a client without a connection.
-    procedure Anonymous(APacket: TRALMQTTSNPacket);
+    /// Publishes a QoS -1 PUBLISH from AFrom, a client without a connection.
+    procedure Anonymous(const AFrom: TRALSocketAddress; APacket: TRALMQTTSNPacket);
     /// Answers a CONNECT: will, authentication or CONNACK.
     procedure Connect_(APeer: TObject; APacket: TRALMQTTSNPacket);
     /// Opens the broker session of APeer and sends CONNACK.
     procedure FinishConnect(APeer: TObject);
     /// Acts on a packet from APeer.
     procedure Handle(APeer: TObject; APacket: TRALMQTTSNPacket);
+    { The broker judges the CONNECT APacket of APeer (AEnhanced: SCRAM proves the
+      user later) and fills its User; 0 accepts, else a 5.0 reason code }
+    function Login(APeer: TObject; APacket: TRALMQTTSNPacket; AEnhanced: boolean): Byte;
     /// Ends APeer; APublishWill publishes its will.
     procedure Lost(APeer: TObject; APublishWill: boolean);
     /// Client of AAddress on ASocket; ACreate makes it when missing.
@@ -137,6 +151,9 @@ type
     procedure Pump(APeer: TObject);
     /// Reads the datagrams waiting on ASocket.
     procedure Receive(ASocket: TRALSocket; ASecure: boolean);
+    { Refuses the CONNECT of APeer with ACode (2.0; 1.2 gets congestion or not
+      supported) and ends it }
+    procedure Refuse(APeer: TObject; ACode: Byte);
     /// Sends APeer a short answer of AKind.
     procedure Reply(APeer: TObject; AKind: TRALMQTTSNKind; AMsgId: Word; ACode: Byte;
       ATopicId: Word = 0);
@@ -149,6 +166,8 @@ type
       APacket: TRALMQTTSNPacket; AVersion: TRALMQTTSNVersion);
     /// Subscribes APeer in the broker and answers SUBACK.
     procedure Subscribe_(APeer: TObject; APacket: TRALMQTTSNPacket);
+    /// Tells APeer its session was taken over (DISCONNECT) and ends it.
+    procedure TakenOver(APeer: TObject);
     /// Resends, keep alive, sleep and ADVERTISE.
     procedure Timers;
     /// Topic name of AId of AType for APeer; empty when unknown.
@@ -172,7 +191,13 @@ type
 implementation
 
 uses
-  RALTools;
+  RALTools, RALMQTTPacket;
+
+const
+  /// Listener the broker's OnConnect sees for a client of the plain port.
+  cListenerUDP = 'udp';
+  /// Listener of a client of the DTLS port.
+  cListenerDTLS = 'dtls';
 
 type
   { Where a client of the gateway is: new, asking the will, authenticating, active,
@@ -256,6 +281,10 @@ type
     State: TRALMQTTSNPeerState;
     /// Topic identifiers by name, both directions.
     Topics: TStringList;
+    /// The white list trusted the address at the CONNECT (ReportLogin).
+    Trusted: boolean;
+    /// User the broker's authentication proved; empty: anonymous.
+    User: StringRAL;
     /// MQTT-SN version of the client.
     Version: TRALMQTTSNVersion;
     /// Will message.
@@ -776,7 +805,7 @@ begin
     end;
     if (vPacket.Kind = snkPUBLISHWOS) or ((vPacket.Kind = snkPUBLISH) and (vPacket.QoS < 0)) then
     begin
-      Anonymous(vPacket);
+      Anonymous(AFrom, vPacket);
       Exit;
     end;
     if vPeer = nil then
@@ -842,7 +871,7 @@ end;
 procedure TRALMQTTSNGatewayThread.Handle(APeer: TObject; APacket: TRALMQTTSNPacket);
 var
   vPeer: TRALMQTTSNPeer;
-  vNew: boolean;
+  vNew, vDone: boolean;
   vReply: TRALMQTTSNPacket;
   vName: StringRAL;
   vIndex: IntegerRAL;
@@ -890,28 +919,37 @@ begin
         FinishConnect(vPeer);
       end;
     snkAUTH:
-      if (vPeer.SCRAM <> nil) and (APacket.ReturnCode = MQTTRC_ContinueAuthentication) then
+      if (vPeer.State = spsAuth) and (vPeer.SCRAM <> nil) and
+         (APacket.ReturnCode = MQTTRC_ContinueAuthentication) then
       begin
         vReply := TRALMQTTSNPacket.Create(snkAUTH);
         try
           vReply.AuthMethod := vPeer.AuthMethod;
-          vReply.AuthData := vPeer.SCRAM.Step(APacket.AuthData);
-          if not vPeer.SCRAM.Done then
+          vDone := False;
+          try
+            vReply.AuthData := vPeer.SCRAM.Step(APacket.AuthData);
+            vDone := True;
+          except
+            // a broken message ends the exchange as a wrong proof does
+          end;
+          // a SCRAM proof was judged: brute force counts it as it counts a password
+          if vPeer.SCRAM.Done then
+            FBroker.ReportLogin(RALAddressText(vPeer.Address), RALAddressPort(vPeer.Address),
+              vPeer.Trusted, vPeer.SCRAM.Accepted);
+          if vDone and not vPeer.SCRAM.Done then
           begin
             vReply.ReturnCode := MQTTRC_ContinueAuthentication;
             Send(vPeer, vReply);
           end
-          else if vPeer.SCRAM.Accepted then
+          else if vDone and vPeer.SCRAM.Accepted then
           begin
-            // the server-final message goes in the CONNACK
+            // the user is the one SCRAM proved; the server-final message goes in the CONNACK
+            vPeer.User := vPeer.SCRAM.UserName;
             vPeer.AuthFinal := vReply.AuthData;
             FinishConnect(vPeer);
           end
           else
-          begin
-            Reply(vPeer, snkCONNACK, 0, MQTTRC_NotAuthorized);
-            vPeer.State := spsLost;
-          end;
+            Refuse(vPeer, MQTTRC_NotAuthorized);
         finally
           vReply.Free;
         end;
@@ -1015,39 +1053,25 @@ end;
 procedure TRALMQTTSNGatewayThread.Connect_(APeer: TObject; APacket: TRALMQTTSNPacket);
 var
   vPeer: TRALMQTTSNPeer;
-  vOld: IntegerRAL;
   vReply: TRALMQTTSNPacket;
   vCode: Byte;
+  vEnhanced, vDone: boolean;
 begin
   vPeer := TRALMQTTSNPeer(APeer);
-  vCode := 0;
+  { a client that restarted on the same address: its former connection ends
+    here, so its session is let go and no record of an old identifier stays
+    pointing at it }
+  Lost(vPeer, False);
+  vPeer.Correlation := APacket.CorrelationId;
   if (APacket.ClientID = '') and (vPeer.Version = sv12) then
-    vCode := MQTTSN_NotSupported
-  else if FByClient.Count >= FGateway.MaxClients then
   begin
-    if vPeer.Version = sv12 then
-      vCode := MQTTSN_Congestion
-    else
-      vCode := MQTTSN_CongestionCode;
-  end;
-  if vCode <> 0 then
-  begin
-    vReply := TRALMQTTSNPacket.Create(snkCONNACK);
-    try
-      vReply.ReturnCode := vCode;
-      vReply.CorrelationId := APacket.CorrelationId;
-      Send(vPeer, vReply);
-    finally
-      vReply.Free;
-    end;
-    vPeer.State := spsLost;
+    Refuse(vPeer, MQTTRC_ClientIdNotValid);
     Exit;
   end;
-  // a client that restarted on the same address: what it held goes back
-  if vPeer.Session <> nil then
+  if FByClient.Count >= FGateway.MaxClients then
   begin
-    ReturnPending(vPeer);
-    vPeer.Session := nil;
+    Refuse(vPeer, MQTTSN_CongestionCode);
+    Exit;
   end;
   if APacket.CleanStart then
     vPeer.Incoming.Clear;
@@ -1055,7 +1079,6 @@ begin
   if vPeer.ClientID = '' then
     vPeer.ClientID := 'ralsn-' + RALMQTTRandomId(10);
   vPeer.CleanStart := APacket.CleanStart;
-  vPeer.Correlation := APacket.CorrelationId;
   if vPeer.Version = sv12 then
   begin
     vPeer.KeepAliveMS := Int64RAL(APacket.Duration) * 1000;
@@ -1071,19 +1094,27 @@ begin
     vPeer.Expiry := APacket.SessionExpiry;
     vPeer.MaxPacket := APacket.MaxPacketSize;
   end;
-  // the same client from another address: the old record goes
-  FLock.Acquire;
-  try
-    vOld := FByClient.IndexOf(string(vPeer.ClientID));
-    if (vOld >= 0) and (FByClient.Objects[vOld] <> vPeer) then
+  { who the client is, judged as the broker judges a CONNECT: before anything is
+    asked or kept. A 2.0 Auth Method other than PLAIN is a SCRAM exchange, which
+    proves the user at its end }
+  vEnhanced := (vPeer.Version = sv20) and APacket.HasAuth and
+    (APacket.AuthMethod <> RALMQTTSNAuthPlain);
+  FreeAndNil(vPeer.SCRAM);
+  if vEnhanced then
+  begin
+    vPeer.SCRAM := FBroker.NewSCRAMServer(APacket.AuthMethod);
+    vPeer.AuthMethod := APacket.AuthMethod;
+    if vPeer.SCRAM = nil then
     begin
-      ReturnPending(FByClient.Objects[vOld]);
-      TRALMQTTSNPeer(FByClient.Objects[vOld]).State := spsLost;
-      TRALMQTTSNPeer(FByClient.Objects[vOld]).Session := nil;
-      FByClient.Delete(vOld);
+      Refuse(vPeer, MQTTRC_BadAuthMethod);
+      Exit;
     end;
-  finally
-    FLock.Release;
+  end;
+  vCode := Login(vPeer, APacket, vEnhanced);
+  if vCode <> MQTTRC_Success then
+  begin
+    Refuse(vPeer, vCode);
+    Exit;
   end;
   vPeer.HasWill := APacket.Will;
   if APacket.Will and (vPeer.Version = sv12) then
@@ -1105,31 +1136,26 @@ begin
     vPeer.WillRetain := APacket.WillRetain;
     vPeer.WillData := APacket.WillData;
   end;
-  if (vPeer.Version = sv20) and APacket.HasAuth then
+  if vEnhanced then
   begin
     // 2.0 enhanced authentication: SCRAM of the broker
-    FreeAndNil(vPeer.SCRAM);
-    vPeer.SCRAM := FBroker.NewSCRAMServer(APacket.AuthMethod);
-    vPeer.AuthMethod := APacket.AuthMethod;
-    if vPeer.SCRAM = nil then
-    begin
-      vReply := TRALMQTTSNPacket.Create(snkCONNACK);
-      try
-        vReply.ReturnCode := MQTTRC_BadAuthMethod;
-        vReply.CorrelationId := APacket.CorrelationId;
-        Send(vPeer, vReply);
-      finally
-        vReply.Free;
-      end;
-      vPeer.State := spsLost;
-      Exit;
-    end;
-    vPeer.State := spsAuth;
     vReply := TRALMQTTSNPacket.Create(snkAUTH);
     try
       vReply.ReturnCode := MQTTRC_ContinueAuthentication;
       vReply.AuthMethod := APacket.AuthMethod;
-      vReply.AuthData := vPeer.SCRAM.Step(APacket.AuthData);
+      vDone := False;
+      try
+        vReply.AuthData := vPeer.SCRAM.Step(APacket.AuthData);
+        vDone := True;
+      except
+        // a client-first message SCRAM cannot read
+      end;
+      if not vDone then
+      begin
+        Refuse(vPeer, MQTTRC_NotAuthorized);
+        Exit;
+      end;
+      vPeer.State := spsAuth;
       Send(vPeer, vReply);
     finally
       vReply.Free;
@@ -1139,29 +1165,122 @@ begin
   FinishConnect(vPeer);
 end;
 
-procedure TRALMQTTSNGatewayThread.FinishConnect(APeer: TObject);
+function TRALMQTTSNGatewayThread.Login(APeer: TObject; APacket: TRALMQTTSNPacket;
+  AEnhanced: boolean): Byte;
 var
   vPeer: TRALMQTTSNPeer;
+  vConnect: TRALMQTTConnectPacket;
+  vUser, vListener: StringRAL;
+  vPassword: TBytes;
+begin
+  vPeer := TRALMQTTSNPeer(APeer);
+  vPeer.User := '';
+  vConnect := TRALMQTTConnectPacket.Create;
+  try
+    if vPeer.Version = sv12 then
+      vConnect.Version := mv311
+    else
+      vConnect.Version := mv50;
+    vConnect.ClientID := vPeer.ClientID;
+    vConnect.CleanStart := vPeer.CleanStart;
+    vConnect.KeepAlive := Word(vPeer.KeepAliveMS div 1000);
+    // PLAIN carries what a CONNECT carries in its user name and password
+    if APacket.HasAuth and not AEnhanced then
+    begin
+      if not RALMQTTSNReadPlain(APacket.AuthData, vUser, vPassword) then
+      begin
+        Result := MQTTRC_BadUserNameOrPassword;
+        Exit;
+      end;
+      vConnect.UserName := vUser;
+      vConnect.Password := vPassword;
+    end;
+    if vPeer.Secure then
+      vListener := cListenerDTLS
+    else
+      vListener := cListenerUDP;
+    Result := FBroker.LoginClient(RALAddressText(vPeer.Address), RALAddressPort(vPeer.Address),
+      vListener, vConnect, AEnhanced, vPeer.User, vPeer.Trusted);
+  finally
+    vConnect.Free;
+  end;
+end;
+
+procedure TRALMQTTSNGatewayThread.Refuse(APeer: TObject; ACode: Byte);
+var
+  vPeer: TRALMQTTSNPeer;
+  vReply: TRALMQTTSNPacket;
+begin
+  vPeer := TRALMQTTSNPeer(APeer);
+  vReply := TRALMQTTSNPacket.Create(snkCONNACK);
+  try
+    vReply.ReturnCode := ACode;
+    // 1.2 knows only congestion and not supported
+    if vPeer.Version = sv12 then
+    begin
+      if ACode in [MQTTSN_CongestionCode, MQTTRC_ServerBusy, MQTTRC_ConnectionRateExceeded] then
+        vReply.ReturnCode := MQTTSN_Congestion
+      else
+        vReply.ReturnCode := MQTTSN_NotSupported;
+    end;
+    vReply.CorrelationId := vPeer.Correlation;
+    Send(vPeer, vReply);
+  finally
+    vReply.Free;
+  end;
+  FreeAndNil(vPeer.SCRAM);
+  vPeer.State := spsLost;
+end;
+
+procedure TRALMQTTSNGatewayThread.TakenOver(APeer: TObject);
+var
+  vReply: TRALMQTTSNPacket;
+begin
+  // [MQTT-3.1.4-3]: the one taken over is told (2.0: Session taken over) and let go
+  vReply := TRALMQTTSNPacket.Create(snkDISCONNECT);
+  try
+    if TRALMQTTSNPeer(APeer).Version = sv20 then
+    begin
+      vReply.HasReason := True;
+      vReply.ReturnCode := MQTTRC_SessionTakenOver;
+    end;
+    Send(APeer, vReply);
+  finally
+    vReply.Free;
+  end;
+  Lost(APeer, False);
+end;
+
+procedure TRALMQTTSNGatewayThread.FinishConnect(APeer: TObject);
+var
+  vPeer, vOld: TRALMQTTSNPeer;
+  vIndex: IntegerRAL;
   vPresent: boolean;
   vReply: TRALMQTTSNPacket;
 begin
   vPeer := TRALMQTTSNPeer(APeer);
-  vPeer.Session := FBroker.AttachSession(vPeer.ClientID, vPeer.CleanStart, vPeer.Expiry, vPresent);
+  { the identifier on a client of another address: its user takes it over (the
+    old one is told and lets the session go), another user is refused and the
+    old one stays }
+  vOld := nil;
+  vIndex := FByClient.IndexOf(string(vPeer.ClientID));
+  if vIndex >= 0 then
+    vOld := TRALMQTTSNPeer(FByClient.Objects[vIndex]);
+  if (vOld <> nil) and (vOld <> vPeer) then
+  begin
+    if vOld.User <> vPeer.User then
+    begin
+      Refuse(vPeer, MQTTRC_ClientIdNotValid);
+      Exit;
+    end;
+    TakenOver(vOld);
+  end;
+  vPeer.Session := FBroker.AttachSession(vPeer.ClientID, vPeer.CleanStart, vPeer.Expiry,
+    vPresent, vPeer.User);
   if vPeer.Session = nil then
   begin
     // the identifier belongs to the session of another user
-    vReply := TRALMQTTSNPacket.Create(snkCONNACK);
-    try
-      if vPeer.Version = sv12 then
-        vReply.ReturnCode := MQTTSN_NotSupported
-      else
-        vReply.ReturnCode := MQTTRC_ClientIdNotValid;
-      vReply.CorrelationId := vPeer.Correlation;
-      Send(vPeer, vReply);
-    finally
-      vReply.Free;
-    end;
-    vPeer.State := spsLost;
+    Refuse(vPeer, MQTTRC_ClientIdNotValid);
     Exit;
   end;
   FBroker.SetExternal(vPeer.Session, {$IFDEF FPC}@{$ENDIF}WakeSession);
@@ -1196,21 +1315,22 @@ begin
   Pump(vPeer);
 end;
 
-procedure TRALMQTTSNGatewayThread.Anonymous(APacket: TRALMQTTSNPacket);
+procedure TRALMQTTSNGatewayThread.Anonymous(const AFrom: TRALSocketAddress;
+  APacket: TRALMQTTSNPacket);
 var
   vName: StringRAL;
 begin
-  // QoS -1: predefined or two-character topics (2.0 also a name); no answer
+  { QoS -1: predefined or two-character topics (2.0 also a name); no answer, so a
+    refusal has nobody to tell. Nothing proves the source: the address lists judge
+    it, the permissions judge QoSMinusOneUser, never the broker's own identity }
   if not FGateway.AllowQoSMinusOne then
     Exit;
   vName := TopicOf(nil, APacket.TopicType, APacket.TopicId, APacket.TopicName);
   if (vName = '') or not RALMQTTValidTopicName(vName) then
     Exit;
-  try
-    FBroker.Publish(vName, APacket.Data, mqQoS0, APacket.Retain);
-  except
-    // a refusal of the broker has no one to tell
-  end;
+  if FBroker.ValidateAddress(RALAddressText(AFrom), RALAddressPort(AFrom)) <> MQTTRC_Success then
+    Exit;
+  FBroker.PublishAs(FGateway.QoSMinusOneUser, vName, APacket.Data, mqQoS0, APacket.Retain);
 end;
 
 procedure TRALMQTTSNGatewayThread.Publish_(APeer: TObject; APacket: TRALMQTTSNPacket);
@@ -1471,10 +1591,9 @@ begin
     end;
   vPeer.HasWill := False;
   // what was taken and not delivered goes back to the session, not lost
+  ReturnPending(vPeer);
   if vPeer.Session <> nil then
   begin
-    if vPeer.Expiry <> 0 then
-      ReturnPending(vPeer);
     FBroker.DetachSession(vPeer.Session, vPeer.Expiry = 0);
     vPeer.Session := nil;
   end;
@@ -1492,31 +1611,33 @@ end;
 procedure TRALMQTTSNGatewayThread.ReturnPending(APeer: TObject);
 var
   vPeer: TRALMQTTSNPeer;
+  vInt: IntegerRAL;
 begin
   vPeer := TRALMQTTSNPeer(APeer);
-  if (vPeer.Current <> nil) and (vPeer.Current.Delivery <> nil) and
-     (vPeer.Current.Expect <> snkPUBCOMP) then
+  if vPeer.Current <> nil then
   begin
-    // a PUBLISH not acknowledged goes first; one past PUBREC was delivered
-    vPeer.Queue.Insert(0, vPeer.Current.Delivery);
-    vPeer.Current.Delivery := nil;
+    vPeer.Ids.Release(vPeer.Current.MsgId);
+    if (vPeer.Current.Delivery <> nil) and (vPeer.Current.Expect <> snkPUBCOMP) then
+    begin
+      // a PUBLISH not acknowledged goes first; one past PUBREC was delivered
+      vPeer.Queue.Insert(0, vPeer.Current.Delivery);
+      vPeer.Current.Delivery := nil;
+    end;
+    FreeAndNil(vPeer.Current);
   end;
-  FreeAndNil(vPeer.Current);
   if vPeer.Session <> nil then
     FBroker.ReturnQueued(vPeer.Session, vPeer.Queue)
   else
   begin
-    while vPeer.Queue.Count > 0 do
-    begin
-      TObject(vPeer.Queue[0]).Free;
-      vPeer.Queue.Delete(0);
-    end;
+    for vInt := 0 to vPeer.Queue.Count - 1 do
+      TObject(vPeer.Queue[vInt]).Free;
+    vPeer.Queue.Clear;
   end;
 end;
 
 procedure TRALMQTTSNGatewayThread.Timers;
 var
-  vInt: IntegerRAL;
+  vInt, vIndex: IntegerRAL;
   vPeer: TRALMQTTSNPeer;
   vNow: Int64RAL;
   vAdvertise: TRALMQTTSNPacket;
@@ -1528,6 +1649,9 @@ begin
     vPeer := TRALMQTTSNPeer(FPeers.Objects[vInt]);
     if vPeer.DTLS <> nil then
       vPeer.DTLS.Tick;
+    // a connection of the same user took the session over (the broker woke us)
+    if (vPeer.Session <> nil) and vPeer.Session.TakenOver then
+      TakenOver(vPeer);
     case vPeer.State of
       spsActive, spsAwake:
       begin
@@ -1570,6 +1694,10 @@ begin
       FLock.Acquire;
       try
         FPeers.Delete(vInt);
+        // no record of the clients may point at a freed one
+        vIndex := FByClient.IndexOf(string(vPeer.ClientID));
+        if (vIndex >= 0) and (FByClient.Objects[vIndex] = vPeer) then
+          FByClient.Delete(vIndex);
       finally
         FLock.Release;
       end;

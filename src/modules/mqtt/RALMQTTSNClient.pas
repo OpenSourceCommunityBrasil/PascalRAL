@@ -194,7 +194,8 @@ type
     /// Gateway id found or set.
     property GatewayId: Byte read FGatewayId;
   published
-    /// Authentication (2.0 only: SCRAM or a custom method).
+    { Authentication (2.0 only): SCRAM or a custom method, or a user name and
+      password (TRALMQTTBasicAuth, a token), sent by the PLAIN method }
     property Authentication: TRALMQTTAuthenticator read FAuthentication write SetAuthentication;
     { Clean session at each connection; False (the default) keeps the
       subscriptions and the messages on the gateway while away }
@@ -702,7 +703,9 @@ var
   vData, vIn: TBytes;
   vDeadline, vResend: Int64RAL;
   vRetries: IntegerRAL;
-  vMethod: StringRAL;
+  vMethod, vUser: StringRAL;
+  vPassword: TBytes;
+  vHasUser, vHasPassword: boolean;
 begin
   FSleeping := False;
   vConnect := TRALMQTTSNPacket.Create(snkCONNECT);
@@ -737,6 +740,22 @@ begin
         vConnect.AuthMethod := vMethod;
         if FAuthExchange <> nil then
           vConnect.AuthData := FAuthExchange.Start;
+      end
+      else
+      begin
+        { a user name and password (a token) go by PLAIN, which the gateway's
+          broker judges as those of a CONNECT; asked at every connection }
+        vUser := '';
+        vPassword := nil;
+        vHasUser := False;
+        vHasPassword := False;
+        FAuthentication.Credentials(FClientID, vUser, vHasUser, vPassword, vHasPassword);
+        if vHasUser or vHasPassword then
+        begin
+          vConnect.HasAuth := True;
+          vConnect.AuthMethod := RALMQTTSNAuthPlain;
+          vConnect.AuthData := RALMQTTSNPlainData(vUser, vPassword);
+        end;
       end;
     end;
     vData := FCodec.Encode(vConnect);

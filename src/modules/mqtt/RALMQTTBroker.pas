@@ -329,6 +329,9 @@ type
     property ClientID: StringRAL read FClientID;
     /// The connection, nil while the client is away.
     property Connection: TRALMQTTBrokerConnection read FConnection;
+    { An extension's session a connection took over: it is no longer its client's
+      (the extension is woken to tell it), and DetachSession frees it }
+    property TakenOver: boolean read FTakenOver;
   end;
 
   /// What a connection is waiting for.
@@ -527,9 +530,10 @@ type
     procedure Accepted(ASocket: TRALSocket; AListener: IntegerRAL);
     /// Files a subscription (a TRALMQTTBrokerSub) in the tree or its share group.
     procedure AttachSub(ASub: TObject);
-    /// Runs the plugins and authenticators on the CONNECT; the CONNACK code (0 accepts).
-    function CheckCredentials(AConnection: TRALMQTTBrokerConnection;
-      APacket: TRALMQTTConnectPacket; AEnhanced: boolean): Byte;
+    { Runs the plugins and authenticators on the CONNECT of AClient, filling its
+      User; the CONNACK code (0 accepts) and ATrusted, the white list's verdict }
+    function CheckCredentials(AClient: TRALMQTTBrokerClient; APacket: TRALMQTTConnectPacket;
+      AEnhanced: boolean; out ATrusted: boolean): Byte;
     /// Ends AConnection: session, will, statistics, OnDisconnect.
     procedure ConnectionClosed(AConnection: TRALMQTTBrokerConnection);
     /// Handler of the internal CONNECT route: accepts what passed the plugins.
@@ -604,9 +608,6 @@ type
       AReasonCode: Byte; const AReason: StringRAL = '');
     /// Removes ASession and its subscriptions.
     procedure RemoveSession(ASession: TRALMQTTBrokerSession);
-    { Tells brute force how a SCRAM exchange of AConnection ended, after the
-      CONNECT's request is gone }
-    procedure ReportLogin(AConnection: TRALMQTTBrokerConnection; AAttempt: TRALAuthAttempt);
     /// Sends again, in order, what ASession had in flight.
     procedure ResendInflight(ASession: TRALMQTTBrokerSession);
     /// Delivers AMessage to every matching subscription (shares included).
@@ -675,6 +676,18 @@ type
     { Hides the HTTP properties in the Object Inspector: routes, pages,
       cookies, status page and the request events mean nothing to a broker }
     function IsPropertyRelevant(const AName: StringRAL): boolean; override;
+    { For an extension: judges the CONNECT of a client connected some other way
+      (MQTT-SN) as a CONNECT of its own: the server's plugins and authenticators on
+      the internal route, Users, AllowAnonymous, then OnConnect. AAddress:APort is
+      the client, AListener its transport ('udp', 'dtls'); APacket carries the
+      client identifier and, when the client sent them, user name and password.
+      AEnhanced: the extension proves the user by an exchange of its own (SCRAM),
+      so only the validators and OnConnect run. 0 accepts, with AUser the user
+      proved (empty: anonymous); else a reason code (5.0). ATrusted is the white
+      list's verdict, for ReportLogin }
+    function LoginClient(const AAddress: StringRAL; APort: IntegerRAL;
+      const AListener: StringRAL; APacket: TRALMQTTConnectPacket; AEnhanced: boolean;
+      out AUser: StringRAL; out ATrusted: boolean): Byte;
     { For an extension: a SCRAM server exchange of AMethod with the broker's users, or
       nil. }
     function NewSCRAMServer(const AMethod: StringRAL): TRALMQTTSCRAMServer;
@@ -686,11 +699,22 @@ type
     /// Publishes a text as the broker itself.
     procedure Publish(const ATopic, APayload: StringRAL; AQoS: TRALMQTTQoS = mqQoS0;
       ARetain: boolean = False); overload;
+    { For an extension: publish for a client with no session (MQTT-SN QoS -1) as
+      AUser, whom Permissions judge with no client identifier. An empty AUser is an
+      anonymous client, refused unless the broker takes those (AllowAnonymous and
+      no authenticator); never $ topics. >= 0x80 when refused }
+    function PublishAs(const AUser, ATopic: StringRAL; const APayload: TBytes;
+      AQoS: TRALMQTTQoS; ARetain: boolean): Byte;
     /// For an extension: publish from ASession; >= 0x80 when refused.
     function PublishFrom(ASession: TRALMQTTBrokerSession; const ATopic: StringRAL;
       const APayload: TBytes; AQoS: TRALMQTTQoS; ARetain: boolean): Byte;
     /// Removes an extension.
     procedure RemoveExtension(AExtension: TRALMQTTBrokerExtension);
+    { Tells brute force how an enhanced authentication (SCRAM) of a client of
+      AAddress:APort ended, after its CONNECT was judged; ATrusted is the white
+      list's verdict of that CONNECT (a trusted address is not counted) }
+    procedure ReportLogin(const AAddress: StringRAL; APort: IntegerRAL;
+      ATrusted, AAccepted: boolean);
     /// The retained messages whose topic matches AFilter, as topic=content lines.
     procedure Retained(const AFilter: StringRAL; AList: TStrings);
     /// A copy of the retained message of ATopic, or nil; the caller frees it.
@@ -2164,8 +2188,8 @@ end;
 
 { ---- CONNECT ---- }
 
-function TRALMQTTBroker.CheckCredentials(AConnection: TRALMQTTBrokerConnection;
-  APacket: TRALMQTTConnectPacket; AEnhanced: boolean): Byte;
+function TRALMQTTBroker.CheckCredentials(AClient: TRALMQTTBrokerClient;
+  APacket: TRALMQTTConnectPacket; AEnhanced: boolean; out ATrusted: boolean): Byte;
 var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
@@ -2174,7 +2198,7 @@ var
 begin
   { the security plugins and the authenticators see the CONNECT as a request
     to the internal route: the address, and the credentials as Authorization }
-  vRequest := NewLoginRequest(AConnection.FClient.Address, AConnection.FClient.Port, 'MQTT');
+  vRequest := NewLoginRequest(AClient.Address, AClient.Port, 'MQTT');
   vResponse := CreateResponse;
   try
     vAuth := '';
@@ -2193,7 +2217,7 @@ begin
       authenticators do not }
     if (vResponse.StatusCode < HTTP_BadRequest) and not AEnhanced then
       ProcessCommands(vRequest, vResponse);
-    AConnection.FTrusted := vRequest.Trusted;
+    ATrusted := vRequest.Trusted;
     case vResponse.StatusCode of
       HTTP_OK..299: Result := MQTTRC_Success;
       HTTP_Unauthorized: Result := MQTTRC_BadUserNameOrPassword;
@@ -2208,11 +2232,11 @@ begin
     begin
       // the user is the one the authenticator accepted, never the declared name
       if vRequest.HasIdentity then
-        AConnection.FClient.FUser := vRequest.Identity.Name;
+        AClient.FUser := vRequest.Identity.Name;
       { a user name the client declared is the one it proved: a token of another
         subject, or a Basic name cut at a ':', is refused }
-      if APacket.HasUserName and (AConnection.FClient.FUser <> '') and
-         (APacket.UserName <> AConnection.FClient.FUser) then
+      if APacket.HasUserName and (AClient.FUser <> '') and
+         (APacket.UserName <> AClient.FUser) then
         Result := MQTTRC_BadUserNameOrPassword;
       Exit;
     end;
@@ -2227,7 +2251,7 @@ begin
     if vIndex >= 0 then
     begin
       if RALSameSecret(StringRAL(FUsers.ValueFromIndex[vIndex]), RALMQTTText(APacket.Password)) then
-        AConnection.FClient.FUser := APacket.UserName
+        AClient.FUser := APacket.UserName
       else
         Result := MQTTRC_BadUserNameOrPassword;
     end
@@ -2337,9 +2361,9 @@ begin
     Exit;
   end;
 
-  vCode := CheckCredentials(AConnection, APacket, (APacket.Version = mv50) and
+  vCode := CheckCredentials(AConnection.FClient, APacket, (APacket.Version = mv50) and
     APacket.Properties.Has(MQTTP_AuthMethod) and
-    (FAuthMethods.IndexOf(string(APacket.Properties.AuthMethod)) >= 0));
+    (FAuthMethods.IndexOf(string(APacket.Properties.AuthMethod)) >= 0), AConnection.FTrusted);
   if (vCode = MQTTRC_Success) and Assigned(FOnConnect) then
     FOnConnect(Self, AConnection.FClient, vCode);
   if vCode <> MQTTRC_Success then
@@ -3082,12 +3106,8 @@ begin
   // a SCRAM proof was judged: brute force counts it as it counts a password
   if (AConnection.FAuthExchange <> nil) and
      TRALMQTTServerAuth(AConnection.FAuthExchange).SCRAM.Done then
-  begin
-    if TRALMQTTServerAuth(AConnection.FAuthExchange).SCRAM.Accepted then
-      ReportLogin(AConnection, raaPassed)
-    else
-      ReportLogin(AConnection, raaFailed);
-  end;
+    ReportLogin(AConnection.FClient.Address, AConnection.FClient.Port, AConnection.FTrusted,
+      TRALMQTTServerAuth(AConnection.FAuthExchange).SCRAM.Accepted);
   if vResult = masSuccess then
   begin
     { the user proved is the user: the CONNECT's declared name must be the SCRAM
@@ -3388,6 +3408,9 @@ begin
     if (vIndex >= 0) and (FSessions.Objects[vIndex] = ASession) then
       FSessions.Delete(vIndex);
     ASession.FTakenOver := True;
+    // the extension tells its client the session is gone
+    if Assigned(ASession.FWake) then
+      ASession.FWake(ASession);
     Result := nil;
   end;
 end;
@@ -4201,6 +4224,17 @@ begin
   end;
 end;
 
+function TRALMQTTBroker.PublishAs(const AUser, ATopic: StringRAL; const APayload: TBytes;
+  AQoS: TRALMQTTQoS; ARetain: boolean): Byte;
+begin
+  // nothing proves who sent it: judged as AUser, an anonymous one as a CONNECT would be
+  if ((AUser = '') and (HasAuthentication or not FAllowAnonymous)) or
+     not FPermissions.Allowed(AUser, '', ATopic, maWrite) then
+    Result := MQTTRC_NotAuthorized
+  else
+    Result := PublishFrom(nil, ATopic, APayload, AQoS, ARetain);
+end;
+
 procedure TRALMQTTBroker.TakeQueued(ASession: TRALMQTTBrokerSession; AList: TList);
 var
   vInt: IntegerRAL;
@@ -4300,21 +4334,52 @@ begin
   Result.ClientInfo.UserAgent := AAgent;
 end;
 
-procedure TRALMQTTBroker.ReportLogin(AConnection: TRALMQTTBrokerConnection;
-  AAttempt: TRALAuthAttempt);
+procedure TRALMQTTBroker.ReportLogin(const AAddress: StringRAL; APort: IntegerRAL;
+  ATrusted, AAccepted: boolean);
 var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
 begin
-  vRequest := NewLoginRequest(AConnection.FClient.Address, AConnection.FClient.Port, 'MQTT');
+  vRequest := NewLoginRequest(AAddress, APort, 'MQTT');
   vResponse := CreateResponse;
   try
     // as the white list judged the CONNECT: a trusted address is not counted
-    vRequest.Trusted := AConnection.FTrusted;
-    ReportAttempt(vRequest, vResponse, AAttempt);
+    vRequest.Trusted := ATrusted;
+    if AAccepted then
+      ReportAttempt(vRequest, vResponse, raaPassed)
+    else
+      ReportAttempt(vRequest, vResponse, raaFailed);
   finally
     vRequest.Free;
     vResponse.Free;
+  end;
+end;
+
+function TRALMQTTBroker.LoginClient(const AAddress: StringRAL; APort: IntegerRAL;
+  const AListener: StringRAL; APacket: TRALMQTTConnectPacket; AEnhanced: boolean;
+  out AUser: StringRAL; out ATrusted: boolean): Byte;
+var
+  vClient: TRALMQTTBrokerClient;
+begin
+  vClient := TRALMQTTBrokerClient.Create;
+  try
+    vClient.FAddress := AAddress;
+    vClient.FPort := APort;
+    vClient.FListener := AListener;
+    vClient.FVersion := APacket.Version;
+    vClient.FClientID := APacket.ClientID;
+    vClient.FUserName := APacket.UserName;
+    vClient.FCleanStart := APacket.CleanStart;
+    vClient.FKeepAlive := APacket.KeepAlive;
+    // the same judgement as HandleConnect's
+    Result := CheckCredentials(vClient, APacket, AEnhanced, ATrusted);
+    if (Result = MQTTRC_Success) and Assigned(FOnConnect) then
+      FOnConnect(Self, vClient, Result);
+    if Result <> MQTTRC_Success then
+      Stat(RALMQTTStatRefused);
+    AUser := vClient.FUser;
+  finally
+    vClient.Free;
   end;
 end;
 

@@ -136,6 +136,18 @@ this package.
   CONNECT has protocol id 1 where 2.0 has its correlation id, so the whole 1.2 reading
   is checked (`RALMQTTSNConnectIs12`). A client the gateway gave up on gets a
   DISCONNECT when it talks again, so it knows to reconnect.
+- A CONNECT is judged as the broker judges its own (`LoginClient`: the server's plugins
+  and authenticators, `Users`, `AllowAnonymous`, `OnConnect` with `Listener` `udp` or
+  `dtls`), and the session belongs to the user proved. 1.2 carries no credentials, so
+  its clients are anonymous; 2.0 authenticates by `PLAIN` (RFC 4616: a user name and
+  password, or a token, from the client's `Authentication`) or by a SCRAM method of
+  `AuthMethods`. The identifier on a client of another address is taken over only by
+  its user; a client whose session was taken over (also by a TCP client) gets a
+  DISCONNECT (2.0: 0x8E). A new CONNECT on an address ends what its former connection
+  held.
+- QoS -1 (`AllowQoSMinusOne`) has no connection and a source anyone can forge: the
+  address lists judge it, then the permissions judge `QoSMinusOneUser` (empty:
+  anonymous, taken only where the broker takes anonymous clients); never `$` topics.
 - 1.2 learns topic ids through REGISTER (both ways); 2.0 sends the topic name until the
   client has an alias for it. In 2.0 the SUBACK reason code is the granted QoS.
 - Not implemented: the 2.0 PROTECTION envelope.
