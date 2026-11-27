@@ -175,6 +175,9 @@ type
     procedure SetLibLocation(AValue: String);
     procedure SetProcOptions(AValue: TRALDBProcOptions);
   protected
+    { The last rules of a call of AProc: AParams takes the catalog's types and
+      directions, then OnValidateProc; raises ERALDBProcError when refused }
+    procedure AcceptProc(ARequest: TRALRequest; AProc: TRALDBProcInfo; AParams: TParams);
     /// Fills AResponse with the error, answering 429 when the pool timed out
     procedure AnswerException(AResponse: TRALResponse; AException: Exception); virtual;
     { The DBWare routes. Virtual, so a descendant extends one - audits
@@ -184,9 +187,9 @@ type
       nil when there is no such procedure. A copy, freed by the caller }
     function CachedProc(ADatabase: TRALDBBase; const AName: StringRAL;
       AParamNames: TStrings): TRALDBProcInfo;
-    { The procedure AName of a call, after every rule: Enabled, the name, Filter,
-      the catalog, Schemas and OnValidateProc; raises ERALDBProcError otherwise.
-      AParams gets the catalog's types and directions. Freed by the caller }
+    { The procedure AName of a call, after every rule: FindProc with the names of
+      AParams, then AcceptProc; raises ERALDBProcError otherwise. Freed by the
+      caller }
     function CheckProc(ADatabase: TRALDBBase; ARequest: TRALRequest;
       const AName: StringRAL; AParams: TParams): TRALDBProcInfo;
     /// Factory handed to the pool, so it can open connections on its own
@@ -202,6 +205,11 @@ type
       AResponse: TRALModuleResponse); override;
     /// The driver of the request: from the pool, or a new one.
     function FindDatabaseDriver(ARequest: TRALRequest; AResponse: TRALResponse) : TRALDBBase;
+    { The procedure AName a call with the params AParamNames reaches, after
+      Enabled, the name, Filter, the catalog and Schemas; raises ERALDBProcError
+      otherwise. Freed by the caller }
+    function FindProc(ADatabase: TRALDBBase; const AName: StringRAL;
+      AParamNames: TStrings): TRALDBProcInfo;
     /// Handles /getfields: the fields of a table.
     procedure GetFields(ARequest: TRALDBRequest; AResponse: TRALDBResponse); virtual;
     /// The field information of ADataset, binary or JSON.
@@ -961,9 +969,56 @@ function TRALDBModule.CheckProc(ADatabase: TRALDBBase; ARequest: TRALRequest;
 var
   vNames: TStringList;
   vInt: IntegerRAL;
-  vProcName, vSchema: StringRAL;
+begin
+  vNames := TStringList.Create;
+  try
+    for vInt := 0 to Pred(AParams.Count) do
+      if AParams.Items[vInt].ParamType in [ptUnknown, ptInput, ptInputOutput] then
+        vNames.Add(AParams.Items[vInt].Name);
+    Result := FindProc(ADatabase, AName, vNames);
+  finally
+    vNames.Free;
+  end;
+  try
+    AcceptProc(ARequest, Result, AParams);
+  except
+    FreeAndNil(Result);
+    raise;
+  end;
+end;
+
+procedure TRALDBModule.AcceptProc(ARequest: TRALRequest; AProc: TRALDBProcInfo;
+  AParams: TParams);
+var
+  vInt: IntegerRAL;
   vProcParam, vParam: TParam;
   vAllow: boolean;
+begin
+  // what came as text takes the catalog's type; the direction is the catalog's
+  for vInt := 0 to Pred(AProc.Params.Count) do
+  begin
+    vProcParam := AProc.Params.Items[vInt];
+    vParam := AParams.FindParam(vProcParam.Name);
+    if vParam = nil then
+      Continue;
+    TypeParam(vParam, vProcParam.DataType);
+    vParam.ParamType := vProcParam.ParamType;
+  end;
+
+  if Assigned(FOnValidateProc) then
+  begin
+    vAllow := True;
+    FOnValidateProc(Self, ARequest, AProc, AParams, vAllow);
+    if not vAllow then
+      raise ERALDBProcError.Create(HTTP_Forbidden, emDBProcRejected);
+  end;
+end;
+
+function TRALDBModule.FindProc(ADatabase: TRALDBBase; const AName: StringRAL;
+  AParamNames: TStrings): TRALDBProcInfo;
+var
+  vInt: IntegerRAL;
+  vProcName: StringRAL;
 begin
   if not FProcOptions.Enabled then
     raise ERALDBProcError.Create(HTTP_Forbidden, emDBProcDisabled);
@@ -982,44 +1037,13 @@ begin
   if not FProcOptions.AllowsName(vProcName) then
     raise ERALDBProcError.Create(HTTP_NotFound, Format(emDBProcNotFound, [string(AName)]));
 
-  vNames := TStringList.Create;
-  try
-    for vInt := 0 to Pred(AParams.Count) do
-      if AParams.Items[vInt].ParamType in [ptUnknown, ptInput, ptInputOutput] then
-        vNames.Add(AParams.Items[vInt].Name);
-    Result := CachedProc(ADatabase, AName, vNames);
-  finally
-    vNames.Free;
-  end;
+  Result := CachedProc(ADatabase, AName, AParamNames);
   if Result = nil then
     raise ERALDBProcError.Create(HTTP_NotFound, Format(emDBProcNotFound, [string(AName)]));
-
-  try
-    vSchema := Result.Schema;
-    if (vSchema <> '') and not FProcOptions.AllowsSchema(vSchema) then
-      raise ERALDBProcError.Create(HTTP_NotFound, Format(emDBProcNotFound, [string(AName)]));
-
-    // what came as text takes the catalog's type; the direction is the catalog's
-    for vInt := 0 to Pred(Result.Params.Count) do
-    begin
-      vProcParam := Result.Params.Items[vInt];
-      vParam := AParams.FindParam(vProcParam.Name);
-      if vParam = nil then
-        Continue;
-      TypeParam(vParam, vProcParam.DataType);
-      vParam.ParamType := vProcParam.ParamType;
-    end;
-
-    if Assigned(FOnValidateProc) then
-    begin
-      vAllow := True;
-      FOnValidateProc(Self, ARequest, Result, AParams, vAllow);
-      if not vAllow then
-        raise ERALDBProcError.Create(HTTP_Forbidden, emDBProcRejected);
-    end;
-  except
+  if (Result.Schema <> '') and not FProcOptions.AllowsSchema(Result.Schema) then
+  begin
     FreeAndNil(Result);
-    raise;
+    raise ERALDBProcError.Create(HTTP_NotFound, Format(emDBProcNotFound, [string(AName)]));
   end;
 end;
 
@@ -1275,6 +1299,8 @@ var
   vContentType, vBody: StringRAL;
   vEncoder: TRALMultipartEncoder;
   vSeen: TRALParams;
+  vNames: TStringList;
+  vPos: IntegerRAL;
 
   { Whether AName is a name no param came with before, which it now has: the
     first of a name wins. A hashed index - TParams.FindParam walks the whole
@@ -1303,10 +1329,15 @@ begin
     Exit;
   end;
 
-  // a plain HTTP client: params from the query string, a form or a JSON object
+  { a plain HTTP client: params from the query string, a form or a JSON object.
+    Their names go to the catalog, and only the params the procedure takes
+    become TParams: every param added to a TParams of Delphi makes its next walk
+    look each name up again, cubic in the names of a request }
   vParams := TParams.Create;
   vParts := TStringList.Create;
   vSeen := TRALParams.Create;
+  vNames := TStringList.Create;
+  vJSON := nil;
   vInfo := nil;
   vStorage := nil;
   vOwned := False;
@@ -1314,12 +1345,10 @@ begin
     for vInt := 0 to Pred(ARequest.Params.Count) do
     begin
       vRALParam := ARequest.Params.Index[vInt];
-      if not (vRALParam.Kind in [rpkQUERY, rpkFIELD]) or
-         (Pos(StringRAL('ral_'), LowerCase(vRALParam.ParamName)) = 1) or
-         not FirstOf(vRALParam.ParamName) then
-        Continue;
-      vParams.CreateParam(ftString, string(vRALParam.ParamName), ptInput).AsString :=
-        string(vRALParam.AsString);
+      if (vRALParam.Kind in [rpkQUERY, rpkFIELD]) and
+         (Pos(StringRAL('ral_'), LowerCase(vRALParam.ParamName)) <> 1) and
+         FirstOf(vRALParam.ParamName) then
+        vNames.AddObject(string(vRALParam.ParamName), vRALParam);
     end;
 
     { a JSON object, also from a client that labels it text/plain; a form or a
@@ -1327,36 +1356,39 @@ begin
     vBody := '';
     if Pos(StringRAL('multipart'), LowerCase(ARequest.Core.ContentType)) = 0 then
       vBody := StringRAL(Trim(string(ARequest.Core.RequestText)));
-    if (Pos(StringRAL('json'), LowerCase(ARequest.Core.ContentType)) > 0) or
-       ((vBody <> '') and (vBody[POSINISTR] = '{')) then
+    if (vBody <> '') and ((Pos(StringRAL('json'), LowerCase(ARequest.Core.ContentType)) > 0) or
+       (vBody[POSINISTR] = '{')) then
     begin
-      if vBody <> '' then
-      begin
-        vJSON := TRALJSON.ParseJSON(vBody);
-        try
-          if not (vJSON is TRALJSONObject) then
-            raise ERALDBProcError.Create(HTTP_BadRequest, emInvalidJSONFormat);
-          for vInt := 0 to Pred(TRALJSONObject(vJSON).Count) do
-          begin
-            if not FirstOf(TRALJSONObject(vJSON).GetName(vInt)) then
-              Continue;
-            vValue := TRALJSONObject(vJSON).Get(vInt);
-            vParam := vParams.CreateParam(ftString,
-              string(TRALJSONObject(vJSON).GetName(vInt)), ptInput);
-            if (vValue = nil) or vValue.IsNull then
-              vParam.Clear
-            else if vValue.JsonType in [rjtObject, rjtArray] then
-              vParam.AsString := string(vValue.ToJson)
-            else
-              vParam.AsString := string(vValue.AsString);
-          end;
-        finally
-          vJSON.Free;
-        end;
-      end;
+      vJSON := TRALJSON.ParseJSON(vBody);
+      if not (vJSON is TRALJSONObject) then
+        raise ERALDBProcError.Create(HTTP_BadRequest, emInvalidJSONFormat);
+      for vInt := 0 to Pred(TRALJSONObject(vJSON).Count) do
+        if FirstOf(TRALJSONObject(vJSON).GetName(vInt)) then
+          vNames.AddObject(string(TRALJSONObject(vJSON).GetName(vInt)),
+            TRALJSONObject(vJSON).Get(vInt));
     end;
 
-    vInfo := CheckProc(vDB, ARequest.Core, vName, vParams);
+    vInfo := FindProc(vDB, vName, vNames);
+    for vInt := 0 to Pred(vInfo.Params.Count) do
+    begin
+      vPos := vNames.IndexOf(vInfo.Params.Items[vInt].Name);
+      if vPos < 0 then
+        Continue;
+      vParam := vParams.CreateParam(ftString, vNames[vPos], ptInput);
+      if vNames.Objects[vPos] is TRALParam then
+      begin
+        vParam.AsString := string(TRALParam(vNames.Objects[vPos]).AsString);
+        Continue;
+      end;
+      vValue := TRALJSONValue(vNames.Objects[vPos]);
+      if (vValue = nil) or vValue.IsNull then
+        vParam.Clear
+      else if vValue.JsonType in [rjtObject, rjtArray] then
+        vParam.AsString := string(vValue.ToJson)
+      else
+        vParam.AsString := string(vValue.AsString);
+    end;
+    AcceptProc(ARequest.Core, vInfo, vParams);
     vStorage := ProcStorage(Self, ARequest.Core, vOwned);
 
     if (not FAutoCommit) then
@@ -1431,6 +1463,8 @@ begin
       vParts.Objects[vInt].Free;
     vParts.Free;
     vSeen.Free;
+    vNames.Free;
+    vJSON.Free;
     if vOwned then
       vStorage.Free;
     vInfo.Free;
