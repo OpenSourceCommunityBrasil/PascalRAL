@@ -480,7 +480,7 @@ begin
   vSource := ARequest.TakeWireStream;
   { where Indy writes the answer: memory, blocks above RALChunkAbove, a file
     above SpoolAbove - and the response adopts it, no copy }
-  vResult := TRALBodyStream.Create(-1, Parent.SpoolAbove);
+  vResult := NewResponseBody;
   { read in pieces: TIdHTTP writes each chunk into the sink as it reads it }
   vSink := NewResponseSink(AResponse, vResult);
   vDest := vResult;

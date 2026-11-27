@@ -216,6 +216,14 @@ type
     procedure LockCookieJar;
     /// A new, empty cookie jar of the engine's library; nil when it keeps none.
     class function NewCookieJar: TObject; virtual;
+    { What the engine receives the body of an answer into: memory, blocks or a
+      file (SpoolAbove), and never past MaxResponseSize - a write past it
+      raises ERALException (ecResponseTooLarge), which the engine reports as
+      rteOther. AExpectedSize (a Content-Length, -1 unknown) above the limit
+      raises at once. }
+    function NewResponseBody(AExpectedSize: Int64RAL = -1): TRALBodyStream;
+    /// The text of a call that failed on MaxResponseSize, with its error code.
+    function ResponseTooLargeText: StringRAL;
     { What the engine writes the body into, in place of ABody, when the call
       reads it in pieces; nil when it does not (ABody then, as always). The
       engine calls Finish after filling the head of AResponse, and frees it. }
@@ -577,6 +585,7 @@ type
     FKeepCookies: boolean;
     FKeepStreamBody: boolean;
     FMaxRedirects: IntegerRAL;
+    FMaxResponseSize: Int64RAL;
     /// Cookie jars of an EngineType left behind, freed with the client.
     FOldCookieJars: TList;
     FOnAfterExecute: TRALOnAfterExecute;
@@ -647,6 +656,7 @@ type
     procedure SetIndexUrl(const AValue: IntegerRAL);
     procedure SetKeepAlive(AValue: boolean); virtual;
     procedure SetKeepAliveInterval(AValue: IntegerRAL); virtual;
+    procedure SetMaxResponseSize(AValue: Int64RAL);
     procedure SetPoolConnection(const AValue: TRALPoolConnection);
     procedure SetRequestTimeout(AValue: IntegerRAL); virtual;
     procedure SetSkipCompressTypes(AValue: TStrings);
@@ -775,6 +785,14 @@ type
                                      default False;
     /// Most redirects followed in a row; 0 follows none (the 3xx is the answer).
     property MaxRedirects: IntegerRAL read FMaxRedirects write FMaxRedirects default DEFAULTMAXREDIRECTS;
+    { Largest answer body kept, in bytes as it came (before decoding), 1 GB by
+      default; 0 is no limit. Past it the call fails with rteOther
+      (emResponseTooLarge). Indy, fpHTTP, netHTTP, mORMot2 (pieces), NgHttp2
+      and MsQuic stop reading there; OkHttp, Kwik, XSocket, InProc and
+      mORMot2 (whole) check it once the body arrived. Pieces handed to
+      OnReceiveData without KeepStreamBody are not kept and do not count. }
+    property MaxResponseSize: Int64RAL read FMaxResponseSize write SetMaxResponseSize
+      default DEFAULTMAXRESPONSESIZE;
     /// Fired when each attempt ends - see TRALOnAfterExecute.
     property OnAfterExecute: TRALOnAfterExecute read FOnAfterExecute
                                                 write FOnAfterExecute;
@@ -1740,6 +1758,7 @@ begin
   ADest.CircuitBreaker := Self.CircuitBreaker;
   ADest.SkipCompressTypes := Self.SkipCompressTypes;
   ADest.SpoolAbove := Self.SpoolAbove;
+  ADest.MaxResponseSize := Self.MaxResponseSize;
 
   ADest.CriptoOptions.CriptType := Self.CriptoOptions.CriptType;
   ADest.CriptoOptions.Key := Self.CriptoOptions.Key;
@@ -1774,6 +1793,13 @@ begin
     FSkipCompressTypes.Clear
   else
     FSkipCompressTypes.Assign(AValue);
+end;
+
+procedure TRALClient.SetMaxResponseSize(AValue: Int64RAL);
+begin
+  if AValue < 0 then
+    AValue := 0;
+  FMaxResponseSize := AValue;
 end;
 
 procedure TRALClient.SetSpoolAbove(AValue: Int64RAL);
@@ -1891,6 +1917,7 @@ begin
   FCircuitBreaker := TRALClientCircuitBreaker.Create;
   FSkipCompressTypes := TStringList.Create;
   FSpoolAbove := 0;
+  FMaxResponseSize := DEFAULTMAXRESPONSESIZE;
   FEnginePool := TList.Create;
   FPoolConnection := TRALPoolConnection.Create(Self);
   FCookieLock := TCriticalSection.Create;
@@ -2918,6 +2945,20 @@ begin
   Result := nil;
 end;
 
+function TRALClientHTTP.NewResponseBody(AExpectedSize: Int64RAL): TRALBodyStream;
+begin
+  if (FParent.MaxResponseSize > 0) and (AExpectedSize > FParent.MaxResponseSize) then
+    raise ERALException.CreateFmt(ecResponseTooLarge, [FParent.MaxResponseSize]);
+  Result := TRALBodyStream.Create(AExpectedSize, FParent.SpoolAbove);
+  Result.MaxSize := FParent.MaxResponseSize;
+end;
+
+function TRALClientHTTP.ResponseTooLargeText: StringRAL;
+begin
+  Result := StringRAL(Format('[RAL %d] ' + emResponseTooLarge,
+    [ecResponseTooLarge, FParent.MaxResponseSize]));
+end;
+
 function TRALClientHTTP.HeadRead: boolean;
 begin
   Result := FHeadRead;
@@ -3123,12 +3164,21 @@ begin
           ARequest.Params.SkipCompressTypes := nil;
         ARequest.Params.SpoolAbove := FParent.SpoolAbove;
         AResponse.Params.SpoolAbove := FParent.SpoolAbove;
+        { the engines that stop reading at MaxResponseSize do it in
+          NewResponseBody; for the ones whose library hands the body over
+          whole, the response drops it here, uniformly }
+        if AResponse is TRALClientResponse then
+          TRALClientResponse(AResponse).MaxWireSize := FParent.MaxResponseSize;
 
         FStreamDelivered := False;
         FHeadRead := False;
         FStreamCancelled := False;
         PrepareCripto(ARequest, AResponse, AMethod);
         SendUrl(vURL, ARequest, AResponse, AMethod);
+        if (AResponse is TRALClientResponse) and
+           TRALClientResponse(AResponse).WireTooLarge and
+           (AResponse.TransportError = rteNone) then
+          SetTransportError(AResponse, rteOther, -1, ResponseTooLargeText);
         CheckCripto(AResponse);
         { an engine that could not read in pieces read the body whole: it is
           handed over now, so the application sees the same on every engine }

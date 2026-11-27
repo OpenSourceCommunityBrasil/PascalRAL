@@ -96,7 +96,9 @@ type
 
   {$ENDIF}
 
-  /// OkHttp client engine (Android): HTTP/2 through the Java bridge.
+  { OkHttp client engine (Android): HTTP/2 through the Java bridge. The bridge
+    reads the answer whole, so TRALClient.MaxResponseSize is checked once it
+    arrived, not while it arrives. }
   TRALOkHttpClientHTTP = class(TRALClientHTTP)
   {$IFDEF ANDROID}
   private

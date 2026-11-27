@@ -994,6 +994,7 @@
   emCronOutOfRange = 'Cron value "%s" is out of range.';
   emCronBadStep = 'Cron step in "%s" is not valid.';
   emCronBadRange = 'Cron range "%s" is not valid.';
+  emResponseTooLarge = 'The answer is larger than MaxResponseSize (%d bytes).';
   emTemplateUnclosedTag = 'Template "%s": the tag opened on line %d is not closed.';
   emTemplateUnclosedSection = 'Template "%s": section "%s" is not closed.';
   emTemplateUnexpectedClose = 'Template "%s": the closing tag "%s" on line %d matches no open section.';

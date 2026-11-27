@@ -37,7 +37,8 @@ type
     property ServerName: StringRAL read FServerName write SetServerName;
   end;
 
-  /// The client engine of inproc:// URLs.
+  { The client engine of inproc:// URLs. The answer is already in this
+    process, so TRALClient.MaxResponseSize is checked once it is handed over. }
   TRALInProcClientHTTP = class(TRALClientHTTP)
   public
     class function EngineName: StringRAL; override;

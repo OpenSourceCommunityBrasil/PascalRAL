@@ -33,7 +33,10 @@ uses
 
 type
 
-  /// mORMot2 client engine (THttpClientSocket), kept between requests.
+  { mORMot2 client engine (THttpClientSocket), kept between requests. An answer
+    read whole sits in mORMot2's Content (which stops at 1 GB itself), so
+    TRALClient.MaxResponseSize is checked once it arrived; one read in pieces
+    stops at it. }
   TRALSynopseClientHTTP = class(TRALClientHTTP)
   private
     { the last certificate EachPeerVerify saw, and whether it saw any.
@@ -390,7 +393,7 @@ begin
       instead of gathering the body in Content }
     if StreamWanted then
     begin
-      vBody := TRALBodyStream.Create(-1, Parent.SpoolAbove);
+      vBody := NewResponseBody;
       vSink := NewResponseSink(AResponse, vBody);
     end;
     try

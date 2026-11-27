@@ -37,7 +37,9 @@ type
     procedure Finished(const AReply: ICrossHttpClientResponse);
   end;
 
-  /// Client engine on Delphi-Cross-Socket, kept between requests.
+  { Client engine on Delphi-Cross-Socket, kept between requests. The library
+    reads the answer whole, so TRALClient.MaxResponseSize is checked once it
+    arrived, not while it arrives. }
   TRALXSocketClientHTTP = class(TRALClientHTTP)
   private
     /// The library's client.

@@ -282,10 +282,12 @@ type
   TRALBodyStream = class(TStream)
   private
     FInner: TStream;
+    FMaxSize: Int64RAL;
     /// Size from which the body goes to a temporary file, 0 for never.
     FSpoolAbove: Int64RAL;
 
-    /// Moves to the next kind of storage when ANeeded bytes do not fit the current one.
+    { Moves to the next kind of storage when ANeeded bytes do not fit the
+      current one; raises past MaxSize }
     procedure Promote(ANeeded: Int64RAL);
   protected
     function GetSize: Int64; override;
@@ -307,6 +309,10 @@ type
 
     /// The storage in use right now
     property Inner: TStream read FInner;
+    { Most bytes the body takes, 0 for no limit: a write past it raises
+      ERALException (ecResponseTooLarge) and keeps nothing of it. A client's
+      MaxResponseSize. }
+    property MaxSize: Int64RAL read FMaxSize write FMaxSize;
   end;
 
   { Read-only stream made of several parts read one after the other, without
@@ -877,6 +883,8 @@ var
   vNew: TStream;
   vPos: Int64RAL;
 begin
+  if (FMaxSize > 0) and (ANeeded > FMaxSize) then
+    raise ERALException.CreateFmt(ecResponseTooLarge, [FMaxSize]);
   vNew := nil;
   if (FSpoolAbove > 0) and (ANeeded > FSpoolAbove) and
      not (FInner is TRALTempFileStream) then

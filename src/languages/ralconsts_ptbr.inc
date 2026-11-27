@@ -994,6 +994,7 @@
   emCronOutOfRange = 'O valor cron "%s" está fora da faixa.';
   emCronBadStep = 'O passo cron em "%s" não é válido.';
   emCronBadRange = 'A faixa cron "%s" não é válida.';
+  emResponseTooLarge = 'A resposta passa de MaxResponseSize (%d bytes).';
   emTemplateUnclosedTag = 'Modelo "%s": a tag aberta na linha %d não foi fechada.';
   emTemplateUnclosedSection = 'Modelo "%s": a seção "%s" não foi fechada.';
   emTemplateUnexpectedClose = 'Modelo "%s": a tag de fechamento "%s" na linha %d não corresponde a nenhuma seção aberta.';

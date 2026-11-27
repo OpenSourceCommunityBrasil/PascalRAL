@@ -577,6 +577,8 @@ const
   ecCronBadStep = 6406;
   /// Error identifier for emCronBadRange.
   ecCronBadRange = 6407;
+  /// Error identifier for emResponseTooLarge.
+  ecResponseTooLarge = 6408;
   /// Error identifier for emTemplateUnclosedTag.
   ecTemplateUnclosedTag = 6410;
   /// Error identifier for emTemplateUnclosedSection.
@@ -922,6 +924,7 @@ begin
     ecCronOutOfRange: Result := emCronOutOfRange;
     ecCronBadStep: Result := emCronBadStep;
     ecCronBadRange: Result := emCronBadRange;
+    ecResponseTooLarge: Result := emResponseTooLarge;
     ecTemplateUnclosedTag: Result := emTemplateUnclosedTag;
     ecTemplateUnclosedSection: Result := emTemplateUnclosedSection;
     ecTemplateUnexpectedClose: Result := emTemplateUnexpectedClose;

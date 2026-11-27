@@ -95,7 +95,9 @@ type
 
   {$ENDIF}
 
-  /// Kwik client engine (Android): RAL's QUIC frame through the Java bridge.
+  { Kwik client engine (Android): RAL's QUIC frame through the Java bridge. The
+    bridge reads the answer whole, so TRALClient.MaxResponseSize is checked once
+    it arrived, not while it arrives. }
   TRALKwikClientHTTP = class(TRALClientHTTP)
   {$IFDEF ANDROID}
   private

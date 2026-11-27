@@ -218,8 +218,10 @@ type
   /// Response a client receives.
   TRALClientResponse = class(TRALResponse)
   private
+    FMaxWireSize: Int64RAL;
     /// Body assembled from the params when none went through the decoder.
     FStream: TStream;
+    FWireTooLarge: boolean;
   protected
     procedure SetResponseStream(const AValue: TStream); override;
     procedure SetResponseText(const AValue: StringRAL); override;
@@ -231,7 +233,15 @@ type
     /// The body that arrived, decoded and owned by the response; AEncode is ignored.
     function GetResponseEncStream(const AEncode: boolean = true): TStream; override;
     function GetResponseEncText(const AEncode: boolean = true): StringRAL; override;
+    { A body above MaxWireSize is dropped, not decoded: WireTooLarge says so and
+      the client fails the call }
     procedure SetWireBody(AStream: TStream; AOwnership: TRALBodyOwnership); override;
+
+    { Largest body SetWireBody takes, as it came; 0 is no limit. The client's
+      MaxResponseSize, set before each attempt; Clear keeps it. }
+    property MaxWireSize: Int64RAL read FMaxWireSize write FMaxWireSize;
+    /// SetWireBody dropped a body above MaxWireSize; Clear resets it.
+    property WireTooLarge: boolean read FWireTooLarge;
   end;
 
 implementation
@@ -1031,6 +1041,7 @@ procedure TRALClientResponse.Clear;
 begin
   // a response is reused across the attempts of one call
   FreeAndNil(FStream);
+  FWireTooLarge := False;
   inherited;
 end;
 
@@ -1038,6 +1049,13 @@ procedure TRALClientResponse.SetWireBody(AStream: TStream;
   AOwnership: TRALBodyOwnership);
 begin
   FreeAndNil(FStream);
+  if (FMaxWireSize > 0) and (AStream <> nil) and (AStream.Size > FMaxWireSize) then
+  begin
+    FWireTooLarge := True;
+    if AOwnership = boOwned then
+      AStream.Free;
+    Exit;
+  end;
   inherited;
 end;
 

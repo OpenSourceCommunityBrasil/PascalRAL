@@ -1240,7 +1240,7 @@ begin
   { OUR stream as the destination: the RTL made one of its own and the body
     was copied out of it. Memory, blocks above RALChunkAbove, a file above
     SpoolAbove - and the response adopts it }
-  vResult := TRALBodyStream.Create(-1, Parent.SpoolAbove);
+  vResult := NewResponseBody;
   try
     { Content-Type in this request's headers (FHttp.ContentType is state of the
       shared client), only when there is one }

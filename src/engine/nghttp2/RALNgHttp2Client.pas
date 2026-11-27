@@ -1020,13 +1020,13 @@ begin
       AddField('cookie', vCookies);
     if StreamWanted then
     begin
-      vBody := TRALBodyStream.Create(-1, Parent.SpoolAbove);
+      vBody := NewResponseBody;
       vSink := NewResponseSink(AResponse, vBody);
       vTarget := vSink;
     end
     else
     begin
-      vBody := TRALBodyStream.Create(-1, Parent.SpoolAbove);
+      vBody := NewResponseBody;
       vTarget := vBody;
     end;
     if not vLink.Submit(vCall) then
@@ -1102,6 +1102,20 @@ begin
             end;
             vLink.Wake;
             SetTransportError(AResponse, rteCancelled, -1, StringRAL(E.Message));
+            Exit;
+          end;
+          { the body refused a piece (MaxResponseSize): the stream is reset,
+            nothing more is kept }
+          on E: Exception do
+          begin
+            vLink.FLock.Acquire;
+            try
+              vCall.FCancelled := True;
+            finally
+              vLink.FLock.Release;
+            end;
+            vLink.Wake;
+            SetTransportError(AResponse, rteOther, -1, StringRAL(E.Message));
             Exit;
           end;
         end;

@@ -111,6 +111,8 @@ const
   DEFAULTREQUESTTIMEOUT = 10000;
   /// Default number of consecutive redirects a client follows.
   DEFAULTMAXREDIRECTS = 3;
+  /// Default TRALClient.MaxResponseSize: 1 GB.
+  DEFAULTMAXRESPONSESIZE = 1073741824;
   /// Default TRALWebModule.SessionTimeout: 30 minutes, in milliseconds.
   DEFAULTWEBSESSIONTIMEOUT = 1800000;
   { Default TRALServer.StreamKeepAlive: milliseconds between SSE pings of a quiet

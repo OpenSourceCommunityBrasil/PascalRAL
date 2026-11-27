@@ -100,6 +100,11 @@ type
     Done: TEvent;
     /// The stream ended without an answer.
     Failed: boolean;
+    { Most bytes of the frame kept: MaxResponseSize and room for the head; 0
+      is no limit }
+    MaxSize: Int64RAL;
+    /// The frame passed MaxSize: the stream was aborted and nothing is kept.
+    Oversized: boolean;
     /// Answer bytes.
     Received: TMemoryStream;
     /// Holders: the engine and the callbacks.
@@ -634,6 +639,7 @@ begin
     Received.Position := 0;
   Done.ResetEvent;
   Failed := False;
+  Oversized := False;
 end;
 
 { callbacks }
@@ -654,7 +660,16 @@ begin
       QUIC_STREAM_EVENT_RECEIVE:
         begin
           vRecv := PQuicReceiveData(@Event^.Data[0]);
-          if vRecv^.BufferCount > 0 then
+          { MaxResponseSize while it arrives: past it the stream is aborted
+            and nothing more is kept }
+          if (not vCtx.Oversized) and (vCtx.MaxSize > 0) and
+             (vCtx.Received.Position + Int64RAL(vRecv^.TotalBufferLength) > vCtx.MaxSize) then
+          begin
+            vCtx.Oversized := True;
+            vCtx.Received.Position := 0;
+            MsQuicApi^.StreamShutdown(Stream, QUIC_STREAM_SHUTDOWN_FLAG_ABORT, 0);
+          end;
+          if (not vCtx.Oversized) and (vRecv^.BufferCount > 0) then
             for vIndex := 0 to vRecv^.BufferCount - 1 do
               if vRecv^.Buffers^[vIndex].Length > 0 then
                 vCtx.Received.WriteBuffer(vRecv^.Buffers^[vIndex].Buffer^,
@@ -1212,6 +1227,11 @@ begin
   { the engine keeps its reference to the context between requests - see
     AcquirePending - so nothing is released here on the normal path }
   vPending := AcquirePending;
+  { the frame is the head and the body: 64 KB of room for the head }
+  if Parent.MaxResponseSize > 0 then
+    vPending.MaxSize := Parent.MaxResponseSize + 65536
+  else
+    vPending.MaxSize := 0;
   vStatus := MsQuicApi^.StreamOpen(vConn.Handle, QUIC_STREAM_OPEN_FLAG_NONE,
     RALMsQuicClientStreamCallback, vPending, vPending.Stream);
   if QUIC_FAILED(vStatus) then
@@ -1262,6 +1282,11 @@ begin
 
   {$IFDEF RALMSQUIC_PROFILE}ProfMark(qpWait, vMark);{$ENDIF}
 
+  if vPending.Oversized then
+  begin
+    SetTransportError(AResponse, rteOther, -1, ResponseTooLargeText);
+    Exit;
+  end;
   if vPending.Failed then
   begin
     SetTransportError(AResponse, rteOther, -1, emQuicPeerAborted);

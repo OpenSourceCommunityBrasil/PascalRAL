@@ -743,7 +743,7 @@ begin
   vSource := ARequest.TakeWireStream;
   { where fphttpclient writes the answer: memory, blocks above RALChunkAbove,
     a file above SpoolAbove - and the response adopts it, no copy }
-  vResult := TRALBodyStream.Create(-1, Parent.SpoolAbove);
+  vResult := NewResponseBody;
   { read in pieces: fphttpclient writes into the sink, which hands them over }
   vSink := NewResponseSink(AResponse, vResult);
   vDest := vResult;
