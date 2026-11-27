@@ -84,6 +84,8 @@ type
     FIn: TBytes;
     /// Start of the unparsed bytes in FIn.
     FInHead: IntegerRAL;
+    /// Bytes of FIn from FInHead already searched for the end of the handshake head.
+    FInScanned: IntegerRAL;
     /// End of the bytes in FIn.
     FInTail: IntegerRAL;
     FMaxFrame: Int64RAL;
@@ -309,6 +311,32 @@ const
   cGUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
   /// Longest handshake head, in bytes.
   cMaxHandshake = 16384;
+
+{ Where the CRLF CRLF that ends a head starts in ABuf[AHead..ATail - 1], or -1.
+  AScanned is how many bytes from AHead an earlier call already searched: the
+  search resumes there, so a head that comes in small pieces is read once }
+function FindHeadEnd(const ABuf: TBytes; AHead, ATail: IntegerRAL;
+  var AScanned: IntegerRAL): IntegerRAL;
+var
+  vInt: IntegerRAL;
+begin
+  vInt := AHead + AScanned - 3;
+  if vInt < AHead then
+    vInt := AHead;
+  while vInt <= ATail - 4 do
+  begin
+    if (ABuf[vInt] = 13) and (ABuf[vInt + 1] = 10) and (ABuf[vInt + 2] = 13) and
+       (ABuf[vInt + 3] = 10) then
+    begin
+      Result := vInt;
+      AScanned := 0;
+      Exit;
+    end;
+    Inc(vInt);
+  end;
+  AScanned := ATail - AHead;
+  Result := -1;
+end;
 
 function RALWSAccept(const AKey: StringRAL): StringRAL;
 var
@@ -667,15 +695,8 @@ begin
 
   // the answer, up to the empty line; what follows it is already WebSocket
   vDeadline := RALSocketNow + ATimeout;
-  vEnd := -1;
   repeat
-    for vInt := FInHead to FInTail - 4 do
-      if (FIn[vInt] = 13) and (FIn[vInt + 1] = 10) and (FIn[vInt + 2] = 13) and
-         (FIn[vInt + 3] = 10) then
-      begin
-        vEnd := vInt;
-        Break;
-      end;
+    vEnd := FindHeadEnd(FIn, FInHead, FInTail, FInScanned);
     if vEnd >= 0 then
       Break;
     if FInTail - FInHead > cMaxHandshake then
@@ -732,14 +753,7 @@ var
   vHead: TStringList;
 begin
   Result := False;
-  vEnd := -1;
-  for vInt := FInHead to FInTail - 4 do
-    if (FIn[vInt] = 13) and (FIn[vInt + 1] = 10) and (FIn[vInt + 2] = 13) and
-       (FIn[vInt + 3] = 10) then
-    begin
-      vEnd := vInt;
-      Break;
-    end;
+  vEnd := FindHeadEnd(FIn, FInHead, FInTail, FInScanned);
   if vEnd < 0 then
   begin
     if FInTail - FInHead > cMaxHandshake then

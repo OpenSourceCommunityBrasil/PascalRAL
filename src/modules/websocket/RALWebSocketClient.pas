@@ -560,7 +560,7 @@ var
   vParams: TRALParams;
   vVars: TStringList;
   vIn: TBytes;
-  vInLen: IntegerRAL;
+  vInLen, vFrom: IntegerRAL;
   vBuf: array[0..4095] of Byte;
   vHead: TStringList;
   vRaw: AnsiString;
@@ -661,7 +661,11 @@ begin
         SetLength(vIn, vInLen + vRes);
         Move(vBuf[0], vIn[vInLen], vRes);
         Inc(vInLen, vRes);
-        for vInt := 0 to vInLen - 4 do
+        // only where the new bytes can complete CRLF CRLF: the rest was searched
+        vFrom := vInLen - vRes - 3;
+        if vFrom < 0 then
+          vFrom := 0;
+        for vInt := vFrom to vInLen - 4 do
           if (vIn[vInt] = 13) and (vIn[vInt + 1] = 10) and (vIn[vInt + 2] = 13) and
              (vIn[vInt + 3] = 10) then
           begin

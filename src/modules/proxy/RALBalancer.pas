@@ -324,7 +324,9 @@ type
       a machine that runs mostly the balancer with kept-alive connections. Read
       when it starts }
     property CPUAffinity: boolean read FCPUAffinity write FCPUAffinity default False;
-    /// Milliseconds a client has to send the whole request head.
+    { Milliseconds a client has to send the whole request head, counted from its
+      first byte (from the connection for the first request), never renewed by
+      a read }
     property HeaderTimeout: IntegerRAL read FHeaderTimeout write FHeaderTimeout default 30000;
     /// Milliseconds a kept-alive client connection may stay quiet between requests.
     property IdleTimeout: IntegerRAL read FIdleTimeout write FIdleTimeout default 75000;
@@ -465,6 +467,8 @@ type
     FEOF: boolean;
     /// Bytes read and not yet used.
     FIn: TBuf;
+    /// Bytes of FIn, from its start, already searched for the end of a head.
+    FScanned: IntegerRAL;
     /// Bytes waiting to be written.
     FOut: TBuf;
     /// The other side of the exchange.
@@ -529,6 +533,9 @@ type
     FHost: StringRAL;
     /// The request may go to another server after a failure.
     FIdempotent: boolean;
+    { A kept connection waits for its next request (IdleTimeout): the first byte
+      that comes starts HeaderTimeout, which no later byte renews }
+    FIdleWait: boolean;
     /// The client keeps the connection.
     FKeepAlive: boolean;
     /// The last failure was a timeout (504).
@@ -839,23 +846,30 @@ begin
   ABuf.Stop := 0;
 end;
 
-/// The position (from Start) after the CRLF CRLF that ends a head; -1 when not there.
-function FindHeadEnd(const ABuf: TBuf): IntegerRAL;
+{ The position (from Start) after the CRLF CRLF that ends a head; -1 when not
+  there. AScanned is how many bytes from Start an earlier call already searched:
+  the search resumes there (a head that comes a byte at a time is read once,
+  not once per byte) and it is left at 0 when the end is found }
+function FindHeadEnd(const ABuf: TBuf; var AScanned: IntegerRAL): IntegerRAL;
 var
   vInt: IntegerRAL;
 begin
   Result := -1;
-  vInt := ABuf.Start;
+  vInt := ABuf.Start + AScanned - 3;
+  if vInt < ABuf.Start then
+    vInt := ABuf.Start;
   while vInt + 3 < ABuf.Stop do
   begin
     if (ABuf.Data[vInt + 3] = 10) and (ABuf.Data[vInt + 2] = 13) and
        (ABuf.Data[vInt + 1] = 10) and (ABuf.Data[vInt] = 13) then
     begin
       Result := vInt + 4 - ABuf.Start;
+      AScanned := 0;
       Exit;
     end;
     Inc(vInt);
   end;
+  AScanned := ABuf.Stop - ABuf.Start;
 end;
 
 /// The first ALen bytes of ABuf as text.
@@ -1911,8 +1925,11 @@ var
 begin
   // empty lines before a request are ignored (RFC 9112 2.2)
   while (BufLen(FIn) >= 2) and (FIn.Data[FIn.Start] = 13) and (FIn.Data[FIn.Start + 1] = 10) do
+  begin
     Inc(FIn.Start, 2);
-  vEnd := FindHeadEnd(FIn);
+    FScanned := 0;
+  end;
+  vEnd := FindHeadEnd(FIn, FScanned);
   if vEnd < 0 then
   begin
     if BufLen(FIn) >= FBalancer.FMaxHeaderSize then
@@ -2279,6 +2296,7 @@ begin
   vBackend.FHeadRequest := RALSameName(FMethod, 'HEAD');
   vBackend.FGotBytes := False;
   BufClear(vBackend.FIn);
+  vBackend.FScanned := 0;
   FBackend := vBackend;
   FPeer := vBackend;
   if FBalancer.FMode = bmHTTP then
@@ -2521,8 +2539,10 @@ begin
   // the next request on the same connection (maybe already waiting in FIn)
   FState := csHead;
   FHead.Count := 0;
-  FDeadline := RALSocketNow + FBalancer.FIdleTimeout;
-  if BufLen(FIn) > 0 then
+  FIdleWait := BufLen(FIn) = 0;
+  if FIdleWait then
+    FDeadline := RALSocketNow + FBalancer.FIdleTimeout
+  else
   begin
     FDeadline := RALSocketNow + FBalancer.FHeaderTimeout;
     ProcessHead;
@@ -2681,8 +2701,13 @@ begin
       Close;
       Exit;
     end;
-    if vRes > 0 then
+    { the whole head within HeaderTimeout of its first byte: a byte now and
+      then does not keep the connection (slowloris) }
+    if (vRes > 0) and FIdleWait then
+    begin
+      FIdleWait := False;
       FDeadline := ANow + FBalancer.FHeaderTimeout;
+    end;
   end;
   if BufLen(FIn) > 0 then
     ProcessHead
@@ -2833,7 +2858,7 @@ var
   vSticky: boolean;
 begin
   vClient := FClient;
-  vEnd := FindHeadEnd(FIn);
+  vEnd := FindHeadEnd(FIn, FScanned);
   if vEnd < 0 then
   begin
     if BufLen(FIn) >= FBalancer.FMaxHeaderSize then
