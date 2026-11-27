@@ -572,7 +572,8 @@ begin
       if not FExplicit then
         FTransaction.CommitRetaining;
 
-      if DatabaseType = dtMySQL then
+      // one more trip to the server, so only after what can generate a key
+      if (DatabaseType = dtMySQL) and RALDBIsInsert(ASQL) then
       begin
         vQuery.Close;
         vQuery.SQL.Text := 'select last_insert_id()';

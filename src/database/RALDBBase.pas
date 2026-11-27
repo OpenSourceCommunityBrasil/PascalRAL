@@ -139,7 +139,8 @@ type
       AParams (added when missing). Answers the rows, or nil, freed by the caller }
     function ExecProc(AProc: TRALDBProcInfo; AParams: TParams;
       var ARowsAffected: Int64RAL): TDataSet; virtual;
-    /// Runs ASQL with AParams; returns the rows affected and the last insert id.
+    { Runs ASQL with AParams; returns the rows affected and, on MySQL after an
+      INSERT or REPLACE (RALDBIsInsert), the last insert id (0 otherwise). }
     procedure ExecSQL(ASQL: StringRAL; AParams: TParams; var ARowsAffected: Int64RAL;
                       var ALastInsertId: Int64RAL); virtual; abstract;
     function GetDriverType: TRALDBDriverType; virtual; abstract;
@@ -255,6 +256,10 @@ type
     event and AAllowAny is False. }
   procedure RALDBCheckClientSQL(ASender: TObject; AEvent: TRALDBOnValidateSQL;
     AAllowAny: boolean; ARequest: TRALRequest; const ASQL: StringRAL);
+  { Whether ASQL is an INSERT or a REPLACE (blanks and comments before it
+    skipped): the statements that may generate an auto-increment key, the only
+    ones after which a MySQL driver asks for it. }
+  function RALDBIsInsert(const ASQL: StringRAL): boolean;
   { Whether AException is a refusal of the client's SQL: RAL's own words, nothing
     of the database, answered 403 and never hidden by HideErrorDetails. }
   function RALDBSQLRefused(AException: Exception): boolean;
@@ -262,7 +267,7 @@ type
 implementation
 
 uses
-  FmtBCD, RALConsts;
+  FmtBCD, RALConsts, RALTools;
 
 var
   /// The registered drivers.
@@ -484,6 +489,44 @@ begin
   AEvent(ASender, ARequest, ASQL, vAllow);
   if not vAllow then
     raise ERALException.Create(ecDBSQLRejected);
+end;
+
+function RALDBIsInsert(const ASQL: StringRAL): boolean;
+
+  /// Whether AWord starts ASQL at APos as a whole word, in any case.
+  function WordAt(APos: IntegerRAL; const AWord: StringRAL): boolean;
+  var
+    vNext: IntegerRAL;
+  begin
+    vNext := APos + Length(AWord);
+    Result := RALSameName(Copy(ASQL, APos, Length(AWord)), AWord) and
+      ((vNext > Length(ASQL)) or
+      not (ASQL[vNext] in ['0'..'9', 'A'..'Z', 'a'..'z', '_']));
+  end;
+
+var
+  vPos, vLen: IntegerRAL;
+begin
+  vPos := 1;
+  vLen := Length(ASQL);
+  while vPos <= vLen do
+    if ASQL[vPos] <= ' ' then
+      Inc(vPos)
+    else if (vPos < vLen) and (ASQL[vPos] = '-') and (ASQL[vPos + 1] = '-') then
+    begin
+      while (vPos <= vLen) and (ASQL[vPos] <> #10) do
+        Inc(vPos);
+    end
+    else if (vPos < vLen) and (ASQL[vPos] = '/') and (ASQL[vPos + 1] = '*') then
+    begin
+      Inc(vPos, 2);
+      while (vPos < vLen) and not ((ASQL[vPos] = '*') and (ASQL[vPos + 1] = '/')) do
+        Inc(vPos);
+      Inc(vPos, 2);
+    end
+    else
+      Break;
+  Result := WordAt(vPos, 'insert') or WordAt(vPos, 'replace');
 end;
 
 function RALDBSQLRefused(AException: Exception): boolean;
