@@ -80,6 +80,8 @@ type
     FThread: TThread;
     /// TLS context of wss://.
     FTLSContext: TRALTLSContext;
+    /// The SSL settings FTLSContext was made with: a reconnection reuses it.
+    FTLSKey: StringRAL;
     FURL: StringRAL;
     /// Disconnect was asked: no reconnection.
     FWantClosed: boolean;
@@ -561,6 +563,7 @@ var
   vVars: TStringList;
   vIn: TBytes;
   vInLen, vFrom: IntegerRAL;
+  vTLSKey: StringRAL;
   vBuf: array[0..4095] of Byte;
   vHead: TStringList;
   vRaw: AnsiString;
@@ -581,13 +584,22 @@ begin
 
     if vSecure then
     begin
-      FreeAndNil(FTLSContext);
-      FTLSContext := TRALTLSContext.Create(mtrClient);
-      FTLSContext.SetMinVersion(FSSL.MinVersion);
-      FTLSContext.ALPN := FSSL.ALPN;
-      FTLSContext.LoadSystemCAs;
-      FTLSContext.LoadCAFile(FSSL.CAFile);
-      FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+      { the context of the last connection serves the next one: a new one
+        loads every system CA (on Windows the whole ROOT store) }
+      vTLSKey := StringRAL(IntToStr(Ord(FSSL.MinVersion))) + #0 + FSSL.ALPN + #0 + FSSL.CAFile +
+        #0 + FSSL.CertFile + #0 + FSSL.KeyFile + #0 + FSSL.KeyPassword;
+      if (FTLSContext = nil) or (FTLSKey <> vTLSKey) then
+      begin
+        FreeAndNil(FTLSContext);
+        FTLSKey := '';
+        FTLSContext := TRALTLSContext.Create(mtrClient);
+        FTLSContext.SetMinVersion(FSSL.MinVersion);
+        FTLSContext.ALPN := FSSL.ALPN;
+        FTLSContext.LoadSystemCAs;
+        FTLSContext.LoadCAFile(FSSL.CAFile);
+        FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+        FTLSKey := vTLSKey;
+      end;
       vTLS := TRALTLSChannel.Create(vChannel, FTLSContext);
       vChannel := vTLS;
       vName := FSSL.ServerName;

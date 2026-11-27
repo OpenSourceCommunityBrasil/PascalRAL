@@ -136,6 +136,8 @@ type
     FTail: IntegerRAL;
     /// The TLS context of a TLS connection; nil for plain.
     FTLS: TRALTLSContext;
+    /// FTLS is this connection's own (no shared context was given).
+    FOwnsTLS: boolean;
 
     /// Reads more bytes into the buffer, waiting until the deadline.
     procedure Fill;
@@ -153,7 +155,7 @@ type
       AOnCert), then says hello: HELLO 3 (falling back to RESP2 on a server that
       does not know it), AUTH, SELECT and CLIENT SETNAME as the settings ask }
     constructor Create(const ASettings: TRALRedisSettings; ASSL: TRALRedisSSL;
-      ASender: TObject; AOnCert: TRALOnValidateCert);
+      ASender: TObject; AOnCert: TRALOnValidateCert; AContext: TRALTLSContext = nil);
     destructor Destroy; override;
 
     { Whether the connection may be used again: nothing arrived on it while it
@@ -219,8 +221,14 @@ type
     FHost: StringRAL;
     /// Idle connections, the last given back first.
     FIdle: TList;
-    /// Guards FIdle.
+    /// Guards FIdle and the TLS context.
     FLock: TCriticalSection;
+    /// TLS context shared by the connections (SSL.Enabled).
+    FTLSContext: TRALTLSContext;
+    /// The SSL settings FTLSContext was made with.
+    FTLSKey: StringRAL;
+    /// Contexts replaced after a change of SSL, freed with the client.
+    FTLSRetired: TList;
     FOnValidateServerCert: TRALOnValidateCert;
     FPassword: StringRAL;
     FPoolSize: IntegerRAL;
@@ -335,6 +343,22 @@ function RALRedisEscapeGlob(const AText: RawByteString): RawByteString;
 
 implementation
 
+/// A client TLS context with the settings of ASSL.
+function RALRedisNewTLSContext(ASSL: TRALRedisSSL): TRALTLSContext;
+begin
+  Result := TRALTLSContext.Create(mtrClient);
+  try
+    Result.SetMinVersion(ASSL.MinVersion);
+    Result.ALPN := ASSL.ALPN;
+    Result.LoadSystemCAs;
+    Result.LoadCAFile(ASSL.CAFile);
+    Result.UseCertificateFiles(ASSL.CertFile, ASSL.KeyFile, ASSL.KeyPassword);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
 const
   /// The end of a RESP line.
   cCRLF: RawByteString = #13#10;
@@ -433,7 +457,8 @@ end;
 { TRALRedisConnection }
 
 constructor TRALRedisConnection.Create(const ASettings: TRALRedisSettings;
-  ASSL: TRALRedisSSL; ASender: TObject; AOnCert: TRALOnValidateCert);
+  ASSL: TRALRedisSSL; ASender: TObject; AOnCert: TRALOnValidateCert;
+  AContext: TRALTLSContext);
 var
   vSocket: TRALSocket;
   vTLS: TRALTLSChannel;
@@ -461,12 +486,12 @@ begin
     end;
     if (ASSL <> nil) and ASSL.Enabled then
     begin
-      FTLS := TRALTLSContext.Create(mtrClient);
-      FTLS.SetMinVersion(ASSL.MinVersion);
-      FTLS.ALPN := ASSL.ALPN;
-      FTLS.LoadSystemCAs;
-      FTLS.LoadCAFile(ASSL.CAFile);
-      FTLS.UseCertificateFiles(ASSL.CertFile, ASSL.KeyFile, ASSL.KeyPassword);
+      FTLS := AContext;
+      if FTLS = nil then
+      begin
+        FTLS := RALRedisNewTLSContext(ASSL);
+        FOwnsTLS := True;
+      end;
       vTLS := TRALTLSChannel.Create(FChannel, FTLS);
       FChannel := vTLS;
       vName := ASSL.ServerName;
@@ -551,7 +576,8 @@ begin
     end;
   except
     FreeAndNil(FChannel);
-    FreeAndNil(FTLS);
+    if FOwnsTLS then
+      FreeAndNil(FTLS);
     raise;
   end;
 end;
@@ -559,7 +585,8 @@ end;
 destructor TRALRedisConnection.Destroy;
 begin
   FreeAndNil(FChannel); // the stack frees down to the socket
-  FreeAndNil(FTLS);
+  if FOwnsTLS then
+    FreeAndNil(FTLS);
   inherited Destroy;
 end;
 
@@ -959,6 +986,7 @@ begin
   FIdle := TList.Create;
   FLock := TCriticalSection.Create;
   FSSL := TRALRedisSSL.Create;
+  FTLSRetired := TList.Create;
   FHost := 'localhost';
   FPort := RALRedisDefaultPort;
   FProtocol := rp3;
@@ -968,8 +996,14 @@ begin
 end;
 
 destructor TRALRedisClient.Destroy;
+var
+  vInt: IntegerRAL;
 begin
   ClearPool;
+  for vInt := 0 to FTLSRetired.Count - 1 do
+    TObject(FTLSRetired[vInt]).Free;
+  FreeAndNil(FTLSRetired);
+  FreeAndNil(FTLSContext);
   FreeAndNil(FIdle);
   FreeAndNil(FLock);
   FreeAndNil(FSSL);
@@ -1213,8 +1247,35 @@ begin
 end;
 
 function TRALRedisClient.NewConnection: TRALRedisConnection;
+var
+  vKey: StringRAL;
+  vContext: TRALTLSContext;
 begin
-  Result := TRALRedisConnection.Create(Settings, FSSL, Self, FOnValidateServerCert);
+  vContext := nil;
+  if FSSL.Enabled then
+  begin
+    { one context for every connection of the client, made again only when
+      the settings change: a new one loads every system CA (on Windows the
+      whole ROOT store, certificate by certificate) }
+    vKey := StringRAL(IntToStr(Ord(FSSL.MinVersion))) + #0 + FSSL.ALPN + #0 + FSSL.CAFile +
+      #0 + FSSL.CertFile + #0 + FSSL.KeyFile + #0 + FSSL.KeyPassword;
+    FLock.Acquire;
+    try
+      if (FTLSContext = nil) or (FTLSKey <> vKey) then
+      begin
+        // connections may still use the old one: it lives until the client goes
+        if FTLSContext <> nil then
+          FTLSRetired.Add(FTLSContext);
+        FTLSContext := nil;
+        FTLSContext := RALRedisNewTLSContext(FSSL);
+        FTLSKey := vKey;
+      end;
+      vContext := FTLSContext;
+    finally
+      FLock.Release;
+    end;
+  end;
+  Result := TRALRedisConnection.Create(Settings, FSSL, Self, FOnValidateServerCert, vContext);
 end;
 
 function TRALRedisClient.NewPipeline(ATransaction: boolean): TRALRedisPipeline;
