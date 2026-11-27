@@ -181,6 +181,8 @@
   emRSANoPrimes = 'The RSA private key does not carry its primes.';
   emRSAKeySize = 'An RSA key of %d bits is not supported: 1024 or more, even.';
   emRSAExponent = 'Invalid RSA public exponent: %d.';
+  emRSAKeyBits = 'An RSA key of %d bits is refused: from 1024 to %d bits (RALRSAMaxBits).';
+  emRSAExponentRange = 'The RSA public exponent must be odd, from 3 to 2^32 - 1.';
   emRSANotRSA = 'The key is not RSA.';
   emRSAEncryptedKey = 'The private key is protected by a password, and RAL does not decrypt keys: save it without a password.';
   emRSANoKeyInPEM = 'No RSA key was found in the PEM text.';

@@ -48,6 +48,12 @@ const
   /// Size of a generated key.
   RALRSADefaultBits = 2048;
 
+var
+  { Largest modulus, in bits, of a key read or used (CheckKey): a verification
+    costs the square of it. Default 16384; 0 = no limit. Keys below 1024 bits
+    are always refused. }
+  RALRSAMaxBits: IntegerRAL = 16384;
+
 type
   /// Error reading, generating or using an RSA key.
   ERALRSA = class(ERALException);
@@ -227,9 +233,20 @@ begin
 end;
 
 procedure TRALRSAKey.CheckKey;
+var
+  vBits: IntegerRAL;
 begin
   if BigIsZero(FN) or BigIsZero(FE) or not BigIsOdd(FN) then
     raise ERALRSA.Create(ecRSAInvalidKey);
+  { a key from outside (DKIM in the DNS, a certificate in a message) sets the
+    cost of every check made with it: the modulus is bounded and the exponent
+    is a word, as every real key's is }
+  vBits := BigBitLength(FN);
+  if (vBits < 1024) or ((RALRSAMaxBits > 0) and (vBits > RALRSAMaxBits)) then
+    raise ERALRSA.CreateFmt(ecRSAKeyBits, [vBits, RALRSAMaxBits]);
+  if (BigBitLength(FE) > 32) or not BigIsOdd(FE) or
+     (BigCompare(FE, BigFromCardinal(3)) < 0) then
+    raise ERALRSA.Create(ecRSAExponentRange);
 
   if IsPrivate then
   begin

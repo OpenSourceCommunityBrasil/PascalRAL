@@ -485,6 +485,10 @@ const
   ecRSAKeySize = 6050;
   /// Error identifier for emRSAExponent.
   ecRSAExponent = 6051;
+  /// Error identifier for emRSAKeyBits.
+  ecRSAKeyBits = 6562;
+  /// Error identifier for emRSAExponentRange.
+  ecRSAExponentRange = 6563;
   /// Error identifier for emRSANotRSA.
   ecRSANotRSA = 6052;
   /// Error identifier for emRSAEncryptedKey.
@@ -866,6 +870,8 @@ begin
     ecRSANoPrimes: Result := emRSANoPrimes;
     ecRSAKeySize: Result := emRSAKeySize;
     ecRSAExponent: Result := emRSAExponent;
+    ecRSAKeyBits: Result := emRSAKeyBits;
+    ecRSAExponentRange: Result := emRSAExponentRange;
     ecRSANotRSA: Result := emRSANotRSA;
     ecRSAEncryptedKey: Result := emRSAEncryptedKey;
     ecRSANoKeyInPEM: Result := emRSANoKeyInPEM;

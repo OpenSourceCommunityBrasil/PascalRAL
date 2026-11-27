@@ -181,6 +181,8 @@
   emRSANoPrimes = 'La clave privada RSA no trae sus primos.';
   emRSAKeySize = 'Clave RSA de %d bits no admitida: 1024 o más, par.';
   emRSAExponent = 'Exponente público RSA no válido: %d.';
+  emRSAKeyBits = 'Clave RSA de %d bits rechazada: de 1024 a %d bits (RALRSAMaxBits).';
+  emRSAExponentRange = 'El exponente público RSA debe ser impar, de 3 a 2^32 - 1.';
   emRSANotRSA = 'La clave no es RSA.';
   emRSAEncryptedKey = 'La clave privada está protegida por contraseña, y RAL no descifra claves: guárdela sin contraseña.';
   emRSANoKeyInPEM = 'No se encontró ninguna clave RSA en el texto PEM.';
