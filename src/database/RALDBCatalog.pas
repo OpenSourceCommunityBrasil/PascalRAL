@@ -419,7 +419,8 @@ var
 begin
   vParams := NewParams(['ptable', 'ptable2'], [AInfo.Name, AInfo.Name]);
   try
-    vQuery := ADatabase.OpenCompatible('select trim(rf.rdb$field_name) as column_name, ' +
+    vQuery := ADatabase.OpenCompatible('select trim(rf.rdb$relation_name) as relation_name, ' +
+      'trim(rf.rdb$field_name) as column_name, ' +
       'f.rdb$field_type as field_type, f.rdb$field_sub_type as sub_type, ' +
       'f.rdb$character_length as char_length, f.rdb$field_precision as field_precision, ' +
       'f.rdb$field_scale as field_scale, coalesce(rf.rdb$null_flag, f.rdb$null_flag, 0) ' +
@@ -436,9 +437,13 @@ begin
     vParams.Free;
   end;
   try
+    { the names as the catalog spells them: the dialect quotes them, and a quoted
+      name is case sensitive in Firebird ("id" is not the column ID) }
+    if not vQuery.EOF then
+      AInfo.Name := FieldText(vQuery, 'RELATION_NAME');
     while not vQuery.EOF do
     begin
-      vColumn := AInfo.AddColumn(Lower(FieldText(vQuery, 'COLUMN_NAME')));
+      vColumn := AInfo.AddColumn(FieldText(vQuery, 'COLUMN_NAME'));
       vScale := FieldInt(vQuery, 'FIELD_SCALE');
       vColumn.DBType := FirebirdTypeName(FieldInt(vQuery, 'FIELD_TYPE'),
         FieldInt(vQuery, 'SUB_TYPE'), vScale);
