@@ -99,6 +99,11 @@ type
     FEnded: boolean;
     /// The response fields (name=value, lower case names).
     FHeaders: TStringList;
+    /// The size of the request's header list so far (name + value + 32 each).
+    FHeaderSize: Int64RAL;
+    { The header list passed MaxHeaderListSize: the rest was not kept and the
+      request answers 431 }
+    FHeadersTooLarge: boolean;
     /// The status and the headers are ready to submit.
     FHeadReady: boolean;
     /// The head was submitted to nghttp2.
@@ -224,6 +229,7 @@ type
     /// The poll loop of the connections.
     FLoop: TRALSocketLoop;
     FMaxConcurrentStreams: IntegerRAL;
+    FMaxHeaderListSize: IntegerRAL;
     FPollThreads: IntegerRAL;
     FPoolCount: IntegerRAL;
     /// The requests waiting for a worker.
@@ -275,6 +281,12 @@ type
     /// Streams a client may open at once on a connection.
     property MaxConcurrentStreams: IntegerRAL read FMaxConcurrentStreams
       write FMaxConcurrentStreams default 100;
+    { Largest header list of a request, in bytes as RFC 9113 counts it (name,
+      value and 32 per field, after HPACK decoding), 64 KB by default; 0 is no
+      limit. Sent to the client as SETTINGS_MAX_HEADER_LIST_SIZE; a request
+      past it is answered 431 and its headers are not kept. }
+    property MaxHeaderListSize: IntegerRAL read FMaxHeaderListSize
+      write FMaxHeaderListSize default DEFAULTMAXHEADERLISTSIZE;
     /// Poll threads (connections are spread over them); 0 = one per processor.
     property PollThreads: IntegerRAL read FPollThreads write FPollThreads default 0;
     /// Worker threads that run the requests; 0 = four per processor.
@@ -412,8 +424,17 @@ begin
   Result := 0;
   vStream := TRALNgHttp2Stream(nghttp2_session_get_stream_user_data(session,
     pnghttp2_frame_hd(frame)^.stream_id));
-  if (vStream = nil) or vStream.FStarted then
+  if (vStream = nil) or vStream.FStarted or vStream.FHeadersTooLarge then
     Exit;
+  { MaxHeaderListSize on what HPACK decoded (a byte on the wire can stand for
+    a whole entry of the table): past it nothing more is kept }
+  Inc(vStream.FHeaderSize, Int64RAL(namelen) + Int64RAL(valuelen) + 32);
+  if (TRALNgHttp2Connection(user_data).FServer.FMaxHeaderListSize > 0) and
+     (vStream.FHeaderSize > TRALNgHttp2Connection(user_data).FServer.FMaxHeaderListSize) then
+  begin
+    vStream.FHeadersTooLarge := True;
+    Exit;
+  end;
   SetString(vName, PAnsiChar(name), namelen);
   SetString(vValue, PAnsiChar(value), valuelen);
   if vName = ':method' then
@@ -470,11 +491,13 @@ var
 begin
   Result := 0;
   vHd := pnghttp2_frame_hd(frame);
-  if (vHd^.type_ in [NGHTTP2_HEADERS, NGHTTP2_DATA]) and
-     ((vHd^.flags and NGHTTP2_FLAG_END_STREAM) <> 0) then
+  if vHd^.type_ in [NGHTTP2_HEADERS, NGHTTP2_DATA] then
   begin
     vStream := TRALNgHttp2Stream(nghttp2_session_get_stream_user_data(session, vHd^.stream_id));
-    if (vStream <> nil) and not vStream.FStarted then
+    { the request is whole, or its headers were too many: then it answers 431
+      at once, and its body is not waited for }
+    if (vStream <> nil) and not vStream.FStarted and
+       (((vHd^.flags and NGHTTP2_FLAG_END_STREAM) <> 0) or vStream.FHeadersTooLarge) then
       TRALNgHttp2Connection(user_data).StartRequest(vStream);
   end;
 end;
@@ -862,8 +885,8 @@ constructor TRALNgHttp2Connection.Create(AServer: TRALNgHttp2Server;
 var
   vCallbacks: pnghttp2_session_callbacks;
   vOption: pnghttp2_option;
-  vSettings: array[0..2] of nghttp2_settings_entry;
-  vRes: Integer;
+  vSettings: array[0..3] of nghttp2_settings_entry;
+  vRes, vCount: Integer;
 begin
   inherited Create;
   FServer := AServer;
@@ -912,7 +935,15 @@ begin
   vSettings[1].value := AServer.InitialWindowSize;
   vSettings[2].settings_id := NGHTTP2_SETTINGS_ENABLE_PUSH;
   vSettings[2].value := 0;
-  nghttp2_submit_settings(FSession, NGHTTP2_FLAG_NONE, @vSettings[0], 3);
+  vCount := 3;
+  // advisory (RFC 9113 6.5.2): OnHeader enforces it
+  if AServer.MaxHeaderListSize > 0 then
+  begin
+    vSettings[3].settings_id := NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE;
+    vSettings[3].value := AServer.MaxHeaderListSize;
+    vCount := 4;
+  end;
+  nghttp2_submit_settings(FSession, NGHTTP2_FLAG_NONE, @vSettings[0], vCount);
   if AServer.InitialWindowSize > NGHTTP2_INITIAL_WINDOW_SIZE then
     nghttp2_session_set_local_window_size(FSession, NGHTTP2_FLAG_NONE, 0,
       AServer.InitialWindowSize);
@@ -1278,6 +1309,7 @@ begin
   FQueueEvent := TEvent.Create(nil, False, False, '');
   FWorkers := TList.Create;
   FMaxConcurrentStreams := 100;
+  FMaxHeaderListSize := DEFAULTMAXHEADERLISTSIZE;
   FInitialWindowSize := 1048576;
   FIdleTimeout := 120000;
   SetEngine('NgHttp2');
@@ -1448,14 +1480,20 @@ begin
         vRequest.AddCookies(vCookies);
       // what came, the dropped part of an oversized body included
       vRequest.ContentSize := AStream.FBodySize;
-      DecodeAuth(vRequest);
-      ValidateRequest(vRequest, vResponse);
-      if AStream.FOversized and (vResponse.StatusCode < HTTP_BadRequest) then
-        vResponse.Answer(HTTP_RequestEntityTooLarge);
-      if vResponse.StatusCode < HTTP_BadRequest then
+      if AStream.FHeadersTooLarge then
+        // part of the headers is missing: nothing may judge the request by them
+        vResponse.Answer(HTTP_HeaderFieldsTooLarge)
+      else
       begin
-        AStream.FBody.Position := 0;
-        vRequest.SetWireBody(AStream.FBody, boBorrowed);
+        DecodeAuth(vRequest);
+        ValidateRequest(vRequest, vResponse);
+        if AStream.FOversized and (vResponse.StatusCode < HTTP_BadRequest) then
+          vResponse.Answer(HTTP_RequestEntityTooLarge);
+        if vResponse.StatusCode < HTTP_BadRequest then
+        begin
+          AStream.FBody.Position := 0;
+          vRequest.SetWireBody(AStream.FBody, boBorrowed);
+        end;
       end;
       vResponse.EngineContext := AStream;
       ProcessCommands(vRequest, vResponse);

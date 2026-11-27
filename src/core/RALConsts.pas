@@ -113,6 +113,8 @@ const
   DEFAULTMAXREDIRECTS = 3;
   /// Default TRALClient.MaxResponseSize: 1 GB.
   DEFAULTMAXRESPONSESIZE = 1073741824;
+  /// Default largest header list of an HTTP/2 request (RFC 9113 size): 64 KB.
+  DEFAULTMAXHEADERLISTSIZE = 65536;
   /// Default TRALWebModule.SessionTimeout: 30 minutes, in milliseconds.
   DEFAULTWEBSESSIONTIMEOUT = 1800000;
   { Default TRALServer.StreamKeepAlive: milliseconds between SSE pings of a quiet
@@ -175,6 +177,8 @@ const
   HTTP_UpgradeRequired     = 426;
   /// HTTP status 429 Too Many Requests.
   HTTP_TooManyRequests     = 429;
+  /// HTTP status 431 Request Header Fields Too Large.
+  HTTP_HeaderFieldsTooLarge = 431;
   /// HTTP status 500 Internal Server Error.
   HTTP_InternalError       = 500;
   /// HTTP status 501 Not Implemented.
