@@ -30,7 +30,9 @@ uses
 function RALTickMicro: Int64RAL;
 /// The Content-Encription name of a cipher (aes256cbc_pkcs7...), empty for crNone.
 function CriptoToStrCripto(ACripto: TRALCriptoType): StringRAL;
-/// A route path normalized: one leading slash, no '../', no repeated slashes.
+{ A route path normalized: one leading slash, no repeated or trailing slash,
+  and its '.' and '..' segments resolved as RFC 3986 5.2.4 does ('/a/../b' is
+  '/b'; nothing goes above '/'). }
 function FixRoute(ARoute: StringRAL): StringRAL;
 /// The method of an HTTP method name; amUNKNOWN for any other.
 function HTTPMethodToRALMethod(AMethod: StringRAL): TRALMethod;
@@ -760,7 +762,8 @@ begin
 end;
 
 { Whether ARoute is already what FixRoute makes of it: one leading '/', no
-  '//', no '..' and no trailing '/' (other than the route '/' itself) }
+  '//', no '..', no '.' segment and no trailing '/' (other than the route '/'
+  itself) }
 function IsFixedRoute(const ARoute: StringRAL): boolean;
 var
   vInt, vHigh: IntegerRAL;
@@ -773,15 +776,16 @@ begin
     Exit;
   for vInt := POSINISTR + 1 to vHigh do
     if ((ARoute[vInt] = '/') and (ARoute[vInt - 1] = '/')) or
-       ((ARoute[vInt] = '.') and (ARoute[vInt - 1] = '.')) then
+       ((ARoute[vInt] = '.') and (ARoute[vInt - 1] = '.')) or
+       ((ARoute[vInt] = '.') and (ARoute[vInt - 1] = '/') and
+        ((vInt = vHigh) or (ARoute[vInt + 1] = '/'))) then
       Exit;
   Result := True;
 end;
 
 function FixRoute(ARoute: StringRAL): StringRAL;
 var
-  vInt, vOut, vHigh: IntegerRAL;
-  vPrevSlash: boolean;
+  vInt, vOut, vHigh, vStart, vLen: IntegerRAL;
 begin
   { the common case, and the only one on the path of a request: a path that
     is already fixed comes back as it is, with no new string (the engines and
@@ -794,61 +798,41 @@ begin
 
   Result := '/' + ARoute;
 
-  { path transversal fix - same semantics as StringReplace(...,'../','',
-    rfReplaceAll): it scans left to right and, on a match, carries on after the
-    removed run without re-examining what is left. Written by hand because
-    StringReplace on Delphi converts the whole string to UTF-16 and back, and
-    FixRoute runs once per route evaluated on every request. The Pos in front
-    lets the common case - a route with no dot at all - leave without rebuilding
-    anything. }
-  if Pos(StringRAL('..'), Result) > 0 then
-  begin
-    vHigh := RALHighStr(Result);
-    vOut := POSINISTR - 1;
-    vInt := POSINISTR;
-    while vInt <= vHigh do
-    begin
-      if (vInt + 2 <= vHigh) and (Result[vInt] = '.') and
-         (Result[vInt + 1] = '.') and (Result[vInt + 2] = '/') then
-      begin
-        vInt := vInt + 3;
-      end
-      else
-      begin
-        Inc(vOut);
-        if vOut <> vInt then
-          Result[vOut] := Result[vInt];
-        Inc(vInt);
-      end;
-    end;
-    SetLength(Result, vOut - POSINISTR + 1);
-  end;
-
-  { repeated slashes collapse in one pass: linear in the length, whatever
-    the number of slashes a URI carries }
+  { one pass over the segments, in place: an empty one (a repeated or trailing
+    '/') and '.' vanish, and '..' takes away the segment before it, never
+    above the root - remove_dot_segments of RFC 3986 5.2.4, so '/a/../b' is
+    '/b', as every server behind a proxy reads it. By hand, because
+    StringReplace on Delphi goes through UTF-16, and this runs per request }
   vHigh := RALHighStr(Result);
-  vOut := POSINISTR - 1;
-  vPrevSlash := False;
-  for vInt := POSINISTR to vHigh do
+  vOut := POSINISTR - 1; // the last byte kept
+  vInt := POSINISTR;     // always on a '/', where a segment starts
+  while vInt <= vHigh do
   begin
-    if Result[vInt] = '/' then
+    vStart := vInt + 1;
+    vInt := vStart;
+    while (vInt <= vHigh) and (Result[vInt] <> '/') do
+      Inc(vInt);
+    vLen := vInt - vStart;
+    if (vLen = 0) or ((vLen = 1) and (Result[vStart] = '.')) then
+      Continue;
+    if (vLen = 2) and (Result[vStart] = '.') and (Result[vStart + 1] = '.') then
     begin
-      if vPrevSlash then
-        Continue;
-      vPrevSlash := True;
-    end
-    else
-    begin
-      vPrevSlash := False;
+      while (vOut >= POSINISTR) and (Result[vOut] <> '/') do
+        Dec(vOut);
+      if vOut >= POSINISTR then
+        Dec(vOut);
+      Continue;
     end;
     Inc(vOut);
-    if vOut <> vInt then
-      Result[vOut] := Result[vInt];
+    Result[vOut] := '/';
+    if vOut + 1 <> vStart then
+      Move(Result[vStart], Result[vOut + 1], vLen);
+    Inc(vOut, vLen);
   end;
-  SetLength(Result, vOut - POSINISTR + 1);
-
-  if (Result <> '') and (Result <> '/') and (Result[RALHighStr(Result)] = '/') then
-    SetLength(Result, Length(Result) - 1);
+  if vOut < POSINISTR then
+    Result := '/'
+  else
+    SetLength(Result, vOut - POSINISTR + 1);
 end;
 
 function RALSameBytes(const A, B: TBytes): Boolean;
