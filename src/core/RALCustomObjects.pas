@@ -69,6 +69,8 @@ type
   protected
     /// Hands the cipher (and with AKey the key) to the params.
     procedure ApplyCripto(AKey: boolean);
+    /// The status the MAC of the body covers: 0 here, a response's own status.
+    function CriptoStatus: IntegerRAL; virtual;
     /// Grabs the kind of compression that will be accepted on the traffic
     function GetAcceptCompress: TRALCompressType;
     /// Grabs the kind of criptography that will be accepted on the traffic
@@ -425,8 +427,14 @@ begin
   if (vCripto = crNone) and not FParams.HasCriptoOptions then
     Exit;
   FParams.CriptoOptions.CriptType := vCripto;
+  FParams.CriptoOptions.AuthStatus := CriptoStatus;
   if AKey then
     FParams.CriptoOptions.Key := FCriptoKey;
+end;
+
+function TRALHTTPHeaderInfo.CriptoStatus: IntegerRAL;
+begin
+  Result := 0;
 end;
 
 function TRALHTTPHeaderInfo.TakeWireStream: TStream;

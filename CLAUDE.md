@@ -779,8 +779,21 @@ without copies and transforms happen at the edge, writing into the stream that g
 - `HideErrorDetails` (default True) hides exception text in 500s; `TRALServer.ErrorText`
   is the one rule, also for modules. The status page and the error pages name no
   version of RAL or of the engine.
-- The AES body cipher is AES-CBC with an IV and an HMAC checked in constant time;
-  `RALCriptoKeyDerivation := rkdPBKDF2` (both ends) derives the key with PBKDF2.
+- The AES body cipher is AES-CBC with an IV and an HMAC checked in constant time. The
+  key is PBKDF2 of the text by default (`RALCriptoKeyDerivation`, `RALCriptoKeySalt`,
+  both process-wide and the same at both ends; `rkdNone` refuses a key shorter than
+  the AES size). Each exchange carries `Encription-Nonce` (Unix seconds + random hex,
+  `RALCriptoNonce`, one per attempt from `TRALClientHTTP.PrepareCripto`, also on the
+  auth transport); the MAC covers `RALCriptoContext` (direction, method, nonce; an
+  answer adds its status through `CriptoStatus`) put in `CriptoOptions.AuthData` by
+  both ends, never sent. `TRALCriptoPlugin.Required` (default on with a `Key`): 415
+  for a body in clear, 406 without `Accept-Encription`, 400 for a nonce outside
+  `ReplayWindow` or an encrypted body seen before (`ReplayCacheSize`, two
+  generations, the nonce taken only after its MAC passed). `CriptoOptions.Required`
+  on the client: an answer below 400 in clear raises `ecCryptAnswerPlain`; errors
+  before the cipher (413, 429...) stay plain. The path is not in the MAC (engines
+  and proxies spell it differently), and `TRALMethodOverridePlugin` breaks it: send
+  the real method.
 
 ### The server's own address
 

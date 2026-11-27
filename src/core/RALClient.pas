@@ -167,10 +167,18 @@ type
     /// The attempt in progress handed a piece over: it is not sent again.
     FStreamDelivered: boolean;
 
+    /// After a send: raises ecCryptAnswerPlain for a body in clear while CriptoRequired.
+    procedure CheckCripto(AResponse: TRALResponse);
+    /// True when the client ciphers its bodies and requires the answers ciphered.
+    function CriptoRequired: boolean;
     { Hands an answer read whole to the stream handlers: what an engine that
       cannot read in pieces does at the end, so the application code is the
       same on every engine }
     procedure DeliverWhole(AResponse: TRALResponse);
+    { Before a send with a cipher: a new nonce in the request's headers and the
+      contexts the MACs of both bodies cover (RALCriptoContext). }
+    procedure PrepareCripto(ARequest: TRALRequest; AResponse: TRALResponse;
+                            AMethod: TRALMethod);
     /// The stream handlers of this call, else the client's.
     procedure StreamHandlers(out AOnData: TRALOnReceiveData;
                              out AOnEvent: TRALOnServerEvent);
@@ -998,7 +1006,10 @@ end;
 function TRALClientAuthTransport.Send(const AURL: StringRAL; ARequest: TRALRequest;
   AResponse: TRALResponse; AMethod: TRALMethod): IntegerRAL;
 begin
+  // the token request goes under the same cipher rule as any other
+  FClient.PrepareCripto(ARequest, AResponse, AMethod);
   FClient.SendUrl(AURL, ARequest, AResponse, AMethod);
+  FClient.CheckCripto(AResponse);
   Result := AResponse.ErrorCode;
 end;
 
@@ -1726,6 +1737,7 @@ begin
 
   ADest.CriptoOptions.CriptType := Self.CriptoOptions.CriptType;
   ADest.CriptoOptions.Key := Self.CriptoOptions.Key;
+  ADest.CriptoOptions.Required := Self.CriptoOptions.Required;
 
   { a clone that lost the pin would talk to any server, which is the opposite
     of what the pin was set for - and the DAO clones its client }
@@ -2440,6 +2452,9 @@ begin
 
   if FResponse.ContentEncription <> '' then
     raise ERALException.Create(ecStreamClientCipher);
+  // nothing in clear is handed over when the cipher is required
+  if FEngine.CriptoRequired then
+    raise ERALException.CreateFmt(ecCryptAnswerPlain, [FResponse.StatusCode]);
   vEncoding := RALTrim(FResponse.ContentEncoding);
   if (vEncoding <> '') and (not RALSameName(vEncoding, 'identity')) then
   begin
@@ -2746,6 +2761,47 @@ begin
   Result := HasPinForHost or Assigned(FParent.OnValidateServerCert);
 end;
 
+function TRALClientHTTP.CriptoRequired: boolean;
+begin
+  Result := (FParent.CriptoOptions.CriptType <> crNone) and
+    (FParent.CriptoOptions.Key <> '') and FParent.CriptoOptions.Required;
+end;
+
+procedure TRALClientHTTP.PrepareCripto(ARequest: TRALRequest; AResponse: TRALResponse;
+  AMethod: TRALMethod);
+var
+  vNonce, vMethod: StringRAL;
+begin
+  if (FParent.CriptoOptions.CriptType = crNone) or (FParent.CriptoOptions.Key = '') then
+    Exit;
+  { one nonce per attempt: the server refuses one it saw, and the answer is
+    bound to it, so an old answer or another route's does not pass }
+  vNonce := RALCriptoNonce;
+  vMethod := RALMethodToHTTPMethod(AMethod);
+  ARequest.Params.ReplaceParam(RALCriptoNonceHeader, vNonce, rpkHEADER);
+  ARequest.Params.CriptoOptions.AuthData := RALCriptoContext(False, vMethod, vNonce);
+  AResponse.Params.CriptoOptions.AuthData := RALCriptoContext(True, vMethod, vNonce);
+end;
+
+procedure TRALClientHTTP.CheckCripto(AResponse: TRALResponse);
+var
+  vStatus: IntegerRAL;
+begin
+  { a man in the middle who strips Content-Encription hands over a body of his
+    own: with a cipher required, no answer in clear passes for a success. An
+    error keeps its status: the server's refusals before the cipher (413,
+    415, 429...) are plain }
+  if (not CriptoRequired) or (AResponse.ErrorCode <> 0) or
+     (AResponse.StatusCode >= HTTP_BadRequest) or
+     (AResponse.ContentCripto <> crNone) or
+     (AResponse.Params.Count([rpkBODY, rpkFIELD]) = 0) then
+    Exit;
+  vStatus := AResponse.StatusCode;
+  SetTransportError(AResponse, rteOther, ecCryptAnswerPlain,
+    StringRAL(Format(emCryptAnswerPlain, [vStatus])));
+  raise ERALException.CreateFmt(ecCryptAnswerPlain, [vStatus]);
+end;
+
 class function TRALClientHTTP.NewCookieJar: TObject;
 begin
   Result := nil;
@@ -2960,7 +3016,9 @@ begin
         FStreamDelivered := False;
         FHeadRead := False;
         FStreamCancelled := False;
+        PrepareCripto(ARequest, AResponse, AMethod);
         SendUrl(vURL, ARequest, AResponse, AMethod);
+        CheckCripto(AResponse);
         { an engine that could not read in pieces read the body whole: it is
           handed over now, so the application sees the same on every engine }
         if (not FStreamCancelled) and (not FStreamDelivered) and StreamWanted and

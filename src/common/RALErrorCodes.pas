@@ -22,6 +22,10 @@ const
   ecCryptInvalidPadding = 1035;
   /// Error identifier for emCryptInvalidMAC.
   ecCryptInvalidMAC = 1036;
+  /// Error identifier for emCryptAnswerPlain.
+  ecCryptAnswerPlain = 6560;
+  /// Error identifier for emCryptWeakKey.
+  ecCryptWeakKey = 6561;
   /// Error identifier for emStorageInvalidBinary.
   ecStorageInvalidBinary = 1057;
   /// Error identifier for emOpenSSLCallFailed.
@@ -631,6 +635,8 @@ begin
     ecCryptInvalidLength: Result := emCryptInvalidLength;
     ecCryptInvalidPadding: Result := emCryptInvalidPadding;
     ecCryptInvalidMAC: Result := emCryptInvalidMAC;
+    ecCryptAnswerPlain: Result := emCryptAnswerPlain;
+    ecCryptWeakKey: Result := emCryptWeakKey;
     ecStorageInvalidBinary: Result := emStorageInvalidBinary;
     ecOpenSSLCallFailed: Result := emOpenSSLCallFailed;
     ecOpenSSLNotLoaded: Result := emOpenSSLNotLoaded;

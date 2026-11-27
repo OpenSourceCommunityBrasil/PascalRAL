@@ -55,6 +55,8 @@ type
     procedure SetStatusCode(const AValue: IntegerRAL);
     procedure SetUpgrade(const AValue: TRALUpgradeHandler);
   protected
+    /// StatusCode: the MAC of an encrypted body covers it.
+    function CriptoStatus: IntegerRAL; override;
     function GetResponseStream: TStream;
     function GetResponseText: StringRAL;
     procedure SetResponseStream(const AValue: TStream); virtual; abstract;
@@ -873,6 +875,11 @@ begin
   Result := FChannelRef;
 end;
 
+function TRALResponse.CriptoStatus: IntegerRAL;
+begin
+  Result := FStatusCode;
+end;
+
 function TRALResponse.GetResponseStream: TStream;
 begin
   // decoded on both sides: on a server, what the handler answered
@@ -928,6 +935,7 @@ begin
   try
     Params.CriptoOptions.CriptType := ContentCripto;
     Params.CriptoOptions.Key := CriptoKey;
+    Params.CriptoOptions.AuthStatus := CriptoStatus;
     if FContentEncoded then
       Params.CompressType := ctNone // coded already - see ContentEncoded
     else

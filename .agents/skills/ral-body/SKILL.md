@@ -97,9 +97,12 @@ Obj, AOwns)` answers by `Accept` (JSON, YAML, CSV, form; 406). Standalone:
   `ctNone` follows the client's `Accept-Encoding`. Already-compressed types (images,
   zip, pdf...) are left alone.
 - The AES body cipher works RAL-to-RAL: `TRALCriptoPlugin.Key` on the server,
-  `Client.CriptoOptions` on the client, same key. It is AES-CBC with an HMAC; set
-  `RALCriptoKeyDerivation := rkdPBKDF2` on **both** sides to derive the key with
-  PBKDF2. HTTPS is still the transport protection (`ral-https`).
+  `Client.CriptoOptions` on the client, same key. It is AES-CBC with an HMAC bound to
+  the exchange (a nonce, the method, the answer's status); the key text goes through
+  PBKDF2 (`RALCriptoKeySalt`: the same on **both** sides). With a key the server
+  requires it (`Required`: 415/406 in clear) and refuses a replay within
+  `ReplayWindow` (the two clocks must agree within it); the client refuses a success
+  answered in clear. HTTPS is still the transport protection (`ral-https`).
 
 Guides (Portuguese): wiki
 [pedido-resposta](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/pedido-resposta),

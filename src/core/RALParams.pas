@@ -2305,6 +2305,7 @@ begin
     crAES256: Result.AESType := tAES256;
   end;
   Result.Key := FCriptoOptions.Key;
+  Result.AuthData := FCriptoOptions.AuthText;
 end;
 
 /// True when the decoder may overwrite AStream: it is not a view of other memory.

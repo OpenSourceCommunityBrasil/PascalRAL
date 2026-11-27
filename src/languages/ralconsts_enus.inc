@@ -47,6 +47,13 @@
   emCryptInvalidLength = 'Encrypted data has an invalid length: it needs an IV and whole blocks.';
   emCryptInvalidPadding = 'Encrypted data could not be decoded: wrong key or altered content.';
   emCryptInvalidMAC = 'Encrypted data failed integrity check: wrong key or altered content.';
+  emCryptAnswerPlain = 'The answer came unencrypted (status %d) and the client requires the cipher (CriptoOptions.Required).';
+  emCryptBodyRequired = 'This server only reads encrypted bodies: send it with the cipher (Content-Encription).';
+  emCryptAcceptRequired = 'This server only answers encrypted: the request must accept a cipher (Accept-Encription).';
+  emCryptNonceInvalid = 'The Encription-Nonce header is missing, malformed or outside the time window.';
+  emCryptReplayed = 'This encrypted request was already received.';
+  emCryptReplayFull = 'Too many encrypted requests in the replay window; try again later.';
+  emCryptWeakKey = 'A raw AES key (RALCriptoKeyDerivation = rkdNone) needs at least %d bytes; a shorter text is a password: use rkdPBKDF2.';
   emDBConnectionUndefined = 'Connection not set.';
   emDBInvalidTableName = 'Invalid table name: only letters, digits, _, $ and . are accepted.';
   emDBSQLRejected = 'SQL rejected by OnValidateSQL.';

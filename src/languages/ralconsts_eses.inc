@@ -47,6 +47,13 @@
   emCryptInvalidLength = 'Los datos cifrados tienen un tamaño inválido: necesitan IV y bloques enteros.';
   emCryptInvalidPadding = 'No se pudo descifrar: clave incorrecta o contenido alterado.';
   emCryptInvalidMAC = 'Los datos cifrados fallaron la verificación de integridad: clave incorrecta o contenido alterado.';
+  emCryptAnswerPlain = 'La respuesta llegó sin cifrar (estado %d) y el cliente exige el cifrado (CriptoOptions.Required).';
+  emCryptBodyRequired = 'Este servidor solo lee cuerpos cifrados: envíelo con el cifrado (Content-Encription).';
+  emCryptAcceptRequired = 'Este servidor solo responde cifrado: la petición debe aceptar un cifrado (Accept-Encription).';
+  emCryptNonceInvalid = 'La cabecera Encription-Nonce falta, está mal formada o fuera de la ventana de tiempo.';
+  emCryptReplayed = 'Esta petición cifrada ya fue recibida.';
+  emCryptReplayFull = 'Demasiadas peticiones cifradas en la ventana de repetición; inténtelo más tarde.';
+  emCryptWeakKey = 'Una clave AES en bruto (RALCriptoKeyDerivation = rkdNone) necesita al menos %d bytes; un texto más corto es una contraseña: use rkdPBKDF2.';
   emHMACEmptyText = 'Se debe proporcionar lo texto.';
   emDBConnectionUndefined = 'Conexión no establecida.';
   emDBInvalidTableName = 'Nombre de tabla inválido: solo letras, dígitos, _, $ y . son aceptados.';

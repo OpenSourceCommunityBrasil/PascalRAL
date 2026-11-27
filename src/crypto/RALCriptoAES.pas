@@ -1,6 +1,6 @@
 { Unit for AES Criptography functions
   AES-CBC with PKCS#7 padding. The wire format is IV (16 bytes, random per
-  message) followed by the ciphertext, as the Content-Encription header
+  message), the ciphertext and an HMAC-SHA256, as the Content-Encription header
   (aesNNNcbc_pkcs7) announces. }
 unit RALCriptoAES;
 
@@ -71,6 +71,7 @@ type
   TRALCriptoAES = class(TRALCripto)
   private
     FAESType: TRALAESType;
+    FAuthData: StringRAL;
     /// The expanded key.
     FWordKeys: array of Cardinal; // UInt32;
 
@@ -101,6 +102,9 @@ type
     procedure KeyExpansion;
     /// HMAC-SHA256 of a whole stream under MacKey
     function Mac(AData: TStream): TBytes;
+    { Starts the HMAC of a message under MacKey and, when AuthData is set, the
+      key size and AuthData ahead of the IV, length first }
+    procedure MacBegin(AHash: TRALSHA2_32);
     /// the HMAC key, derived from the cipher key
     function MacKey: TBytes;
     /// AByte times AMult in GF(2^8).
@@ -139,12 +143,16 @@ type
     { The four ways the body goes through the cipher. All of them work with
       two buffers of DEFAULTBUFFERSTREAMSIZE and sign with an incremental
       HMAC, so none holds a second copy of the message; the wire format is IV
-      (16), ciphertext with PKCS#7 padding, HMAC-SHA256 (32) over IV and
-      ciphertext. }
+      (16), ciphertext with PKCS#7 padding, HMAC-SHA256 (32) over AuthData, IV
+      and ciphertext. }
     /// IV, ciphertext and MAC of the whole AInput, written to AOutput
     procedure EncryptTo(AInput, AOutput: TStream);
     /// The round keys in hexadecimal, one per line; the caller frees the list.
     function KeysToList: TStringList;
+
+    { What the MAC covers besides IV and ciphertext (RALCriptoContext); both ends
+      must set the same. Empty, the MAC is over IV and ciphertext alone. }
+    property AuthData: StringRAL read FAuthData write FAuthData;
   published
     /// The key size; assigning it expands the key again.
     property AESType: TRALAESType read FAESType write SetAESType;
@@ -152,14 +160,17 @@ type
 
 var
   { How every client and server of the process turns CriptoOptions.Key into
-    the AES key. rkdNone, the default, uses the key's bytes as they are, cut
-    or zero-padded to the AES size, so a short key is
-    tried by anyone holding one captured message in well under a second.
-    rkdPBKDF2 stretches it first with PBKDF2-HMAC-SHA256, 100 000 rounds,
-    worked out once per key and kept: every guess then costs those rounds.
-    A key of any size is still accepted either way. Both ends have to agree,
-    or every body fails its MAC; nothing on the wire changes otherwise. }
-  RALCriptoKeyDerivation: TRALKeyDerivation = rkdNone;
+    the AES key. rkdPBKDF2, the default, stretches it with PBKDF2-HMAC-SHA256,
+    100 000 rounds over RALCriptoKeySalt, worked out once per key and kept:
+    every guess at a key costs those rounds. rkdNone uses the key's bytes as
+    they are, cut to the AES size, and refuses a shorter one (ecCryptWeakKey):
+    for a key of random bytes only. Both ends have to agree, or every body
+    fails its MAC; nothing on the wire changes otherwise. }
+  RALCriptoKeyDerivation: TRALKeyDerivation = rkdPBKDF2;
+  { The PBKDF2 salt of rkdPBKDF2: give each installation its own (both ends the
+    same), so a table of common keys made for one serves no other. Set it
+    before the first body is ciphered. }
+  RALCriptoKeySalt: StringRAL = 'ral-kdf';
 
 implementation
 
@@ -167,8 +178,6 @@ uses
   SyncObjs;
 
 const
-  /// The PBKDF2 salt; both ends must use the same.
-  cKDFSalt: StringRAL = 'ral-kdf';
   /// PBKDF2 rounds of rkdPBKDF2.
   cKDFRounds = 100000;
   { distinct keys kept derived; past that the list starts over instead of
@@ -180,6 +189,8 @@ type
   TRALDerivedKey = record
     /// The key text.
     Text: StringRAL;
+    /// The salt it was derived with.
+    Salt: StringRAL;
     /// The derived key.
     Bytes: TBytes;
   end;
@@ -195,11 +206,13 @@ var
 function DerivedKey(const AKey: StringRAL): TBytes;
 var
   vInt: IntegerRAL;
+  vSalt: StringRAL;
 begin
+  vSalt := RALCriptoKeySalt;
   gDerivedLock.Enter;
   try
     for vInt := 0 to High(gDerived) do
-      if gDerived[vInt].Text = AKey then
+      if (gDerived[vInt].Text = AKey) and (gDerived[vInt].Salt = vSalt) then
       begin
         { a copy: the callers resize and write into what they get }
         Result := Copy(gDerived[vInt].Bytes, 0, Length(gDerived[vInt].Bytes));
@@ -209,7 +222,7 @@ begin
     gDerivedLock.Leave;
   end;
 
-  Result := RALPBKDF2SHA256(StringToBytesUTF8(AKey), StringToBytesUTF8(cKDFSalt),
+  Result := RALPBKDF2SHA256(StringToBytesUTF8(AKey), StringToBytesUTF8(vSalt),
     cKDFRounds, 32);
 
   gDerivedLock.Enter;
@@ -218,6 +231,7 @@ begin
       SetLength(gDerived, 0);
     SetLength(gDerived, Length(gDerived) + 1);
     gDerived[High(gDerived)].Text := AKey;
+    gDerived[High(gDerived)].Salt := vSalt;
     gDerived[High(gDerived)].Bytes := Result;
   finally
     gDerivedLock.Leave;
@@ -653,13 +667,12 @@ begin
   vNb := cBlockSize;
   vNr := cNumberRounds[FAESType];
 
-  { cut or zero-padded to the AES size. Only a shorter key is padded:
-    vKey[Length] is past the end, which $R+ refuses even for a count of 0 }
+  { cut to the AES size. A raw key shorter than it is a password, which a
+    captured message lets anyone guess at full speed: refused }
   vKey := KeyBytes;
-  vInt := Length(vKey);
+  if Length(vKey) < 4 * vNk then
+    raise ERALException.CreateFmt(ecCryptWeakKey, [4 * vNk]);
   SetLength(vKey, 4 * vNk);
-  if vInt < 4 * vNk then
-    FillChar(vKey[vInt], (4 * vNk) - vInt, 0);
   SetLength(FWordKeys, vNb * (vNr + 1));
 
   for vInt := 0 to Pred(vNk) do
@@ -723,6 +736,29 @@ begin
   end;
 end;
 
+procedure TRALCriptoAES.MacBegin(AHash: TRALSHA2_32);
+const
+  cSizes: array[TRALAESType] of StringRAL = ('aes128', 'aes192', 'aes256');
+var
+  vBlock: TBytes;
+  vLen: IntegerRAL;
+begin
+  AHash.HMACBegin(MacKey);
+  if FAuthData = '' then
+    Exit;
+  { the length first: no two contexts give the same bytes, and the key size is
+    the one announced only if both ends agree on it }
+  vBlock := StringToBytesUTF8(cSizes[FAESType] + '|' + FAuthData);
+  vLen := Length(vBlock);
+  SetLength(vBlock, vLen + 4);
+  Move(vBlock[0], vBlock[4], vLen);
+  vBlock[0] := Byte(vLen shr 24);
+  vBlock[1] := Byte(vLen shr 16);
+  vBlock[2] := Byte(vLen shr 8);
+  vBlock[3] := Byte(vLen);
+  AHash.HMACUpdate(@vBlock[0], Length(vBlock));
+end;
+
 function TRALCriptoAES.Mac(AData: TStream): TBytes;
 var
   vSha: TRALSHA2_32;
@@ -783,7 +819,7 @@ begin
   vCipher := CreateCipher(False);
   try
     vHash.Version := rsv256;
-    vHash.HMACBegin(MacKey);
+    MacBegin(vHash);
     vHash.HMACUpdate(@vIV[0], 16);
     vCipher.SetIV(vIV);
 
@@ -839,7 +875,7 @@ begin
   vCipher := CreateCipher(False);
   try
     vHash.Version := rsv256;
-    vHash.HMACBegin(MacKey);
+    MacBegin(vHash);
     vHash.HMACUpdate(@vIV[0], 16);
     vCipher.SetIV(vIV);
 
@@ -893,7 +929,7 @@ begin
   vHash := TRALSHA2_32.Create;
   try
     vHash.Version := rsv256;
-    vHash.HMACBegin(MacKey);
+    MacBegin(vHash);
     vPos := AStart;
     AStream.Position := vPos;
     while vPos < AEnd do

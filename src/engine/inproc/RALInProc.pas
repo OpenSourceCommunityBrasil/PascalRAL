@@ -226,6 +226,7 @@ begin
     if ARequest.ContentCompress <> ctNone then
       vSrvReq.ContentEncoding := ARequest.ContentEncoding;
     vSrvReq.ContentEncription := ARequest.ContentEncription;
+    vSrvReq.AcceptEncription := ARequest.ParamByName('Accept-Encription').AsString;
     vSrvReq.AcceptEncoding := AcceptEncodingFor(ARequest);
     if vSource <> nil then
       vSrvReq.ContentSize := vSource.Size;

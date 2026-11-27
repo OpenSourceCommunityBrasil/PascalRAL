@@ -9,7 +9,7 @@ unit RALContent;
 interface
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALCompress, RALCripto, RALPlugin, RALRequest, RALResponse,
   RALStream;
 
@@ -97,23 +97,57 @@ type
   end;
 
   { Reads encrypted request bodies and encrypts the responses of a client
-    that asks for it (Accept-Encription), with Key. }
+    that asks for it (Accept-Encription), with Key. Every encrypted exchange
+    carries a nonce (Encription-Nonce) the MACs of both bodies cover, so a body
+    replayed, or moved to another exchange, is refused. }
   TRALCriptoPlugin = class(TRALPlugin)
   private
     FKey: StringRAL;
+    /// Guards FNonces.
+    FLock: TCriticalSection;
+    /// Nonces of the encrypted bodies taken: this generation and the one before.
+    FNonces: array[0..1] of TStringList;
+    /// When the generation FNonces[0] began.
+    FNoncesSince: TDateTime;
+    FReplayCacheSize: IntegerRAL;
+    FReplayWindow: IntegerRAL;
+    FRequired: boolean;
+
+    /// The Encription-Nonce of ARequest when it is well formed and within ReplayWindow.
+    function NonceOf(ARequest: TRALRequest): StringRAL;
+    { Takes ANonce once: False when it was taken before, or with AFull when the
+      cache holds ReplayCacheSize nonces. }
+    function TakeNonce(const ANonce: StringRAL; out AFull: boolean): boolean;
   protected
     class function DefaultPriority: IntegerRAL; override;
     function Phases: TRALPluginPhases; override;
   public
-    /// ppProcess: the response is encrypted with the cipher the client accepts
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+
+    { ppProcess: the response is encrypted with the cipher the client accepts;
+      an encrypted body seen before is 400, a body in clear 415 when Required }
     procedure ProcessRequest(ARequest: TRALRequest; AResponse: TRALResponse;
       var AHandled: boolean); override;
     { ppValidate: hands the key to the request, before the engine decodes the
-      body with it. }
+      body with it; refuses what Required and the nonce do not let in. }
     procedure ValidateRequest(ARequest: TRALRequest; AResponse: TRALResponse); override;
   published
     /// The key shared with the clients. Empty, nothing is encrypted
     property Key: StringRAL read FKey write FKey;
+    { Encrypted bodies remembered to refuse a replay, at most; past it a new
+      encrypted body is answered 503. Default 1 000 000; 0 = no limit. }
+    property ReplayCacheSize: IntegerRAL read FReplayCacheSize write FReplayCacheSize
+      default RALCriptoReplayCacheSize;
+    { Seconds a nonce's time may differ from the server's clock (the clocks of
+      both ends must agree that far); an encrypted body is taken once in it.
+      Default 300; 0 checks neither the time nor the replay. }
+    property ReplayWindow: IntegerRAL read FReplayWindow write FReplayWindow
+      default RALCriptoReplayWindow;
+    { With Key: a request with a body in clear is 415 and one that does not
+      accept a cipher 406 (OPTIONS excepted), so nothing goes in clear because
+      a header was stripped on the way. }
+    property Required: boolean read FRequired write FRequired default True;
   end;
 
   { A request body that is a JSON object also becomes params: each member of
@@ -134,7 +168,7 @@ type
 implementation
 
 uses
-  RALJson;
+  DateUtils, RALJson, RALTools, RALMIMETypes, RALParams;
 
 { TRALLimitsPlugin }
 
@@ -259,9 +293,52 @@ end;
 
 { TRALCriptoPlugin }
 
+constructor TRALCriptoPlugin.Create(AOwner: TComponent);
+var
+  vInt: IntegerRAL;
+begin
+  inherited;
+  FLock := TCriticalSection.Create;
+  for vInt := 0 to High(FNonces) do
+  begin
+    FNonces[vInt] := TStringList.Create;
+    FNonces[vInt].Sorted := True;
+    FNonces[vInt].CaseSensitive := True;
+  end;
+  FNoncesSince := Now;
+  FReplayCacheSize := RALCriptoReplayCacheSize;
+  FReplayWindow := RALCriptoReplayWindow;
+  FRequired := True;
+end;
+
+destructor TRALCriptoPlugin.Destroy;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to High(FNonces) do
+    FreeAndNil(FNonces[vInt]);
+  FreeAndNil(FLock);
+  inherited;
+end;
+
 class function TRALCriptoPlugin.DefaultPriority: IntegerRAL;
 begin
   Result := RALPriorityCripto;
+end;
+
+function TRALCriptoPlugin.NonceOf(ARequest: TRALRequest): StringRAL;
+var
+  vTime, vNow: Int64RAL;
+begin
+  Result := ARequest.Params.GetKind[RALCriptoNonceHeader, rpkHEADER].AsString;
+  if not RALCriptoNonceTime(Result, vTime) then
+    Result := ''
+  else if FReplayWindow > 0 then
+  begin
+    vNow := DateTimeToUnix(RALDateTimeToGMT(Now));
+    if Abs(vNow - vTime) > FReplayWindow then
+      Result := '';
+  end;
 end;
 
 function TRALCriptoPlugin.Phases: TRALPluginPhases;
@@ -271,20 +348,111 @@ end;
 
 procedure TRALCriptoPlugin.ProcessRequest(ARequest: TRALRequest;
   AResponse: TRALResponse; var AHandled: boolean);
+var
+  vBody, vFull: boolean;
 begin
   if FKey = '' then
     Exit;
   AResponse.ContentCripto := ARequest.AcceptCripto;
   AResponse.CriptoKey := FKey;
+  { the answer's MAC covers the nonce of this request (ValidateRequest checked
+    it): an answer kept from another exchange does not pass for this one }
+  if AResponse.ContentCripto <> crNone then
+    AResponse.Params.CriptoOptions.AuthData := RALCriptoContext(True,
+      RALMethodToHTTPMethod(ARequest.Method),
+      ARequest.Params.GetKind[RALCriptoNonceHeader, rpkHEADER].AsString);
+
+  // after the engine decoded it: a body in clear the size did not announce
+  vBody := ARequest.Params.Count([rpkBODY, rpkFIELD]) > 0;
+  if FRequired and vBody and (ARequest.ContentCripto = crNone) then
+  begin
+    AResponse.Answer(HTTP_UnsupportedMedia, emCryptBodyRequired, rctTEXTPLAIN);
+    AHandled := True;
+    Exit;
+  end;
+  { an encrypted body passed its MAC: the nonce it is bound to is spent, so
+    the same bytes sent again are refused }
+  if vBody and (ARequest.ContentCripto <> crNone) and (FReplayWindow > 0) and
+     not TakeNonce(ARequest.Params.GetKind[RALCriptoNonceHeader, rpkHEADER].AsString,
+       vFull) then
+  begin
+    if vFull then
+      AResponse.Answer(HTTP_ServiceUnavailable, emCryptReplayFull, rctTEXTPLAIN)
+    else
+      AResponse.Answer(HTTP_BadRequest, emCryptReplayed, rctTEXTPLAIN);
+    AHandled := True;
+  end;
+end;
+
+function TRALCriptoPlugin.TakeNonce(const ANonce: StringRAL; out AFull: boolean): boolean;
+var
+  vList: TStringList;
+  vIndex: IntegerRAL;
+begin
+  AFull := False;
+  FLock.Acquire;
+  try
+    { two generations of twice the window each: a nonce leaves both only after
+      its own time has left the window, when NonceOf refuses it anyway }
+    if Now > IncSecond(FNoncesSince, 2 * FReplayWindow) then
+    begin
+      vList := FNonces[1];
+      FNonces[1] := FNonces[0];
+      vList.Clear;
+      FNonces[0] := vList;
+      FNoncesSince := Now;
+    end;
+    Result := not (FNonces[0].Find(ANonce, vIndex) or FNonces[1].Find(ANonce, vIndex));
+    if not Result then
+      Exit;
+    if (FReplayCacheSize > 0) and
+       (FNonces[0].Count + FNonces[1].Count >= FReplayCacheSize) then
+    begin
+      AFull := True;
+      Result := False;
+      Exit;
+    end;
+    FNonces[0].Add(ANonce);
+  finally
+    FLock.Release;
+  end;
 end;
 
 procedure TRALCriptoPlugin.ValidateRequest(ARequest: TRALRequest;
   AResponse: TRALResponse);
+var
+  vNonce: StringRAL;
 begin
   { the engines decode the body right after ValidateRequest, with the cipher
     the request names (Content-Encription) and this key: without it the body
     reached the handler still as ciphertext }
   ARequest.Params.CriptoOptions.Key := FKey;
+  if FKey = '' then
+    Exit;
+  if FRequired and (ARequest.Method <> amOPTIONS) then
+  begin
+    if (ARequest.ContentCripto = crNone) and (ARequest.ContentSize > 0) then
+    begin
+      AResponse.Answer(HTTP_UnsupportedMedia, emCryptBodyRequired, rctTEXTPLAIN);
+      Exit;
+    end;
+    if ARequest.AcceptCripto = crNone then
+    begin
+      AResponse.Answer(HTTP_NotAcceptable, emCryptAcceptRequired, rctTEXTPLAIN);
+      Exit;
+    end;
+  end;
+  if (ARequest.ContentCripto = crNone) and (ARequest.AcceptCripto = crNone) then
+    Exit;
+  vNonce := NonceOf(ARequest);
+  if vNonce = '' then
+  begin
+    AResponse.Answer(HTTP_BadRequest, emCryptNonceInvalid, rctTEXTPLAIN);
+    Exit;
+  end;
+  // what the client's MAC covers, worked out here as it was there
+  ARequest.Params.CriptoOptions.AuthData := RALCriptoContext(False,
+    RALMethodToHTTPMethod(ARequest.Method), vNonce);
 end;
 
 { TRALJSONBodyPlugin }
