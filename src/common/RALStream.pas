@@ -1083,11 +1083,14 @@ begin
 end;
 
 function StringToStream(const AStr: StringRAL): TStream;
-var
-  vBytes : TBytes;
 begin
-  vBytes := StringToBytes(AStr);
-  Result := BytesToStream(vBytes)
+  { the bytes as they are, UTF-8 text or not: StringToBytes went through the
+    ANSI code page on Delphi, which turned a compressed or encrypted string and
+    any text outside that page into '?' }
+  Result := TRALMemoryStream.Create;
+  if AStr <> '' then
+    Result.Write(Pointer(AStr)^, Length(AStr));
+  Result.Position := 0;
 end;
 
 function StringToStreamUTF8(const AStr: StringRAL): TStream;
