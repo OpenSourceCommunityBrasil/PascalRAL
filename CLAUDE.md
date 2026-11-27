@@ -889,10 +889,18 @@ the source address of the default route (IPv6: the stable address). CGI, Synopse
 over tables: every SQL is generated with params, and every name of the URL is matched
 against the catalog (`RALDBTableInfo`, read from each database's own catalog, so it is
 the same through every driver). Filters (`RALDBFilter`): simple syntax and RQL into one
-tree (RQL nests at most `RALDBFilterMaxNesting`, 64, groups). A generated key is read by the dialect (`LastInsertIdSQL`, Firebird `RETURNING`):
-the sqldb driver reports it only for MySQL. Tenants: column (added to every statement),
-schema (`search_path`/`USE`, undone on release) or database (a pool per tenant, freed
-when idle). Swagger asks a route `TRALBaseRoute.OpenAPISchemas` (core, default False); a
+tree (RQL nests at most `RALDBFilterMaxNesting`, 64, groups). A generated key comes
+back with the row: `insert ... returning <keys>` where the dialect has `InsertReturning`
+(Firebird, PostgreSQL: never `lastval()`, which a trigger's sequence moves), else the
+dialect's `InsertedKeysSQL` (SQLite by `rowid`, MySQL by its auto-increment column and
+`last_insert_id()`); a key it cannot tell answers 201 without a body. Drivers ask MySQL
+for `last_insert_id()` only after an INSERT/REPLACE (`RALDBIsInsert`). A request holds
+the resource's catalog (`TRALDBCrudCatalog`, counted) until it ends: a newer one never
+frees it. Tenants: column (added to every statement), schema (`search_path`/`USE`,
+undone on release; a connection whose undo fails is closed, `ReleaseDatabase(.., True)`)
+or database (a pool per tenant, a `TRALDBConnectionPool` descendant; `FLock` is never
+taken while a pool's lock is held, and an idle pool is freed outside it once no
+request holds it). Swagger asks a route `TRALBaseRoute.OpenAPISchemas` (core, default False); a
 `TRALDBCrudRoute` answers with `ResourceSchema` from the catalog (a connection taken
 with `AcquireDatabase(nil, nil)`, nothing when it fails), and the IDE verb "Read
 columns" is `ReadColumns`. SQLite's catalog reads size and scale from the declared
