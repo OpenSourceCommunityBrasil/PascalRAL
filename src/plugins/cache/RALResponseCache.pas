@@ -9,30 +9,41 @@ unit RALResponseCache;
 interface
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALMIMETypes, RALPlugin, RALRequest, RALResponse,
-  RALRoutes, RALParams, RALKeyValueStore, RALSHA1, RALHashBase;
+  RALRoutes, RALParams, RALKeyValueStore, RALSHA1, RALHashBase, RALUrlCoder;
 
 const
   /// Priority of the response cache: after authentication, before the routes.
   RALPriorityResponseCache = 150;
+  /// Default TRALResponseCachePlugin.MaxEntries.
+  RALCacheDefaultMaxEntries = 0;
+  /// Default TRALResponseCachePlugin.MaxCacheSize: no limit.
+  RALCacheDefaultMaxSize = 0;
 
 type
   /// The routes under Path are cached for TTL seconds.
   TRALCacheRoute = class(TCollectionItem)
   private
+    FKeyParams: TStrings;
     FPath: StringRAL;
     /// Route split into segments, for the match.
     FPattern: TRALRouteSegments;
     FTTL: IntegerRAL;
 
+    procedure SetKeyParams(const AValue: TStrings);
     procedure SetPath(const AValue: StringRAL);
   protected
     procedure AssignTo(Dest: TPersistent); override;
     function GetDisplayName: string; override;
   public
     constructor Create(ACollection: TCollection); override;
+    destructor Destroy; override;
   published
+    { Query params that make the key, one per line; others are left out of it
+      (a client cannot fill the cache with ?x=<random>). Empty takes them all:
+      list only params the route does not read differently }
+    property KeyParams: TStrings read FKeyParams write SetKeyParams;
     /// Paths of the cached routes ('/products', '/api/*/list').
     property Path: StringRAL read FPath write SetPath;
     /// Seconds an answer is kept.
@@ -46,9 +57,26 @@ type
     function AddRoute(const APath: StringRAL; ATTL: IntegerRAL): TRALCacheRoute;
   end;
 
+  /// One answer the plugin kept, in the order kept (TRALResponseCachePlugin).
+  TRALCacheSlot = record
+    /// When it ends, in the store's milliseconds.
+    Expires: Int64RAL;
+    /// Key in the store.
+    Key: StringRAL;
+    /// When it was kept: tells it from a later answer under the same key.
+    Kept: Int64RAL;
+    /// Bytes it takes.
+    Size: Int64RAL;
+  end;
+
+  /// The answers a TRALResponseCachePlugin kept.
+  TRALCacheSlots = array of TRALCacheSlot;
+
   { Keeps the 200 answers of GET and HEAD to CacheRoutes in Store and answers them
-    from there (X-Cache: HIT, Age) until their TTL ends. The key is the path, the
-    query and the headers in VaryHeaders. A request with Authorization or a
+    from there (X-Cache: HIT, Age) until their TTL ends. The key is the scheme,
+    the host, the path, the query (each name and value encoded, sorted by name)
+    and the headers in VaryHeaders. What this process keeps is bounded by
+    MaxEntries and MaxCacheSize: the oldest answers go first. A request with Authorization or a
     Cookie is never served nor kept (CacheAuthorized changes that for the routes
     that answer every user alike). DynamicETag gives every GET answer of up to
     MaxBodySize bytes a strong ETag (SHA-1 of the body) and answers 304 to an
@@ -59,20 +87,36 @@ type
     FCacheRoutes: TRALCacheRoutes;
     FDynamicETag: boolean;
     FMaxBodySize: IntegerRAL;
+    FMaxCacheSize: Int64RAL;
+    FMaxEntries: IntegerRAL;
     /// Store used when Store is not assigned.
     FOwnStore: TRALMemoryStore;
     FPrefix: StringRAL;
+    /// Bytes of the answers in FSlots.
+    FSize: Int64RAL;
+    /// Guards FSlots, FSlotHead, FSlotCount and FSize.
+    FSlotLock: TCriticalSection;
+    /// The answers kept, oldest first, in a ring from FSlotHead.
+    FSlots: TRALCacheSlots;
+    /// Answers in FSlots.
+    FSlotCount: IntegerRAL;
+    /// First (oldest) answer of FSlots.
+    FSlotHead: IntegerRAL;
     FStore: TRALKeyValueStore;
     FVaryHeaders: TStrings;
 
     /// Store, or the internal one.
     function ActiveStore: TRALKeyValueStore;
+    { Keeps the answer under AKey, then takes out of the store the oldest ones
+      past MaxEntries and MaxCacheSize. }
+    procedure Keep(const AKey: StringRAL; const AValue: RawByteString;
+      AKept, ATTL: Int64RAL);
     /// Whether ARequest may be served from and kept in the cache.
     function Cacheable(ARequest: TRALRequest): boolean;
     /// The cached route ARequest falls under, or nil.
     function CacheRouteOf(ARequest: TRALRequest): TRALCacheRoute;
-    /// Key of ARequest in the store.
-    function KeyOf(ARequest: TRALRequest): StringRAL;
+    /// Key of ARequest, under the cached route ARoute, in the store.
+    function KeyOf(ARequest: TRALRequest; ARoute: TRALCacheRoute): StringRAL;
     { Keeps the answer, sets the ETag, turns it into a 304 (AContext: what the request
       carried). }
     procedure ResponseReady(AResponse: TRALResponse; AContext: TObject);
@@ -100,6 +144,14 @@ type
     property DynamicETag: boolean read FDynamicETag write FDynamicETag default True;
     /// Bytes of a body the cache keeps and the ETag hashes; larger ones are left alone.
     property MaxBodySize: IntegerRAL read FMaxBodySize write FMaxBodySize default 1048576;
+    { Bytes of the answers this process keeps at once; past it the
+      oldest go. 0 is no limit }
+    property MaxCacheSize: Int64RAL read FMaxCacheSize write FMaxCacheSize
+      default RALCacheDefaultMaxSize;
+    { Answers this process keeps at once; past it the oldest go. 0 is
+      no limit }
+    property MaxEntries: IntegerRAL read FMaxEntries write FMaxEntries
+      default RALCacheDefaultMaxEntries;
     /// Prefix of the keys in Store.
     property Prefix: StringRAL read FPrefix write FPrefix;
     /// Where the answers live; empty = memory of this plugin.
@@ -195,6 +247,18 @@ constructor TRALCacheRoute.Create(ACollection: TCollection);
 begin
   inherited Create(ACollection);
   FTTL := 60;
+  FKeyParams := TStringList.Create;
+end;
+
+destructor TRALCacheRoute.Destroy;
+begin
+  FreeAndNil(FKeyParams);
+  inherited Destroy;
+end;
+
+procedure TRALCacheRoute.SetKeyParams(const AValue: TStrings);
+begin
+  FKeyParams.Assign(AValue);
 end;
 
 procedure TRALCacheRoute.AssignTo(Dest: TPersistent);
@@ -203,6 +267,7 @@ begin
   begin
     TRALCacheRoute(Dest).Path := FPath;
     TRALCacheRoute(Dest).TTL := FTTL;
+    TRALCacheRoute(Dest).KeyParams := FKeyParams;
   end
   else
     inherited AssignTo(Dest);
@@ -239,11 +304,15 @@ begin
   FVaryHeaders.Add('Accept');
   FDynamicETag := True;
   FMaxBodySize := 1048576;
+  FMaxCacheSize := RALCacheDefaultMaxSize;
+  FMaxEntries := RALCacheDefaultMaxEntries;
   FPrefix := 'ral:cache:';
+  FSlotLock := TCriticalSection.Create;
 end;
 
 destructor TRALResponseCachePlugin.Destroy;
 begin
+  FreeAndNil(FSlotLock);
   FreeAndNil(FVaryHeaders);
   FreeAndNil(FCacheRoutes);
   FreeAndNil(FOwnStore);
@@ -297,6 +366,87 @@ end;
 procedure TRALResponseCachePlugin.Clear;
 begin
   ActiveStore.Clear;
+  FSlotLock.Acquire;
+  try
+    FSlots := nil;
+    FSlotHead := 0;
+    FSlotCount := 0;
+    FSize := 0;
+  finally
+    FSlotLock.Release;
+  end;
+end;
+
+procedure TRALResponseCachePlugin.Keep(const AKey: StringRAL; const AValue: RawByteString;
+  AKept, ATTL: Int64RAL);
+var
+  vStore: TRALKeyValueStore;
+  vGone: TRALCacheSlots;
+  vGoneCount, vInt, vCap, vPos: IntegerRAL;
+  vSlot: TRALCacheSlot;
+  vValue, vBody: RawByteString;
+  vStatus: IntegerRAL;
+  vType, vETag: StringRAL;
+  vKept: Int64RAL;
+  vOld: TRALCacheSlots;
+begin
+  vStore := ActiveStore;
+  vStore.Put(AKey, AValue, ATTL);
+  vGone := nil;
+  vGoneCount := 0;
+  FSlotLock.Acquire;
+  try
+    // the ring grows by doubling; its oldest answer stays at FSlotHead
+    vCap := Length(FSlots);
+    if FSlotCount = vCap then
+    begin
+      vOld := FSlots;
+      if vCap = 0 then
+        SetLength(FSlots, 64)
+      else
+        SetLength(FSlots, vCap * 2);
+      for vInt := 0 to FSlotCount - 1 do
+        FSlots[vInt] := vOld[(FSlotHead + vInt) mod vCap];
+      FSlotHead := 0;
+    end;
+    vPos := (FSlotHead + FSlotCount) mod Length(FSlots);
+    FSlots[vPos].Key := AKey;
+    FSlots[vPos].Kept := AKept;
+    FSlots[vPos].Expires := AKept + ATTL;
+    FSlots[vPos].Size := Length(AKey) + Length(AValue);
+    Inc(FSlotCount);
+    Inc(FSize, FSlots[vPos].Size);
+    { out go the oldest past a limit, and the ones whose TTL ended (the store
+      dropped those already: they only leave the count) }
+    while FSlotCount > 0 do
+    begin
+      vSlot := FSlots[FSlotHead];
+      if not (((FMaxEntries > 0) and (FSlotCount > FMaxEntries)) or
+              ((FMaxCacheSize > 0) and (FSize > FMaxCacheSize)) or
+              (vSlot.Expires <= AKept)) then
+        Break;
+      FSlots[FSlotHead].Key := '';
+      FSlotHead := (FSlotHead + 1) mod Length(FSlots);
+      Dec(FSlotCount);
+      Dec(FSize, vSlot.Size);
+      if vSlot.Expires > AKept then
+      begin
+        if vGoneCount = Length(vGone) then
+          SetLength(vGone, vGoneCount * 2 + 4);
+        vGone[vGoneCount] := vSlot;
+        Inc(vGoneCount);
+      end;
+    end;
+  finally
+    FSlotLock.Release;
+  end;
+  { the store is asked outside the lock (it may be Redis): an answer kept
+    again under the same key since then is not this one, and stays }
+  for vInt := 0 to vGoneCount - 1 do
+    if vStore.Get(vGone[vInt].Key, vValue) and
+       UnpackEntry(vValue, vStatus, vType, vETag, vKept, vBody) and
+       (vKept = vGone[vInt].Kept) then
+      vStore.Delete(vGone[vInt].Key);
 end;
 
 function TRALResponseCachePlugin.CacheRouteOf(ARequest: TRALRequest): TRALCacheRoute;
@@ -323,21 +473,55 @@ begin
      (HeaderText(ARequest.Params, 'Cookie') = '')));
 end;
 
-function TRALResponseCachePlugin.KeyOf(ARequest: TRALRequest): StringRAL;
+function TRALResponseCachePlugin.KeyOf(ARequest: TRALRequest; ARoute: TRALCacheRoute): StringRAL;
 var
-  vInt: IntegerRAL;
+  vInt, vPos, vCount: IntegerRAL;
   vParam: TRALParam;
+  vHost: StringRAL;
+  vNames: array of StringRAL;
+  vItems: array of StringRAL;
 begin
-  // HEAD reads the answer of GET
-  Result := FPrefix + ARequest.Query + '?';
+  { every part encoded, so a value holding '&', '=' or '|' cannot pass for
+    other params or headers; the scheme and the host in front, so two hosts
+    of one server never share an answer. HEAD reads the answer of GET }
+  vHost := ARequest.Host;
+  for vInt := POSINISTR to RALHighStr(vHost) do
+    if vHost[vInt] in ['A'..'Z'] then
+      vHost[vInt] := AnsiChar(Ord(vHost[vInt]) + 32);
+  Result := FPrefix + ARequest.HttpVersion + '://' + TRALHTTPCoder.EncodeURL(vHost) +
+    TRALHTTPCoder.EncodeURL(ARequest.Query) + '?';
+  // the params sorted by name (stable: a repeated name keeps its order)
+  vCount := 0;
+  vNames := nil;
+  vItems := nil;
   for vInt := 0 to ARequest.Params.Count - 1 do
   begin
     vParam := ARequest.Params.Index[vInt];
-    if vParam.Kind = rpkQUERY then
-      Result := Result + vParam.ParamName + '=' + vParam.AsString + '&';
+    if (vParam.Kind <> rpkQUERY) or ((ARoute <> nil) and (ARoute.KeyParams.Count > 0) and
+       (ARoute.KeyParams.IndexOf(string(vParam.ParamName)) < 0)) then
+      Continue;
+    if vCount = Length(vNames) then
+    begin
+      SetLength(vNames, vCount * 2 + 4);
+      SetLength(vItems, vCount * 2 + 4);
+    end;
+    vPos := vCount;
+    while (vPos > 0) and (vNames[vPos - 1] > vParam.ParamName) do
+    begin
+      vNames[vPos] := vNames[vPos - 1];
+      vItems[vPos] := vItems[vPos - 1];
+      Dec(vPos);
+    end;
+    vNames[vPos] := vParam.ParamName;
+    vItems[vPos] := TRALHTTPCoder.EncodeURL(vParam.ParamName) + '=' +
+      TRALHTTPCoder.EncodeURL(vParam.AsString) + '&';
+    Inc(vCount);
   end;
+  for vInt := 0 to vCount - 1 do
+    Result := Result + vItems[vInt];
   for vInt := 0 to FVaryHeaders.Count - 1 do
-    Result := Result + '|' + HeaderText(ARequest.Params, StringRAL(FVaryHeaders[vInt]));
+    Result := Result + '|' + TRALHTTPCoder.EncodeURL(
+      HeaderText(ARequest.Params, StringRAL(FVaryHeaders[vInt])));
 end;
 
 type
@@ -387,7 +571,7 @@ begin
     Exit;
   vRoute := CacheRouteOf(ARequest);
   if (vRoute <> nil) and Cacheable(ARequest) and
-     ActiveStore.Get(KeyOf(ARequest), vValue) and
+     ActiveStore.Get(KeyOf(ARequest, vRoute), vValue) and
      UnpackEntry(vValue, vStatus, vType, vETag, vKept, vBody) then
   begin
     AHandled := True;
@@ -409,7 +593,7 @@ begin
   vPending.Route := vRoute;
   vPending.Cacheable := (vRoute <> nil) and Cacheable(ARequest);
   if vPending.Cacheable then
-    vPending.Key := KeyOf(ARequest);
+    vPending.Key := KeyOf(ARequest, vRoute);
   vPending.IfNoneMatch := HeaderText(ARequest.Params, 'If-None-Match');
   AResponse.AddWireHandler({$IFDEF FPC}@{$ENDIF}vPending.Ready);
   ARequest.AddFinishHandler({$IFDEF FPC}@{$ENDIF}vPending.Done);
@@ -422,6 +606,7 @@ var
   vETag, vType: StringRAL;
   vHash: TRALSHA1;
   vParam: TRALParam;
+  vKept: Int64RAL;
 begin
   vPending := TRALCachePending(AContext);
   if (AResponse.StatusCode <> HTTP_OK) or AResponse.Committed then
@@ -446,8 +631,9 @@ begin
   vType := AResponse.ContentType;
   if vPending.Cacheable then
   begin
-    ActiveStore.Put(vPending.Key, PackEntry(HTTP_OK, vType, vETag, ActiveStore.Current,
-      RawByteString(vBody)), Int64RAL(vPending.Route.TTL) * 1000);
+    vKept := ActiveStore.Current;
+    Keep(vPending.Key, PackEntry(HTTP_OK, vType, vETag, vKept, RawByteString(vBody)),
+      vKept, Int64RAL(vPending.Route.TTL) * 1000);
     AResponse.AddHeader('X-Cache', 'MISS');
   end;
   if (vETag <> '') and ETagMatches(vPending.IfNoneMatch, vETag) then
