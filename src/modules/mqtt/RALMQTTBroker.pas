@@ -1032,8 +1032,11 @@ type
     property SSL: TRALMQTTBrokerSSL read GetSSL write SetSSL;
     /// Subscription identifiers allowed.
     property SubscriptionIdentifiers: boolean read FSubscriptionIdentifiers write FSubscriptionIdentifiers default True;
-    { A message a client publishes reaches the disk before its PUBACK, and so
-      does the queue of a client away. False is faster and may lose them in a crash }
+    { A message a client publishes reaches the disk before its PUBACK (PUBREC),
+      a PUBREL before its PUBCOMP, and so does the queue of a client away. The
+      flush to the disk runs outside the broker's lock and serves every
+      connection waiting for one (group commit). False is faster and may lose
+      them in a crash }
     property SyncWrites: boolean read FSyncWrites write FSyncWrites default True;
     /// Seconds between the $SYS topics.
     property SysInterval: IntegerRAL read FSysInterval write FSysInterval default 10;
@@ -2606,8 +2609,7 @@ begin
     FLock.Release;
   end;
   FRunning := False;
-  if FStore <> nil then
-    FStore.Flush;
+  // the journal writes what it holds when it is freed
   FreeAndNil(FStore);
   // the sessions are reloaded from the journal at the next start
   if FSessionStore = mskFile then
@@ -3313,6 +3315,7 @@ var
   vAck: TRALMQTTAckPacket;
   vTopic: StringRAL;
   vDuplicate: boolean;
+  vTicket: Int64RAL;
 begin
   // what this broker said it does not take [MQTT-3.2.2-12], [MQTT-3.2.2-13]
   if Ord(APacket.QoS) > Ord(FMaximumQoS) then
@@ -3339,6 +3342,7 @@ begin
 
   Stat(RALMQTTStatReceived);
   vDuplicate := False;
+  vTicket := 0;
   FLock.Acquire;
   try
     { read under the lock: a takeover sets it to nil (and may free the session),
@@ -3389,12 +3393,17 @@ begin
       if (FStore <> nil) and vSession.FPersistent then
         FStore.InAdd(vSession.FClientID, APacket.PacketId);
     end;
-    // what was stored for absent clients reaches the disk before the answer (D17)
+    // what was stored for absent clients is sealed in order, under the lock
     if FStore <> nil then
-      FStore.Flush;
+      vTicket := FStore.Flush;
   finally
     FLock.Release;
   end;
+  { and reaches the disk before the answer (D17), outside the lock: the other
+    connections go on meanwhile, and one flush serves all that wait (QoS 0 has
+    no answer to wait for it) }
+  if (vTicket > 0) and (APacket.QoS > mqQoS0) then
+    FStore.Sync(vTicket);
 
   if vCode >= $80 then
   begin
@@ -3427,6 +3436,7 @@ var
   vInt: IntegerRAL;
   vOut: TRALMQTTOutMessage;
   vReply: TRALMQTTAckPacket;
+  vTicket: Int64RAL;
 begin
   if APacket.PacketType = mptPUBREL then
   begin
@@ -3434,6 +3444,7 @@ begin
     vReply := TRALMQTTPubcompPacket.Create;
     try
       vReply.PacketId := APacket.PacketId;
+      vTicket := 0;
       FLock.Acquire;
       try
         // under the lock: a takeover sets it to nil (see HandlePublish)
@@ -3444,11 +3455,10 @@ begin
         if vInt >= 0 then
         begin
           vSession.FIncoming.Delete(vInt);
-          // released on disk before PUBCOMP: the client may reuse the identifier then
           if (FStore <> nil) and vSession.FPersistent then
           begin
             FStore.InDel(vSession.FClientID, APacket.PacketId);
-            FStore.Flush;
+            vTicket := FStore.Flush;
           end;
         end
         else
@@ -3456,6 +3466,9 @@ begin
       finally
         FLock.Release;
       end;
+      // released on disk before PUBCOMP: the client may reuse the identifier then
+      if vTicket > 0 then
+        FStore.Sync(vTicket);
       AConnection.Queue(vReply);
     finally
       vReply.Free;
@@ -4684,6 +4697,10 @@ begin
   finally
     FLock.Release;
   end;
+  { what no acknowledgement waited for (QoS 0, a delivery acknowledged, an
+    expiry) reaches the file within a pass, and a compaction is swapped in }
+  if FStore <> nil then
+    FStore.SyncAll;
   if FSysTopics and (FSysInterval > 0) and
      ((vNow - FStarted) div 1000 mod FSysInterval = 0) then
     PublishSys;
@@ -4730,6 +4747,7 @@ procedure TRALMQTTBroker.Publish(const ATopic: StringRAL; const APayload: TBytes
   AQoS: TRALMQTTQoS; ARetain: boolean; AProperties: TRALMQTTProperties);
 var
   vMessage: TRALMQTTBrokerMessage;
+  vTicket: Int64RAL;
 begin
   if (not RALMQTTValidTopicName(ATopic)) or TopicTooDeep(ATopic) then
     raise ERALMQTTError.CreateReason(MQTTRC_TopicNameInvalid,
@@ -4745,6 +4763,7 @@ begin
     if vMessage.FProperties.Has(MQTTP_MessageExpiry) then
       vMessage.FExpiresAt := vMessage.FReceived +
         Int64RAL(vMessage.FProperties.MessageExpiry) * 1000;
+    vTicket := 0;
     FLock.Acquire;
     try
       if ARetain and FRetainAvailable and (APayload <> nil) and
@@ -4752,10 +4771,13 @@ begin
         raise ERALMQTTError.CreateReason(MQTTRC_QuotaExceeded, emMQTTRetainedLimit);
       Route(vMessage, nil);
       if FStore <> nil then
-        FStore.Flush;
+        vTicket := FStore.Flush;
     finally
       FLock.Release;
     end;
+    // on the disk when Publish returns, as for a client's acknowledgement
+    if vTicket > 0 then
+      FStore.Sync(vTicket);
   finally
     vMessage.Release;
   end;
@@ -5046,6 +5068,7 @@ function TRALMQTTBroker.PublishFrom(ASession: TRALMQTTBrokerSession; const ATopi
   const APayload: TBytes; AQoS: TRALMQTTQoS; ARetain: boolean): Byte;
 var
   vMessage: TRALMQTTBrokerMessage;
+  vTicket: Int64RAL;
 begin
   Result := MQTTRC_Success;
   if not RALMQTTValidTopicName(ATopic) or (Pos(StringRAL('$'), ATopic) = 1) or
@@ -5054,6 +5077,7 @@ begin
     Result := MQTTRC_TopicNameInvalid;
     Exit;
   end;
+  vTicket := 0;
   FLock.Acquire;
   try
     // a session taken over publishes nothing: it is no longer the client's
@@ -5083,10 +5107,13 @@ begin
       vMessage.Release;
     end;
     if FStore <> nil then
-      FStore.Flush;
+      vTicket := FStore.Flush;
   finally
     FLock.Release;
   end;
+  // on the disk before the extension acknowledges it, outside the lock
+  if (vTicket > 0) and (AQoS > mqQoS0) then
+    FStore.Sync(vTicket);
 end;
 
 function TRALMQTTBroker.PublishAs(const AUser, ATopic: StringRAL; const APayload: TBytes;

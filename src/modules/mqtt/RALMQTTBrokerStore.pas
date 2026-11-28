@@ -3,8 +3,10 @@
   messages waiting for them or in flight, and the retained messages, kept in a
   file of appended records (each with its CRC) and replayed at start. A message
   for many sessions is written once, and each session refers to it. Writes are
-  grouped: the broker calls Flush before it acknowledges, and with SyncWrites
-  the flush reaches the disk (D17). Nothing of the state is kept in memory
+  grouped: under its lock the broker seals the records (Flush), and outside it,
+  before it acknowledges, Sync writes everything sealed in one write that, with
+  SyncWrites, reaches the disk (D17) - one write and one flush serve every
+  connection waiting (group commit). Nothing of the state is kept in memory
   between the start and the next one: the file grows until a thread of its own
   replays it into a second file, flushed, which then takes its place in one
   step (RALMQTTReplaceFile), so the broker's lock never waits for the whole
@@ -130,12 +132,15 @@ type
     function FindData(AId: Int64RAL): IntegerRAL;
   end;
 
-  { The journal. Its record methods are called under the broker's lock, and
-    write nothing to the file until Flush; a compaction runs on a thread of its
-    own and is swapped in by a later Flush }
+  { The journal. Its record methods are called under the broker's lock and
+    write into memory; Flush, under that lock too, seals them for the file and
+    gives a ticket. Sync, outside the lock, writes what was sealed and flushes
+    it to the disk: the file is never touched under the broker's lock (on NTFS
+    a write waits for a flush of the same file). A compaction runs on a thread
+    of its own and is swapped in by a later Sync }
   TRALMQTTBrokerJournal = class
   private
-    /// Records waiting for Flush to write them.
+    /// Records being made, until Flush seals them; under the broker's lock.
     FBuffer: TMemoryStream;
     /// The journal is being freed: no compaction starts.
     FClosing: boolean;
@@ -143,21 +148,40 @@ type
     FCompactAt: Int64RAL;
     /// The compaction running, or done and waiting for its swap; nil when none.
     FCompactor: TThread;
-    /// Guards FStream between Flush and the compactor, which reads it.
+    { End of the last whole record in the file: writes go there, over what a
+      write that failed left; under FFileLock }
+    FEnd: Int64RAL;
+    /// Guards FStream and FEnd between Sync and the compactor, which reads them.
     FFileLock: TCriticalSection;
     FFileName: string;
     /// Identifier of the next message or delivery.
     FNextId: Int64RAL;
+    /// Records sealed by Flush, not written yet; under FPendLock.
+    FPending: TMemoryStream;
+    /// Guards FPending and FSealed; held for nothing else, taken last.
+    FPendLock: TCriticalSection;
+    /// Flushes that sealed records, counted: the tickets; under FPendLock.
+    FSealed: Int64RAL;
     /// What Load read, until TakeState.
     FState: TRALMQTTJournalState;
-    /// The open journal file.
+    /// The open journal file; nil after an opening that failed.
     FStream: TFileStream;
-    /// Flush waits for the records to reach the disk.
+    { The last ticket written to the file (and to the disk with SyncWrites);
+      under FSyncLock }
+    FSynced: Int64RAL;
+    { Held by the Sync that writes and flushes, so one write serves the
+      threads waiting behind it; taken before FFileLock and FPendLock }
+    FSyncLock: TCriticalSection;
+    /// Sync waits for the records to reach the disk.
     FSyncWrites: boolean;
+    /// The records a Sync writes now; under FSyncLock.
+    FWriting: TMemoryStream;
 
     /// Adds a record of AKind (with the fields Put* wrote after Start) to FBuffer.
     procedure Finish(AStart: Int64RAL);
-    /// Swaps a finished compaction in, or starts one; under FFileLock.
+    { Swaps a finished compaction in, or starts one; under FSyncLock and
+      FFileLock. Raises nothing: a compaction that fails leaves the journal in
+      the file it has }
     procedure CompactStep;
     /// Reads the journal into FState, stopping at the first damaged record.
     procedure Load;
@@ -193,10 +217,10 @@ type
 
     /// A message kept once for the sessions it goes to; its journal identifier.
     function DataPut(const AData: TBytes): Int64RAL;
-    { Writes what was recorded since the last flush (to the disk with
-      SyncWrites), and swaps a compaction in; raises when the file cannot be
-      written (the records wait for the next Flush) }
-    procedure Flush;
+    { Seals what was recorded since the last flush for the file, in memory
+      (under the broker's lock, in the order of the records); the ticket of
+      what it sealed, for Sync, 0 when there was nothing }
+    function Flush: Int64RAL;
     /// A QoS 2 packet identifier the session received.
     procedure InAdd(const AClientID: StringRAL; APacketId: Word);
     /// That identifier released (PUBREL).
@@ -224,6 +248,14 @@ type
     procedure SubDel(const AClientID, AFilter: StringRAL);
     /// A subscription, added or replaced.
     procedure SubPut(const AClientID, AFilter: StringRAL; AOptions: Byte; ASubId: Cardinal);
+    { Returns once what Flush sealed up to ATicket is written to the file (and
+      to the disk, with SyncWrites), and swaps a compaction in; nothing for a
+      ticket 0. Called outside the broker's lock: one write and one flush serve
+      every thread waiting (group commit). Raises when the file cannot be
+      written (the records wait for the next Sync) }
+    procedure Sync(ATicket: Int64RAL);
+    /// Sync of everything sealed until now (the broker's timer, the end).
+    procedure SyncAll;
     { What the journal held when it was opened, once: the caller frees it (nil
       on a second call) }
     function TakeState: TRALMQTTJournalState;
@@ -289,7 +321,7 @@ type
 
   { The compaction of a journal: replays the file up to Cut into a state of
     its own, writes it into the '.new' file, then copies what was written
-    meanwhile; the journal's Flush swaps the files }
+    meanwhile; the journal's Sync swaps the files }
   TRALMQTTJournalCompactor = class(TThread)
   private
     /// Bytes of the journal file the '.new' file holds (from cHeader).
@@ -890,7 +922,7 @@ begin
   vState := TRALMQTTJournalState.Create;
   try
     try
-      // the file up to the cut, as Load would read it; written whole by Flush
+      // the file up to the cut, as Load would read it; written whole by Sync
       if (not FJournal.Replay(vState, cHeader, FCut, vGood, Self)) or (vGood < FCut) then
         Abort;
       vState.Purge;
@@ -898,14 +930,14 @@ begin
       FNew.WriteBuffer(cMagic[0], SizeOf(cMagic));
       vState.WriteTo(FNew);
       FreeAndNil(vState);
-      // what Flush wrote meanwhile goes after it, as it is, a few rounds
+      // what Sync wrote meanwhile goes after it, as it is, a few rounds
       FCopied := FCut;
       SetLength(vBuffer, cChunk);
       for vRound := 1 to 4 do
       begin
         FJournal.FFileLock.Acquire;
         try
-          vSize := FJournal.FStream.Size;
+          vSize := FJournal.FEnd;
         finally
           FJournal.FFileLock.Release;
         end;
@@ -947,7 +979,11 @@ begin
   FFileName := AFileName;
   FSyncWrites := ASyncWrites;
   FBuffer := TMemoryStream.Create;
+  FPending := TMemoryStream.Create;
+  FWriting := TMemoryStream.Create;
   FFileLock := TCriticalSection.Create;
+  FPendLock := TCriticalSection.Create;
+  FSyncLock := TCriticalSection.Create;
   FNextId := 1;
   ForceDirectories(ExtractFilePath(AFileName));
   // a compaction that stopped between deleting and renaming (before the swap was one step)
@@ -970,13 +1006,19 @@ begin
   end;
   if FStream <> nil then
     try
+      // everything recorded, also what no acknowledgement waited for
       Flush;
+      SyncAll;
     except
       // what could not be written is lost with the broker that stops
     end;
   FreeAndNil(FStream);
   FreeAndNil(FBuffer);
+  FreeAndNil(FPending);
+  FreeAndNil(FWriting);
   FreeAndNil(FState);
+  FreeAndNil(FSyncLock);
+  FreeAndNil(FPendLock);
   FreeAndNil(FFileLock);
   inherited Destroy;
 end;
@@ -993,6 +1035,7 @@ begin
       raise ERALMQTTError.CreateReason(MQTTRC_ImplementationError,
         Format(emMQTTStoreLocked, [FFileName, e.Message]));
   end;
+  FEnd := FStream.Size;
 end;
 
 function TRALMQTTBrokerJournal.ReadAt(APosition: Int64RAL; var ABuffer;
@@ -1089,6 +1132,7 @@ begin
   begin
     FStream.Size := 0;
     FStream.WriteBuffer(cMagic[0], SizeOf(cMagic));
+    FEnd := cHeader;
     FCompactAt := cCompactAbove;
     Exit;
   end;
@@ -1148,40 +1192,50 @@ var
   vBuffer: TBytes;
   vRead: IntegerRAL;
   vSwapped: boolean;
+  vNewSize: Int64RAL;
 begin
-  // under FFileLock, with FStream open
+  // under FSyncLock and FFileLock, with FStream open
   vCompactor := TRALMQTTJournalCompactor(FCompactor);
   if vCompactor = nil then
   begin
-    if (not FClosing) and (FStream.Size > FCompactAt) then
-      FCompactor := TRALMQTTJournalCompactor.Create(Self, FStream.Size);
+    if (not FClosing) and (FEnd > FCompactAt) then
+      FCompactor := TRALMQTTJournalCompactor.Create(Self, FEnd);
     Exit;
   end;
   if not vCompactor.FDone then
     Exit;
   vSwapped := False;
+  vNewSize := 0;
   try
-    if not vCompactor.FFailed then
-    begin
-      // what was written since its last round, then the swap in one step
-      SetLength(vBuffer, cChunk);
-      while vCompactor.FCopied < FStream.Size do
+    try
+      if not vCompactor.FFailed then
       begin
-        FStream.Position := vCompactor.FCopied;
-        vRead := FStream.Read(vBuffer[0], cChunk);
-        if vRead <= 0 then
-          Abort;
-        vCompactor.FNew.WriteBuffer(vBuffer[0], vRead);
-        Inc(vCompactor.FCopied, vRead);
-      end;
-      RALMQTTSyncFile(vCompactor.FNew);
-      FreeAndNil(vCompactor.FNew);
-      FreeAndNil(FStream);
-      try
+        // what was written since its last round, then the swap in one step
+        SetLength(vBuffer, cChunk);
+        while vCompactor.FCopied < FEnd do
+        begin
+          FStream.Position := vCompactor.FCopied;
+          vRead := cChunk;
+          if FEnd - vCompactor.FCopied < vRead then
+            vRead := IntegerRAL(FEnd - vCompactor.FCopied);
+          vRead := FStream.Read(vBuffer[0], vRead);
+          if vRead <= 0 then
+            Abort;
+          vCompactor.FNew.WriteBuffer(vBuffer[0], vRead);
+          Inc(vCompactor.FCopied, vRead);
+        end;
+        // the new file holds every write, on the disk already
+        RALMQTTSyncFile(vCompactor.FNew);
+        vNewSize := vCompactor.FNew.Size;
+        FreeAndNil(vCompactor.FNew);
+        FreeAndNil(FStream);
         vSwapped := RALMQTTReplaceFile(FFileName + cNewSuffix, FFileName);
-      finally
         OpenFile;
       end;
+    except
+      { what was written stays where it is: the journal goes on in the file it
+        has, and one that did not open again is opened by the next Sync, which
+        raises if it still cannot }
     end;
   finally
     vCompactor.WaitFor;
@@ -1190,46 +1244,92 @@ begin
       DeleteFile(FFileName + cNewSuffix);
     // the next one when the file is four times what this one left (twice, after a failure)
     if vSwapped then
-      FCompactAt := FStream.Size * 4
-    else if FStream <> nil then
-      FCompactAt := FStream.Size * 2;
+      FCompactAt := vNewSize * 4
+    else
+      FCompactAt := FEnd * 2;
     if FCompactAt < cCompactAbove then
       FCompactAt := cCompactAbove;
   end;
 end;
 
-procedure TRALMQTTBrokerJournal.Flush;
-var
-  vSize: Int64RAL;
+function TRALMQTTBrokerJournal.Flush: Int64RAL;
 begin
-  FFileLock.Acquire;
+  Result := 0;
+  if FBuffer.Size = 0 then
+    Exit;
+  FPendLock.Acquire;
   try
-    // a reopening that failed (a swap) is tried again: the records wait meanwhile
-    if FStream = nil then
-      OpenFile;
-    if FBuffer.Size > 0 then
-    begin
-      vSize := FStream.Size;
+    FPending.WriteBuffer(FBuffer.Memory^, FBuffer.Size);
+    Inc(FSealed);
+    Result := FSealed;
+  finally
+    FPendLock.Release;
+  end;
+  FBuffer.Clear;
+end;
+
+procedure TRALMQTTBrokerJournal.Sync(ATicket: Int64RAL);
+var
+  vTarget: Int64RAL;
+  vSwap: TMemoryStream;
+begin
+  if ATicket <= 0 then
+    Exit;
+  FSyncLock.Acquire;
+  try
+    // a Sync that began after this ticket was sealed wrote it: nothing to do
+    if FSynced >= ATicket then
+      Exit;
+    { everything sealed until now goes in this write: the threads waiting
+      behind find their tickets written (group commit) }
+    FPendLock.Acquire;
+    vSwap := FPending;
+    FPending := FWriting;
+    FWriting := vSwap;
+    vTarget := FSealed;
+    FPendLock.Release;
+    FFileLock.Acquire;
+    try
       try
-        FStream.Seek(0, soEnd);
-        FStream.WriteBuffer(FBuffer.Memory^, FBuffer.Size);
-        if FSyncWrites then
-          RALMQTTSyncFile(FStream);
-      except
-        // no record half written: the file goes back, the records wait
-        try
-          FStream.Size := vSize;
-        except
-          // the next Flush writes over it
+        // a reopening that failed (a swap) is tried again
+        if FStream = nil then
+          OpenFile;
+        if FWriting.Size > 0 then
+        begin
+          // at the end of the last whole record: over what a failed write left
+          FStream.Position := FEnd;
+          FStream.WriteBuffer(FWriting.Memory^, FWriting.Size);
+          if FSyncWrites then
+            RALMQTTSyncFile(FStream);
+          Inc(FEnd, FWriting.Size);
         end;
+      except
+        { the records wait for the next Sync, before what was sealed meanwhile:
+          that write goes over this one, at least as long }
+        FPendLock.Acquire;
+        FWriting.Seek(0, soEnd);
+        FWriting.WriteBuffer(FPending.Memory^, FPending.Size);
+        vSwap := FPending;
+        FPending := FWriting;
+        FWriting := vSwap;
+        FPendLock.Release;
+        FWriting.Clear;
         raise;
       end;
-      FBuffer.Clear;
+      FWriting.Clear;
+      FSynced := vTarget;
+      CompactStep;
+    finally
+      FFileLock.Release;
     end;
-    CompactStep;
   finally
-    FFileLock.Release;
+    FSyncLock.Release;
   end;
+end;
+
+procedure TRALMQTTBrokerJournal.SyncAll;
+begin
+  Sync(High(Int64RAL));
 end;
 
 function TRALMQTTBrokerJournal.TakeState: TRALMQTTJournalState;
