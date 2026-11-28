@@ -31,7 +31,8 @@ type
       carries what the publisher said, X-Content-Type-Options is nosniff;
     - GET clients: the identifiers of the connected clients, as JSON;
     - GET stats: the broker's counters, as JSON.
-    A topic of several levels is the rest of the path, percent-decoded }
+    A topic of several levels is the rest of the path, percent-decoded. A
+    topic too deep is 400, a retained message past the broker's limits 507 }
   TRALMQTTRestModule = class(TRALModuleRoutes)
   private
     FBroker: TRALMQTTBroker;
@@ -114,6 +115,8 @@ begin
 end;
 
 const
+  /// 507 Insufficient Storage (RFC 4918): the broker keeps no more retained messages.
+  cInsufficientStorage = 507;
   /// Path of the publish route.
   cPublish = '/publish/';
   /// Path of the retained route.
@@ -298,7 +301,24 @@ begin
     vStream.Position := 0;
     vStream.ReadBuffer(vPayload[0], Length(vPayload));
   end;
-  FBroker.Publish(vTopic, vPayload, TRALMQTTQoS(vQoS), vRetain);
+  { what the broker refuses is the client's error: a topic too deep (400), a
+    retained message past MaxRetainedMessages or MaxRetainedSize (507) }
+  try
+    FBroker.Publish(vTopic, vPayload, TRALMQTTQoS(vQoS), vRetain);
+  except
+    on E: ERALMQTTError do
+    begin
+      case E.ReasonCode of
+        MQTTRC_TopicNameInvalid:
+          Fail(AResponse, HTTP_BadRequest, StringRAL(E.Message));
+        MQTTRC_QuotaExceeded:
+          Fail(AResponse, cInsufficientStorage, StringRAL(E.Message));
+      else
+        raise;
+      end;
+      Exit;
+    end;
+  end;
   AResponse.Answer(HTTP_NoContent);
 end;
 
