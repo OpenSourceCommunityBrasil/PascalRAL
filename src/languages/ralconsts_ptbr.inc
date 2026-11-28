@@ -611,6 +611,7 @@
   emMailTooBig = 'A mensagem (%d bytes) é maior que o SIZE do servidor SMTP (%d).';
   emMailCertRefused = 'O certificado do servidor SMTP foi recusado: %s';
   emMailNotConnected = 'O cliente SMTP não está conectado.';
+  emMailHeaderTooLarge = 'O bloco de cabeçalhos da mensagem ou de uma das suas partes passa de MaxHeaderSize.';
   emDKIMNoKey = 'DKIM: sem chave privada.';
   emDKIMNotEd25519 = 'DKIM: não é uma chave privada Ed25519.';
   emDKIMSeedSize = 'DKIM: uma semente Ed25519 tem 32 bytes.';

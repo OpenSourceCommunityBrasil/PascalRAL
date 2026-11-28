@@ -14,6 +14,11 @@ uses
   Classes, SysUtils, DateUtils,
   RALTypes, RALTools, RALBase64, RALStream, RALExceptions;
 
+const
+  { The MaxHeaderSize a message starts with: 1 MB for the header block of the
+    message and for that of each part. }
+  RALMailDefaultMaxHeaderSize = 1048576;
+
 type
   /// The priority a message asks for (X-Priority and Importance).
   TRALMailPriority = (mpNormal, mpHigh, mpLow);
@@ -145,6 +150,7 @@ type
     FHeaders: TStringList;
     FHTML: StringRAL;
     FInReplyTo: StringRAL;
+    FMaxHeaderSize: IntegerRAL;
     FMessageID: StringRAL;
     FPriority: TRALMailPriority;
     FReadReceiptTo: StringRAL;
@@ -183,6 +189,11 @@ type
     /// Writes the message to AStream (CRLF lines); fills Date and MessageID when empty.
     procedure SaveToStream(AStream: TStream; AOptions: TRALMailWriteOptions = []);
 
+    { Most bytes the header block of the message, or of one of its parts, may
+      take when it is read (each line counted with its line break): past it
+      LoadFromStream raises ERALException (ecMailHeaderTooLarge) before holding
+      the rest. Default RALMailDefaultMaxHeaderSize (1 MB); 0 = no limit. }
+    property MaxHeaderSize: IntegerRAL read FMaxHeaderSize write FMaxHeaderSize;
     /// Parts larger than this (bytes) go to a temporary file; 0 keeps all in memory.
     property SpoolAbove: Int64 read FSpoolAbove write FSpoolAbove;
   published
@@ -252,6 +263,9 @@ function RALMailSafeFileName(const AName: StringRAL): StringRAL;
 
 implementation
 
+uses
+  RALErrorCodes;
+
 const
   /// Header names the message has properties for (not kept in Headers).
   cKnown: array[0..17] of StringRAL = ('from', 'to', 'cc', 'bcc', 'reply-to',
@@ -318,8 +332,10 @@ type
     /// Creates a reader over AStream.
     constructor Create(AStream: TStream);
 
-    /// The next line without its break; False at the end. ABreak says whether it had one.
-    function ReadLine(out ALine: StringRAL; out ABreak: Boolean): Boolean;
+    { The next line without its break; False at the end. ABreak says whether it
+      had one. A line found longer than AMax bytes (0: no limit) raises
+      ecMailHeaderTooLarge before it is all held. }
+    function ReadLine(out ALine: StringRAL; out ABreak: Boolean; AMax: IntegerRAL = 0): Boolean;
   end;
 
 /// Appends one byte to AText as it is (no code page conversion on Delphi).
@@ -1021,7 +1037,8 @@ begin
   end;
 end;
 
-function TRALMailIn.ReadLine(out ALine: StringRAL; out ABreak: Boolean): Boolean;
+function TRALMailIn.ReadLine(out ALine: StringRAL; out ABreak: Boolean;
+  AMax: IntegerRAL): Boolean;
 var
   vInt, vEnd, vFrom: IntegerRAL;
 begin
@@ -1046,6 +1063,8 @@ begin
       end;
     // what was scanned is not scanned again: Fill moves it to the start
     vFrom := FCount - FPos;
+    if (AMax > 0) and (vFrom > AMax) then
+      raise ERALException.Create(ecMailHeaderTooLarge);
     if not Fill then
     begin
       // the last line, without a break
@@ -1332,6 +1351,7 @@ begin
   FBCC := TRALMailAddresses.Create(Self);
   FAttachments := TRALMailAttachments.Create(Self);
   FHeaders := TStringList.Create;
+  FMaxHeaderSize := RALMailDefaultMaxHeaderSize;
   FSpoolAbove := 4 * 1024 * 1024;
 end;
 
@@ -1399,6 +1419,7 @@ begin
     FPriority := vSource.Priority;
     FSender := vSource.Sender;
     FSpoolAbove := vSource.SpoolAbove;
+    FMaxHeaderSize := vSource.MaxHeaderSize;
   end
   else
     inherited Assign(ASource);
@@ -1663,14 +1684,23 @@ procedure TRALMailReader.ReadHeaders(AList: TStrings);
 var
   vLine, vField: StringRAL;
   vBreak, vHas: Boolean;
-  vCount: IntegerRAL;
+  vCount, vMax, vLeft: IntegerRAL;
 begin
   // a folded field is built in its own buffer and listed once it is whole
   vHas := False;
   vField := '';
   vCount := 0;
-  while FIn.ReadLine(vLine, vBreak) do
+  // what is left of MaxHeaderSize (0: no limit), each line counted with a CRLF
+  vMax := FMessage.MaxHeaderSize;
+  vLeft := vMax;
+  while True do
   begin
+    if (vMax > 0) and (vLeft <= 0) then
+      raise ERALException.Create(ecMailHeaderTooLarge);
+    if not FIn.ReadLine(vLine, vBreak, vLeft) then
+      Break;
+    if vMax > 0 then
+      Dec(vLeft, Length(vLine) + 2);
     if vLine = '' then
       Break;
     if not (vHas and (vLine[1] in [' ', #9])) then

@@ -636,6 +636,10 @@ const
   /// Error identifier for emJobDataDamaged.
   ecJobDataDamaged = 6446;
 
+  // Mail (RALModuleMailPackage): 6450 to 6499
+  /// Error identifier for emMailHeaderTooLarge.
+  ecMailHeaderTooLarge = 6450;
+
 /// Returns the localized template; an unknown code includes its number.
 function RALGetErrorMessage(AErrorCode: Integer): string;
 
@@ -957,6 +961,7 @@ begin
     ecJobStoreNoDB: Result := emJobStoreNoDB;
     ecJobDataBusy: Result := emJobDataBusy;
     ecJobDataDamaged: Result := emJobDataDamaged;
+    ecMailHeaderTooLarge: Result := emMailHeaderTooLarge;
   else
     Result := Format(emUnknownError, [AErrorCode]);
   end;
