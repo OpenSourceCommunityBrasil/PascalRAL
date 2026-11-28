@@ -114,6 +114,8 @@ type
   private
     FCapabilities: TRALChatCapabilities;
     FChannelName: StringRAL;
+    /// Told that the channel is being freed, before any of its fields is.
+    FClosingHandlers: array of TNotifyEvent;
     FKeepRaw: Boolean;
     FMaxRetries: Integer;
     FRates: TRALChatRates;
@@ -138,6 +140,15 @@ type
       thread, so it must be quick. }
     function Acknowledge(const ABody: StringRAL; AMessages: TRALChatMessageList;
       out AStatus: Integer; out AContentType, AText: StringRAL): Boolean; virtual;
+    { Calls AHandler, with the channel as Sender, when the channel is being freed and
+      before any of its fields is: whoever runs a thread on the channel (the bot's
+      outbox) stops it there. Add and remove handlers from the thread that links the
+      channel; a handler must not add or remove one. }
+    procedure AddClosingHandler(AHandler: TNotifyEvent);
+    { Marks the channel destroying (the bot makes no new outbox for it), then tells
+      the closing handlers, before any destructor of a descendant frees what a thread
+      of the channel still uses. }
+    procedure BeforeDestruction; override;
     { Delivers AMessage (for typing, edit and delete it only names the conversation
       and ATargetId is the message acted on); an exception counts as a transient
       failure. Runs on the outbox's thread. }
@@ -163,6 +174,8 @@ type
       answers) it carries to AMessages, each with ChannelName and EventId set.
       A platform notification that is not a message adds nothing. }
     procedure ParseWebhook(const ABody: StringRAL; AMessages: TRALChatMessageList); virtual; abstract;
+    /// Stops calling AHandler (added by AddClosingHandler).
+    procedure RemoveClosingHandler(AHandler: TNotifyEvent);
 
     /// What the channel can do; a platform package fills it in its constructor.
     property Capabilities: TRALChatCapabilities read FCapabilities write SetCapabilities;
@@ -252,6 +265,27 @@ begin
   Result := False;
 end;
 
+procedure TRALChatChannel.AddClosingHandler(AHandler: TNotifyEvent);
+begin
+  SetLength(FClosingHandlers, Length(FClosingHandlers) + 1);
+  FClosingHandlers[High(FClosingHandlers)] := AHandler;
+end;
+
+procedure TRALChatChannel.BeforeDestruction;
+var
+  vIdx: Integer;
+begin
+  inherited BeforeDestruction;
+  // csDestroying: set by the RTL's BeforeDestruction too, here on every compiler
+  Destroying;
+  for vIdx := 0 to High(FClosingHandlers) do
+    try
+      FClosingHandlers[vIdx](Self);
+    except
+      // nothing may raise out of a free
+    end;
+end;
+
 function TRALChatChannel.Dialect: TRALChatDialect;
 begin
   Result := cdPlain;
@@ -307,6 +341,22 @@ end;
 function TRALChatChannel.PairOf(AMessage: TRALChatMessage): StringRAL;
 begin
   Result := AMessage.Chat.Id;
+end;
+
+procedure TRALChatChannel.RemoveClosingHandler(AHandler: TNotifyEvent);
+var
+  vIdx, vLast: Integer;
+begin
+  vLast := High(FClosingHandlers);
+  for vIdx := vLast downto 0 do
+    if (TMethod(FClosingHandlers[vIdx]).Code = TMethod(AHandler).Code) and
+       (TMethod(FClosingHandlers[vIdx]).Data = TMethod(AHandler).Data) then
+    begin
+      // the order of the handlers means nothing: the last one takes the place
+      FClosingHandlers[vIdx] := FClosingHandlers[vLast];
+      SetLength(FClosingHandlers, vLast);
+      Exit;
+    end;
 end;
 
 procedure TRALChatChannel.SetCapabilities(AValue: TRALChatCapabilities);

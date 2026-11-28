@@ -65,6 +65,8 @@ type
     procedure SetChannel(AValue: TRALChatChannel);
   protected
     function GetDisplayName: string; override;
+  public
+    destructor Destroy; override;
   published
     /// The channel component.
     property Channel: TRALChatChannel read FChannel write SetChannel;
@@ -204,6 +206,11 @@ type
     FSessionTimeout: Integer;
     FStore: TRALKeyValueStore;
 
+    { A channel of the bot is being freed, its fields still whole: its outbox stops
+      (and its thread with it) and goes. }
+    procedure ChannelClosing(Sender: TObject);
+    /// Takes the outbox of AChannel out of the list and frees it, outside the lock.
+    procedure DropOutbox(AChannel: TComponent);
     function GetActiveStore: TRALKeyValueStore;
     /// Tells the application how a delivery ended.
     procedure HandleDone(AChannel: TRALChatChannel; AKind: TRALChatOutKind;
@@ -238,7 +245,7 @@ type
       AMessage: TRALChatMessage);
     /// Tells a line to OnLog.
     procedure Log(const AText: string);
-    /// The outbox of a channel, created on first use.
+    /// The outbox of a channel, created on first use; raises for a channel being freed.
     function OutboxOf(AChannel: TRALChatChannel): TRALChatOutbox;
     { Handles a message a channel received: its choice answer, the interceptors
       (flows), the commands, then OnCallback or OnMessage. An exception of a
@@ -353,6 +360,12 @@ end;
 
 { TRALChatChannelItem }
 
+destructor TRALChatChannelItem.Destroy;
+begin
+  SetChannel(nil);
+  inherited Destroy;
+end;
+
 function TRALChatChannelItem.GetDisplayName: string;
 begin
   if FChannel <> nil then
@@ -363,14 +376,22 @@ end;
 
 procedure TRALChatChannelItem.SetChannel(AValue: TRALChatChannel);
 var
-  vBot: TComponent;
+  vBot: TRALChatBot;
 begin
   if FChannel = AValue then
     Exit;
+  vBot := nil;
+  if (Collection <> nil) and (TOwnedCollection(Collection).Owner is TRALChatBot) then
+    vBot := TRALChatBot(TOwnedCollection(Collection).Owner);
+  // a channel being freed already told its handlers, and its list goes with it
+  if (FChannel <> nil) and (vBot <> nil) and not (csDestroying in FChannel.ComponentState) then
+    FChannel.RemoveClosingHandler(vBot.ChannelClosing);
   FChannel := AValue;
-  vBot := TComponent(TOwnedCollection(Collection).Owner);
   if (FChannel <> nil) and (vBot <> nil) then
+  begin
     FChannel.FreeNotification(vBot);
+    FChannel.AddClosingHandler(vBot.ChannelClosing);
+  end;
 end;
 
 { TRALChatChannels }
@@ -650,6 +671,33 @@ begin
   end;
 end;
 
+procedure TRALChatBot.ChannelClosing(Sender: TObject);
+begin
+  DropOutbox(TComponent(Sender));
+end;
+
+procedure TRALChatBot.DropOutbox(AChannel: TComponent);
+var
+  vIdx: Integer;
+  vOutbox: TRALChatOutbox;
+begin
+  vOutbox := nil;
+  FLock.Enter;
+  try
+    for vIdx := 0 to FOutboxes.Count - 1 do
+      if TRALChatOutbox(FOutboxes.Objects[vIdx]).Channel = AChannel then
+      begin
+        vOutbox := TRALChatOutbox(FOutboxes.Objects[vIdx]);
+        FOutboxes.Delete(vIdx);
+        Break;
+      end;
+  finally
+    FLock.Leave;
+  end;
+  // outside the lock: the outbox waits for its thread, which may be asking the bot
+  vOutbox.Free;
+end;
+
 procedure TRALChatBot.Delete(const AChannelName, AChatId, AMessageId: StringRAL);
 var
   vChannel: TRALChatChannel;
@@ -785,14 +833,9 @@ begin
     FStore := nil;
   if AComponent is TRALChatChannel then
   begin
-    // an outbox must not outlive its channel
-    for vIdx := 0 to FOutboxes.Count - 1 do
-      if TRALChatOutbox(FOutboxes.Objects[vIdx]).Channel = AComponent then
-      begin
-        TRALChatOutbox(FOutboxes.Objects[vIdx]).Free;
-        FOutboxes.Delete(vIdx);
-        Break;
-      end;
+    { an outbox must not outlive its channel: ChannelClosing dropped it before the
+      channel freed anything, this catches a channel linked some other way }
+    DropOutbox(AComponent);
     for vIdx := 0 to FChannels.Count - 1 do
       if FChannels[vIdx].Channel = AComponent then
         FChannels[vIdx].Channel := nil;
@@ -810,6 +853,9 @@ var
 begin
   FLock.Enter;
   try
+    // the channel's closing handler already took its outbox away
+    if csDestroying in AChannel.ComponentState then
+      raise ERALChatError.CreateFmt(emChatOutboxStopped, [string(AChannel.ChannelName)]);
     vIdx := FOutboxes.IndexOf(string(AChannel.ChannelName));
     if vIdx >= 0 then
       Result := TRALChatOutbox(FOutboxes.Objects[vIdx])
