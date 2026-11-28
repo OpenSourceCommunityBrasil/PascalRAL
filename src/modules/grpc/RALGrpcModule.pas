@@ -11,8 +11,8 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALConsts, RALMIMETypes, RALTools, RALServer, RALRoutes, RALRequest, RALResponse,
-  RALProtobuf, RALGrpc;
+  RALTypes, RALConsts, RALMIMETypes, RALTools, RALExceptions, RALServer, RALRoutes, RALRequest,
+  RALResponse, RALProtobuf, RALGrpc;
 
 type
   TRALGrpcModule = class;
@@ -425,10 +425,17 @@ begin
   try
     Result.Decode(TRALGrpcFrame(FFrames[FFrameIndex]).Data);
   except
-    on E: Exception do
+    { what the reader says of the bytes it was sent; what code of the message
+      class raised goes through the server's ErrorText rule }
+    on E: ERALException do
     begin
       FreeAndNil(Result);
       raise ERALGrpcError.CreateStatus(RAL_GRPC_INTERNAL, StringRAL(E.Message));
+    end;
+    on E: Exception do
+    begin
+      FreeAndNil(Result);
+      raise ERALGrpcError.CreateStatus(RAL_GRPC_INTERNAL, FModule.ErrorText(E));
     end;
   end;
   Inc(FFrameIndex);

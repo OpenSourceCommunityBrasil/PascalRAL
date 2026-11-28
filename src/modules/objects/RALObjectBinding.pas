@@ -72,11 +72,17 @@ type
 /// The global settings of the binding.
 function RALObjectSettings: TRALObjectBindingSettings;
 { Reads the body of ARequest into AObj with the formatter of its Content-Type.
-  False with AError (and AStatus 415 or 400) when it cannot. }
+  False with AError (and AStatus 415 or 400) when it cannot: AError says why
+  when the value did not fit (ERALObjectJSON); what a setter raised goes
+  through the server's ErrorText rule (generic with HideErrorDetails). }
 function RALReadBody(ARequest: TRALRequest; AObj: TObject; out AError: StringRAL;
   out AStatus: IntegerRAL): boolean; overload;
 /// Reads the body into AObj; raises ERALObjectJSON when it cannot.
 procedure RALReadBody(ARequest: TRALRequest; AObj: TObject); overload;
+{ What a client may read of AException raised for ARequest: the ErrorText rule
+  of the server whose module runs the route (generic with HideErrorDetails, the
+  default), and the generic text when the request has none. }
+function RALClientErrorText(ARequest: TRALRequest; AException: Exception): StringRAL;
 { Fills the published properties of AObj from the params of ARequest (path,
   query, header, cookie, field) of the same name (or JSON name). }
 procedure RALReadParams(ARequest: TRALRequest; AObj: TObject);
@@ -110,7 +116,7 @@ var
 implementation
 
 uses
-  SyncObjs;
+  SyncObjs, RALServer;
 
 const
   /// What vrEmail accepts.
@@ -328,9 +334,20 @@ begin
     on E: Exception do
     begin
       AStatus := gSettings.UnreadableStatus;
-      AError := StringRAL(Format(emObjectUnreadable, [E.Message]));
+      if E is ERALObjectJSON then
+        AError := StringRAL(Format(emObjectUnreadable, [E.Message]))
+      else
+        AError := StringRAL(Format(emObjectUnreadable, [string(RALClientErrorText(ARequest, E))]));
     end;
   end;
+end;
+
+function RALClientErrorText(ARequest: TRALRequest; AException: Exception): StringRAL;
+begin
+  if (ARequest <> nil) and (ARequest.RouteOwner is TRALModuleRoutes) then
+    Result := TRALModuleRoutes(ARequest.RouteOwner).ErrorText(AException)
+  else
+    Result := SError500;
 end;
 
 procedure RALReadBody(ARequest: TRALRequest; AObj: TObject);

@@ -2172,9 +2172,13 @@ begin
         end;
       until not vWaiting;
     except
-      on E: Exception do
-        SetStatus(mtsFailed, '{"code":-32603,"message":' +
+      { as a call answered at once: a JSON-RPC error says its code and
+        message, any other exception only "Internal error" }
+      on E: ERALJSONRPCError do
+        SetStatus(mtsFailed, '{"code":' + StringRAL(IntToStr(E.Code)) + ',"message":' +
           Quote(StringRAL(UTF8Encode(E.Message))) + '}', StringRAL(UTF8Encode(E.Message)));
+      on E: Exception do
+        SetStatus(mtsFailed, '{"code":-32603,"message":"Internal error"}', 'Internal error');
     end;
   finally
     vResponses.Free;

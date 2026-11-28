@@ -549,7 +549,9 @@ begin
           else
             vArgs[vInt] := TextToValue(vText, vType, FNames[vInt]);
         except
-          on E: Exception do
+          { what the text says is wrong with it; anything else goes through the
+            server's rules (ErrorText, ExceptionMap) }
+          on E: ERALObjectJSON do
           begin
             AResponse.AnswerProblem(HTTP_BadRequest, StringRAL(E.Message));
             Exit;
