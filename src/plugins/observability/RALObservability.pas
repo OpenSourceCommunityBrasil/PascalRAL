@@ -447,7 +447,9 @@ type
 
     procedure ProcessRequest(ARequest: TRALRequest; AResponse: TRALResponse;
       var AHandled: boolean); override;
-    /// Runs the checks: the health+json body, and whether all passed.
+    { Runs the checks: the health+json body, and whether all passed. A check
+      that raises fails with the server's ErrorText: its message only where the
+      server shows error details (HideErrorDetails off). }
     function Ready(out ABody: StringRAL): boolean;
     function ResolveRoute(ARequest: TRALRequest; AResponse: TRALResponse): TRALRoute; override;
   published
@@ -463,6 +465,9 @@ type
 function RALRandomHex(ABytes: IntegerRAL): StringRAL;
 
 implementation
+
+uses
+  RALServer;
 
 {$IFNDEF FPC}
 type
@@ -1891,8 +1896,13 @@ begin
       except
         on e: Exception do
         begin
+          { the message (hosts, users, paths) goes out on a public route only
+            where the server shows error details }
           vHealthy := False;
-          vOutput := StringRAL(e.Message);
+          if Server is TRALServer then
+            vOutput := TRALServer(Server).ErrorText(e)
+          else
+            vOutput := SError500;
         end;
       end;
       Result := Result and vHealthy;
