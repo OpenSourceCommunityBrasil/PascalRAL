@@ -551,7 +551,12 @@ type
     FMaxPacketSize: Cardinal;
     FMaxPendingPerAddress: IntegerRAL;
     FMaxQueuedMessages: IntegerRAL;
+    FMaxRetained: IntegerRAL;
+    FMaxRetainedSize: Cardinal;
     FMaxSessionExpiry: Cardinal;
+    FMaxSessions: IntegerRAL;
+    FMaxSessionsPerUser: IntegerRAL;
+    FMaxSubscriptions: IntegerRAL;
     FMaxTopicLevels: IntegerRAL;
     FOnAuthChallenge: TRALMQTTBrokerAuthEvent;
     FOnConnect: TRALMQTTBrokerConnectEvent;
@@ -571,6 +576,8 @@ type
     FRetainAvailable: boolean;
     /// Retained messages by the levels of their topics.
     FRetained: TRALMQTTTopicTree;
+    /// Bytes of the retained messages (topics and contents), for MaxRetainedSize.
+    FRetainedBytes: Int64RAL;
     /// TLS contexts replaced, freed when the broker stops.
     FRetiredContexts: TList;
     /// Routing passes so far: marks the sessions a message already targets.
@@ -602,6 +609,9 @@ type
     /// Subscriptions by topic level.
     FTree: TRALMQTTTopicTree;
     FUsers: TStrings;
+    { Sessions kept per user (MaxSessionsPerUser): the user's name, the count in
+      the object; under FLock }
+    FUserSessions: TStringList;
     FWebSocketPath: StringRAL;
     FWebSocketPort: IntegerRAL;
     FWebSocketTLS: boolean;
@@ -633,6 +643,16 @@ type
     procedure DropRetained(AMessage: TRALMQTTBrokerMessage);
     /// Lets every retained message go, the journal untouched; under FLock.
     procedure ReleaseRetained;
+    { A session of AClientID for AUser, filed; nil with ACode Quota exceeded when
+      MaxSessions or MaxSessionsPerUser are kept already. Under FLock }
+    function NewSession(const AClientID, AUser: StringRAL; out ACode: Byte): TRALMQTTBrokerSession;
+    { Whether a retained message of ATopic with ASize bytes of content fits in
+      MaxRetainedMessages and MaxRetainedSize (replacing the one there); under FLock }
+    function RetainedFits(const ATopic: StringRAL; ASize: IntegerRAL): boolean;
+    { ASession belongs to AUser from now on, for MaxSessionsPerUser; under FLock }
+    procedure SetSessionUser(ASession: TRALMQTTBrokerSession; const AUser: StringRAL);
+    /// Adds ADelta to the sessions counted for AUser; under FLock.
+    procedure UserSessions(const AUser: StringRAL; ADelta: IntegerRAL);
     /// Removes every subscription of ASession.
     procedure DropSubscriptions(ASession: TRALMQTTBrokerSession);
     { Drops from a claimed session (FClaimable) what was queued or in flight
@@ -750,7 +770,12 @@ type
       session, and a connection on it is taken over }
     function AttachSession(const AClientID: StringRAL; ACleanStart: boolean;
       AExpiry: Cardinal; out ASessionPresent: boolean;
-      const AUser: StringRAL = ''): TRALMQTTBrokerSession;
+      const AUser: StringRAL = ''): TRALMQTTBrokerSession; overload;
+    { AttachSession, with why it gave nil in AReasonCode: Client Identifier not
+      valid (another user's), Quota exceeded (MaxSessions, MaxSessionsPerUser) }
+    function AttachSession(const AClientID: StringRAL; ACleanStart: boolean;
+      AExpiry: Cardinal; out ASessionPresent: boolean; const AUser: StringRAL;
+      out AReasonCode: Byte): TRALMQTTBrokerSession; overload;
     /// Whether AUser/AClientID may access ATopic by Permissions.
     function CheckPermission(const AUser, AClientID, ATopic: StringRAL; AAccess: TRALMQTTAccess): boolean;
     /// Removes the retained message of ATopic, or all of them with an empty ATopic.
@@ -894,9 +919,35 @@ type
       write FMaxPendingPerAddress default RALMQTTDefaultMaxPending;
     /// Messages kept per session while the client is away; the oldest goes.
     property MaxQueuedMessages: IntegerRAL read FMaxQueuedMessages write FMaxQueuedMessages default 1000;
-    { Longest session expiry granted, in seconds, in the CONNECT, the DISCONNECT
-      and to an MQTT-SN client; 0 is what the client asks }
-    property MaxSessionExpiry: Cardinal read FMaxSessionExpiry write FMaxSessionExpiry default 0;
+    { Retained messages kept: a PUBLISH that would keep one more is refused with
+      Quota exceeded (0x97; 3.1.1 closes, as for any refused PUBLISH); a will
+      is delivered and not kept. 100 000 by default, 0 for no limit }
+    property MaxRetainedMessages: IntegerRAL read FMaxRetained write FMaxRetained
+      default RALMQTTDefaultMaxRetained;
+    { Bytes of the retained messages kept (topics and contents), with the same
+      rule as MaxRetainedMessages. 1 GB by default, 0 for no limit }
+    property MaxRetainedSize: Cardinal read FMaxRetainedSize write FMaxRetainedSize
+      default RALMQTTDefaultMaxRetainedSize;
+    { Longest session expiry granted, in seconds, in the CONNECT (5.0 is told in
+      the CONNACK), the DISCONNECT and to an MQTT-SN client; it also ends the
+      sessions of 3.1.1 without Clean Session and of MQTT-SN 1.2, which ask for
+      no end. 7 days by default; 0 is what the client asks (forever, for those) }
+    property MaxSessionExpiry: Cardinal read FMaxSessionExpiry write FMaxSessionExpiry
+      default RALMQTTDefaultMaxSessionExpiry;
+    { Sessions kept, connected or not: a CONNECT that needs one more is refused
+      with Quota exceeded (0x97; 3.1.1: Server unavailable). 100 000 by default,
+      0 for no limit }
+    property MaxSessions: IntegerRAL read FMaxSessions write FMaxSessions
+      default RALMQTTDefaultMaxSessions;
+    { Sessions kept for one user (the one the authentication proved; anonymous
+      clients are one user), with the rule of MaxSessions. 10 000 by default -
+      raise it for a fleet that shares one credential -, 0 for no limit }
+    property MaxSessionsPerUser: IntegerRAL read FMaxSessionsPerUser write FMaxSessionsPerUser
+      default RALMQTTDefaultMaxSessionsPerUser;
+    { Subscriptions kept for one session: a filter past it gets Quota exceeded
+      (0x97; 3.1.1: Failure) in the SUBACK. 10 000 by default, 0 for no limit }
+    property MaxSubscriptions: IntegerRAL read FMaxSubscriptions write FMaxSubscriptions
+      default RALMQTTDefaultMaxSubscriptions;
     { Levels a Topic Name or Filter may have (a will, a PUBLISH, a SUBSCRIBE, the
       MQTT-SN gateway's): one with more is refused as invalid, so nobody files
       chains of thousands of levels in the trees. 256 by default, 0 for the
@@ -2117,6 +2168,12 @@ begin
   FMaxPacketSize := RALMQTTDefaultMaxPacket;
   FMaxPendingPerAddress := RALMQTTDefaultMaxPending;
   FMaxQueuedMessages := 1000;
+  FMaxRetained := RALMQTTDefaultMaxRetained;
+  FMaxRetainedSize := RALMQTTDefaultMaxRetainedSize;
+  FMaxSessionExpiry := RALMQTTDefaultMaxSessionExpiry;
+  FMaxSessions := RALMQTTDefaultMaxSessions;
+  FMaxSessionsPerUser := RALMQTTDefaultMaxSessionsPerUser;
+  FMaxSubscriptions := RALMQTTDefaultMaxSubscriptions;
   FMaxTopicLevels := RALMQTTDefaultMaxTopicLevels;
   FMaximumQoS := mqQoS2;
   FPermissions := TRALMQTTPermissions.Create(Self, TRALMQTTPermissionItem);
@@ -2142,6 +2199,9 @@ begin
   FSessions.CaseSensitive := True;
   FSessions.Sorted := True;
   FRetained := TRALMQTTTopicTree.Create;
+  FUserSessions := TStringList.Create;
+  FUserSessions.CaseSensitive := True;
+  FUserSessions.Sorted := True;
   FShares := TStringList.Create;
   FShares.CaseSensitive := True;
   FShares.Sorted := True;
@@ -2169,6 +2229,7 @@ begin
   FreeAndNil(FSessions);
   ReleaseRetained;
   FreeAndNil(FRetained);
+  FreeAndNil(FUserSessions);
   for vInt := 0 to FShares.Count - 1 do
     FShares.Objects[vInt].Free;
   FreeAndNil(FShares);
@@ -2477,6 +2538,7 @@ begin
       for vInt := 0 to FSessions.Count - 1 do
         FSessions.Objects[vInt].Free;
       FSessions.Clear;
+      FUserSessions.Clear;
       for vInt := 0 to FShares.Count - 1 do
         FShares.Objects[vInt].Free;
       FShares.Clear;
@@ -2908,6 +2970,7 @@ var
   vClientID, vUser: StringRAL;
   vExpiry: Cardinal;
   vKeepAlive: Word;
+  vCode: Byte;
 begin
   vClientID := APacket.ClientID;
   vUser := AConnection.FClient.FUser;
@@ -2969,10 +3032,15 @@ begin
     vPresent := vSession <> nil;
     if vSession = nil then
     begin
-      vSession := TRALMQTTBrokerSession.Create(Self, vClientID);
-      FSessions.AddObject(string(vClientID), vSession);
+      // MaxSessions, MaxSessionsPerUser: no room for one more
+      vSession := NewSession(vClientID, vUser, vCode);
+      if vSession = nil then
+      begin
+        RefuseConnect(AConnection, APacket.Version, vCode, StringRAL(emMQTTSessionLimit));
+        Exit;
+      end;
     end;
-    vSession.FUserName := vUser;
+    SetSessionUser(vSession, vUser);
     if vSession.FClaimable then
     begin
       // claimed: what its former user was sent waits only if this one may read it
@@ -3188,6 +3256,10 @@ begin
     if (vCode = MQTTRC_Success) and (not vDuplicate) and
        not UserAllowed(vSession, vTopic, maWrite) then
       vCode := MQTTRC_NotAuthorized;
+    // MaxRetainedMessages, MaxRetainedSize: a retained message that would not be kept
+    if (vCode = MQTTRC_Success) and (not vDuplicate) and APacket.Retain and FRetainAvailable and
+       (APacket.Payload <> nil) and not RetainedFits(vTopic, Length(APacket.Payload)) then
+      vCode := MQTTRC_QuotaExceeded;
     if (vCode = MQTTRC_Success) and (not vDuplicate) then
     begin
       vMessage := TRALMQTTBrokerMessage.Create;
@@ -3399,6 +3471,12 @@ begin
       vExisted := vIndex >= 0;
       if vExisted then
         vSub := TRALMQTTBrokerSub(vSession.FSubscriptions.Objects[vIndex])
+      else if (FMaxSubscriptions > 0) and (vSession.FSubscriptions.Count >= FMaxSubscriptions) then
+      begin
+        // MaxSubscriptions: one more is not kept
+        vCodes[vInt] := MQTTRC_QuotaExceeded;
+        Continue;
+      end
       else
       begin
         vSub := TRALMQTTBrokerSub.Create;
@@ -3864,7 +3942,10 @@ begin
     DropSubscriptions(ASession);
     vIndex := FSessions.IndexOf(string(ASession.FClientID));
     if (vIndex >= 0) and (FSessions.Objects[vIndex] = ASession) then
+    begin
       FSessions.Delete(vIndex);
+      UserSessions(ASession.FUserName, -1);
+    end;
     ASession.FTakenOver := True;
     // the extension tells its client the session is gone
     if Assigned(ASession.FWake) then
@@ -3878,6 +3959,74 @@ begin
   Result := (FMaxTopicLevels > 0) and (RALMQTTTopicLevels(ATopic) > FMaxTopicLevels);
 end;
 
+procedure TRALMQTTBroker.UserSessions(const AUser: StringRAL; ADelta: IntegerRAL);
+var
+  vIndex: IntegerRAL;
+  vCount: NativeInt;
+begin
+  vIndex := FUserSessions.IndexOf(string(AUser));
+  if vIndex < 0 then
+  begin
+    if ADelta > 0 then
+      FUserSessions.AddObject(string(AUser), TObject(Pointer(NativeInt(ADelta))));
+    Exit;
+  end;
+  vCount := NativeInt(Pointer(FUserSessions.Objects[vIndex])) + ADelta;
+  if vCount <= 0 then
+    FUserSessions.Delete(vIndex)
+  else
+    FUserSessions.Objects[vIndex] := TObject(Pointer(vCount));
+end;
+
+procedure TRALMQTTBroker.SetSessionUser(ASession: TRALMQTTBrokerSession; const AUser: StringRAL);
+begin
+  if ASession.FUserName = AUser then
+    Exit;
+  UserSessions(ASession.FUserName, -1);
+  UserSessions(AUser, 1);
+  ASession.FUserName := AUser;
+end;
+
+function TRALMQTTBroker.NewSession(const AClientID, AUser: StringRAL;
+  out ACode: Byte): TRALMQTTBrokerSession;
+var
+  vIndex: IntegerRAL;
+begin
+  Result := nil;
+  ACode := MQTTRC_QuotaExceeded;
+  if (FMaxSessions > 0) and (FSessions.Count >= FMaxSessions) then
+    Exit;
+  if FMaxSessionsPerUser > 0 then
+  begin
+    vIndex := FUserSessions.IndexOf(string(AUser));
+    if (vIndex >= 0) and
+       (NativeInt(Pointer(FUserSessions.Objects[vIndex])) >= FMaxSessionsPerUser) then
+      Exit;
+  end;
+  ACode := MQTTRC_Success;
+  Result := TRALMQTTBrokerSession.Create(Self, AClientID);
+  Result.FUserName := AUser;
+  FSessions.AddObject(string(AClientID), Result);
+  UserSessions(AUser, 1);
+end;
+
+function TRALMQTTBroker.RetainedFits(const ATopic: StringRAL; ASize: IntegerRAL): boolean;
+var
+  vOld: TRALMQTTBrokerMessage;
+  vBytes: Int64RAL;
+begin
+  vOld := TRALMQTTBrokerMessage(FRetained.First(ATopic));
+  if (vOld = nil) and (FMaxRetained > 0) and (FRetained.Count >= FMaxRetained) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  vBytes := FRetainedBytes + Length(ATopic) + ASize;
+  if vOld <> nil then
+    Dec(vBytes, Length(vOld.FTopic) + Length(vOld.FPayload));
+  Result := (FMaxRetainedSize = 0) or (vBytes <= Int64RAL(FMaxRetainedSize));
+end;
+
 procedure TRALMQTTBroker.RemoveSession(ASession: TRALMQTTBrokerSession);
 var
   vIndex: IntegerRAL;
@@ -3886,7 +4035,10 @@ begin
   DropSubscriptions(ASession);
   vIndex := FSessions.IndexOf(string(ASession.FClientID));
   if (vIndex >= 0) and (FSessions.Objects[vIndex] = ASession) then
+  begin
     FSessions.Delete(vIndex);
+    UserSessions(ASession.FUserName, -1);
+  end;
   if (FStore <> nil) and ASession.FJournaled then
     FStore.SessionDel(ASession.FClientID);
   ASession.Free;
@@ -3974,15 +4126,24 @@ begin
   if AMessage.FRetain and FRetainAvailable then
   begin
     vOld := TRALMQTTBrokerMessage(FRetained.First(AMessage.FTopic));
-    if vOld <> nil then
-      DropRetained(vOld);
-    if AMessage.FPayload <> nil then
+    if AMessage.FPayload = nil then
     begin
+      if vOld <> nil then
+        DropRetained(vOld);
+    end
+    else if RetainedFits(AMessage.FTopic, Length(AMessage.FPayload)) then
+    begin
+      if vOld <> nil then
+        DropRetained(vOld);
       AMessage.AddRef;
       FRetained.Add(AMessage.FTopic, AMessage);
+      Inc(FRetainedBytes, Length(AMessage.FTopic) + Length(AMessage.FPayload));
       if FStore <> nil then
         FStore.RetainedPut(AMessage.FTopic, EncodeMessage(AMessage));
-    end;
+    end
+    else
+      // past MaxRetainedMessages or MaxRetainedSize (a will): delivered, not kept
+      Stat(RALMQTTStatDropped);
   end;
 
   // the topic is split once for the permissions of every subscriber
@@ -4307,6 +4468,7 @@ procedure TRALMQTTBroker.DropRetained(AMessage: TRALMQTTBrokerMessage);
 begin
   // under FLock
   FRetained.Remove(AMessage.FTopic, AMessage);
+  Dec(FRetainedBytes, Length(AMessage.FTopic) + Length(AMessage.FPayload));
   if FStore <> nil then
     FStore.RetainedDel(AMessage.FTopic);
   AMessage.Release;
@@ -4323,6 +4485,7 @@ begin
     for vInt := 0 to vList.Count - 1 do
       TRALMQTTBrokerMessage(vList[vInt]).Release;
     FRetained.Clear;
+    FRetainedBytes := 0;
   finally
     vList.Free;
   end;
@@ -4459,6 +4622,9 @@ begin
         Int64RAL(vMessage.FProperties.MessageExpiry) * 1000;
     FLock.Acquire;
     try
+      if ARetain and FRetainAvailable and (APayload <> nil) and
+         not RetainedFits(ATopic, Length(APayload)) then
+        raise ERALMQTTError.CreateReason(MQTTRC_QuotaExceeded, emMQTTRetainedLimit);
       Route(vMessage, nil);
       if FStore <> nil then
         FStore.Flush;
@@ -4604,8 +4770,18 @@ end;
 
 function TRALMQTTBroker.AttachSession(const AClientID: StringRAL; ACleanStart: boolean;
   AExpiry: Cardinal; out ASessionPresent: boolean; const AUser: StringRAL): TRALMQTTBrokerSession;
+var
+  vCode: Byte;
+begin
+  Result := AttachSession(AClientID, ACleanStart, AExpiry, ASessionPresent, AUser, vCode);
+end;
+
+function TRALMQTTBroker.AttachSession(const AClientID: StringRAL; ACleanStart: boolean;
+  AExpiry: Cardinal; out ASessionPresent: boolean; const AUser: StringRAL;
+  out AReasonCode: Byte): TRALMQTTBrokerSession;
 begin
   ASessionPresent := False;
+  AReasonCode := MQTTRC_Success;
   FLock.Acquire;
   try
     Result := FindSession(AClientID);
@@ -4613,6 +4789,7 @@ begin
     if (Result <> nil) and not Result.FClaimable and (Result.FUserName <> AUser) then
     begin
       Result := nil;
+      AReasonCode := MQTTRC_ClientIdNotValid;
       Exit;
     end;
     // a connection on it goes; the extension's own session is resumed as it is
@@ -4626,10 +4803,12 @@ begin
     ASessionPresent := Result <> nil;
     if Result = nil then
     begin
-      Result := TRALMQTTBrokerSession.Create(Self, AClientID);
-      FSessions.AddObject(string(AClientID), Result);
+      // MaxSessions, MaxSessionsPerUser: no room for one more
+      Result := NewSession(AClientID, AUser, AReasonCode);
+      if Result = nil then
+        Exit;
     end;
-    Result.FUserName := AUser;
+    SetSessionUser(Result, AUser);
     if Result.FClaimable then
     begin
       Result.FClaimable := False;
@@ -4694,6 +4873,11 @@ begin
     vIndex := ASession.FSubscriptions.IndexOf(string(AFilter));
     if vIndex >= 0 then
       vSub := TRALMQTTBrokerSub(ASession.FSubscriptions.Objects[vIndex])
+    else if (FMaxSubscriptions > 0) and (ASession.FSubscriptions.Count >= FMaxSubscriptions) then
+    begin
+      Result := MQTTRC_QuotaExceeded;
+      Exit;
+    end
     else
     begin
       vSub := TRALMQTTBrokerSub.Create;
@@ -4751,6 +4935,12 @@ begin
     if ((ASession <> nil) and ASession.FTakenOver) or not UserAllowed(ASession, ATopic, maWrite) then
     begin
       Result := MQTTRC_NotAuthorized;
+      Exit;
+    end;
+    if ARetain and FRetainAvailable and (APayload <> nil) and
+       not RetainedFits(ATopic, Length(APayload)) then
+    begin
+      Result := MQTTRC_QuotaExceeded;
       Exit;
     end;
     vMessage := TRALMQTTBrokerMessage.Create;
@@ -5163,6 +5353,7 @@ begin
         Continue;
       end;
       FRetained.Add(vMessage.FTopic, vMessage);
+      Inc(FRetainedBytes, Length(vMessage.FTopic) + Length(vMessage.FPayload));
     end;
     for vInt := 0 to vSessions.Count - 1 do
     begin
@@ -5176,6 +5367,7 @@ begin
       vSession.FClaimable := True;
       vSession.FDisconnectedAt := RALMQTTNow; // the clock of expiry starts again here
       FSessions.AddObject(string(vInfo.ClientID), vSession);
+      UserSessions(vSession.FUserName, 1);
       for vMsg := 0 to vInfo.Subs.Count - 1 do
       begin
         vSub := TRALMQTTBrokerSub.Create;

@@ -527,6 +527,8 @@
   emMQTTSubIdFromClient = 'A client cannot send a Subscription Identifier in a PUBLISH.';
   emMQTTReceiveMaximum = 'The client sent more QoS 2 messages than the Receive Maximum.';
   emMQTTOutboxFull = 'The client does not read what it is sent (MaxOutboxSize).';
+  emMQTTSessionLimit = 'The broker keeps no more sessions (MaxSessions, MaxSessionsPerUser).';
+  emMQTTRetainedLimit = 'The broker keeps no more retained messages (MaxRetainedMessages, MaxRetainedSize).';
   emMQTTNoLocalShared = 'No Local cannot be set on a shared subscription.';
   emMQTTSessionExpiryChange = 'A Session Expiry of zero in the CONNECT cannot become non-zero in the DISCONNECT.';
   emMQTTClientIdOwned = 'The client identifier belongs to the session of another user.';

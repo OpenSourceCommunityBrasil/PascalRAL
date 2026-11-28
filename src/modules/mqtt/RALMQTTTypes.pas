@@ -50,6 +50,18 @@ const
   RALMQTTDefaultMaxTopicLevels = 256;
   /// Default bytes a broker keeps encoded for one connection that does not read: 16 MB.
   RALMQTTDefaultMaxOutbox = 16 * 1024 * 1024;
+  /// Default sessions a broker keeps, connected or not.
+  RALMQTTDefaultMaxSessions = 100000;
+  /// Default sessions a broker keeps for one user (anonymous clients are one user).
+  RALMQTTDefaultMaxSessionsPerUser = 10000;
+  /// Default subscriptions a broker keeps for one session.
+  RALMQTTDefaultMaxSubscriptions = 10000;
+  /// Default retained messages a broker keeps.
+  RALMQTTDefaultMaxRetained = 100000;
+  /// Default bytes of retained messages (topics and contents) a broker keeps: 1 GB.
+  RALMQTTDefaultMaxRetainedSize = 1024 * 1024 * 1024;
+  /// Default longest session expiry a broker grants: 7 days, in seconds.
+  RALMQTTDefaultMaxSessionExpiry = 7 * 24 * 60 * 60;
   /// Largest Subscription Identifier.
   RALMQTTMaxSubscriptionId = 268435455;
 

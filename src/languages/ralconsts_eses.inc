@@ -527,6 +527,8 @@
   emMQTTSubIdFromClient = 'Un cliente no puede enviar Subscription Identifier en un PUBLISH.';
   emMQTTReceiveMaximum = 'El cliente envió más mensajes QoS 2 que el Receive Maximum.';
   emMQTTOutboxFull = 'El cliente no lee lo que se le envía (MaxOutboxSize).';
+  emMQTTSessionLimit = 'El broker no guarda más sesiones (MaxSessions, MaxSessionsPerUser).';
+  emMQTTRetainedLimit = 'El broker no guarda más mensajes retenidos (MaxRetainedMessages, MaxRetainedSize).';
   emMQTTNoLocalShared = 'No Local no puede usarse en una suscripción compartida.';
   emMQTTSessionExpiryChange = 'Una expiración de sesión cero en el CONNECT no puede cambiar en el DISCONNECT.';
   emMQTTClientIdOwned = 'El identificador del cliente pertenece a la sesión de otro usuario.';

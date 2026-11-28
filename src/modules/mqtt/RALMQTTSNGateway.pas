@@ -1313,7 +1313,8 @@ begin
     // 1.2 knows only congestion and not supported
     if vPeer.Version = sv12 then
     begin
-      if ACode in [MQTTSN_CongestionCode, MQTTRC_ServerBusy, MQTTRC_ConnectionRateExceeded] then
+      if ACode in [MQTTSN_CongestionCode, MQTTRC_ServerBusy, MQTTRC_ConnectionRateExceeded,
+         MQTTRC_QuotaExceeded] then
         vReply.ReturnCode := MQTTSN_Congestion
       else
         vReply.ReturnCode := MQTTSN_NotSupported;
@@ -1352,6 +1353,7 @@ var
   vIndex: IntegerRAL;
   vPresent: boolean;
   vReply: TRALMQTTSNPacket;
+  vCode: Byte;
 begin
   vPeer := TRALMQTTSNPeer(APeer);
   { the identifier on a client of another address: its user takes it over (the
@@ -1371,11 +1373,11 @@ begin
     TakenOver(vOld);
   end;
   vPeer.Session := FBroker.AttachSession(vPeer.ClientID, vPeer.CleanStart, vPeer.Expiry,
-    vPresent, vPeer.User);
+    vPresent, vPeer.User, vCode);
   if vPeer.Session = nil then
   begin
-    // the identifier belongs to the session of another user
-    Refuse(vPeer, MQTTRC_ClientIdNotValid);
+    // the identifier belongs to the session of another user, or no session fits
+    Refuse(vPeer, vCode);
     Exit;
   end;
   FBroker.SetExternal(vPeer.Session, {$IFDEF FPC}@{$ENDIF}WakeSession);
