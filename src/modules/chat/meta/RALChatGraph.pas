@@ -246,7 +246,7 @@ begin
   try
     if AWithToken then
       vHeaders.Add('Authorization=Bearer ' + string(GetToken));
-    Result := FHttp.Download(AUrl, vHeaders, FMaxDownloadSize);
+    Result := FHttp.Download(AUrl, vHeaders, FMaxDownloadSize, HostOk);
   finally
     vHeaders.Free;
   end;

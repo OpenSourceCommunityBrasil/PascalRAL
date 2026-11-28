@@ -1025,7 +1025,7 @@ begin
     raise ERALChatError.CreateFmt(emChatDcTooBig, [FMaxDownloadSize]);
   if not MediaHostOk(AMedia.Url) then
     raise ERALChatError.Create(emChatDcBadHost);
-  Result := FHttp.Download(AMedia.Url, nil, FMaxDownloadSize);
+  Result := FHttp.Download(AMedia.Url, nil, FMaxDownloadSize, MediaHostOk);
 end;
 
 function TRALChatDiscord.MediaHostOk(const AUrl: StringRAL): Boolean;

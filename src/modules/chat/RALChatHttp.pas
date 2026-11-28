@@ -1,6 +1,6 @@
-{ What the platform channels share to talk HTTP: one request at a time on a client,
-  the Retry-After of the answer, a size-capped download and small JSON, URL and hex
-  helpers. }
+{ What the platform channels share to talk HTTP: requests on a client any thread may
+  use, the Retry-After of the answer, a size-capped download that judges its redirects
+  and small JSON, URL and hex helpers. }
 unit RALChatHttp;
 
 {$I ..\..\core\PascalRAL.inc}
@@ -31,12 +31,14 @@ type
     Failure: StringRAL;
   end;
 
-  { Runs the requests of a channel one at a time on a client: the linked one, or one
-    of its own made from EngineType on first use. }
+  /// Judges an address a download is redirected to: True lets the download go there.
+  TRALChatUrlCheck = function(const AUrl: StringRAL): Boolean of object;
+
+  { Runs the requests of a channel on a client - the linked one, or one of its own made
+    from EngineType on first use - from any thread at once: each thread has its own
+    request on the client. A download runs on a client of its own. }
   TRALChatHttp = class
   private
-    /// Lets one request at a time use the client.
-    FCallLock: TCriticalSection;
     FChannelName: StringRAL;
     FClient: TRALClient;
     FEngineType: string;
@@ -57,11 +59,12 @@ type
     procedure Call(AMethod: TRALMethod; const AUrl: StringRAL; AHeaders: TStrings;
       const ABody, AContentType: StringRAL; AFields: TRALJSONObject;
       const AFileField: StringRAL; AMedia: TRALChatMedia; out AReply: TRALChatHttpReply);
-    { Gets AUrl and returns a copy of the body, which the caller frees; raises when the
-      answer is not 200 or the body is above AMaxSize. }
-    function Download(const AUrl: StringRAL; AHeaders: TStrings; AMaxSize: Int64RAL): TStream;
-    { A client of its own for a thread of the channel (a long poll), like the linked one;
-      the caller frees it. }
+    { Gets AUrl on a client of its own, so it runs beside the channel's other calls, as
+      RALChatDownload does; the caller frees the stream. }
+    function Download(const AUrl: StringRAL; AHeaders: TStrings; AMaxSize: Int64RAL;
+      ACheck: TRALChatUrlCheck = nil): TStream;
+    { A client of its own for a thread of the channel (a long poll, a download), like the
+      linked one; the caller frees it. }
     function NewClient: TRALClient;
 
     /// The name of the channel, for the error texts.
@@ -98,6 +101,19 @@ function RALChatSecondsToMs(const AText: StringRAL): Int64RAL;
   credentials (user:password@@host) or a backslash, which hide the real host from a
   check by name. }
 function RALChatUrlHost(const AUrl: StringRAL): string;
+{ Gets AUrl on AClient - a client nothing else uses at the same time, whose
+  MaxRedirects and MaxResponseSize are set here - and returns a copy of the body,
+  which the caller frees. The answer stops at AMaxSize bytes as it arrives (0 = the
+  client's MaxResponseSize); up to MaxRedirects redirects are followed, each only to
+  an address ACheck accepts (nil = any) and of the same scheme (or from http up to
+  https), and AHeaders go only to the origin of AUrl. Raises when no answer came, the
+  answer is not 200, it is too big or a redirect is refused. }
+function RALChatDownload(AClient: TRALClient; const AUrl: StringRAL; AHeaders: TStrings;
+  AMaxSize: Int64RAL; ACheck: TRALChatUrlCheck): TStream;
+{ A new client like ALinked (engine, timeouts, certificate rule), or of AEngineType
+  (empty = the first engine registered) when there is none; the caller frees it. }
+function RALChatNewClient(ALinked: TRALClient; const AEngineType: string;
+  const AChannelName: StringRAL): TRALClient;
 
 implementation
 
@@ -297,7 +313,6 @@ end;
 constructor TRALChatHttp.Create;
 begin
   inherited Create;
-  FCallLock := TCriticalSection.Create;
   FLock := TCriticalSection.Create;
 end;
 
@@ -305,7 +320,6 @@ destructor TRALChatHttp.Destroy;
 begin
   FOwnClient.Free;
   FLock.Free;
-  FCallLock.Free;
   inherited Destroy;
 end;
 
@@ -328,39 +342,8 @@ begin
 end;
 
 function TRALChatHttp.NewClient: TRALClient;
-var
-  vList: TStringList;
 begin
-  Result := TRALClient.Create(nil);
-  try
-    if FClient <> nil then
-    begin
-      Result.EngineType := FClient.EngineType;
-      Result.ConnectTimeout := FClient.ConnectTimeout;
-      Result.SSL := FClient.SSL;
-      Result.OnValidateServerCert := FClient.OnValidateServerCert;
-    end
-    else if FEngineType <> '' then
-      Result.EngineType := FEngineType
-    else
-    begin
-      vList := TStringList.Create;
-      try
-        GetEngineList(vList);
-        if vList.Count = 0 then
-          raise ERALChatError.CreateFmt(emChatHttpNoClient, [string(FChannelName)]);
-        Result.EngineType := vList.Names[0];
-        if Result.EngineType = '' then
-          Result.EngineType := vList[0];
-      finally
-        vList.Free;
-      end;
-    end;
-    Result.KeepCookies := False;
-  except
-    Result.Free;
-    raise;
-  end;
+  Result := RALChatNewClient(FClient, FEngineType, FChannelName);
 end;
 
 procedure TRALChatHttp.Call(AMethod: TRALMethod; const AUrl: StringRAL; AHeaders: TStrings;
@@ -381,9 +364,9 @@ begin
   AReply.Failure := '';
   vResponse := nil;
   vStream := nil;
-  FCallLock.Enter;
   try
     try
+      // the request is this thread's own: calls of other threads run at the same time
       vClient := Acquire;
       vClient.Request.Clear;
       if AHeaders <> nil then
@@ -424,57 +407,201 @@ begin
       end;
     end;
   finally
-    FCallLock.Leave;
     vStream.Free;
     vResponse.Free;
   end;
 end;
 
 function TRALChatHttp.Download(const AUrl: StringRAL; AHeaders: TStrings;
-  AMaxSize: Int64RAL): TStream;
+  AMaxSize: Int64RAL; ACheck: TRALChatUrlCheck): TStream;
 var
   vClient: TRALClient;
-  vResponse: TRALResponse;
-  vData: TStream;
-  vIdx: Integer;
 begin
-  Result := nil;
-  vResponse := nil;
-  FCallLock.Enter;
+  vClient := NewClient;
   try
-    try
-      vClient := Acquire;
-      vClient.Request.Clear;
-      if AHeaders <> nil then
-        for vIdx := 0 to AHeaders.Count - 1 do
-          vClient.Request.AddHeader(StringRAL(AHeaders.Names[vIdx]),
-            StringRAL(AHeaders.ValueFromIndex[vIdx]));
-      vClient.Get(AUrl, vResponse);
-      if vResponse.StatusCode <> 200 then
-        raise ERALChatError.CreateFmt(emChatHttpStatus, [vResponse.StatusCode]);
-      vData := vResponse.ResponseStream;
-      if (vData <> nil) and (AMaxSize > 0) and (vData.Size > AMaxSize) then
-        raise ERALChatError.CreateFmt(emChatHttpTooBig, [AMaxSize]);
-      Result := TMemoryStream.Create;
+    // the time out the channel's own client has
+    if FClient = nil then
+      vClient.RequestTimeout := 30000;
+    Result := RALChatDownload(vClient, AUrl, AHeaders, AMaxSize, ACheck);
+  finally
+    vClient.Free;
+  end;
+end;
+
+function RALChatNewClient(ALinked: TRALClient; const AEngineType: string;
+  const AChannelName: StringRAL): TRALClient;
+var
+  vList: TStringList;
+begin
+  Result := TRALClient.Create(nil);
+  try
+    if ALinked <> nil then
+    begin
+      Result.EngineType := ALinked.EngineType;
+      Result.ConnectTimeout := ALinked.ConnectTimeout;
+      Result.RequestTimeout := ALinked.RequestTimeout;
+      Result.SSL := ALinked.SSL;
+      Result.OnValidateServerCert := ALinked.OnValidateServerCert;
+    end
+    else if AEngineType <> '' then
+      Result.EngineType := AEngineType
+    else
+    begin
+      vList := TStringList.Create;
       try
-        if vData <> nil then
-        begin
-          vData.Position := 0;
-          Result.CopyFrom(vData, 0);
-        end;
-        Result.Position := 0;
-      except
-        FreeAndNil(Result);
-        raise;
+        GetEngineList(vList);
+        if vList.Count = 0 then
+          raise ERALChatError.CreateFmt(emChatHttpNoClient, [string(AChannelName)]);
+        Result.EngineType := vList.Names[0];
+        if Result.EngineType = '' then
+          Result.EngineType := vList[0];
+      finally
+        vList.Free;
       end;
-    finally
-      FCallLock.Leave;
-      vResponse.Free;
     end;
+    Result.KeepCookies := False;
   except
-    FreeAndNil(Result);
+    Result.Free;
     raise;
   end;
+end;
+
+/// The scheme of AUrl in lower case ('https'); empty when it has no '://'.
+function SchemeOf(const AUrl: StringRAL): string;
+var
+  vPos: Integer;
+begin
+  vPos := Pos('://', string(AUrl));
+  Result := LowerCase(Copy(string(AUrl), 1, vPos - 1));
+end;
+
+{ The absolute address ALocation (absolute, scheme-relative or a path) names from
+  ABase, an absolute address; empty when it cannot be read. }
+function ResolveLocation(const ABase, ALocation: StringRAL): StringRAL;
+var
+  vLoc: StringRAL;
+  vScheme, vColon, vIdx: Integer;
+begin
+  Result := '';
+  vLoc := StringRAL(Trim(string(ALocation)));
+  // a backslash is read as a slash by some, and hides the host from the check
+  if (vLoc = '') or (Pos('\', string(vLoc)) > 0) then
+    Exit;
+  vScheme := Pos('://', string(ABase));
+  if vScheme = 0 then
+    Exit;
+  // a scheme is the text before the first colon, when no '/', '?' or '#' comes first
+  vColon := 0;
+  for vIdx := 1 to Length(vLoc) do
+    if vLoc[vIdx] = ':' then
+    begin
+      vColon := vIdx;
+      Break;
+    end
+    else if CharInSet(vLoc[vIdx], ['/', '?', '#']) then
+      Break;
+  if vColon > 1 then
+    Result := vLoc
+  else if Copy(vLoc, 1, 2) = '//' then
+    Result := Copy(ABase, 1, vScheme) + vLoc
+  else
+  begin
+    // the origin of the base, then its folder for a relative path
+    vIdx := vScheme + 3;
+    while (vIdx <= Length(ABase)) and not CharInSet(ABase[vIdx], ['/', '?', '#']) do
+      Inc(vIdx);
+    if vLoc[1] = '/' then
+      Result := Copy(ABase, 1, vIdx - 1) + vLoc
+    else
+    begin
+      vColon := vIdx - 1;
+      while (vIdx <= Length(ABase)) and not CharInSet(ABase[vIdx], ['?', '#']) do
+      begin
+        if ABase[vIdx] = '/' then
+          vColon := vIdx;
+        Inc(vIdx);
+      end;
+      Result := Copy(ABase, 1, vColon);
+      if (Result = '') or (Result[Length(Result)] <> '/') then
+        Result := Result + '/';
+      Result := Result + vLoc;
+    end;
+  end;
+end;
+
+function RALChatDownload(AClient: TRALClient; const AUrl: StringRAL; AHeaders: TStrings;
+  AMaxSize: Int64RAL; ACheck: TRALChatUrlCheck): TStream;
+var
+  vResponse: TRALResponse;
+  vData: TStream;
+  vUrl, vNext: StringRAL;
+  vHops, vIdx: Integer;
+  vSend: Boolean;
+  vScheme: string;
+begin
+  Result := nil;
+  vHops := AClient.MaxRedirects;
+  // every hop is judged here, and the engine stops reading at the limit
+  AClient.MaxRedirects := 0;
+  if AMaxSize > 0 then
+    AClient.MaxResponseSize := AMaxSize;
+  vUrl := AUrl;
+  vSend := True;
+  repeat
+    AClient.Request.Clear;
+    if vSend and (AHeaders <> nil) then
+      for vIdx := 0 to AHeaders.Count - 1 do
+        AClient.Request.AddHeader(StringRAL(AHeaders.Names[vIdx]),
+          StringRAL(AHeaders.ValueFromIndex[vIdx]));
+    vResponse := nil;
+    AClient.Get(vUrl, vResponse);
+    try
+      // no answer, or one past MaxResponseSize: the client says which
+      if vResponse.ErrorCode <> 0 then
+        raise ERALChatError.Create(string(vResponse.ResponseText));
+      case vResponse.StatusCode of
+        301, 302, 303, 307, 308:
+        begin
+          if vHops <= 0 then
+            raise ERALChatError.CreateFmt(emChatHttpStatus, [vResponse.StatusCode]);
+          vNext := ResolveLocation(vUrl, vResponse.GetHeader('Location'));
+          // the scheme stays, or goes up from http to https: never down, never elsewhere
+          vScheme := SchemeOf(vNext);
+          if (vScheme = '') or
+             ((vScheme <> SchemeOf(vUrl)) and ((vScheme <> 'https') or (SchemeOf(vUrl) <> 'http'))) or
+             (Assigned(ACheck) and not ACheck(vNext)) then
+            raise ERALChatError.CreateFmt(emChatHttpRedirect, [RALChatUrlHost(vNext)]);
+          // the credentials were for the first origin only
+          vSend := vSend and TRALClientHTTP.SameOrigin(vUrl, vNext);
+          vUrl := vNext;
+          Dec(vHops);
+        end;
+        200:
+        begin
+          // the body decoded may be larger than what came
+          vData := vResponse.ResponseStream;
+          if (vData <> nil) and (AMaxSize > 0) and (vData.Size > AMaxSize) then
+            raise ERALChatError.CreateFmt(emChatHttpTooBig, [AMaxSize]);
+          Result := TMemoryStream.Create;
+          try
+            if vData <> nil then
+            begin
+              vData.Position := 0;
+              Result.CopyFrom(vData, 0);
+            end;
+            Result.Position := 0;
+          except
+            FreeAndNil(Result);
+            raise;
+          end;
+        end;
+      else
+        raise ERALChatError.CreateFmt(emChatHttpStatus, [vResponse.StatusCode]);
+      end;
+    finally
+      vResponse.Free;
+    end;
+  until Result <> nil;
 end;
 
 function RALChatUrlHost(const AUrl: StringRAL): string;

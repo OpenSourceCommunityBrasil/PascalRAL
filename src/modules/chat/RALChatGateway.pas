@@ -392,6 +392,8 @@ type
       var AResult: TRALChatSendResult);
     /// Makes the values the placeholders of a message take.
     function BuildValues(AMessage: TRALChatMessage; const ATarget: StringRAL): TObject;
+    /// Adds the authentication and the extra headers to AList, as Name=Value lines.
+    procedure FillHeaders(AList: TStrings; AValues: TObject);
     /// Makes the buttons and rows arrays and the file values.
     procedure FillMessageValues(AMessage: TRALChatMessage; AValues: TObject);
     /// The client in use: the linked one or the channel's own.
@@ -402,8 +404,11 @@ type
     function HostAllowed(const AHost: StringRAL): Boolean;
     /// The host of the URL, in lower case.
     function HostOf(const AUrl: StringRAL): StringRAL;
-    /// Opens a file received by address (only from the hosts allowed).
+    { Opens a file received by address (only from the hosts allowed, redirects
+      included), on a client of its own. }
     function LoadMedia(AMedia: TRALChatMedia): TStream;
+    /// Whether a download may go to AUrl: its host is allowed.
+    function MediaUrlOk(const AUrl: StringRAL): Boolean;
     /// Refreshes the capabilities when an address changes.
     procedure OutgoingChanged(Sender: TObject);
     /// The endpoint that takes AMessage; nil when the gateway has none.
@@ -1428,18 +1433,17 @@ end;
 
 procedure TRALChatGateway.AddHeaders(AClient: TRALClient; AValues: TObject);
 var
-  vIdx, vPos: Integer;
-  vLine: string;
+  vList: TStringList;
+  vIdx: Integer;
 begin
-  if (FAuthHeader <> '') and (FAuthValue <> '') then
-    AClient.Request.AddHeader(FAuthHeader, Expand(FAuthValue, TGwValues(AValues), cModePlain));
-  for vIdx := 0 to FHeaders.Count - 1 do
-  begin
-    vLine := FHeaders[vIdx];
-    vPos := Pos(':', vLine);
-    if vPos > 1 then
-      AClient.Request.AddHeader(StringRAL(Trim(Copy(vLine, 1, vPos - 1))),
-        Expand(StringRAL(Trim(Copy(vLine, vPos + 1, MaxInt))), TGwValues(AValues), cModePlain));
+  vList := TStringList.Create;
+  try
+    FillHeaders(vList, AValues);
+    for vIdx := 0 to vList.Count - 1 do
+      AClient.Request.AddHeader(StringRAL(vList.Names[vIdx]),
+        StringRAL(vList.ValueFromIndex[vIdx]));
+  finally
+    vList.Free;
   end;
 end;
 
@@ -1827,6 +1831,24 @@ begin
   Result := cdWhatsApp;
 end;
 
+procedure TRALChatGateway.FillHeaders(AList: TStrings; AValues: TObject);
+var
+  vIdx, vPos: Integer;
+  vLine: string;
+begin
+  if (FAuthHeader <> '') and (FAuthValue <> '') then
+    AList.Add(string(FAuthHeader) + '=' +
+      string(Expand(FAuthValue, TGwValues(AValues), cModePlain)));
+  for vIdx := 0 to FHeaders.Count - 1 do
+  begin
+    vLine := FHeaders[vIdx];
+    vPos := Pos(':', vLine);
+    if vPos > 1 then
+      AList.Add(Trim(Copy(vLine, 1, vPos - 1)) + '=' +
+        string(Expand(StringRAL(Trim(Copy(vLine, vPos + 1, MaxInt))), TGwValues(AValues), cModePlain)));
+  end;
+end;
+
 procedure TRALChatGateway.FillMessageValues(AMessage: TRALChatMessage; AValues: TObject);
 var
   vValues, vItem: TGwValues;
@@ -2023,10 +2045,9 @@ end;
 
 function TRALChatGateway.LoadMedia(AMedia: TRALChatMedia): TStream;
 var
-  vResponse: TRALResponse;
   vClient: TRALClient;
   vValues: TGwValues;
-  vData: TStream;
+  vHeaders: TStringList;
   vHost: StringRAL;
 begin
   if AMedia.Url = '' then
@@ -2036,54 +2057,38 @@ begin
     raise ERALChatError.CreateFmt(emChatGwHost, [string(vHost)]);
   if (AMedia.Size > 0) and (AMedia.Size > FMaxDownloadSize) then
     raise ERALChatError.CreateFmt(emChatGwTooBig, [FMaxDownloadSize]);
-  vClient := GetClient;
-  vResponse := nil;
-  Result := nil;
+  vHeaders := TStringList.Create;
   vValues := TGwValues.Create;
-  FCallLock.Enter;
   try
-    try
-      vValues.AddStr('token', '');
+    // the credentials go only to the gateway itself
+    if vHost = HostOf(FBaseUrl) then
+    begin
+      vValues.AddStr('token', GetToken);
       vValues.AddStr('instance', FInstance);
       vValues.AddStr('instancekey', FInstanceKey);
-      // the credentials go only to the gateway itself
-      if vHost = HostOf(FBaseUrl) then
-      begin
-        vValues.AddStr('token', GetToken);
-      end;
-      vClient.Request.Clear;
-      if vHost = HostOf(FBaseUrl) then
-        AddHeaders(vClient, vValues);
+      FillHeaders(vHeaders, vValues);
+    end;
+    // a client of its own: the download runs beside the deliveries
+    vClient := RALChatNewClient(FClient, FEngineType, ChannelName);
+    try
       try
-        vClient.Get(AMedia.Url, vResponse);
+        Result := RALChatDownload(vClient, AMedia.Url, vHeaders, FMaxDownloadSize, MediaUrlOk);
       except
         on E: Exception do
           raise ERALChatError.Create(string(Hide(StringRAL(E.Message))));
       end;
-      if vResponse.StatusCode <> 200 then
-        raise ERALChatError.CreateFmt(emChatGwDownload, [vResponse.StatusCode]);
-      vData := vResponse.ResponseStream;
-      if (vData <> nil) and (vData.Size > FMaxDownloadSize) then
-        raise ERALChatError.CreateFmt(emChatGwTooBig, [FMaxDownloadSize]);
-      Result := TMemoryStream.Create;
-      try
-        if vData <> nil then
-        begin
-          vData.Position := 0;
-          Result.CopyFrom(vData, 0);
-        end;
-        Result.Position := 0;
-      except
-        FreeAndNil(Result);
-        raise;
-      end;
     finally
-      vResponse.Free;
-      vValues.Free;
+      vClient.Free;
     end;
   finally
-    FCallLock.Leave;
+    vValues.Free;
+    vHeaders.Free;
   end;
+end;
+
+function TRALChatGateway.MediaUrlOk(const AUrl: StringRAL): Boolean;
+begin
+  Result := HostAllowed(HostOf(AUrl));
 end;
 
 procedure TRALChatGateway.Notification(AComponent: TComponent; Operation: TOperation);

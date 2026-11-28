@@ -746,6 +746,7 @@
   emChatHttpNoClient = 'El canal %s no tiene cliente y ningún motor de cliente está enlazado al programa.';
   emChatHttpStatus = 'La descarga respondió HTTP %d.';
   emChatHttpTooBig = 'El archivo es mayor que el límite de %d bytes.';
+  emChatHttpRedirect = 'La descarga fue redirigida a %s, que no está permitido.';
   emChatDcApi = 'Discord rechazó %s: %s';
   emChatDcButtonId = 'Un botón necesita un id de 1 a 100 caracteres, o un enlace.';
   emChatDcNoApp = 'El canal Discord %s no tiene ApplicationId.';

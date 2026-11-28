@@ -844,7 +844,7 @@ begin
     // the connector's attachment store wants the bot's token; the others must not get it
     if Pos('.trafficmanager.net', LowerCase(string(AMedia.Url))) > 0 then
       vHeaders.Add('Authorization=Bearer ' + string(AccessToken));
-    Result := FHttp.Download(AMedia.Url, vHeaders, FMaxDownloadSize);
+    Result := FHttp.Download(AMedia.Url, vHeaders, FMaxDownloadSize, MediaHostOk);
   finally
     vHeaders.Free;
   end;

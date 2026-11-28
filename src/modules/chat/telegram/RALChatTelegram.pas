@@ -282,6 +282,9 @@ procedure RALChatTelegramRemoveKeyboard(AMessage: TRALChatMessage);
 
 implementation
 
+uses
+  RALChatHttp;
+
 type
   /// An exception of the channel that is not worth another attempt.
   ERALChatTelegramFinal = class(ERALChatError);
@@ -1242,9 +1245,7 @@ var
   vReply: TRALChatTelegramReply;
   vPath, vUrl: StringRAL;
   vSize: Int64;
-  vResponse: TRALResponse;
   vClient: TRALClient;
-  vData: TStream;
 begin
   if AMedia.Id = '' then
     raise ERALChatError.Create(emChatNoMedia);
@@ -1272,36 +1273,17 @@ begin
   if vSize > FMaxDownloadSize then
     raise ERALChatError.CreateFmt(emChatTgTooBig, [FMaxDownloadSize]);
   vUrl := FApiBase + '/file/bot' + GetToken + '/' + vPath;
-  vClient := GetClient;
-  vResponse := nil;
-  Result := nil;
+  // a client of its own: the download runs beside the deliveries and stops at the limit
+  vClient := RALChatNewClient(FClient, FEngineType, ChannelName);
   try
     try
-      vClient.Request.Clear;
-      vClient.Get(vUrl, vResponse);
+      Result := RALChatDownload(vClient, vUrl, nil, FMaxDownloadSize, nil);
     except
       on E: Exception do
         raise ERALChatError.CreateFmt(emChatTgApi, ['file', string(Hide(StringRAL(E.Message)))]);
     end;
-    if vResponse.StatusCode <> 200 then
-      raise ERALChatError.CreateFmt(emChatTgApi, ['file', 'HTTP ' + IntToStr(vResponse.StatusCode)]);
-    vData := vResponse.ResponseStream;
-    if (vData <> nil) and (vData.Size > FMaxDownloadSize) then
-      raise ERALChatError.CreateFmt(emChatTgTooBig, [FMaxDownloadSize]);
-    Result := TMemoryStream.Create;
-    try
-      if vData <> nil then
-      begin
-        vData.Position := 0;
-        Result.CopyFrom(vData, 0);
-      end;
-      Result.Position := 0;
-    except
-      FreeAndNil(Result);
-      raise;
-    end;
   finally
-    vResponse.Free;
+    vClient.Free;
   end;
 end;
 

@@ -716,7 +716,7 @@ begin
   vHeaders := TStringList.Create;
   try
     vHeaders.Add('Authorization=Bearer ' + string(GetToken));
-    Result := FHttp.Download(AMedia.Url, vHeaders, FMaxDownloadSize);
+    Result := FHttp.Download(AMedia.Url, vHeaders, FMaxDownloadSize, HostOk);
   finally
     vHeaders.Free;
   end;
