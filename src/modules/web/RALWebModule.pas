@@ -292,7 +292,8 @@ type
     property CacheControl: TStrings read GetCacheControl write SetCacheControl;
     { The folder whose files are served; empty serves none, relative is taken from
       the executable's folder. With a Domain, only its URLs are served, mapped whole
-      ('/static/x.css' is DocumentRoot\static\x.css). }
+      ('/static/x.css' is DocumentRoot\static\x.css), and only files under the
+      Domain's folder: a path that climbs out of it ('..\' on Windows) is not found. }
     property DocumentRoot: StringRAL read FDocumentRoot write SetDocumentRoot;
     { Milliseconds the module trusts what it learned of a file - whether it
       exists, its size and its date - before asking the disk again. Zero (the
@@ -448,6 +449,9 @@ type
     CacheRules: TRALWebCacheRules;
     /// The module's Domain, '' for '/'.
     Domain: StringRAL;
+    { The Domain's folder under RootPath, with the separator at the end: every
+      file served stays under it once its path is resolved }
+    DomainPath: string;
     /// FollowLinks of the module.
     FollowLinks: boolean;
     /// Generation of these settings.
@@ -461,8 +465,9 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    { The path of the file AQuery asks for, the Domain's own URL turned into
-      its index file - or '' when AQuery is outside the Domain. }
+    { The path of the file AQuery asks for under the Domain ('/x.css' for
+      '/static/x.css'), the Domain's own URL turned into its index file - or ''
+      when AQuery is outside the Domain. }
     function FilePath(const AQuery: StringRAL): StringRAL;
   end;
 
@@ -564,25 +569,24 @@ function TRALWebSettings.FilePath(const AQuery: StringRAL): StringRAL;
 var
   vLen: IntegerRAL;
 begin
-  Result := AQuery;
+  Result := '';
   vLen := Length(Domain);
   { the Domain's own URL or one under it: '/static', '/static/x' - never
     '/staticx' }
   if (vLen > 0) and ((Length(AQuery) < vLen) or
      (not RALSameName(Copy(AQuery, 1, vLen), Domain)) or
      ((Length(AQuery) > vLen) and (AQuery[POSINISTR + vLen] <> '/'))) then
-  begin
-    Result := '';
     Exit;
-  end;
 
-  if (Length(AQuery) = vLen) or
-     ((Length(AQuery) = vLen + 1) and (AQuery[POSINISTR + vLen] = '/')) then
+  { what follows the Domain is all that leads to the file: it is joined to
+    DomainPath, so the Domain's folder is the root it is judged under }
+  Result := Copy(AQuery, vLen + 1, Length(AQuery));
+  if (Result = '') or (Result = '/') then
   begin
     if IndexFile = '' then
       Result := ''
     else
-      Result := Domain + '/' + IndexFile;
+      Result := '/' + IndexFile;
   end;
 end;
 
@@ -1486,6 +1490,13 @@ begin
 
     if Domain <> '/' then
       vSettings.Domain := Domain;
+    { the folder a Domain maps to ('/static' is RootPath\static\): a path is
+      judged under it once resolved, so '..\' - a separator to Windows, not to
+      FixRoute - cannot climb from it to the rest of the root }
+    vSettings.DomainPath := vSettings.RootPath;
+    if (vSettings.RootPath <> '') and (vSettings.Domain <> '') then
+      vSettings.DomainPath := IncludeTrailingPathDelimiter(ExpandFileName(
+        vSettings.RootPath + string(Copy(vSettings.Domain, 2, Length(vSettings.Domain)))));
     { a name in the root: what leads with a slash would be taken as absolute }
     vSettings.IndexFile := RALTrim(FIndexFile);
     while (vSettings.IndexFile <> '') and
@@ -1579,7 +1590,7 @@ begin
   begin
     vEntry.Gen := vSettings.Gen;
     vEntry.Key := ARequest.Query;
-    vEntry.Path := ResolvePath(vSettings.RootPath, vSettings.FilePath(vEntry.Key),
+    vEntry.Path := ResolvePath(vSettings.DomainPath, vSettings.FilePath(vEntry.Key),
       vSettings.Blocked);
     vEntry.Checked := 0;
     vEntry.Found := False;
