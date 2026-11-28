@@ -1198,6 +1198,19 @@ back signature), inflates one compressed packet up to `MaxDecompressedSize` (256
 DMARC reads the header block as the reader does; no single From, or an address without
 a domain, is permerror + reject (`ShouldReject`). Mail error codes: 6450-6499.
 
+The three servers face clients that break the rules. A login with an authenticator is
+the user it proved (`Identity.Name` must equal the name given; a token naming nobody is
+refused; XOAUTH2/OAUTHBEARER take the token's user); `Users` is case-sensitive (SASL
+does not fold, the store keeps each spelling). Past 1 MB of replies waiting a
+connection stops reading; replies that do not move for `SendTimeout` (5 min) close it,
+also after a last reply (`CloseAfterFlush`); bytes sent count for `CommandTimeout`,
+which an IMAP IDLE obeys too (RFC 2177); a TLS record at a time goes out, since
+`SSL_write` reports nothing until all it took is sent. `MaxAuthFailures` (10) per
+connection; a line is searched for its end once (`TakeLine`); IMAP LIST matches by
+rows after collapsing wildcard runs, SEARCH nests 256 and holds 1000 keys, header
+fields unfold in one pass; BDAT outside a transaction is read and dropped (503); the
+EHLO name keeps only RFC 5321 bytes; errors to clients go through `ErrorText`.
+
 ### Performance rules
 
 - The allocator serialises threads (FastMM4 medium blocks, FPC's heap): allocations per
