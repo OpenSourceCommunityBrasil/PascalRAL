@@ -132,6 +132,10 @@ type
     FSecretTail: TBytes;
     /// The Ed25519 seed or the Curve25519 scalar (little-endian) once unlocked.
     FSeed: TBytes;
+    { Whether the key may sign at all: the primary key, or a subkey whose
+      binding carries a primary key binding signature it made (RFC 4880
+      5.2.1, 0x19). }
+    FSignOK: Boolean;
     /// Creation time of the signature whose flags and expiry were applied.
     FSigTime: Cardinal;
     /// RSA u = p^-1 mod q, big-endian.
@@ -172,7 +176,8 @@ type
     property Algorithm: Byte read FAlgorithm;
     /// The key can be a recipient's encryption key.
     property CanEncrypt: Boolean read GetCanEncrypt;
-    /// The key can sign.
+    { The key can sign: its algorithm signs, its flags allow it and, for a
+      subkey, its binding carries the subkey's own back signature. }
     property CanSign: Boolean read GetCanSign;
     /// When the key was created (UTC).
     property Created: TDateTime read GetCreated;
@@ -587,6 +592,9 @@ type
     KeyFlags: IntegerRAL;
     /// The key expiration subpacket in seconds; -1 = absent.
     KeyExpire: Int64RAL;
+    { The embedded signature subpacket (a signature packet body) or empty: the
+      primary key binding signature a signing subkey's binding carries. }
+    Embedded: TBytes;
   end;
 
   /// What processing a message found: the content and the signatures to check.
@@ -1535,6 +1543,8 @@ begin
       27:
         if AHashed and (Length(vData) >= 1) then
           S.KeyFlags := vData[0];
+      32:
+        S.Embedded := vData;
       33:
         if (Length(vData) = 21) and (vData[0] = 4) then
           S.IssuerFP := Slice(vData, 1, 20);
@@ -1552,6 +1562,7 @@ begin
   S.KeyExpire := -1;
   SetLength(S.IssuerID, 0);
   SetLength(S.IssuerFP, 0);
+  SetLength(S.Embedded, 0);
   SetLength(S.Mpis, 0);
   if Length(ABody) < 10 then
     FailPacket('signature');
@@ -1756,7 +1767,7 @@ end;
 
 function TRALPGPKey.GetCanSign: Boolean;
 begin
-  Result := FAlgorithm in [CAlgRSA, CAlgRSASign, CAlgEdDSA];
+  Result := FSignOK and (FAlgorithm in [CAlgRSA, CAlgRSASign, CAlgEdDSA]);
   if Result and (FFlags >= 0) then
     Result := (FFlags and $02) <> 0;
 end;
@@ -1836,6 +1847,7 @@ var
   vOID, vQ: TBytes;
 begin
   FIsSub := AIsSub;
+  FSignOK := not AIsSub;
   FFlags := -1;
   if Length(ABody) < 6 then
     FailKey('too short');
@@ -2008,32 +2020,28 @@ begin
     Result := AUserID;
 end;
 
-/// Takes the flags, expiry or revocation of a self-signature into the key it covers.
-procedure ApplySig(ACert: TRALPGPCert; const ASig: TPGPSig; ALast: TRALPGPKey; AAfterUID: Boolean);
-var
-  vTarget: TRALPGPKey;
+/// Takes the flags and expiry of a verified self-signature into AKey when it is the newest.
+procedure ApplySig(AKey: TRALPGPKey; const ASig: TPGPSig);
 begin
-  vTarget := nil;
-  case ASig.SigType of
-    $10..$13, $1F:
-      if (ALast = ACert.GetPrimary) or AAfterUID then
-        vTarget := ACert.GetPrimary;
-    $18:
-      if ALast <> ACert.GetPrimary then
-        vTarget := ALast;
-    $20:
-      ACert.GetPrimary.FRevoked := True;
-    $28:
-      if ALast <> ACert.GetPrimary then
-        ALast.FRevoked := True;
-  end;
-  if (vTarget <> nil) and (ASig.Created >= vTarget.FSigTime) then
+  if ASig.Created >= AKey.FSigTime then
   begin
     if ASig.KeyFlags >= 0 then
-      vTarget.FFlags := ASig.KeyFlags;
+      AKey.FFlags := ASig.KeyFlags;
     if ASig.KeyExpire >= 0 then
-      vTarget.FExpire := ASig.KeyExpire;
-    vTarget.FSigTime := ASig.Created;
+      AKey.FExpire := ASig.KeyExpire;
+    AKey.FSigTime := ASig.Created;
+  end;
+end;
+
+{ Whether the signature ASig, made by AKey, checks over APrefix; False also
+  for an algorithm or hash this unit does not know. }
+function SigChecks(AKey: TRALPGPKey; const ASig: TPGPSig; const APrefix: TBytes): Boolean;
+begin
+  try
+    Result := VerifySig(AKey, ASig, APrefix);
+  except
+    on ERALException do
+      Result := False;
   end;
 end;
 
@@ -2208,74 +2216,160 @@ end;
 
 procedure TRALPGPCert.Load(const APackets: TRALPGPPackets; AFrom, ATo: IntegerRAL);
 var
-  vInt: IntegerRAL;
-  vTag: Byte;
-  vKey, vLast: TRALPGPKey;
-  vSig: TPGPSig;
-  vSkipping, vAfterUID: Boolean;
-  vSigOK: Boolean;
-  vSelf: Boolean;
-begin
-  vLast := nil;
-  vSkipping := False;
-  vAfterUID := False;
-  for vInt := AFrom to ATo do
+  vPrimary, vSub: TRALPGPKey;
+  vStart, vEnd, vInt, vIdx: IntegerRAL;
+  vTag, vMark: Byte;
+  vSig, vBack: TPGPSig;
+  vKeep: array of Boolean;
+  vPrefix: TBytes;
+  vSelfOK, vValid, vParsed: Boolean;
+
+  /// Whether the primary key made ASig, by its issuer subpackets.
+  function IsSelf(const ASig: TPGPSig): Boolean;
   begin
-    vTag := APackets[vInt].Tag;
-    case vTag of
-      CTagSecKey, CTagPubKey, CTagSecSub, CTagPubSub:
-        begin
-          vKey := TRALPGPKey.Create;
-          try
-            vKey.Parse(APackets[vInt].Body, vTag in [CTagSecSub, CTagPubSub],
-              vTag in [CTagSecKey, CTagSecSub]);
-          except
-            vKey.Free;
-            if vTag in [CTagSecKey, CTagPubKey] then
-              raise;
-            vSkipping := True;
-            Continue;
-          end;
-          vSkipping := False;
-          vAfterUID := False;
-          AddKey(vKey);
-          vLast := vKey;
+    Result := ((Length(ASig.IssuerFP) = 20) and SameBytes(ASig.IssuerFP, vPrimary.FFingerprint)) or
+      ((Length(ASig.IssuerID) = 8) and SameBytes(ASig.IssuerID, Slice(vPrimary.FFingerprint, 12, 8)));
+  end;
+
+  /// Whether ABody is a primary key binding signature (0x19) that ASub made over vPrefix.
+  function BackSigned(ASub: TRALPGPKey; const ABody: TBytes): Boolean;
+  begin
+    Result := False;
+    if Length(ABody) = 0 then
+      Exit;
+    try
+      ParseSig(ABody, vBack);
+    except
+      Exit;
+    end;
+    Result := (vBack.SigType = $19) and SigChecks(ASub, vBack, vPrefix);
+  end;
+
+begin
+  { RFC 4880 5.2.4 and 11.1: a self-signature counts only once it is verified
+    over the data it covers; a user ID without a valid certification by the
+    primary key, and a subkey without a valid binding, are dropped with their
+    signatures, and a subkey signs only with a back signature it made }
+  if (AFrom > ATo) or not (APackets[AFrom].Tag in [CTagSecKey, CTagPubKey]) then
+    FailKey('no primary key');
+  vPrimary := TRALPGPKey.Create;
+  try
+    vPrimary.Parse(APackets[AFrom].Body, False, APackets[AFrom].Tag = CTagSecKey);
+  except
+    vPrimary.Free;
+    raise;
+  end;
+  AddKey(vPrimary);
+  vSelfOK := False;
+  vStart := AFrom;
+  while vStart <= ATo do
+  begin
+    // a component: a packet and the signatures after it
+    vEnd := vStart + 1;
+    while (vEnd <= ATo) and (APackets[vEnd].Tag = CTagSig) do
+      Inc(vEnd);
+    vTag := APackets[vStart].Tag;
+    vSub := nil;
+    vValid := False;
+    SetLength(vPrefix, 0);
+    try
+      if vStart = AFrom then
+        vPrefix := KeyPrefix(vPrimary)
+      else if vTag in [CTagUserID, CTagUAttr] then
+      begin
+        if vTag = CTagUserID then
+          vMark := $B4
+        else
+          vMark := $D1;
+        vPrefix := Cat(KeyPrefix(vPrimary), Cat(OneByte(vMark),
+          Cat(BE32(Length(APackets[vStart].Body)), APackets[vStart].Body)));
+      end
+      else if vTag in [CTagPubSub, CTagSecSub] then
+      begin
+        // a subkey this unit cannot read is left out with its signatures
+        vSub := TRALPGPKey.Create;
+        try
+          vSub.Parse(APackets[vStart].Body, True, vTag = CTagSecSub);
+          vPrefix := Cat(KeyPrefix(vPrimary), KeyPrefix(vSub));
+        except
+          FreeAndNil(vSub);
         end;
-      CTagUserID:
-        begin
-          vSkipping := False;
-          vAfterUID := True;
-          AddNode(vTag, APackets[vInt].Body);
-        end;
-      CTagUAttr:
-        begin
-          vSkipping := False;
-          vAfterUID := True;
-          AddNode(vTag, APackets[vInt].Body);
-        end;
-      CTagSig:
-        if not vSkipping and (vLast <> nil) then
-        begin
-          vSigOK := True;
+      end;
+      SetLength(vKeep, vEnd - vStart - 1);
+      for vInt := vStart + 1 to vEnd - 1 do
+      begin
+        vIdx := vInt - vStart - 1;
+        vKeep[vIdx] := True;
+        vParsed := Length(vPrefix) > 0;
+        if vParsed then
           try
             ParseSig(APackets[vInt].Body, vSig);
           except
-            vSigOK := False;
+            vParsed := False;
           end;
-          if vSigOK then
-          begin
-            vSelf := (Length(vSig.IssuerFP) = 20) and SameBytes(vSig.IssuerFP, GetPrimary.FFingerprint);
-            if not vSelf and (Length(vSig.IssuerID) = 8) then
-              vSelf := SameBytes(vSig.IssuerID, Slice(GetPrimary.FFingerprint, 12, 8));
-            if vSelf then
-              ApplySig(Self, vSig, vLast, vAfterUID);
-          end;
-          AddNode(vTag, APackets[vInt].Body);
+        // another key's signature, or one this unit cannot read, is carried as it is
+        if not vParsed or not IsSelf(vSig) then
+          Continue;
+        case vSig.SigType of
+          $10..$13:
+            if vTag in [CTagUserID, CTagUAttr] then
+            begin
+              vKeep[vIdx] := SigChecks(vPrimary, vSig, vPrefix);
+              if vKeep[vIdx] then
+              begin
+                vValid := True;
+                ApplySig(vPrimary, vSig);
+              end;
+            end;
+          $1F, $20:
+            if vStart = AFrom then
+            begin
+              vKeep[vIdx] := SigChecks(vPrimary, vSig, vPrefix);
+              if vKeep[vIdx] and (vSig.SigType = $20) then
+                vPrimary.FRevoked := True
+              else if vKeep[vIdx] then
+              begin
+                vSelfOK := True;
+                ApplySig(vPrimary, vSig);
+              end;
+            end;
+          $18, $28:
+            if vSub <> nil then
+            begin
+              vKeep[vIdx] := SigChecks(vPrimary, vSig, vPrefix);
+              if vKeep[vIdx] and (vSig.SigType = $28) then
+                vSub.FRevoked := True
+              else if vKeep[vIdx] then
+              begin
+                vValid := True;
+                ApplySig(vSub, vSig);
+                if BackSigned(vSub, vSig.Embedded) then
+                  vSub.FSignOK := True;
+              end;
+            end;
         end;
+      end;
+      if (vStart = AFrom) or vValid then
+      begin
+        if vSub <> nil then
+          AddKey(vSub)
+        else if vStart <> AFrom then
+        begin
+          AddNode(vTag, APackets[vStart].Body);
+          vSelfOK := True;
+        end;
+        vSub := nil;
+        for vInt := vStart + 1 to vEnd - 1 do
+          if vKeep[vInt - vStart - 1] then
+            AddNode(CTagSig, APackets[vInt].Body);
+      end;
+    finally
+      vSub.Free;
     end;
+    vStart := vEnd;
   end;
-  if FKeys.Count = 0 then
-    FailKey('no primary key');
+  if not vSelfOK then
+    FailKey('no valid self-signature');
 end;
 
 function TRALPGPCert.HasEmail(const AEmail: StringRAL): Boolean;
@@ -2412,6 +2506,7 @@ begin
   Result := TRALPGPCert.Create;
   try
     APrimary.FFlags := $03;
+    APrimary.FSignOK := True;
     ASub.FFlags := $0C;
     APrimary.FSigTime := vTime;
     ASub.FSigTime := vTime;
@@ -3300,6 +3395,12 @@ begin
   if vCert.UserIDs.Count > 0 then
     AInfo.SignerUserID := StringRAL(vCert.UserIDs[0]);
   AInfo.SignerEmail := vCert.GetEmail;
+  // a key the certificate does not let sign (flags, or a subkey without its back signature)
+  if not vKey.GetCanSign then
+  begin
+    AInfo.Error := StringRAL(emPGPKeyCannotSign);
+    Exit;
+  end;
   if S.SigType = 1 then
     vDoc := ToCRLF(ADoc)
   else if S.SigType = 0 then

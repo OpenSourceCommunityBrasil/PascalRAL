@@ -566,6 +566,7 @@
   emPGPDecryptFailed = 'OpenPGP: falha ao decifrar (chave errada ou dados corrompidos).';
   emPGPInflateFailed = 'OpenPGP: não foi possível descomprimir os dados: %s.';
   emPGPDecompressLimit = 'OpenPGP: os dados comprimidos passam de MaxDecompressedSize (%d bytes) ao descomprimir.';
+  emPGPKeyCannotSign = 'OpenPGP: o certificado não deixa esta chave assinar.';
   emPGPKeyExpired = 'OpenPGP: a chave de assinatura já havia expirado.';
   emPGPKeyLocked = 'OpenPGP: a chave secreta é protegida: é preciso informar a senha.';
   emPGPKeyRevoked = 'OpenPGP: a chave de assinatura foi revogada.';

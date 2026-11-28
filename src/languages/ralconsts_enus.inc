@@ -566,6 +566,7 @@
   emPGPDecryptFailed = 'OpenPGP: decryption failed (wrong key or corrupt data).';
   emPGPInflateFailed = 'OpenPGP: cannot decompress the data: %s.';
   emPGPDecompressLimit = 'OpenPGP: the compressed data inflates past MaxDecompressedSize (%d bytes).';
+  emPGPKeyCannotSign = 'OpenPGP: the certificate does not let this key sign.';
   emPGPKeyExpired = 'OpenPGP: the signing key had expired.';
   emPGPKeyLocked = 'OpenPGP: the secret key is protected: a passphrase is needed.';
   emPGPKeyRevoked = 'OpenPGP: the signing key was revoked.';
