@@ -930,6 +930,8 @@ begin
 
   Result := TRALXMLDocument.Create;
   try
+    // a SOAP message has no DOCTYPE: a server's is refused before it is read
+    Result.Options.AllowDocType := False;
     if vText = '' then
       raise ERALSOAPFault.CreateFault(sfcReceiver,
         StringRAL(Format(emSOAPEmptyAnswer, [AStatus])));

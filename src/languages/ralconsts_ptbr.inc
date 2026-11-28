@@ -295,6 +295,7 @@
   emXMLDeclarationPlace = 'A declaração XML só é permitida no início do documento.';
   emXMLDepthLimit = 'Elementos aninhados com mais de %d níveis.';
   emXMLDocTypePlace = 'DOCTYPE fora do lugar.';
+  emXMLDocTypeRefused = 'Este documento não pode trazer DOCTYPE (AllowDocType desligado).';
   emXMLDoubleDash = '"--" não é permitido dentro de um comentário.';
   emXMLDuplicateAttribute = 'O atributo "%s" aparece duas vezes.';
   emXMLEncodingData = 'Os bytes do documento não correspondem à sua codificação.';

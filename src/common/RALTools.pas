@@ -166,7 +166,9 @@ function RALHalfSipHash(AKey0, AKey1: Cardinal; AData: Pointer; ALen: IntegerRAL
   addresses): RALHalfSipHash under a key drawn at random when the process
   starts, so nobody can choose keys that collide. AFold folds A..Z as
   RALSameName does, so names it calls equal hash alike. }
-function RALKeyedHash(const AValue: StringRAL; AFold: boolean): Cardinal;
+function RALKeyedHash(const AValue: StringRAL; AFold: boolean): Cardinal; overload;
+/// RALKeyedHash of the ALen bytes at AData.
+function RALKeyedHash(AData: Pointer; ALen: IntegerRAL; AFold: boolean): Cardinal; overload;
 
 var
   { How a number goes on the wire as text: '.' for decimals, ',' for
@@ -1604,6 +1606,11 @@ end;
 function RALKeyedHash(const AValue: StringRAL; AFold: boolean): Cardinal;
 begin
   Result := RALHalfSipHash(gHashKey0, gHashKey1, Pointer(AValue), Length(AValue), AFold);
+end;
+
+function RALKeyedHash(AData: Pointer; ALen: IntegerRAL; AFold: boolean): Cardinal;
+begin
+  Result := RALHalfSipHash(gHashKey0, gHashKey1, AData, ALen, AFold);
 end;
 
 /// Draws the key of RALKeyedHash and fills its tables.

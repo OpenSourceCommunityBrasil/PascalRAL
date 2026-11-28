@@ -976,7 +976,12 @@ and an object route answers 500). Traps:
 `RALModuleXMLPackage` (pull reader, writer, DOM with paths, `RALStorageXML`; requires
 `RALStoragePackage`) and `RALModuleSOAPPackage` (requires XML). The core only gained
 extension points (`DefaultContentType`, `prtXML`, `TRALClientClass`, storage-link
-virtuals). The SOAP module picks the operation in `CanAnswerRoute` from the head of the
+virtuals). The reader counts every entity expansion in `MaxEntityExpansion` each time
+it is read (general and parameter entities, a `%` written as `&#37;` included) and DTD
+defaults in `MaxAttributes`; what a document declares or binds by name is found through
+`TRALXMLNameIndex` (keyed hash), never by a scan. SOAP refuses a DOCTYPE before reading
+it (`TRALSOAPReaderOptions.AllowDocType` False; the client the same). The SOAP module
+picks the operation in `CanAnswerRoute` from the head of the
 envelope, before authentication, and keeps its own routes out of `Operations`; every
 exception becomes a `Fault`. The charset comes from the `Content-Type` header as it
 arrived. The WSDL has one binding per style (WS-I). `TRALSOAPClient` descends from

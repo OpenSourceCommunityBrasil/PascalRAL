@@ -50,6 +50,7 @@ type
   /// Limits and choices of the parser; the defaults are the safe ones.
   TRALXMLReaderOptions = class(TPersistent)
   private
+    FAllowDocType: boolean;
     FMaxAttributes: IntegerRAL;
     FMaxDepth: IntegerRAL;
     FMaxEntityDepth: IntegerRAL;
@@ -64,13 +65,18 @@ type
   public
     constructor Create;
   published
+    { Reads a document type declaration; False refuses <!DOCTYPE before reading
+      it, for formats that have none (SOAP). }
+    property AllowDocType: boolean read FAllowDocType write FAllowDocType default True;
     /// Most attributes one element may carry.
     property MaxAttributes: IntegerRAL read FMaxAttributes write FMaxAttributes default 256;
     /// Most elements open at once.
     property MaxDepth: IntegerRAL read FMaxDepth write FMaxDepth default 256;
     /// Most entities expanded inside one another.
     property MaxEntityDepth: IntegerRAL read FMaxEntityDepth write FMaxEntityDepth default 8;
-    /// Most bytes all entity expansions of a document may produce.
+    { Most bytes all entity expansions of a document may produce (64 KB by
+      default): general and parameter entities, nested ones each time they are
+      read, so no chain of references grows past it. }
     property MaxEntityExpansion: IntegerRAL read FMaxEntityExpansion
       write FMaxEntityExpansion default 65536;
     /// Longest name, in bytes.
@@ -121,6 +127,48 @@ type
     property Count: IntegerRAL read FCount;
   end;
 
+  /// An entry of TRALXMLNameIndex.
+  TRALXMLNameIndexEntry = record
+    /// Hash of the key.
+    Hash: Cardinal;
+    /// First name of the key.
+    Key1: StringRAL;
+    /// Second name of the key, or empty.
+    Key2: StringRAL;
+    /// Next entry of the same bucket, or -1.
+    Next: IntegerRAL;
+    /// Integer the key maps to; -1 when the entry was just added.
+    Value: IntegerRAL;
+  end;
+
+  { Maps a pair of names to an integer in constant time, for what a document
+    declares or binds by name (entities, attribute defaults, namespace prefixes).
+    The hash is keyed per process (RALKeyedHash): names a document picks cannot
+    share one chain. }
+  TRALXMLNameIndex = class
+  private
+    /// First entry of each bucket, or -1.
+    FBuckets: array of IntegerRAL;
+    FCount: IntegerRAL;
+    FEntries: array of TRALXMLNameIndexEntry;
+
+    function GetValue(AEntry: IntegerRAL): IntegerRAL;
+    /// Doubles the buckets and the entries.
+    procedure Grow;
+    procedure SetValue(AEntry: IntegerRAL; AValue: IntegerRAL);
+  public
+    /// Removes every entry.
+    procedure Clear;
+    { The entry of AKey1 and AKey2; when there is none, -1, or with AAdd a new
+      entry whose Value is -1. }
+    function Lookup(const AKey1, AKey2: StringRAL; AAdd: boolean): IntegerRAL;
+
+    /// Entries in the index.
+    property Count: IntegerRAL read FCount;
+    /// Integer of the entry AEntry.
+    property Values[AEntry: IntegerRAL]: IntegerRAL read GetValue write SetValue;
+  end;
+
   /// An input being read: the document, or the replacement text of an entity.
   TRALXMLFrame = record
     /// Element depth when the input started; an entity must close what it opens.
@@ -165,8 +213,12 @@ type
 
   /// A namespace prefix in scope and its URI.
   TRALXMLNsBinding = record
+    /// Entry of the prefix in the reader's index of prefixes.
+    Entry: IntegerRAL;
     /// Prefix; empty for the default namespace.
     Prefix: StringRAL;
+    /// Binding of the same prefix this one hides, or -1.
+    Previous: IntegerRAL;
     /// URI; empty undeclares the prefix.
     URI: StringRAL;
   end;
@@ -197,6 +249,11 @@ type
     Element: StringRAL;
     /// There is a default value.
     HasDefault: boolean;
+    { Next default of the same element; the defaults of one element form a ring,
+      so the first is the next of the last. }
+    NextDefault: IntegerRAL;
+    /// Start tag that wrote the attribute, so its default is not added.
+    Stamp: IntegerRAL;
     /// Of a type other than CDATA: blanks are collapsed.
     Tokenized: boolean;
     /// Default value, normalized.
@@ -209,8 +266,14 @@ type
     FAttrCount: IntegerRAL;
     /// Attribute defaults declared in the DTD, in use.
     FAttrDeclCount: IntegerRAL;
+    /// Element and attribute name to the index of their declaration.
+    FAttrDeclIndex: TRALXMLNameIndex;
     /// Attribute defaults declared in the DTD.
     FAttrDecls: array of TRALXMLAttrDecl;
+    /// Element name to the last default it declares (see NextDefault).
+    FAttrDefaults: TRALXMLNameIndex;
+    /// Names of the attributes of a start tag, by the stamp of the tag that used them.
+    FAttrSeen: TRALXMLNameIndex;
     /// Attributes of the start tag read.
     FAttributes: array of TRALXMLAttribute;
     /// Value being built.
@@ -229,6 +292,8 @@ type
     FEntities: array of TRALXMLEntity;
     /// Entities in use in FEntities.
     FEntityCount: IntegerRAL;
+    /// Name and kind ('%' or '') of an entity to its index in FEntities.
+    FEntityIndex: TRALXMLNameIndex;
     /// Bytes produced by entity expansion, against MaxEntityExpansion.
     FExpanded: Int64RAL;
     /// Frames in use in FFrames.
@@ -249,6 +314,8 @@ type
     FNsBindings: array of TRALXMLNsBinding;
     /// Declarations in use in FNsBindings.
     FNsCount: IntegerRAL;
+    /// Prefix to the innermost binding of it in scope, -1 for none.
+    FNsIndex: TRALXMLNameIndex;
     FOptions: TRALXMLReaderOptions;
     /// The reader frees the name table.
     FOwnsNames: boolean;
@@ -266,6 +333,8 @@ type
     FStandalone: StringRAL;
     /// Reading began.
     FStarted: boolean;
+    /// Counts the start tags read, to tell the attributes of this one apart.
+    FTagStamp: IntegerRAL;
     FToken: TRALXMLToken;
     FValue: StringRAL;
     /// The document declares XML 1.1.
@@ -296,6 +365,8 @@ type
     procedure CheckChar(ACode: Cardinal);
     /// Raises past MaxDepth.
     procedure CheckLimitDepth;
+    /// Counts ALength bytes of entity expansion; raises past MaxEntityExpansion.
+    procedure CountExpansion(ALength: IntegerRAL);
     /// The innermost frame was read to its end.
     function CurrentFrameEnded: boolean;
     /// Decodes the UTF-8 character at P and moves past it.
@@ -308,8 +379,6 @@ type
     procedure ExpandAttrEntity(const AName: StringRAL; ADepth: IntegerRAL);
     /// Appends AText to an attribute value, expanding its references.
     procedure ExpandAttrText(const AText: StringRAL; ADepth: IntegerRAL);
-    /// Index of the default of AAttribute in AElement, or -1.
-    function FindAttrDecl(const AElement, AAttribute: StringRAL): IntegerRAL;
     /// Current position in the innermost frame.
     function Frame: PByte;
     /// Namespace bound to APrefix, '' for an unbound default.
@@ -344,6 +413,8 @@ type
     function ParseText: boolean;
     /// Parses the XML declaration, or a text declaration when AText.
     procedure ParseXMLDecl(AText: boolean);
+    /// Leaves the ACount innermost namespace bindings.
+    procedure PopBindings(ACount: IntegerRAL);
     /// Leaves the innermost frame.
     procedure PopFrame;
     /// Reads a quoted attribute value, normalized and expanded.
@@ -463,6 +534,9 @@ function RALMediaTypeCharset(const AType: StringRAL): StringRAL;
 
 implementation
 
+uses
+  RALTools;
+
 const
   /// Byte of '<'.
   cLT = Ord('<');
@@ -504,6 +578,12 @@ const
   cLF = 10;
   /// Byte of the carriage return.
   cCR = 13;
+  /// Second key of an entity in the index: '%' for a parameter entity.
+  cEntityKind: array[boolean] of StringRAL = ('', '%');
+  /// Attributes up to which a start tag is checked pair by pair, faster than hashing.
+  cAttrPairsUpTo = 8;
+  /// Bindings in scope up to which a prefix is looked for from the innermost one.
+  cNsScanUpTo = 16;
 
   /// Windows-1252 bytes 128..159; the rest maps to the same code point
   cWin1252: array[128..159] of Word = ($20AC, $FFFD, $201A, $0192, $201E, $2026,
@@ -961,6 +1041,7 @@ procedure TRALXMLReaderOptions.AssignTo(Dest: TPersistent);
 begin
   if Dest is TRALXMLReaderOptions then
   begin
+    TRALXMLReaderOptions(Dest).FAllowDocType := FAllowDocType;
     TRALXMLReaderOptions(Dest).FMaxAttributes := FMaxAttributes;
     TRALXMLReaderOptions(Dest).FMaxDepth := FMaxDepth;
     TRALXMLReaderOptions(Dest).FMaxEntityDepth := FMaxEntityDepth;
@@ -978,6 +1059,7 @@ end;
 constructor TRALXMLReaderOptions.Create;
 begin
   inherited Create;
+  FAllowDocType := True;
   FMaxAttributes := 256;
   FMaxDepth := 256;
   FMaxEntityDepth := 8;
@@ -998,19 +1080,12 @@ begin
 end;
 
 function TRALXMLNameTable.HashOf(AText: PByte; ALen: IntegerRAL): Cardinal;
-var
-  vInt: IntegerRAL;
 begin
-  // FNV-1a; {$Q-} keeps the multiplication modular under overflow checks
-  {$IFOPT Q+}{$DEFINE RALXML_Q}{$Q-}{$ENDIF}
-  {$IFOPT R+}{$DEFINE RALXML_R}{$R-}{$ENDIF}
-  Result := 2166136261;
-  for vInt := 0 to ALen - 1 do
-    Result := (Result xor AText[vInt]) * 16777619;
+  { keyed per process: with a fixed hash, names chosen offline to share the low
+    bits would make every insertion walk one long run of slots }
+  Result := RALKeyedHash(AText, ALen, False);
   if Result = 0 then
     Result := 1;
-  {$IFDEF RALXML_Q}{$Q+}{$UNDEF RALXML_Q}{$ENDIF}
-  {$IFDEF RALXML_R}{$R+}{$UNDEF RALXML_R}{$ENDIF}
 end;
 
 procedure TRALXMLNameTable.Grow;
@@ -1093,6 +1168,86 @@ begin
   end;
 end;
 
+{ TRALXMLNameIndex }
+
+procedure TRALXMLNameIndex.Clear;
+begin
+  FBuckets := nil;
+  FEntries := nil;
+  FCount := 0;
+end;
+
+function TRALXMLNameIndex.GetValue(AEntry: IntegerRAL): IntegerRAL;
+begin
+  Result := FEntries[AEntry].Value;
+end;
+
+procedure TRALXMLNameIndex.SetValue(AEntry: IntegerRAL; AValue: IntegerRAL);
+begin
+  FEntries[AEntry].Value := AValue;
+end;
+
+procedure TRALXMLNameIndex.Grow;
+var
+  vInt, vSlot: IntegerRAL;
+begin
+  vInt := Length(FBuckets) * 2;
+  if vInt = 0 then
+    vInt := 16;
+  SetLength(FEntries, vInt);
+  FBuckets := nil;
+  SetLength(FBuckets, vInt);
+  for vInt := 0 to High(FBuckets) do
+    FBuckets[vInt] := -1;
+  // entries keep their place: only the chains are rebuilt
+  for vInt := 0 to FCount - 1 do
+  begin
+    vSlot := FEntries[vInt].Hash and Cardinal(High(FBuckets));
+    FEntries[vInt].Next := FBuckets[vSlot];
+    FBuckets[vSlot] := vInt;
+  end;
+end;
+
+function TRALXMLNameIndex.Lookup(const AKey1, AKey2: StringRAL; AAdd: boolean): IntegerRAL;
+var
+  vHash, vHash2: Cardinal;
+  vSlot: IntegerRAL;
+begin
+  // the second key is rotated in, so (a, b) and (b, a) do not hash alike
+  vHash := RALKeyedHash(AKey1, False);
+  if AKey2 <> '' then
+  begin
+    vHash2 := RALKeyedHash(AKey2, False);
+    vHash := vHash xor ((vHash2 shl 13) or (vHash2 shr 19));
+  end;
+  if FBuckets <> nil then
+  begin
+    Result := FBuckets[vHash and Cardinal(High(FBuckets))];
+    while Result >= 0 do
+    begin
+      if (FEntries[Result].Hash = vHash) and (FEntries[Result].Key1 = AKey1) and
+         (FEntries[Result].Key2 = AKey2) then
+        Exit;
+      Result := FEntries[Result].Next;
+    end;
+  end;
+  Result := -1;
+  if not AAdd then
+    Exit;
+
+  if FCount >= Length(FBuckets) then
+    Grow;
+  vSlot := vHash and Cardinal(High(FBuckets));
+  Result := FCount;
+  FEntries[Result].Hash := vHash;
+  FEntries[Result].Key1 := AKey1;
+  FEntries[Result].Key2 := AKey2;
+  FEntries[Result].Value := -1;
+  FEntries[Result].Next := FBuckets[vSlot];
+  FBuckets[vSlot] := Result;
+  Inc(FCount);
+end;
+
 { TRALXMLReader }
 
 constructor TRALXMLReader.Create(ANames: TRALXMLNameTable; AOptions: TRALXMLReaderOptions);
@@ -1120,6 +1275,11 @@ end;
 
 destructor TRALXMLReader.Destroy;
 begin
+  FreeAndNil(FAttrDeclIndex);
+  FreeAndNil(FAttrDefaults);
+  FreeAndNil(FAttrSeen);
+  FreeAndNil(FEntityIndex);
+  FreeAndNil(FNsIndex);
   if FOwnsNames then
     FreeAndNil(FNames);
   if FOwnsOptions then
@@ -1165,6 +1325,18 @@ begin
   FAttrCount := 0;
   FEntityCount := 0;
   FAttrDeclCount := 0;
+  FTagStamp := 0;
+  // the indexes are built lazily, by the first declaration or binding that needs one
+  if FAttrDeclIndex <> nil then
+    FAttrDeclIndex.Clear;
+  if FAttrDefaults <> nil then
+    FAttrDefaults.Clear;
+  if FAttrSeen <> nil then
+    FAttrSeen.Clear;
+  if FEntityIndex <> nil then
+    FEntityIndex.Clear;
+  if FNsIndex <> nil then
+    FNsIndex.Clear;
   FExpanded := 0;
   FSeenRoot := False;
   FRootClosed := False;
@@ -1453,23 +1625,24 @@ begin
 end;
 
 function TRALXMLReader.EntityIndex(const AName: StringRAL; AParameter: boolean): IntegerRAL;
-var
-  vInt: IntegerRAL;
 begin
   Result := -1;
-  for vInt := 0 to FEntityCount - 1 do
-    if (FEntities[vInt].Name = AName) and
-       ((FEntities[vInt].Notation = '%') = AParameter) then
-    begin
-      Result := vInt;
-      Exit;
-    end;
+  if FEntityIndex = nil then
+    Exit;
+  Result := FEntityIndex.Lookup(AName, cEntityKind[AParameter], False);
+  if Result >= 0 then
+    Result := FEntityIndex.Values[Result];
 end;
 
 procedure TRALXMLReader.AddEntity(const AEntity: TRALXMLEntity; AParameter: boolean);
+var
+  vEntry: IntegerRAL;
 begin
+  if FEntityIndex = nil then
+    FEntityIndex := TRALXMLNameIndex.Create;
+  vEntry := FEntityIndex.Lookup(AEntity.Name, cEntityKind[AParameter], True);
   // the first declaration of a name binds it; later ones are ignored (XML 1.0 4.2)
-  if EntityIndex(AEntity.Name, AParameter) >= 0 then
+  if FEntityIndex.Values[vEntry] >= 0 then
     Exit;
   if FEntityCount >= Length(FEntities) then
     SetLength(FEntities, FEntityCount * 2 + 8);
@@ -1477,13 +1650,22 @@ begin
   // a parameter entity is told apart by '%' in Notation, which it never has otherwise
   if AParameter then
     FEntities[FEntityCount].Notation := '%';
+  FEntityIndex.Values[vEntry] := FEntityCount;
   Inc(FEntityCount);
 end;
 
 procedure TRALXMLReader.AddAttrDecl(const AElement, AAttribute, AValue: StringRAL;
   AHasDefault, ATokenized: boolean);
+var
+  vEntry, vList, vLast: IntegerRAL;
 begin
-  if FindAttrDecl(AElement, AAttribute) >= 0 then
+  if FAttrDeclIndex = nil then
+  begin
+    FAttrDeclIndex := TRALXMLNameIndex.Create;
+    FAttrDefaults := TRALXMLNameIndex.Create;
+  end;
+  vEntry := FAttrDeclIndex.Lookup(AElement, AAttribute, True);
+  if FAttrDeclIndex.Values[vEntry] >= 0 then
     Exit;
   if FAttrDeclCount >= Length(FAttrDecls) then
     SetLength(FAttrDecls, FAttrDeclCount * 2 + 8);
@@ -1492,20 +1674,24 @@ begin
   FAttrDecls[FAttrDeclCount].Value := AValue;
   FAttrDecls[FAttrDeclCount].HasDefault := AHasDefault;
   FAttrDecls[FAttrDeclCount].Tokenized := ATokenized;
-  Inc(FAttrDeclCount);
-end;
-
-function TRALXMLReader.FindAttrDecl(const AElement, AAttribute: StringRAL): IntegerRAL;
-var
-  vInt: IntegerRAL;
-begin
-  Result := -1;
-  for vInt := 0 to FAttrDeclCount - 1 do
-    if (FAttrDecls[vInt].Element = AElement) and (FAttrDecls[vInt].Attribute = AAttribute) then
+  FAttrDecls[FAttrDeclCount].NextDefault := -1;
+  FAttrDecls[FAttrDeclCount].Stamp := 0;
+  if AHasDefault then
+  begin
+    // joins the ring of its element's defaults after the last one, in declaration order
+    vList := FAttrDefaults.Lookup(AElement, '', True);
+    vLast := FAttrDefaults.Values[vList];
+    if vLast < 0 then
+      FAttrDecls[FAttrDeclCount].NextDefault := FAttrDeclCount
+    else
     begin
-      Result := vInt;
-      Exit;
+      FAttrDecls[FAttrDeclCount].NextDefault := FAttrDecls[vLast].NextDefault;
+      FAttrDecls[vLast].NextDefault := FAttrDeclCount;
     end;
+    FAttrDefaults.Values[vList] := FAttrDeclCount;
+  end;
+  FAttrDeclIndex.Values[vEntry] := FAttrDeclCount;
+  Inc(FAttrDeclCount);
 end;
 
 function TRALXMLReader.ResolveExternal(const APublicId, ASystemId: StringRAL;
@@ -1533,6 +1719,16 @@ end;
 procedure TRALXMLReader.CheckLimitDepth;
 begin
   if FFrameCount - 1 > FOptions.MaxEntityDepth then
+    Error(Format(emXMLEntityLimit, [FOptions.MaxEntityExpansion]));
+end;
+
+procedure TRALXMLReader.CountExpansion(ALength: IntegerRAL);
+begin
+  { every expansion counts each time it is read, so a reference repeated inside
+    nested entities pays for each copy: k references per level over n levels
+    reach the limit long before k^n frames are opened }
+  FExpanded := FExpanded + ALength;
+  if FExpanded > FOptions.MaxEntityExpansion then
     Error(Format(emXMLEntityLimit, [FOptions.MaxEntityExpansion]));
 end;
 
@@ -1703,9 +1899,7 @@ begin
     if ADepth > FOptions.MaxEntityDepth then
       Error(Format(emXMLEntityLimit, [FOptions.MaxEntityExpansion]));
 
-    FExpanded := FExpanded + Length(FEntities[vIdx].Value);
-    if FExpanded > FOptions.MaxEntityExpansion then
-      Error(Format(emXMLEntityLimit, [FOptions.MaxEntityExpansion]));
+    CountExpansion(Length(FEntities[vIdx].Value));
     ExpandAttrText(FEntities[vIdx].Value, ADepth);
   end;
 end;
@@ -1807,13 +2001,39 @@ begin
     Result := FXmlNsURI;
     Exit;
   end;
-  for vInt := FNsCount - 1 downto 0 do
-    if FNsBindings[vInt].Prefix = APrefix then
+  if FNsCount <= cNsScanUpTo then
+  begin
+    for vInt := FNsCount - 1 downto 0 do
+      if FNsBindings[vInt].Prefix = APrefix then
+      begin
+        Result := FNsBindings[vInt].URI;
+        Exit;
+      end;
+  end
+  else
+  begin
+    // many bindings in scope: the index holds the innermost binding of each prefix
+    vInt := FNsIndex.Lookup(APrefix, '', False);
+    if vInt >= 0 then
+      vInt := FNsIndex.Values[vInt];
+    if vInt >= 0 then
     begin
       Result := FNsBindings[vInt].URI;
       Exit;
     end;
+  end;
   Result := '';
+end;
+
+procedure TRALXMLReader.PopBindings(ACount: IntegerRAL);
+begin
+  while ACount > 0 do
+  begin
+    Dec(FNsCount);
+    // the prefix is bound again by the binding this one hid
+    FNsIndex.Values[FNsBindings[FNsCount].Entry] := FNsBindings[FNsCount].Previous;
+    Dec(ACount);
+  end;
 end;
 
 procedure TRALXMLReader.ParseAttributes;
@@ -1874,57 +2094,90 @@ end;
 
 procedure TRALXMLReader.ApplyAttrDefaults;
 var
-  vInt, vAttr: IntegerRAL;
-  vFound: boolean;
+  vInt, vDecl, vLast: IntegerRAL;
 begin
-  for vInt := 0 to FAttrDeclCount - 1 do
+  // the attributes written: a declared type other than CDATA collapses their blanks
+  for vInt := 0 to FAttrCount - 1 do
   begin
-    if FAttrDecls[vInt].Element <> FName then
+    vDecl := FAttrDeclIndex.Lookup(FName, FAttributes[vInt].Name, False);
+    if vDecl < 0 then
       Continue;
+    vDecl := FAttrDeclIndex.Values[vDecl];
+    FAttrDecls[vDecl].Stamp := FTagStamp;
+    if FAttrDecls[vDecl].Tokenized then
+      FAttributes[vInt].Value := NormalizeTokens(FAttributes[vInt].Value);
+  end;
 
-    vFound := False;
-    for vAttr := 0 to FAttrCount - 1 do
-      if FAttributes[vAttr].Name = FAttrDecls[vInt].Attribute then
-      begin
-        if FAttrDecls[vInt].Tokenized then
-          FAttributes[vAttr].Value := NormalizeTokens(FAttributes[vAttr].Value);
-        vFound := True;
-        Break;
-      end;
-
-    if (not vFound) and FAttrDecls[vInt].HasDefault then
+  { the defaults the tag did not write, in the order they were declared; they
+    count in MaxAttributes like the written ones, or one empty tag could carry
+    every default a DTD declares }
+  vLast := FAttrDefaults.Lookup(FName, '', False);
+  if vLast < 0 then
+    Exit;
+  vLast := FAttrDefaults.Values[vLast];
+  vDecl := vLast;
+  repeat
+    vDecl := FAttrDecls[vDecl].NextDefault;
+    if FAttrDecls[vDecl].Stamp <> FTagStamp then
     begin
+      if FAttrCount >= FOptions.MaxAttributes then
+        Error(Format(emXMLAttributeLimit, [FOptions.MaxAttributes]));
       if FAttrCount >= Length(FAttributes) then
         SetLength(FAttributes, FAttrCount * 2);
-      FAttributes[FAttrCount].Name := FAttrDecls[vInt].Attribute;
-      FAttributes[FAttrCount].Value := FAttrDecls[vInt].Value;
+      FAttributes[FAttrCount].Name := FAttrDecls[vDecl].Attribute;
+      FAttributes[FAttrCount].Value := FAttrDecls[vDecl].Value;
       FAttributes[FAttrCount].Specified := False;
       FAttributes[FAttrCount].NamespaceURI := '';
       Inc(FAttrCount);
     end;
-  end;
+  until vDecl = vLast;
 end;
 
 procedure TRALXMLReader.CheckAttrUnique;
 var
-  vInt, vOther: IntegerRAL;
+  vInt, vOther, vEntry: IntegerRAL;
 begin
-  for vInt := 1 to FAttrCount - 1 do
-    for vOther := 0 to vInt - 1 do
+  if FAttrCount <= cAttrPairsUpTo then
+  begin
+    for vInt := 1 to FAttrCount - 1 do
+      for vOther := 0 to vInt - 1 do
+      begin
+        if FAttributes[vInt].Name = FAttributes[vOther].Name then
+          Error(Format(emXMLDuplicateAttribute, [FAttributes[vInt].Name]));
+        if FOptions.Namespaces and (FAttributes[vInt].Prefix <> '') and
+           (FAttributes[vOther].Prefix <> '') and
+           (FAttributes[vInt].LocalName = FAttributes[vOther].LocalName) and
+           (FAttributes[vInt].NamespaceURI = FAttributes[vOther].NamespaceURI) then
+          Error(Format(emXMLDuplicateAttribute, [FAttributes[vInt].Name]));
+      end;
+    Exit;
+  end;
+
+  { more of them: each name, and each namespace and local name of a prefixed one,
+    is looked up once and marked with the stamp of this tag }
+  if FAttrSeen = nil then
+    FAttrSeen := TRALXMLNameIndex.Create;
+  for vInt := 0 to FAttrCount - 1 do
+  begin
+    vEntry := FAttrSeen.Lookup(FAttributes[vInt].Name, '', True);
+    if FAttrSeen.Values[vEntry] = FTagStamp then
+      Error(Format(emXMLDuplicateAttribute, [FAttributes[vInt].Name]));
+    FAttrSeen.Values[vEntry] := FTagStamp;
+    // a prefixed name has a namespace, never empty: no clash with the plain names
+    if FOptions.Namespaces and (FAttributes[vInt].Prefix <> '') then
     begin
-      if FAttributes[vInt].Name = FAttributes[vOther].Name then
+      vEntry := FAttrSeen.Lookup(FAttributes[vInt].LocalName,
+        FAttributes[vInt].NamespaceURI, True);
+      if FAttrSeen.Values[vEntry] = FTagStamp then
         Error(Format(emXMLDuplicateAttribute, [FAttributes[vInt].Name]));
-      if FOptions.Namespaces and (FAttributes[vInt].Prefix <> '') and
-         (FAttributes[vOther].Prefix <> '') and
-         (FAttributes[vInt].LocalName = FAttributes[vOther].LocalName) and
-         (FAttributes[vInt].NamespaceURI = FAttributes[vOther].NamespaceURI) then
-        Error(Format(emXMLDuplicateAttribute, [FAttributes[vInt].Name]));
+      FAttrSeen.Values[vEntry] := FTagStamp;
     end;
+  end;
 end;
 
 procedure TRALXMLReader.ResolveElementNamespaces;
 var
-  vInt, vPushed: IntegerRAL;
+  vInt, vPushed, vEntry: IntegerRAL;
   vPrefix, vLocal, vURI: StringRAL;
 begin
   vPushed := 0;
@@ -1957,8 +2210,14 @@ begin
 
       if FNsCount >= Length(FNsBindings) then
         SetLength(FNsBindings, FNsCount * 2);
+      if FNsIndex = nil then
+        FNsIndex := TRALXMLNameIndex.Create;
+      vEntry := FNsIndex.Lookup(vPrefix, '', True);
+      FNsBindings[FNsCount].Entry := vEntry;
       FNsBindings[FNsCount].Prefix := vPrefix;
+      FNsBindings[FNsCount].Previous := FNsIndex.Values[vEntry];
       FNsBindings[FNsCount].URI := vURI;
+      FNsIndex.Values[vEntry] := FNsCount;
       Inc(FNsCount);
       Inc(vPushed);
       FAttributes[vInt].NamespaceURI := FXmlNsxmlnsURI;
@@ -2035,6 +2294,7 @@ begin
   FElements[FElementCount].NsCount := 0;
   Inc(FElementCount);
 
+  Inc(FTagStamp);
   if FAttrDeclCount > 0 then
     ApplyAttrDefaults;
   ResolveElementNamespaces;
@@ -2050,11 +2310,25 @@ procedure TRALXMLReader.ParseEndTag;
 var
   vPtr, vStop: PByte;
   vName: StringRAL;
+  vLen: IntegerRAL;
 begin
   vPtr := Frame;
   vStop := FFrames[FFrameCount - 1].Stop;
-  // P stands after '</'
-  vName := ReadName(vPtr, vStop);
+  // P stands after '</'; the name is nearly always the open element's: compared in place
+  vName := '';
+  if FElementCount > 0 then
+  begin
+    vName := FElements[FElementCount - 1].Name;
+    vLen := Length(vName);
+    if (NativeUInt(vStop) - NativeUInt(vPtr) > NativeUInt(vLen)) and
+       CompareMem(vPtr, Pointer(vName), vLen) and
+       (((vPtr + vLen)^ = cGT) or IsBlank((vPtr + vLen)^)) then
+      Inc(vPtr, vLen)
+    else
+      vName := '';
+  end;
+  if vName = '' then
+    vName := ReadName(vPtr, vStop);
   SkipSpaces(vPtr, vStop);
   if (NativeUInt(vPtr) >= NativeUInt(vStop)) or (vPtr^ <> cGT) then
   begin
@@ -2082,7 +2356,7 @@ begin
     FNamespaceURI := '';
   end;
 
-  Dec(FNsCount, FElements[FElementCount - 1].NsCount);
+  PopBindings(FElements[FElementCount - 1].NsCount);
   Dec(FElementCount);
   if FElementCount = 0 then
     FRootClosed := True;
@@ -2354,9 +2628,7 @@ begin
               else
                 vContent := FEntities[vIdx].Value;
 
-              FExpanded := FExpanded + Length(vContent);
-              if FExpanded > FOptions.MaxEntityExpansion then
-                Error(Format(emXMLEntityLimit, [FOptions.MaxEntityExpansion]));
+              CountExpansion(Length(vContent));
 
               SetFramePos(vPtr);
               NewFrame(vContent, vName, FEntities[vIdx].IsExternal);
@@ -2587,6 +2859,8 @@ begin
           vIdx := EntityIndex(vName, True);
           if vIdx < 0 then
             Error(Format(emXMLUndefinedEntity, [vName]));
+          // copied into the new value: a chain of such declarations doubles at each one
+          CountExpansion(Length(FEntities[vIdx].Value));
           BufAddBytes(PByte(Pointer(FEntities[vIdx].Value)), Length(FEntities[vIdx].Value));
         end;
       cCR:
@@ -2862,10 +3136,16 @@ begin
           if vLevel > 0 then
             vContent := Copy(vContent, vLevel + 2, MaxInt);
         end;
+        CountExpansion(Length(vContent));
         NewFrame(vContent, '%' + vName, True);
       end
       else
+      begin
+        { a character reference (&#37;) puts '%' in a value: one parameter
+          entity can reference another k times, and so on down the levels }
+        CountExpansion(Length(FEntities[vIdx].Value));
         NewFrame(FEntities[vIdx].Value, '%' + vName, AExternal);
+      end;
       CheckLimitDepth;
       Continue;
     end;
@@ -3116,7 +3396,7 @@ begin
   if FEmptyPending then
   begin
     FEmptyPending := False;
-    Dec(FNsCount, FElements[FElementCount - 1].NsCount);
+    PopBindings(FElements[FElementCount - 1].NsCount);
     Dec(FElementCount);
     if FElementCount = 0 then
       FRootClosed := True;
@@ -3209,6 +3489,12 @@ begin
           end
           else if StartsWith(vPtr, vStop, '!DOCTYPE') then
           begin
+            // refused before anything of it is read: no entity of it costs a thing
+            if not FOptions.AllowDocType then
+            begin
+              SetFramePos(vPtr);
+              Error(emXMLDocTypeRefused);
+            end;
             SetFramePos(vPtr + 8);
             ParseDocType;
           end

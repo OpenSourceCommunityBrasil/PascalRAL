@@ -295,6 +295,7 @@
   emXMLDeclarationPlace = 'The XML declaration is only allowed at the start of the document.';
   emXMLDepthLimit = 'Elements nested deeper than %d.';
   emXMLDocTypePlace = 'DOCTYPE out of place.';
+  emXMLDocTypeRefused = 'This document may not carry a DOCTYPE (AllowDocType is off).';
   emXMLDoubleDash = '"--" is not allowed inside a comment.';
   emXMLDuplicateAttribute = 'Attribute "%s" appears twice.';
   emXMLEncodingData = 'The bytes of the document do not match its encoding.';

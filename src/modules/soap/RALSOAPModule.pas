@@ -26,6 +26,16 @@ type
   /// Handler of an operation.
   TRALSOAPOnExecute = procedure(ARequest: TRALSOAPRequest; AResponse: TRALSOAPResponse) of object;
 
+  { Parser limits of a SOAP module: a SOAP message has no DOCTYPE (SOAP 1.1, 3;
+    SOAP 1.2 part 1, 5), so one is refused before it is read. }
+  TRALSOAPReaderOptions = class(TRALXMLReaderOptions)
+  public
+    constructor Create;
+  published
+    /// False: a DOCTYPE is refused before anything of it is read.
+    property AllowDocType default False;
+  end;
+
   { What the module learned from the head of a request: version, action, the first
     element of the Body, an error; and the whole envelope once a handler asks. }
   TRALSOAPEnvelopeInfo = class
@@ -730,13 +740,21 @@ begin
   end;
 end;
 
+{ TRALSOAPReaderOptions }
+
+constructor TRALSOAPReaderOptions.Create;
+begin
+  inherited Create;
+  AllowDocType := False;
+end;
+
 { TRALSOAPModule }
 
 constructor TRALSOAPModule.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FVersions := [sv11, sv12];
-  FReaderOptions := TRALXMLReaderOptions.Create;
+  FReaderOptions := TRALSOAPReaderOptions.Create;
   FServiceName := 'RALService';
   FNamespace := 'urn:ral-service';
 
