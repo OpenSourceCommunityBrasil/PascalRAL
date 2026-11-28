@@ -20,6 +20,10 @@ const
   RALMailListenerPlain = 0;
   /// The listener of the implicit TLS port.
   RALMailListenerTLS = 1;
+  { The default TokenUserClaim of the mail servers: an e-mail address is the
+    user standard clients send with a token (XOAUTH2, OAUTHBEARER of RFC 7628),
+    and the claim identity providers put it in, while their sub is an id. }
+  RALMailTokenUserClaim = 'email';
 
 type
   TRALMailServer = class;
@@ -285,6 +289,7 @@ type
     /// The TLS context of the listeners and STARTTLS.
     FTLSContext: TRALTLSContext;
     FTLSPort: IntegerRAL;
+    FTokenUserClaim: StringRAL;
     FUsers: TStrings;
 
     /// Takes a connection accepted on listener AListener.
@@ -377,7 +382,7 @@ type
     /// Asks for the SCRAM credential of a user.
     property OnSCRAMCredential: TRALMailSCRAMEvent read FOnSCRAMCredential write FOnSCRAMCredential;
     { The password is a token (JWT): it goes to the authenticators as a Bearer,
-      and its subject must be the user name given. }
+      and the user name given must be the user it proved (TokenUserClaim). }
     property PasswordIsToken: boolean read FPasswordIsToken write FPasswordIsToken default False;
     /// A login needs TLS (STARTTLS or STLS) on every port.
     property RequireTLS: boolean read FRequireTLS write FRequireTLS default False;
@@ -391,11 +396,23 @@ type
     property Store: TRALMailStore read FStore write SetStore;
     /// Poll threads; 0 = one per processor.
     property ThreadCount: IntegerRAL read FThreadCount write FThreadCount default 0;
+    { The claim of a token's identity that holds the user a PasswordIsToken login
+      is: the user name given must be its value, byte for byte, and the mailbox
+      is that user's. A token without the claim (or with email_verified false,
+      for 'email') is its subject (sub); empty always takes the subject.
+      'email' by default (RALMailTokenUserClaim): set 'sub' where mailboxes are
+      named after the subject of tokens that also carry an email. }
+    property TokenUserClaim: StringRAL read FTokenUserClaim write FTokenUserClaim;
     { name=password pairs the login checks when no authenticator plugin is linked;
-      SCRAM-SHA-256 uses them too. Names are case-sensitive, as mailboxes are. }
+      SCRAM-SHA-256 uses them too. Names are case-sensitive, as mailboxes are:
+      'Alice' does not log in as alice=. }
     property Users: TStrings read FUsers write SetUsers;
   end;
 
+{ The user AIdentity proved: for a token (AuthScheme ratBearer), the value of
+  its claim AClaim when it has one, an 'email' whose email_verified claim is
+  false aside; its Name (a JWT's sub, a Basic user) otherwise. }
+function RALMailIdentityUser(AIdentity: TRALIdentity; const AClaim: StringRAL): StringRAL;
 /// AText with a-z turned into A-Z.
 function RALMailUpper(const AText: RawByteString): RawByteString;
 /// AText with A-Z turned into a-z.
@@ -444,6 +461,18 @@ begin
       Result[vInt] := AnsiChar(Ord(AText[vInt]) - 32)
     else
       Result[vInt] := AText[vInt];
+end;
+
+function RALMailIdentityUser(AIdentity: TRALIdentity; const AClaim: StringRAL): StringRAL;
+begin
+  Result := '';
+  { an address the identity provider did not verify is a name anyone could
+    have registered: it names no one }
+  if (AIdentity.AuthScheme = ratBearer) and (AClaim <> '') and not ((AClaim = 'email') and
+     RALSameName(AIdentity.Claim('email_verified'), 'false')) then
+    Result := AIdentity.Claim(AClaim);
+  if Result = '' then
+    Result := AIdentity.Name;
 end;
 
 function RALMailLower(const AText: RawByteString): RawByteString;
@@ -936,6 +965,7 @@ begin
   FMaxAuthFailures := 10;
   FMaxConnections := 1000;
   FSendTimeout := 300000;
+  FTokenUserClaim := RALMailTokenUserClaim;
   FUsers := TStringList.Create;
   { user names are case-sensitive, as the mailboxes of the store and SASL
     (RFC 4013, no case folding) are }
@@ -1371,7 +1401,7 @@ begin
       ProcessCommands(vRequest, vResponse);
     Result := vResponse.StatusCode;
     if (Result < HTTP_BadRequest) and vRequest.HasIdentity then
-      AIdentity := vRequest.Identity.Name;
+      AIdentity := RALMailIdentityUser(vRequest.Identity, FTokenUserClaim);
   finally
     vRequest.Free;
     vResponse.Free;

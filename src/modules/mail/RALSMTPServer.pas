@@ -313,6 +313,7 @@ type
     /// The TLS context of the listeners and STARTTLS.
     FTLSContext: TRALTLSContext;
     FTLSPort: IntegerRAL;
+    FTokenUserClaim: StringRAL;
     FUsers: TStrings;
 
     /// Takes a connection accepted on listener AListener.
@@ -407,7 +408,7 @@ type
     /// Asks for the SCRAM credential of a user.
     property OnSCRAMCredential: TRALSMTPSCRAMEvent read FOnSCRAMCredential write FOnSCRAMCredential;
     { The password of AUTH is a token (JWT): it goes to the authenticators as a
-      Bearer, and its subject must be the user name given. }
+      Bearer, and the user name given must be the user it proved (TokenUserClaim). }
     property PasswordIsToken: boolean read FPasswordIsToken write FPasswordIsToken default False;
     /// MAIL needs AUTH on every port (SubmissionPort and TLSPort always need it).
     property RequireAuth: boolean read FRequireAuth write FRequireAuth default False;
@@ -425,12 +426,24 @@ type
     property ThreadCount: IntegerRAL read FThreadCount write FThreadCount default 0;
     /// The implicit TLS port (465), opened when SSL is enabled; 0 closes it.
     property TLSPort: IntegerRAL read FTLSPort write FTLSPort default 465;
+    { The claim of a token's identity that holds the user a token login is
+      (XOAUTH2, OAUTHBEARER, PLAIN or LOGIN with PasswordIsToken): a user the
+      client names (user=, a=) must be its value, byte for byte, and the session
+      is that user. A token without the claim (or with email_verified false, for
+      'email') is its subject (sub); empty always takes the subject. 'email' by
+      default (RALMailTokenUserClaim), what standard clients send: set 'sub'
+      where users are named after the subject of tokens that also carry an email. }
+    property TokenUserClaim: StringRAL read FTokenUserClaim write FTokenUserClaim;
     { name=password pairs AUTH checks when no authenticator plugin is linked;
-      SCRAM-SHA-256 uses them too. Names are case-sensitive, as mailboxes are. }
+      SCRAM-SHA-256 uses them too. Names are case-sensitive, as mailboxes are:
+      'Alice' does not log in as alice=. }
     property Users: TStrings read FUsers write SetUsers;
   end;
 
 implementation
+
+uses
+  RALMailServerBase;
 
 const
   /// The internal route the authentication goes through.
@@ -1592,6 +1605,7 @@ begin
   FSendTimeout := 300000;
   FSubmissionPort := 587;
   FTLSPort := 465;
+  FTokenUserClaim := RALMailTokenUserClaim;
   FUsers := TStringList.Create;
   { user names are case-sensitive, as the mailboxes of the store and SASL
     (RFC 4013, no case folding) are }
@@ -2001,7 +2015,7 @@ begin
       ProcessCommands(vRequest, vResponse);
     Result := vResponse.StatusCode;
     if (Result < HTTP_BadRequest) and vRequest.HasIdentity then
-      AIdentity := vRequest.Identity.Name;
+      AIdentity := RALMailIdentityUser(vRequest.Identity, FTokenUserClaim);
   finally
     vRequest.Free;
     vResponse.Free;

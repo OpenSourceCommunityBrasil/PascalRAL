@@ -95,6 +95,20 @@ queue its store, workers and retries.
 - **Events run on the server's poll threads.** A slow `OnMessage` holds every
   connection of its thread.
 
+## Upgrading from earlier 2.0 builds
+
+- **A token login is the user its `TokenUserClaim` names**, `email` by default, on the
+  SMTP, IMAP and POP3 servers: XOAUTH2 and OAUTHBEARER, and PLAIN, LOGIN or USER/PASS
+  with `PasswordIsToken`. The user the client gives (`user=`, `a=`, the login name) must
+  be that value byte for byte, and the session and mailbox are that user's; a token
+  without the claim, or whose `email_verified` is false, is its `sub`. Earlier builds
+  took any user with a valid token, then only the `sub`, which an external identity
+  provider issues as an opaque id while standard clients send the e-mail address.
+  Mailboxes named after the `sub` of tokens that also carry an `email`: set
+  `TokenUserClaim := 'sub'`.
+- **`Users` names are case-sensitive** on the three servers, as the mailboxes are:
+  `alice=secret` no longer accepts `Alice`. Write each user as its mailbox is named.
+
 ## Tests
 
 Local tests (not in the repository) cover the client against a test server, DKIM against
