@@ -95,6 +95,10 @@ type
     FSASL: TRALMailSASL;
     /// The tag of the AUTHENTICATE in progress.
     FSASLTag: RawByteString;
+    /// Messages the FETCH in progress marked \Seen, not yet written to the store.
+    FSeen: TRALMailUIDs;
+    /// The UIDs in use in FSeen.
+    FSeenCount: IntegerRAL;
     /// The selected mailbox; empty when none.
     FSelected: StringRAL;
     /// The server that owns the connection.
@@ -158,6 +162,8 @@ type
     procedure FetchOne(AIndex: IntegerRAL);
     /// Starts the work of the FETCH in progress or ends it.
     procedure FinishJob;
+    /// Writes the \Seen flags the FETCH set since the last time, in one store call.
+    procedure FlushSeen;
     /// Handles the line of an IDLE.
     procedure IdleLine(const ALine: RawByteString);
     /// Takes a command line.
@@ -2991,14 +2997,30 @@ end;
 
 procedure TRALIMAPConnection.Pump;
 begin
-  while FJobActive and (PendingOutput < cPumpLimit) and (FJobPos <= High(FJobIndex)) and
-        not IsClosed do
-  begin
-    FetchOne(FJobIndex[FJobPos]);
-    Inc(FJobPos);
+  try
+    while FJobActive and (PendingOutput < cPumpLimit) and (FJobPos <= High(FJobIndex)) and
+          not IsClosed do
+    begin
+      FetchOne(FJobIndex[FJobPos]);
+      Inc(FJobPos);
+    end;
+  finally
+    // the messages this pass sent are \Seen in the store with one write
+    FlushSeen;
   end;
   if FJobActive and (FJobPos > High(FJobIndex)) then
     FinishJob;
+end;
+
+procedure TRALIMAPConnection.FlushSeen;
+var
+  vUIDs: TRALMailUIDs;
+begin
+  if FSeenCount = 0 then
+    Exit;
+  vUIDs := Copy(FSeen, 0, FSeenCount);
+  FSeenCount := 0;
+  FServer.Store.SetFlags(Session.UserName, FSelected, vUIDs, '\Seen', mfmAdd);
 end;
 
 procedure TRALIMAPConnection.FinishJob;
@@ -3023,8 +3045,6 @@ var
   vItem: TFetchItem;
   vHasFlags, vHasUID, vFlagsChanged: boolean;
   vHeaderLen: IntegerRAL;
-  vInfos: TRALMailMessageInfos;
-  vUIDs: TRALMailUIDs;
 begin
   vSpec := TFetchSpec(FFetch);
   vInfo := FView[AIndex];
@@ -3048,15 +3068,14 @@ begin
     end;
     if vSpec.SetsSeen and not FReadOnly and not RALMailFlagHas(vInfo.Flags, '\Seen') then
     begin
-      SetLength(vUIDs, 1);
-      vUIDs[0] := vInfo.UID;
-      vInfos := FServer.Store.SetFlags(Session.UserName, FSelected, vUIDs, '\Seen', mfmAdd);
-      if Length(vInfos) > 0 then
-      begin
-        FView[AIndex].Flags := vInfos[0].Flags;
-        vInfo := FView[AIndex];
-        vFlagsChanged := True;
-      end;
+      // the store learns it once per pass of Pump, for every message of the pass
+      if FSeenCount >= Length(FSeen) then
+        SetLength(FSeen, FSeenCount * 2 + 64);
+      FSeen[FSeenCount] := vInfo.UID;
+      Inc(FSeenCount);
+      FView[AIndex].Flags := RALMailFlagsApply(vInfo.Flags, '\Seen', mfmAdd);
+      vInfo := FView[AIndex];
+      vFlagsChanged := True;
     end;
     vHeaderLen := 0;
     if vSpec.NeedMessage then

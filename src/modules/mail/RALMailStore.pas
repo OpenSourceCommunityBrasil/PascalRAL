@@ -210,6 +210,11 @@ const
   cSystemFlags: array[0..4] of string = ('\Seen', '\Answered', '\Flagged', '\Deleted', '\Draft');
   /// The first line of an index file.
   cIndexHeader = 'RALMAIL 1';
+  { The journal of an index: 'G gen', then one change per line - 'A uid size
+    unix flags' (a message added), 'F uid flags', 'D uid' (removed). }
+  cJournal = 'index.log';
+  /// Records a journal holds beyond the count of messages before the index is written.
+  cJournalMin = 1024;
   /// The longest name (user or mailbox) in bytes.
   cMaxName = 120;
 
@@ -225,6 +230,13 @@ type
     Dir: string;
     /// The messages, in UID order.
     Items: TRALMailMessageInfos;
+    { Bytes of index.log this object wrote since the index (0: the next record
+      starts a new journal). }
+    JournalBytes: Int64;
+    /// The generation of the index; a journal of another one is not replayed.
+    JournalGen: Int64;
+    /// Records in the journal.
+    JournalRecords: IntegerRAL;
     /// Guards the mailbox.
     Lock: TCriticalSection;
     /// The canonical name.
@@ -246,9 +258,13 @@ type
     function FilePath(AUID: Cardinal): string;
     /// The index of AUID, or -1.
     function Find(AUID: Cardinal): IntegerRAL;
-    /// Reads the index and checks it against the files.
+    { Writes the change ARecords (ACount lines, already made in memory) to the
+      journal, or the whole index once the journal holds as many records as the
+      mailbox has messages: a change costs its own bytes, not the mailbox's. }
+    procedure Journal(const ARecords: RawByteString; ACount: IntegerRAL);
+    /// Reads the index, replays its journal and checks both against the files.
     procedure Load(AFreshValidity: Cardinal);
-    /// Writes the index (temporary name, then rename).
+    /// Writes the index (temporary name, then rename) and starts a new journal.
     procedure Save;
   end;
 
@@ -411,6 +427,36 @@ begin
   Result := StringRAL(vText);
 end;
 
+{ Appends AText to ABuffer, whose first ALength bytes are in use (the capacity
+  doubles, so N appends cost N); SetLength(ABuffer, ALength) ends it. }
+procedure AppendRaw(var ABuffer: RawByteString; var ALength: IntegerRAL; const AText: RawByteString);
+begin
+  if ALength + Length(AText) > Length(ABuffer) then
+    SetLength(ABuffer, (ALength + Length(AText)) * 2);
+  if AText <> '' then
+    Move(AText[1], ABuffer[ALength + 1], Length(AText));
+  Inc(ALength, Length(AText));
+end;
+
+/// The flags of an index or journal line: comma separated, '-' for none (AList is scratch).
+function FlagsField(const AFlags: StringRAL; AList: TStringList): RawByteString;
+begin
+  SplitFlags(AFlags, AList);
+  if AList.Count = 0 then
+    Result := '-'
+  else
+    Result := RawByteString(JoinFlags(AList, ','));
+end;
+
+/// The flags of a line field: the reverse of FlagsField.
+function FlagsOfField(const AField: string): StringRAL;
+begin
+  if AField = '-' then
+    Result := ''
+  else
+    Result := StringRAL(StringReplace(AField, ',', ' ', [rfReplaceAll]));
+end;
+
 function RALMailFlagsApply(const AFlags, AChange: StringRAL; AMode: TRALMailFlagMode): StringRAL;
 var
   vOld, vNew: TStringList;
@@ -522,6 +568,56 @@ begin
   Result := Dir + IntToStr(AUID) + '.eml';
 end;
 
+procedure TRALMailbox.Journal(const ARecords: RawByteString; ACount: IntegerRAL);
+var
+  vStream: TFileStream;
+  vPath: string;
+  vHead: RawByteString;
+begin
+  vPath := Dir + cJournal;
+  { a journal as long as the mailbox costs as much to read as the index, and one
+    gone from the disk cannot be appended to: the index is written instead }
+  if (JournalRecords + ACount > Count + cJournalMin) or
+     ((JournalBytes > 0) and not FileExists(vPath)) then
+  begin
+    Save;
+    Exit;
+  end;
+  if JournalBytes = 0 then
+  begin
+    // a new journal, stamped with the index it belongs to
+    vHead := RawByteString('G ' + IntToStr(JournalGen)) + #10;
+    vStream := TFileStream.Create(vPath, fmCreate);
+    try
+      vStream.WriteBuffer(Pointer(vHead)^, Length(vHead));
+      vStream.WriteBuffer(Pointer(ARecords)^, Length(ARecords));
+    finally
+      vStream.Free;
+    end;
+    JournalBytes := Length(vHead) + Length(ARecords);
+  end
+  else
+  begin
+    vStream := TFileStream.Create(vPath, fmOpenReadWrite or fmShareDenyWrite);
+    try
+      { a size this object did not leave (a write cut short) is not appended to:
+        the index is written whole instead }
+      if vStream.Size <> JournalBytes then
+      begin
+        FreeAndNil(vStream);
+        Save;
+        Exit;
+      end;
+      vStream.Seek(0, soEnd);
+      vStream.WriteBuffer(Pointer(ARecords)^, Length(ARecords));
+    finally
+      vStream.Free;
+    end;
+    Inc(JournalBytes, Length(ARecords));
+  end;
+  Inc(JournalRecords, ACount);
+end;
+
 procedure TRALMailbox.Save;
 var
   vStream: TMemoryStream;
@@ -533,18 +629,14 @@ begin
   vStream := TMemoryStream.Create;
   vList := TStringList.Create;
   try
-    vLine := RawByteString(cIndexHeader + #10 + IntToStr(UIDValidity) + ' ' + IntToStr(NextUID) + #10);
+    // a journal left by an earlier index is never replayed over this one
+    vLine := RawByteString(cIndexHeader + #10 + IntToStr(UIDValidity) + ' ' + IntToStr(NextUID) +
+      ' ' + IntToStr(JournalGen + 1) + #10);
     vStream.WriteBuffer(Pointer(vLine)^, Length(vLine));
     for vInt := 0 to Count - 1 do
     begin
-      SplitFlags(Items[vInt].Flags, vList);
       vLine := RawByteString(IntToStr(Items[vInt].UID) + ' ' + IntToStr(Items[vInt].Size) + ' ' +
-        IntToStr(DateToUnix(Items[vInt].Date)) + ' ');
-      if vList.Count = 0 then
-        vLine := vLine + '-'
-      else
-        vLine := vLine + RawByteString(JoinFlags(vList, ','));
-      vLine := vLine + #10;
+        IntToStr(DateToUnix(Items[vInt].Date)) + ' ') + FlagsField(Items[vInt].Flags, vList) + #10;
       vStream.WriteBuffer(Pointer(vLine)^, Length(vLine));
     end;
     vTemp := Dir + 'index.tmp';
@@ -555,6 +647,10 @@ begin
     vList.Free;
     vStream.Free;
   end;
+  Inc(JournalGen);
+  JournalBytes := 0;
+  JournalRecords := 0;
+  DeleteQuiet(Dir + cJournal);
 end;
 
 procedure TRALMailbox.Load(AFreshValidity: Cardinal);
@@ -584,6 +680,83 @@ var
         vFrom := vPos + 1;
       end;
     vParts.Add(Copy(AText, vFrom, MaxInt));
+  end;
+
+  /// Replays the journal written over this index; True when it held a change.
+  function Replay: boolean;
+  var
+    vText: RawByteString;
+    vLine, vIndex, vKept: IntegerRAL;
+    vRemoved: boolean;
+  begin
+    Result := False;
+    if not FileExists(Dir + cJournal) then
+      Exit;
+    vStream := TFileStream.Create(Dir + cJournal, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(vText, vStream.Size);
+      if vStream.Size > 0 then
+        vStream.ReadBuffer(Pointer(vText)^, vStream.Size);
+    finally
+      vStream.Free;
+    end;
+    // a last line a crash cut short is no record
+    vLine := Length(vText);
+    while (vLine > 0) and (vText[vLine] <> #10) do
+      Dec(vLine);
+    SetLength(vText, vLine);
+    vLines.Text := string(vText);
+    // a journal of another index (one written before it) is not this one's
+    if (vLines.Count = 0) or (vLines[0] <> 'G ' + IntToStr(JournalGen)) then
+      Exit;
+    vRemoved := False;
+    for vLine := 1 to vLines.Count - 1 do
+    begin
+      Split(vLines[vLine]);
+      Result := True;
+      if (vParts.Count = 5) and (vParts[0] = 'A') then
+      begin
+        vInfo.UID := Cardinal(StrToInt64Def(vParts[1], 0));
+        vInfo.Size := StrToInt64Def(vParts[2], -1);
+        vInfo.Date := UnixToDate(StrToInt64Def(vParts[3], 0));
+        vInfo.Flags := FlagsOfField(vParts[4]);
+        // UIDs only grow: one the index already passed was replayed before
+        if (vInfo.UID <> 0) and (vInfo.Size >= 0) and
+           ((Count = 0) or (Items[Count - 1].UID < vInfo.UID)) then
+        begin
+          Add(vInfo);
+          if NextUID <= vInfo.UID then
+            NextUID := vInfo.UID + 1;
+        end;
+      end
+      else if (vParts.Count = 3) and (vParts[0] = 'F') then
+      begin
+        vIndex := Find(Cardinal(StrToInt64Def(vParts[1], 0)));
+        if vIndex >= 0 then
+          Items[vIndex].Flags := FlagsOfField(vParts[2]);
+      end
+      else if (vParts.Count = 2) and (vParts[0] = 'D') then
+      begin
+        // marked, so the UIDs stay sorted for Find until the end
+        vIndex := Find(Cardinal(StrToInt64Def(vParts[1], 0)));
+        if vIndex >= 0 then
+        begin
+          Items[vIndex].Size := -1;
+          vRemoved := True;
+        end;
+      end;
+    end;
+    if vRemoved then
+    begin
+      vKept := 0;
+      for vIndex := 0 to Count - 1 do
+        if Items[vIndex].Size >= 0 then
+        begin
+          Items[vKept] := Items[vIndex];
+          Inc(vKept);
+        end;
+      Count := vKept;
+    end;
   end;
 
 begin
@@ -633,11 +806,15 @@ begin
         if (vLines.Count >= 2) and (vLines[0] = cIndexHeader) then
         begin
           Split(vLines[1]);
-          if vParts.Count = 2 then
+          // 'validity next generation' (an index without the generation has 0)
+          if vParts.Count in [2, 3] then
           begin
             UIDValidity := Cardinal(StrToInt64Def(vParts[0], 0));
             NextUID := Cardinal(StrToInt64Def(vParts[1], 1));
-            vOk := (UIDValidity <> 0) and (NextUID <> 0);
+            JournalGen := 0;
+            if vParts.Count = 3 then
+              JournalGen := StrToInt64Def(vParts[2], -1);
+            vOk := (UIDValidity <> 0) and (NextUID <> 0) and (JournalGen >= 0);
           end;
           if vOk then
             for vInt := 2 to vLines.Count - 1 do
@@ -651,10 +828,7 @@ begin
               vInfo.UID := Cardinal(StrToInt64Def(vParts[0], 0));
               vInfo.Size := StrToInt64Def(vParts[1], -1);
               vInfo.Date := UnixToDate(StrToInt64Def(vParts[2], 0));
-              if vParts[3] = '-' then
-                vInfo.Flags := ''
-              else
-                vInfo.Flags := StringRAL(StringReplace(vParts[3], ',', ' ', [rfReplaceAll]));
+              vInfo.Flags := FlagsOfField(vParts[3]);
               if (vInfo.UID = 0) or (vInfo.Size < 0) or ((Count > 0) and (Items[Count - 1].UID >= vInfo.UID)) then
               begin
                 vOk := False;
@@ -691,6 +865,8 @@ begin
     end
     else
     begin
+      // the changes written since the index; then it is written whole again
+      vChanged := Replay;
       // an entry with no file goes, and so does a file with no entry
       vInt := 0;
       vFile := 0;
@@ -905,6 +1081,7 @@ var
   vCount: Int64;
   vBuffer: array[0..32767] of Byte;
   vRead: IntegerRAL;
+  vList: TStringList;
 begin
   vBox := TRALMailbox(ABox);
   vInfo.UID := vBox.NextUID;
@@ -937,7 +1114,13 @@ begin
   vBox.Add(vInfo);
   Inc(vBox.NextUID);
   try
-    vBox.Save;
+    vList := TStringList.Create;
+    try
+      vBox.Journal(RawByteString('A ' + IntToStr(vInfo.UID) + ' ' + IntToStr(vInfo.Size) + ' ' +
+        IntToStr(DateToUnix(vInfo.Date)) + ' ') + FlagsField(vInfo.Flags, vList) + #10, 1);
+    finally
+      vList.Free;
+    end;
   except
     // the message was not acknowledged: it never existed
     Dec(vBox.Count);
@@ -1307,17 +1490,22 @@ function TRALMailStore.SetFlags(const AUser, AMailbox: StringRAL; const AUIDs: T
   const AFlags: StringRAL; AMode: TRALMailFlagMode): TRALMailMessageInfos;
 var
   vBox: TRALMailbox;
-  vInt, vIndex, vCount: IntegerRAL;
+  vInt, vIndex, vCount, vChanged, vLength: IntegerRAL;
   vOld: TRALMailMessageInfos;
-  vChanged: boolean;
   vFlags: StringRAL;
+  vRecords: RawByteString;
+  vList: TStringList;
 begin
   vBox := TRALMailbox(OpenLocked(AUser, AMailbox));
+  vList := TStringList.Create;
   try
-    vOld := Copy(vBox.Items, 0, vBox.Count);
     SetLength(Result, Length(AUIDs));
+    // only what changes is kept, to undo, and journaled: one write for the whole call
+    SetLength(vOld, Length(AUIDs));
     vCount := 0;
-    vChanged := False;
+    vChanged := 0;
+    vRecords := '';
+    vLength := 0;
     for vInt := 0 to High(AUIDs) do
     begin
       vIndex := vBox.Find(AUIDs[vInt]);
@@ -1326,25 +1514,34 @@ begin
       vFlags := RALMailFlagsApply(vBox.Items[vIndex].Flags, AFlags, AMode);
       if vFlags <> vBox.Items[vIndex].Flags then
       begin
+        vOld[vChanged] := vBox.Items[vIndex];
+        Inc(vChanged);
         vBox.Items[vIndex].Flags := vFlags;
-        vChanged := True;
+        AppendRaw(vRecords, vLength, RawByteString('F ' + IntToStr(AUIDs[vInt]) + ' ') +
+          FlagsField(vFlags, vList) + #10);
       end;
       Result[vCount] := vBox.Items[vIndex];
       Inc(vCount);
     end;
     SetLength(Result, vCount);
-    if vChanged then
+    if vChanged > 0 then
     begin
+      SetLength(vRecords, vLength);
       try
-        vBox.Save;
+        vBox.Journal(vRecords, vChanged);
       except
-        vBox.Items := vOld;
-        vBox.Count := Length(vOld);
+        for vInt := 0 to vChanged - 1 do
+        begin
+          vIndex := vBox.Find(vOld[vInt].UID);
+          if vIndex >= 0 then
+            vBox.Items[vIndex].Flags := vOld[vInt].Flags;
+        end;
         raise;
       end;
       vBox.Version := RALAtomicInc(FVersion, 1);
     end;
   finally
+    vList.Free;
     vBox.Lock.Release;
   end;
 end;
@@ -1353,10 +1550,11 @@ function TRALMailStore.RemoveMessages(const AUser, AName: StringRAL; const AUIDs
   AAll, AOnlyDeleted: boolean): TRALMailUIDs;
 var
   vBox: TRALMailbox;
-  vInt, vKept, vCount: IntegerRAL;
+  vInt, vKept, vCount, vLength: IntegerRAL;
   vOld: TRALMailMessageInfos;
   vWanted: TStringList;
   vTake: boolean;
+  vRecords: RawByteString;
 begin
   vBox := TRALMailbox(OpenLocked(AUser, AName));
   vWanted := TStringList.Create;
@@ -1389,8 +1587,13 @@ begin
     if vCount = 0 then
       Exit;
     vBox.Count := vKept;
+    vLength := 0;
+    vRecords := '';
+    for vInt := 0 to vCount - 1 do
+      AppendRaw(vRecords, vLength, RawByteString('D ' + IntToStr(Result[vInt])) + #10);
+    SetLength(vRecords, vLength);
     try
-      vBox.Save;
+      vBox.Journal(vRecords, vCount);
     except
       vBox.Items := vOld;
       vBox.Count := Length(vOld);
