@@ -865,7 +865,8 @@ type
   protected
     procedure Execute; override;
   public
-    /// Runs ATool with AParams and ACapabilities (owned) for ATask on AServer.
+    { Runs ATool with AParams and ACapabilities (owned) for ATask on AServer,
+      once Start is called (created suspended). }
     constructor Create(AServer: TRALMCPServer; ATool: TRALMCPTool; ATask: TRALMCPTaskItem;
       AParams: TRALJSONObject; ACapabilities: TRALJSON);
     destructor Destroy; override;
@@ -2082,9 +2083,10 @@ begin
   FTask := ATask;
   FParams := AParams;
   FCapabilities := ACapabilities;
-  // the task owns the thread: it is freed with the task, once it ended
+  { the task owns the thread: it is freed with the task, once it ended; it
+    starts suspended, so the server links it to the task before it runs }
   FreeOnTerminate := False;
-  inherited Create(False);
+  inherited Create(True);
 end;
 
 destructor TRALMCPTaskThread.Destroy;
@@ -2859,6 +2861,16 @@ begin
       try
         vThread := TRALMCPTaskThread.Create(Self, vTool, vTask,
           TRALJSONObject(Clone(ACall.Params)), Clone(ACall.Capabilities));
+        { linked before it runs, and read before the lock goes: the task is
+          freed only after its thread set Done under this lock }
+        FLock.Enter;
+        try
+          vTask.Thread := vThread;
+          vThread.Start;
+          Result := vTask.Snapshot(FTaskTTL, FTaskPollInterval);
+        finally
+          FLock.Leave;
+        end;
       except
         // no thread, no task: nothing is left working forever
         FLock.Enter;
@@ -2869,13 +2881,6 @@ begin
         end;
         vTask.Free;
         raise;
-      end;
-      FLock.Enter;
-      try
-        vTask.Thread := vThread;
-        Result := vTask.Snapshot(FTaskTTL, FTaskPollInterval);
-      finally
-        FLock.Leave;
       end;
       Result.Add('resultType', 'task');
       Exit;
@@ -3208,7 +3213,8 @@ begin
   begin
     vTask := TRALMCPTaskItem(FTasks[vInt]);
     { a task is freed only once its thread is done with it (freeing the task
-      joins the thread); TThread.Finished comes too early on FPC }
+      joins the thread); TThread.Finished comes too early on FPC. Done is set
+      only by a thread linked to its task before it started (DoToolCall). }
     if not vTask.Done then
     begin
       Inc(Result);
