@@ -34,7 +34,9 @@ type
   /// A signing key of the Bot Framework: the RSA key and the channels it vouches for.
   TRALChatTeamsKey = class
   public
-    /// The channels the key is endorsed for (empty = the metadata gave none).
+    { The channels the key is endorsed for: an activity of another channel (or of none)
+      signed with it is refused, so a key the metadata endorses for nothing vouches for
+      nothing. }
     Endorsements: TStringList;
     /// The public key.
     Key: TRALRSAKey;
@@ -74,14 +76,19 @@ type
     FAppId: StringRAL;
     FBot: TRALChatBot;
     FDefaultServiceUrl: StringRAL;
+    /// True while LoadKeys asks for the keys.
+    FFetching: Boolean;
     /// The HTTP client of the channel.
     FHttp: TRALChatHttp;
-    /// The signing keys of the Bot Framework.
+    { The signing keys of the Bot Framework, read only under FLock: a refresh frees
+      the list it replaces. }
     FKeys: TObjectList;
     /// When the keys were loaded, in Unix seconds.
     FKeysFetched: Int64RAL;
     FKeysLife: Integer;
-    /// When an unknown key id last asked for the keys, in Unix seconds.
+    /// Set while no fetch of the keys runs; the requests that wait for one wait on it.
+    FKeysReady: TEvent;
+    /// When LoadKeys last asked for the keys, in Unix seconds; 0 = never.
     FKeysRetry: Int64RAL;
     /// Guards the lazy and shared state.
     FLock: TCriticalSection;
@@ -89,8 +96,6 @@ type
     FMediaHosts: StringRAL;
     FOpenIdUrl: StringRAL;
     FRequireHttps: Boolean;
-    /// Key lists replaced by a refresh, kept until the channel is freed.
-    FRetired: TObjectList;
     FServiceHosts: StringRAL;
     /// The serviceUrl of each conversation, as id=url lines.
     FServiceUrls: TStringList;
@@ -116,12 +121,17 @@ type
     /// Turns a reply into a delivery result.
     procedure FillResult(const AWhat: StringRAL; const AReply: TRALChatTeamsReply;
       var AResult: TRALChatSendResult);
-    /// The signing key of AKid, asking for the keys again when it is unknown.
-    function FindKey(const AKid: StringRAL): TRALChatTeamsKey;
     function GetClient: TRALClient;
     function GetEngineType: string;
     /// Hides the secrets in AText.
     function Hide(const AText: StringRAL): StringRAL;
+    /// The signing key of AKid, or nil; the caller holds FLock while it uses the key.
+    function KeyOf(const AKid: StringRAL): TRALChatTeamsKey;
+    { Asks for the keys again when they are stale or do not know AKid - a key id of a
+      token not verified yet, which anyone can write: at most once every cKeysRetry
+      seconds (cKeysRetryEmpty while none is loaded), one fetch at a time, which the
+      requests that come meanwhile wait for. }
+    procedure LoadKeys(const AKid: StringRAL);
     /// Downloads a received attachment, from the platform's hosts only.
     function LoadMedia(AMedia: TRALChatMedia): TStream;
     /// Whether AUrl is a host an attachment may come from: MediaHosts or ServiceHosts.
@@ -213,8 +223,12 @@ type
 const
   /// The clock difference accepted in a token, in seconds.
   cSkew = 300;
-  /// An unknown key id asks for the keys again at most this often, in seconds.
+  /// An unknown key id or stale keys ask for the keys again at most this often, in seconds.
   cKeysRetry = 300;
+  /// While no key could be loaded, the keys are asked again at most this often, in seconds.
+  cKeysRetryEmpty = 30;
+  /// The longest a request waits for a fetch of the keys another one runs, in milliseconds.
+  cKeysWait = 60000;
   /// The largest inline image, in bytes.
   cInlineMax = 262144;
 
@@ -287,6 +301,8 @@ constructor TRALChatTeamsKey.Create;
 begin
   inherited Create;
   Endorsements := TStringList.Create;
+  // channel ids are compared as the Bot Framework writes them
+  Endorsements.CaseSensitive := True;
 end;
 
 destructor TRALChatTeamsKey.Destroy;
@@ -303,7 +319,7 @@ begin
   inherited Create(AOwner);
   FLock := TCriticalSection.Create;
   FKeys := TObjectList.Create(True);
-  FRetired := TObjectList.Create(True);
+  FKeysReady := TEvent.Create(nil, True, True, '');
   FServiceUrls := TStringList.Create;
   FHttp := TRALChatHttp.Create;
   FHttp.ChannelName := 'teams';
@@ -337,7 +353,7 @@ begin
   FHttp.Free;
   FServiceUrls.Free;
   FKeys.Free;
-  FRetired.Free;
+  FKeysReady.Free;
   FLock.Free;
   inherited Destroy;
 end;
@@ -670,7 +686,7 @@ var
   vKey: TRALChatTeamsKey;
   vEnd: TRALJSONArray;
   vSpki: TBytes;
-  vNew: TObjectList;
+  vNew, vOld: TObjectList;
 begin
   AReport := '';
   vHeaders := TStringList.Create;
@@ -725,7 +741,8 @@ begin
             vEnd := RALChatJArr(vEntry, 'endorsements');
             if vEnd <> nil then
               for vJdx := 0 to vEnd.Count - 1 do
-                vKey.Endorsements.Add(string(RALChatJText(vEnd[vJdx])));
+                if RALChatJText(vEnd[vJdx]) <> '' then
+                  vKey.Endorsements.Add(string(RALChatJText(vEnd[vJdx])));
             vNew.Add(vKey);
             vKey := nil;
           finally
@@ -742,10 +759,10 @@ begin
     end;
     FLock.Enter;
     try
-      // the old keys may be in use by a request: kept until the channel is freed
-      FRetired.Add(FKeys);
+      // a key is used only under the lock: the old list is freed below, at once
+      vOld := FKeys;
       FKeys := vNew;
-      vNew := nil;
+      vNew := vOld;
       FKeysFetched := UnixNow;
     finally
       FLock.Leave;
@@ -754,50 +771,6 @@ begin
     vNew.Free;
     vHeaders.Free;
   end;
-end;
-
-function TRALChatTeams.FindKey(const AKid: StringRAL): TRALChatTeamsKey;
-var
-  vReport: StringRAL;
-  vNow: Int64RAL;
-
-  function Lookup: TRALChatTeamsKey;
-  var
-    vJdx: Integer;
-  begin
-    Result := nil;
-    for vJdx := 0 to FKeys.Count - 1 do
-      if TRALChatTeamsKey(FKeys[vJdx]).Kid = AKid then
-      begin
-        Result := TRALChatTeamsKey(FKeys[vJdx]);
-        Exit;
-      end;
-  end;
-
-begin
-  vNow := UnixNow;
-  FLock.Enter;
-  try
-    if (FKeys.Count > 0) and (vNow - FKeysFetched < Int64RAL(FKeysLife) * 60) then
-    begin
-      Result := Lookup;
-      // a key that is not there may be a new one: asked again, but not too often
-      if (Result <> nil) or (vNow - FKeysRetry < cKeysRetry) then
-        Exit;
-    end;
-    FKeysRetry := vNow;
-  finally
-    FLock.Leave;
-  end;
-  FetchKeys(vReport);
-  FLock.Enter;
-  try
-    Result := Lookup;
-  finally
-    FLock.Leave;
-  end;
-  if (Result = nil) and (vReport <> '') and (FBot <> nil) then
-    FBot.ReportError(Self, Format(emChatTmKeys, [string(vReport)]));
 end;
 
 procedure TRALChatTeams.FillResult(const AWhat: StringRAL; const AReply: TRALChatTeamsReply;
@@ -848,6 +821,75 @@ begin
   end;
   if Length(vSecret) >= 8 then
     Result := StringRAL(StringReplace(string(Result), string(vSecret), '***', [rfReplaceAll]));
+end;
+
+function TRALChatTeams.KeyOf(const AKid: StringRAL): TRALChatTeamsKey;
+var
+  vIdx: Integer;
+begin
+  for vIdx := 0 to FKeys.Count - 1 do
+  begin
+    Result := TRALChatTeamsKey(FKeys[vIdx]);
+    if Result.Kid = AKid then
+      Exit;
+  end;
+  Result := nil;
+end;
+
+procedure TRALChatTeams.LoadKeys(const AKid: StringRAL);
+var
+  vReport: StringRAL;
+  vNow, vEvery: Int64RAL;
+  vFetch, vWait: Boolean;
+begin
+  vNow := UnixNow;
+  vFetch := False;
+  vWait := False;
+  FLock.Enter;
+  try
+    if (KeyOf(AKid) <> nil) and (vNow - FKeysFetched < Int64RAL(FKeysLife) * 60) then
+      Exit;
+    if FKeys.Count = 0 then
+      vEvery := cKeysRetryEmpty
+    else
+      vEvery := cKeysRetry;
+    if FFetching then
+      vWait := True
+    else if (FKeysRetry = 0) or (vNow - FKeysRetry >= vEvery) then
+    begin
+      vFetch := True;
+      FFetching := True;
+      FKeysRetry := vNow;
+      FKeysReady.ResetEvent;
+    end;
+  finally
+    FLock.Leave;
+  end;
+  if vWait then
+    // the keys another request is fetching are the ones this one is judged by
+    FKeysReady.WaitFor(cKeysWait)
+  else if vFetch then
+  begin
+    try
+      try
+        FetchKeys(vReport);
+      except
+        // a key the set cannot hold: the keys stay as they were
+        on E: Exception do
+          vReport := StringRAL(E.Message);
+      end;
+    finally
+      FLock.Enter;
+      try
+        FFetching := False;
+        FKeysReady.SetEvent;
+      finally
+        FLock.Leave;
+      end;
+    end;
+    if (vReport <> '') and (FBot <> nil) then
+      FBot.ReportError(Self, Format(emChatTmKeys, [string(vReport)]));
+  end;
 end;
 
 function TRALChatTeams.LoadMedia(AMedia: TRALChatMedia): TStream;
@@ -1127,7 +1169,7 @@ var
   vAud: TRALJSON;
   vOk: Boolean;
   vIdx: Integer;
-  vService, vChannel: StringRAL;
+  vService, vChannel, vClaim, vKid: StringRAL;
 begin
   AValid := False;
   if (FAppId = '') or not Assigned(AHeaders) then
@@ -1188,20 +1230,19 @@ begin
       Exit;
     vService := RALChatJStr(vActivity, 'serviceUrl');
     vChannel := RALChatJStr(vActivity, 'channelId');
-    // the token names the service it was issued for: a reply goes only there
-    if (RALChatJStr(vClaimsObj, 'serviceurl') <> '') and
-       (LowerCase(string(TrimSlash(RALChatJStr(vClaimsObj, 'serviceurl')))) <>
-        LowerCase(string(TrimSlash(vService)))) then
+    { the token names the service it was issued for, and the activity must name the
+      same one: the body is not signed, and the replies go there with the bot's token }
+    vClaim := RALChatJStr(vClaimsObj, 'serviceurl');
+    if (vClaim = '') or (LowerCase(string(TrimSlash(vClaim))) <> LowerCase(string(TrimSlash(vService)))) then
       Exit;
-    vKey := FindKey(RALChatJStr(vHeadObj, 'kid'));
-    if vKey = nil then
-      Exit;
-    if (vKey.Endorsements.Count > 0) and (vChannel <> 'emulator') and
-       (vKey.Endorsements.IndexOf(string(vChannel)) < 0) then
-      Exit;
+    vKid := RALChatJStr(vHeadObj, 'kid');
+    LoadKeys(vKid);
     FLock.Enter;
     try
-      AValid := vKey.Key.Verify(BytesOf(vHead + '.' + vClaims), RALBase64UrlDecode(vSig));
+      // the key vouches for the channel the activity names, whatever channel it is
+      vKey := KeyOf(vKid);
+      AValid := (vKey <> nil) and (vKey.Endorsements.IndexOf(string(vChannel)) >= 0) and
+        vKey.Key.Verify(BytesOf(vHead + '.' + vClaims), RALBase64UrlDecode(vSig));
     finally
       FLock.Leave;
     end;
