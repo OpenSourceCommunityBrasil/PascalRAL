@@ -142,11 +142,11 @@ type
     csBody,
     /// A header ([FromHeader]).
     csHeader,
-    /// A path param ([FromPath]).
+    /// A param of the route's path only ([FromPath]).
     csPath,
-    /// A query param ([FromQuery]).
+    /// The query only ([FromQuery]; a route param of the name replaced it).
     csQuery,
-    /// No attribute: the param of the name.
+    /// No attribute: the path or the query, then a form field.
     csAny);
 
   { A route that runs one method of a controller: creates the controller,
@@ -381,14 +381,37 @@ begin
   end;
 end;
 
-/// The text of the parameter AName that ASource reads from ARequest.
+{ The text of the parameter AName that ASource reads from ARequest; '' when
+  there is none. A path parameter is only what the route took from the path, a
+  query parameter only the query: a header, cookie or field of the same name
+  never stands in for them. }
 function ParamText(ARequest: TRALRequest; ASource: TRALControllerSource;
   const AName: string): string;
+var
+  vParam: TRALParam;
 begin
   if ASource = csHeader then
-    Result := string(ARequest.GetHeader(StringRAL(AName)))
+  begin
+    Result := string(ARequest.GetHeader(StringRAL(AName)));
+    Exit;
+  end;
+  if ASource = csPath then
+  begin
+    { a route param comes first among the params of its name }
+    vParam := ARequest.Params.Get[StringRAL(AName)];
+    if (vParam <> nil) and not vParam.FromRoute then
+      vParam := nil;
+  end
   else
-    Result := UTF8ToString(ARequest.ParamByName(StringRAL(AName)).AsString);
+  begin
+    vParam := ARequest.Params.GetKind[StringRAL(AName), rpkQUERY];
+    if (vParam = nil) and (ASource = csAny) then
+      vParam := ARequest.Params.GetKind[StringRAL(AName), rpkFIELD];
+  end;
+  if vParam = nil then
+    Result := ''
+  else
+    Result := UTF8ToString(vParam.AsString);
 end;
 
 { TRALControllerRoute }

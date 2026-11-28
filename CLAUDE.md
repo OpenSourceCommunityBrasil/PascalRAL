@@ -987,6 +987,8 @@ and an object route answers 500). Traps:
   after the answer unless it is the request, the response, the controller, a body it
   was handed, a controller field's value, a component with an owner, or the action has
   `[KeepResult]`; a procedure answers 204 only when it answered nothing itself.
+  `[FromPath]` reads only a route param and `[FromQuery]` only the query (no attribute:
+  either, then a form field): a header or cookie of the name never stands in.
 
 ### XML and SOAP (`src/modules/xml`, `src/modules/soap`)
 

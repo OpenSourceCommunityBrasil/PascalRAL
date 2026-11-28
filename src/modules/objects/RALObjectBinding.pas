@@ -84,7 +84,8 @@ procedure RALReadBody(ARequest: TRALRequest; AObj: TObject); overload;
   default), and the generic text when the request has none. }
 function RALClientErrorText(ARequest: TRALRequest; AException: Exception): StringRAL;
 { Fills the published properties of AObj from the params of ARequest (path,
-  query, header, cookie, field) of the same name (or JSON name). }
+  query, header, cookie, field) of the same name (or JSON name): the param a
+  route took from the path first, then the first one of the name. }
 procedure RALReadParams(ARequest: TRALRequest; AObj: TObject);
 { Answers AObj with AStatus in the format Accept asks (406 when none); frees AObj
   with AOwns. }
@@ -362,7 +363,7 @@ end;
 procedure RALReadParams(ARequest: TRALRequest; AObj: TObject);
 var
   vJSON: TRALJSONObject;
-  vInt: IntegerRAL;
+  vInt, vPass: IntegerRAL;
   vParam: TRALParam;
   vSeen: TStringList;
 begin
@@ -370,14 +371,18 @@ begin
   vSeen := TStringList.Create;
   try
     vSeen.Sorted := True;
-    for vInt := 0 to ARequest.Params.Count - 1 do
-    begin
-      vParam := ARequest.Params.Index[vInt];
-      if (vParam.ParamName = '') or (vSeen.IndexOf(string(vParam.ParamName)) >= 0) then
-        Continue;
-      vSeen.Add(string(vParam.ParamName));
-      vJSON.Add(vParam.ParamName, vParam.AsString);
-    end;
+    { the route's params first: what the route checked wins over a header,
+      cookie or field of the same name }
+    for vPass := 0 to 1 do
+      for vInt := 0 to ARequest.Params.Count - 1 do
+      begin
+        vParam := ARequest.Params.Index[vInt];
+        if (vParam.FromRoute <> (vPass = 0)) or (vParam.ParamName = '') or
+           (vSeen.IndexOf(string(vParam.ParamName)) >= 0) then
+          Continue;
+        vSeen.Add(string(vParam.ParamName));
+        vJSON.Add(vParam.ParamName, vParam.AsString);
+      end;
     TRALObjectJSON.FromJSON(vJSON, AObj, gSettings.JSON);
   finally
     vSeen.Free;
