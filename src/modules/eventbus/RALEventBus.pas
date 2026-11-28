@@ -84,10 +84,8 @@ type
     FItem: Boolean;
     /// References: the bus's list and each queued delivery.
     FRefs: IntegerRAL;
-    /// Calls of the handler in progress.
+    /// Calls of the handler in progress, on every thread.
     FRunning: Integer;
-    /// The thread that runs the handler now, 0 when none.
-    FRunningThread: TThreadID;
   public
     /// Creates it with the bus's reference.
     constructor Create;
@@ -212,7 +210,9 @@ type
     /// The threads of edAsync, started with the first event.
     FWorkers: array of TRALEventWorker;
 
-    /// Stops ASubscription; a call in progress on another thread ends first.
+    { Stops ASubscription, taken out of the list by the caller: every call in
+      progress on another thread ends first (one on the caller's own thread, which
+      unsubscribes from inside the handler, is not waited for). }
     procedure Deactivate(ASubscription: TRALEventSubscription);
     /// Calls the handler of ASubscription for AEvent, unless it was removed.
     procedure Deliver(ASubscription: TRALEventSubscription; AEvent: TRALEvent);
@@ -265,6 +265,20 @@ type
 function RALEventTopicMatches(const AFilter, ATopic: StringRAL): Boolean;
 
 implementation
+
+type
+  /// A call of a handler in progress on this thread, kept on its stack by Deliver.
+  PRALEventRun = ^TRALEventRun;
+  TRALEventRun = record
+    /// The subscription whose handler runs.
+    Subscription: TRALEventSubscription;
+    /// The call this one runs inside of; nil for the outermost.
+    Next: PRALEventRun;
+  end;
+
+threadvar
+  /// The calls of handlers this thread is inside of, the innermost first.
+  gEventRuns: PRALEventRun;
 
 function RALEventTopicMatches(const AFilter, ATopic: StringRAL): Boolean;
 var
@@ -551,7 +565,20 @@ begin
 end;
 
 procedure TRALEventBus.Deactivate(ASubscription: TRALEventSubscription);
+var
+  vRun: PRALEventRun;
+  vOwn: Integer;
+  vDone: Boolean;
 begin
+  // the calls of this handler that this thread is inside of now
+  vOwn := 0;
+  vRun := gEventRuns;
+  while vRun <> nil do
+  begin
+    if vRun^.Subscription = ASubscription then
+      Inc(vOwn);
+    vRun := vRun^.Next;
+  end;
   // under the lock: Deliver checks FActive under it before the call
   FLock.Enter;
   try
@@ -559,25 +586,26 @@ begin
   finally
     FLock.Leave;
   end;
-  // a call in progress on another thread ends before the caller frees its object
-  while True do
-  begin
+  { Every call in progress on another thread ends before the caller frees its
+    object; a caller inside the handler does not wait for its own calls. Only
+    the caller that took the subscription out of the list gets here, so two
+    handlers unsubscribing at once never wait for each other. }
+  repeat
     FLock.Enter;
     try
-      if (ASubscription.FRunning = 0) or
-         (ASubscription.FRunningThread = CurrentThreadId) then
-        Break;
+      vDone := ASubscription.FRunning <= vOwn;
     finally
       FLock.Leave;
     end;
-    Sleep(1);
-  end;
+    if not vDone then
+      Sleep(1);
+  until vDone;
 end;
 
 procedure TRALEventBus.Deliver(ASubscription: TRALEventSubscription; AEvent: TRALEvent);
 var
   vHandler: TRALEventHandler;
-  vThread: TThreadID;
+  vRun: TRALEventRun;
 begin
   FLock.Enter;
   try
@@ -585,11 +613,13 @@ begin
       Exit;
     vHandler := ASubscription.FHandler;
     Inc(ASubscription.FRunning);
-    vThread := CurrentThreadId;
-    ASubscription.FRunningThread := vThread;
   finally
     FLock.Leave;
   end;
+  // this thread runs the handler now: Deactivate called from inside it counts it
+  vRun.Subscription := ASubscription;
+  vRun.Next := gEventRuns;
+  gEventRuns := @vRun;
   try
     try
       if Assigned(vHandler) then
@@ -604,11 +634,10 @@ begin
         end;
     end;
   finally
+    gEventRuns := vRun.Next;
     FLock.Enter;
     try
       Dec(ASubscription.FRunning);
-      if ASubscription.FRunning = 0 then
-        ASubscription.FRunningThread := 0;
     finally
       FLock.Leave;
     end;
