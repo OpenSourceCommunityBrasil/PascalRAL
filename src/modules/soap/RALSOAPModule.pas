@@ -50,18 +50,27 @@ type
     FPayloadNamespace: StringRAL;
     /// Header blocks someone processed: "{namespace}local name", sorted.
     FUnderstood: TStringList;
+    /// Header blocks someone processed, the elements themselves.
+    FUnderstoodBlocks: TList;
     FVersion: TRALSOAPVersion;
   public
     destructor Destroy; override;
 
-    /// True when a header block of ANamespace named ALocalName was marked processed.
-    function IsUnderstood(const ANamespace, ALocalName: StringRAL): boolean;
+    /// True when every header block of ANamespace named ALocalName was marked processed.
+    function IsUnderstood(const ANamespace, ALocalName: StringRAL): boolean; overload;
+    /// True when the header block ABlock was marked processed, by itself or by its name.
+    function IsUnderstood(ABlock: TRALXMLNode): boolean; overload;
     { The envelope of ARequest, parsed once with the module's ReaderOptions and kept
       for whoever asks next; raises ERALSOAPFault (Sender) when it does not parse. }
     function LoadDocument(ARequest: TRALRequest): TRALXMLDocument;
-    { Marks the header block of ANamespace named ALocalName as processed (an
-      authenticator did), so its mustUnderstand does not fault. }
-    procedure MarkUnderstood(const ANamespace, ALocalName: StringRAL);
+    { Marks every header block of ANamespace named ALocalName as processed, so
+      their mustUnderstand does not fault; an authenticator that processed one
+      block marks that block instead. }
+    procedure MarkUnderstood(const ANamespace, ALocalName: StringRAL); overload;
+    { Marks the header block ABlock (an element of the parsed envelope) as
+      processed: what it carried was all checked, so its mustUnderstand does not
+      fault. Another block of the same name still does. }
+    procedure MarkUnderstood(ABlock: TRALXMLNode); overload;
 
     /// SOAPAction (1.1) or the action of the content type (1.2), unquoted.
     property Action: StringRAL read FAction;
@@ -339,6 +348,7 @@ destructor TRALSOAPEnvelopeInfo.Destroy;
 begin
   FreeAndNil(FDocument);
   FreeAndNil(FUnderstood);
+  FreeAndNil(FUnderstoodBlocks);
   inherited Destroy;
 end;
 
@@ -348,6 +358,19 @@ var
 begin
   Result := (FUnderstood <> nil) and
     FUnderstood.Find('{' + string(ANamespace) + '}' + string(ALocalName), vIdx);
+end;
+
+function TRALSOAPEnvelopeInfo.IsUnderstood(ABlock: TRALXMLNode): boolean;
+begin
+  Result := ((FUnderstoodBlocks <> nil) and (FUnderstoodBlocks.IndexOf(ABlock) >= 0)) or
+    IsUnderstood(ABlock.NamespaceURI, ABlock.LocalName);
+end;
+
+procedure TRALSOAPEnvelopeInfo.MarkUnderstood(ABlock: TRALXMLNode);
+begin
+  if FUnderstoodBlocks = nil then
+    FUnderstoodBlocks := TList.Create;
+  FUnderstoodBlocks.Add(ABlock);
 end;
 
 procedure TRALSOAPEnvelopeInfo.MarkUnderstood(const ANamespace, ALocalName: StringRAL);
@@ -1130,7 +1153,7 @@ begin
             (vRole = 'http://www.w3.org/2003/05/soap-envelope/role/ultimateReceiver') or
             (vRole = 'http://schemas.xmlsoap.org/soap/actor/next')) and
            (vOperation.Headers.IndexOf(string(vBlock.LocalName)) < 0) and
-           not vInfo.IsUnderstood(vBlock.NamespaceURI, vBlock.LocalName) then
+           not vInfo.IsUnderstood(vBlock) then
           raise ERALSOAPFault.CreateFault(sfcMustUnderstand,
             StringRAL(Format(emSOAPMustUnderstand, [string(vBlock.NodeName)])));
         vBlock := vBlock.NextElement;

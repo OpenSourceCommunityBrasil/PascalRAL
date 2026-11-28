@@ -993,8 +993,10 @@ apex of a 1.0 subtree takes its ancestors' `xml:*` (RFC 3076 2.4; libxml2 does n
 does it honour `#default` in the PrefixList: check against the RFCs, not against it).
 WS-Security (`RALWSSecurity`, `RALWSSecurityAuth`): the envelope is parsed once
 (`TRALSOAPEnvelopeInfo.LoadDocument`, shared by the authenticator and the operation), a
-header block an authenticator processed is marked (`MarkUnderstood`) so mustUnderstand
-does not fault, and a refusal is answered as a fault through the core hook
+header block an authenticator processed whole is marked (`MarkUnderstood(ABlock)`, the
+element itself: a `wsse:Security` that also carries a Signature is not) so mustUnderstand
+does not fault, a nonce is its decoded bytes (the replay key), and a refusal is answered
+as a fault through the core hook
 `TRALAuthServer.AnswerRefusal` (every authenticator is asked; none answers: 401/403).
 
 ### Protocol Buffers and gRPC (`src/modules/protobuf`, `src/modules/grpc`)

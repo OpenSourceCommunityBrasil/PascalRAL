@@ -30,8 +30,10 @@ type
   { Authenticator of SOAP requests by the WS-Security UsernameToken profile 1.1
     (password as text or digest, nonce, creation time), linked to the server like
     any other. It reads the envelope the TRALSOAPModule parsed (once, shared with
-    the operation), refuses stale or replayed tokens, marks the wsse:Security
-    block understood, and answers a refusal as the fault wsse:FailedAuthentication. }
+    the operation), refuses stale or replayed tokens (a nonce is its decoded
+    bytes), marks the wsse:Security block it checked understood when that block
+    carries only the token and a wsu:Timestamp, and answers a refusal as the
+    fault wsse:FailedAuthentication. }
   TRALServerWSSecurityAuth = class(TRALAuthServer)
   private
     FClockSkew: IntegerRAL;
@@ -98,6 +100,26 @@ implementation
 uses
   DateUtils,
   RALTools, RALBase64, RALMIMETypes;
+
+/// True when ABlock carries one UsernameToken, and besides it at most wsu:Timestamp.
+function OnlyCheckedChildren(ABlock: TRALXMLNode): boolean;
+var
+  vChild: TRALXMLNode;
+  vTokens: IntegerRAL;
+begin
+  Result := False;
+  vTokens := 0;
+  vChild := ABlock.FirstElement;
+  while vChild <> nil do
+  begin
+    if (vChild.NamespaceURI = RALWSSENamespace) and (vChild.LocalName = 'UsernameToken') then
+      Inc(vTokens)
+    else if (vChild.NamespaceURI <> RALWSUNamespace) or (vChild.LocalName <> 'Timestamp') then
+      Exit;
+    vChild := vChild.NextElement;
+  end;
+  Result := vTokens = 1;
+end;
 
 { TRALServerWSSecurityAuth }
 
@@ -227,17 +249,19 @@ begin
       Exit;
     end;
   end;
+  { the nonce is its bytes: the decoder skips blanks and takes any padding, so one
+    nonce has many spellings, and every one of them gives the same digest }
+  SetLength(vNonce, 0);
+  if vToken.Nonce <> '' then
+    vNonce := TRALBase64.DecodeAsBytes(vToken.Nonce);
   if FReplayProtection and (vType = wptDigest) and
-     ((vToken.Nonce = '') or not vHasCreated) then
+     ((Length(vNonce) = 0) or not vHasCreated) then
   begin
     Refuse(AResponse);
     Exit;
   end;
 
   // the password
-  SetLength(vNonce, 0);
-  if vToken.Nonce <> '' then
-    vNonce := TRALBase64.DecodeAsBytes(vToken.Nonce);
   vAccepted := False;
   if (vType = wptText) and Assigned(FOnValidate) then
     FOnValidate(ARequest, vToken.UserName, vToken.Password, vAccepted)
@@ -268,21 +292,26 @@ begin
     Exit;
   end;
 
-  // a nonce counts once while a token with it could still be accepted
-  if FReplayProtection and (vToken.Nonce <> '') then
+  { a nonce counts once while a token with it could still be accepted: keyed by
+    its bytes in canonical base64, and not by the user name, which the digest
+    does not cover (a lookup that ignores case would take a new spelling) }
+  if FReplayProtection and (Length(vNonce) > 0) then
   begin
     if FMaxAge > 0 then
       vTTL := Int64RAL(FMaxAge + 2 * FClockSkew) * 1000
     else
       vTTL := 3600000;
-    if Store.Increment('wss.nonce:' + vToken.UserName + ':' + vToken.Nonce, 1, vTTL) > 1 then
+    if Store.Increment('wss.nonce:' + TRALBase64.Encode(vNonce), 1, vTTL) > 1 then
     begin
       Refuse(AResponse);
       Exit;
     end;
   end;
 
-  vInfo.MarkUnderstood(RALWSSENamespace, 'Security');
+  { that block is understood only when all it carries was checked: a Signature or
+    an EncryptedKey beside the token is not, so its mustUnderstand still faults }
+  if OnlyCheckedChildren(vToken.Security) then
+    vInfo.MarkUnderstood(vToken.Security);
   ARequest.Identity.Clear;
   ARequest.Identity.AuthScheme := ratWSSecurity;
   ARequest.Identity.Name := vToken.UserName;
