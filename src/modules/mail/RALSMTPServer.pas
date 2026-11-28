@@ -312,16 +312,23 @@ type
       an HTTP status }
     function CheckAccess(ASession: TRALSMTPSession; const AAuth: StringRAL;
       AValidateOnly: boolean): IntegerRAL;
-    /// Checks a user and password with the plugins, then Users.
+    { Checks a user and password with the plugins, then Users. With an
+      authenticator, the user it proved must be AUser: a token of another
+      subject is refused, and so is a token that names nobody. }
     function CheckPassword(ASession: TRALSMTPSession; const AUser, APassword: StringRAL;
       out ATempFail: boolean): boolean;
-    /// Checks a token with the plugins.
+    { Checks a token with the plugins; AUser is the user the authenticator
+      proved, and a token that names nobody is refused. }
     function CheckToken(ASession: TRALSMTPSession; const AToken: StringRAL;
-      out ATempFail: boolean): boolean;
+      out AUser: StringRAL; out ATempFail: boolean): boolean;
     /// Reads the SCRAM credential of AUserName, from OnSCRAMCredential or Users.
     function FindSCRAMUser(const AUserName: StringRAL;
       out ACredential: TRALSCRAMCredential): boolean;
     function GetSSL: TRALSMTPServerSSL;
+    { The plugins' verdict, as CheckAccess, and the name of the user the
+      authenticator proved (empty when none did). }
+    function JudgeLogin(ASession: TRALSMTPSession; const AAuth: StringRAL;
+      AValidateOnly: boolean; out AIdentity: StringRAL): IntegerRAL;
     /// A new session id.
     function NewId: StringRAL;
     /// A TLS context built from the SSL settings.
@@ -384,7 +391,8 @@ type
     property OnRcptTo: TRALSMTPAddressEvent read FOnRcptTo write FOnRcptTo;
     /// Asks for the SCRAM credential of a user.
     property OnSCRAMCredential: TRALSMTPSCRAMEvent read FOnSCRAMCredential write FOnSCRAMCredential;
-    /// The password of AUTH is a token (JWT): it goes to the authenticators as a Bearer.
+    { The password of AUTH is a token (JWT): it goes to the authenticators as a
+      Bearer, and its subject must be the user name given. }
     property PasswordIsToken: boolean read FPasswordIsToken write FPasswordIsToken default False;
     /// MAIL needs AUTH on every port (SubmissionPort and TLSPort always need it).
     property RequireAuth: boolean read FRequireAuth write FRequireAuth default False;
@@ -1346,7 +1354,7 @@ end;
 
 procedure TRALSMTPConnection.AuthLine(const ALine: RawByteString);
 var
-  vText, vUser, vPass, vToken, vPart: StringRAL;
+  vText, vUser, vPass, vToken, vPart, vProved: StringRAL;
   vParts: TStringList;
   vInt: IntegerRAL;
   vTemp: boolean;
@@ -1456,8 +1464,10 @@ begin
       end;
       if (vUser <> '') and (vUser[Length(vUser)] = ',') then
         SetLength(vUser, Length(vUser) - 1);
-      if (vToken <> '') and FServer.CheckToken(FSession, vToken, vTemp) then
-        AuthFinish(True, vUser)
+      // the session is the token's user; a user the client named must be that one
+      if (vToken <> '') and FServer.CheckToken(FSession, vToken, vProved, vTemp) and
+         ((vUser = '') or (vUser = vProved)) then
+        AuthFinish(True, vProved)
       else if vTemp then
         AuthFinish(False, vUser, True)
       else
@@ -1859,9 +1869,18 @@ end;
 function TRALSMTPServer.CheckAccess(ASession: TRALSMTPSession; const AAuth: StringRAL;
   AValidateOnly: boolean): IntegerRAL;
 var
+  vIdentity: StringRAL;
+begin
+  Result := JudgeLogin(ASession, AAuth, AValidateOnly, vIdentity);
+end;
+
+function TRALSMTPServer.JudgeLogin(ASession: TRALSMTPSession; const AAuth: StringRAL;
+  AValidateOnly: boolean; out AIdentity: StringRAL): IntegerRAL;
+var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
 begin
+  AIdentity := '';
   vRequest := CreateRequest;
   vResponse := CreateResponse;
   try
@@ -1879,6 +1898,8 @@ begin
     if (vResponse.StatusCode < HTTP_BadRequest) and not AValidateOnly then
       ProcessCommands(vRequest, vResponse);
     Result := vResponse.StatusCode;
+    if (Result < HTTP_BadRequest) and vRequest.HasIdentity then
+      AIdentity := vRequest.Identity.Name;
   finally
     vRequest.Free;
     vResponse.Free;
@@ -1889,14 +1910,14 @@ function TRALSMTPServer.CheckPassword(ASession: TRALSMTPSession; const AUser,
   APassword: StringRAL; out ATempFail: boolean): boolean;
 var
   vStatus, vIndex: IntegerRAL;
-  vAuth: StringRAL;
+  vAuth, vIdentity: StringRAL;
 begin
   ATempFail := False;
   if FPasswordIsToken then
     vAuth := 'Bearer ' + APassword
   else
     vAuth := 'Basic ' + TRALBase64.Encode(AUser + ':' + APassword);
-  vStatus := CheckAccess(ASession, vAuth, False);
+  vStatus := JudgeLogin(ASession, vAuth, False, vIdentity);
   if vStatus >= 400 then
   begin
     ATempFail := (vStatus = 429) or (vStatus = HTTP_ServiceUnavailable);
@@ -1905,7 +1926,13 @@ begin
   end;
   if HasAuthentication then
   begin
-    Result := True;
+    { the session is the user the authenticator proved: a token of another
+      subject, or a Basic name cut at a ':', is no one else, and a token that
+      names nobody is no one }
+    if vIdentity <> '' then
+      Result := vIdentity = AUser
+    else
+      Result := not FPasswordIsToken;
     Exit;
   end;
   // with no authenticator: Users
@@ -1914,20 +1941,22 @@ begin
 end;
 
 function TRALSMTPServer.CheckToken(ASession: TRALSMTPSession; const AToken: StringRAL;
-  out ATempFail: boolean): boolean;
+  out AUser: StringRAL; out ATempFail: boolean): boolean;
 var
   vStatus: IntegerRAL;
 begin
   ATempFail := False;
+  AUser := '';
   // a token needs an authenticator that understands it
   if not HasAuthentication then
   begin
     Result := False;
     Exit;
   end;
-  vStatus := CheckAccess(ASession, 'Bearer ' + AToken, False);
+  vStatus := JudgeLogin(ASession, 'Bearer ' + AToken, False, AUser);
   ATempFail := (vStatus = 429) or (vStatus = HTTP_ServiceUnavailable);
-  Result := vStatus < 400;
+  // a token that names nobody logs in as nobody
+  Result := (vStatus < 400) and (AUser <> '');
 end;
 
 function TRALSMTPServer.FindSCRAMUser(const AUserName: StringRAL;

@@ -268,6 +268,10 @@ type
     /// The internal route that asks the plugins about a login.
     procedure AuthRoute(ARequest: TRALRequest; AResponse: TRALResponse);
     function GetSSL: TRALMailServerSSL;
+    { The plugins' verdict, as CheckAccess, and the name of the user the
+      authenticator proved (empty when none did). }
+    function JudgeLogin(ASession: TRALMailSession; const AAuth: StringRAL;
+      AValidateOnly: boolean; out AIdentity: StringRAL): IntegerRAL;
     /// A new session id.
     function NewId: StringRAL;
     /// A TLS context built from the SSL settings.
@@ -302,7 +306,9 @@ type
     function CheckAccess(ASession: TRALMailSession; const AAuth: StringRAL;
       AValidateOnly: boolean): IntegerRAL;
     { Checks a user and password with the plugins, then Users; ATempFail is set
-      when the login could not be judged now. }
+      when the login could not be judged now. With an authenticator, the user it
+      proved must be AUser: a token of another subject is refused, and so is a
+      token that names nobody. }
     function CheckPassword(ASession: TRALMailSession; const AUser, APassword: StringRAL;
       out ATempFail: boolean): boolean;
     /// Open connections.
@@ -342,7 +348,8 @@ type
     property MaxConnections: IntegerRAL read FMaxConnections write FMaxConnections default 1000;
     /// Asks for the SCRAM credential of a user.
     property OnSCRAMCredential: TRALMailSCRAMEvent read FOnSCRAMCredential write FOnSCRAMCredential;
-    /// The password is a token (JWT): it goes to the authenticators as a Bearer.
+    { The password is a token (JWT): it goes to the authenticators as a Bearer,
+      and its subject must be the user name given. }
     property PasswordIsToken: boolean read FPasswordIsToken write FPasswordIsToken default False;
     /// A login needs TLS (STARTTLS or STLS) on every port.
     property RequireTLS: boolean read FRequireTLS write FRequireTLS default False;
@@ -1205,9 +1212,18 @@ end;
 function TRALMailServer.CheckAccess(ASession: TRALMailSession; const AAuth: StringRAL;
   AValidateOnly: boolean): IntegerRAL;
 var
+  vIdentity: StringRAL;
+begin
+  Result := JudgeLogin(ASession, AAuth, AValidateOnly, vIdentity);
+end;
+
+function TRALMailServer.JudgeLogin(ASession: TRALMailSession; const AAuth: StringRAL;
+  AValidateOnly: boolean; out AIdentity: StringRAL): IntegerRAL;
+var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
 begin
+  AIdentity := '';
   vRequest := CreateRequest;
   vResponse := CreateResponse;
   try
@@ -1225,6 +1241,8 @@ begin
     if (vResponse.StatusCode < HTTP_BadRequest) and not AValidateOnly then
       ProcessCommands(vRequest, vResponse);
     Result := vResponse.StatusCode;
+    if (Result < HTTP_BadRequest) and vRequest.HasIdentity then
+      AIdentity := vRequest.Identity.Name;
   finally
     vRequest.Free;
     vResponse.Free;
@@ -1235,14 +1253,14 @@ function TRALMailServer.CheckPassword(ASession: TRALMailSession; const AUser,
   APassword: StringRAL; out ATempFail: boolean): boolean;
 var
   vStatus, vIndex: IntegerRAL;
-  vAuth: StringRAL;
+  vAuth, vIdentity: StringRAL;
 begin
   ATempFail := False;
   if FPasswordIsToken then
     vAuth := 'Bearer ' + APassword
   else
     vAuth := 'Basic ' + TRALBase64.Encode(AUser + ':' + APassword);
-  vStatus := CheckAccess(ASession, vAuth, False);
+  vStatus := JudgeLogin(ASession, vAuth, False, vIdentity);
   if vStatus >= 400 then
   begin
     ATempFail := (vStatus = 429) or (vStatus = HTTP_ServiceUnavailable);
@@ -1251,7 +1269,13 @@ begin
   end;
   if HasAuthentication then
   begin
-    Result := True;
+    { the mailbox is the user the authenticator proved: a token of another
+      subject, or a Basic name cut at a ':', opens no one else's, and a token
+      that names nobody opens none }
+    if vIdentity <> '' then
+      Result := vIdentity = AUser
+    else
+      Result := not FPasswordIsToken;
     Exit;
   end;
   // with no authenticator: Users
