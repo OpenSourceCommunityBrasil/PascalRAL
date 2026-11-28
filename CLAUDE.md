@@ -1136,18 +1136,27 @@ is judged by `ValidateAddress` (a flood counts it again at the CONNECT) and, unt
 CONNECT is accepted, held to `MaxConnectSize`, `MaxPendingPerAddress` and
 `ConnectTimeout`. A PUBLISH is never a packet object on the way out: the message builds its topic and 5.0 properties once (`PrepareWire`, under the broker's lock) and `QueuePublish` writes each copy straight into the connection's outbox, adding packet id, Message Expiry left and Subscription Identifiers. Only a session that outlives its connection is journaled (`FJournaled`). The journal
 (`RALMQTTBrokerStore`) keeps no copy of the state: it replays its own file on a thread to
-compact, and a `Flush` swaps the files in one step (`RALMQTTReplaceFile`). A message is
+compact, and a `Sync` swaps the files in one step (`RALMQTTReplaceFile`). The file is
+never touched under the broker's lock (on NTFS a write waits for an fsync of the same
+file): under it `Flush` only seals the records and gives a ticket; after it, before the
+acknowledgement, `Sync(ticket)` writes and fsyncs everything sealed, once for every
+thread waiting (group commit; `SyncAll` on the timer). A message is
 written once per routing pass (`FJournalData`, reset by `Route` and `SendRetained`):
 reusing the record of an earlier pass would point at one a compaction may have dropped.
-A connection's outbox holds at most `MaxOutboxSize`: QoS 0 past it is dropped, QoS 1/2
-wait (`FOutboxBlocked`, `Refill`), an answer that does not fit closes with 0x97
-(`FOverflow`); `CloseAfterFlush` gives up after `cCloseLinger` (10 s). The client's certificate rule is
+A connection's outbox holds at most `MaxOutboxSize`: the broker's own messages (QoS 0,
+the queue, a PUBREL again) stop at half (`FOutboxBlocked`, `Refill` at a quarter) and the
+answers, counted after `FFillEnd`, have the other half; past it 0x97 (`FOverflow`), and a
+closing connection reads nothing more; `CloseAfterFlush` gives up after `cCloseLinger` (10 s). The client's certificate rule is
 `TRALClient`'s. The MQTT-SN gateway is a `TRALMQTTBrokerExtension` (sessions of the
 broker itself; the wake callback runs under the broker's lock): its CONNECT goes through
 `LoginClient` (the same judgement as a TCP CONNECT; 1.2 is anonymous, 2.0 PLAIN or
-SCRAM), its session is `AttachSession`'d as the user proved, a takeover wakes it
-(`TakenOver`), and QoS -1 is `PublishAs(QoSMinusOneUser)`, never the broker's own
-identity. Wire text is
+SCRAM; plain UDP passes `ASourceProven` False, so brute force hears nothing), its
+session is `AttachSession`'d as the user proved and held (`FAttached`) until
+`DetachSession`, a takeover of a held one wakes it (`TakenOver`, counted in
+`MaxSessions` by `FTakenOverCount`) and one nobody holds is freed, and QoS -1 is
+`ValidateListedAddress` (address lists only) then `PublishAs(QoSMinusOneUser)`, never the
+broker's own identity. Ids, users and topics are keyed by `TRALMQTTStringList` (byte
+order: Delphi's locale compare made two spellings of an accent one id). Wire text is
 `AnsiString`/`StringRAL`, never `string` (UTF-16 on Delphi). Guide and traps:
 `src/modules/mqtt/README.md`; every statement of the standards:
 `.agents/MQTT_CONFORMANCE.md`; tests: orchestrator suite `mqtt`/`mqttfpc`.

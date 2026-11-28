@@ -99,32 +99,51 @@ are hidden in the IDE (`IsPropertyRelevant`).
   keeps the user of each session; one restored from a journal written before that has no
   user: the first user that resumes it owns it, and what was queued for it and that user
   may not read is dropped.
+- An application that authenticates in `OnConnect` (no authenticator, no `Users` entry
+  for the client, AllowAnonymous on): a client the handler accepts and leaves without a
+  `User` gets the user name it declared as its user, so per-user rules, `%u`, the
+  ownership of its client identifier and `MaxSessionsPerUser` hold for it.
 - `Permissions`: rules of user, client id, topic filter (`%u`, `%c` stand for the user
   and the client as one literal level: a rule with them does not apply when the value
   is empty or holds `+`, `#` or `/`), access and allow; the first that matches decides.
   With no rule everything is allowed; with rules, what no rule matches is refused.
 - Takeover: the connection taken over gets 0x8E and nothing more it sends is served;
-  handlers read `FSession` under `FLock` (a takeover with Clean Start frees it). An
-  MQTT-SN session taken over by a TCP client leaves the tables (`FTakenOver`) and is freed
-  by the gateway's `DetachSession`.
+  handlers read `FSession` under `FLock` (a takeover with Clean Start frees it). Its will
+  goes as for a connection lost: one with a Will Delay waits, so the connection that
+  resumes the session drops it, and a Clean Start that ends the session publishes it. An
+  MQTT-SN session the gateway holds (`FAttached`) and that a TCP client (or a client of a
+  second gateway) takes over leaves the tables (`FTakenOver`), still counts in
+  `MaxSessions` and is freed by the gateway's `DetachSession`; one whose client is away is
+  freed at once. A TCP session an MQTT-SN client resumes hands it what was in flight.
 - Retained messages, will with delay, shared subscriptions, session expiry, topic
   aliases, Receive Maximum, `$SYS` topics (`SysTopics`), takeover of a client id.
 - The journal (`SessionStore = mskFile`, in `DataFolder`, a `RALMQB02` file; `01` is
   read and written again) keeps sessions with their user, subscriptions, the QoS 2
   identifiers received and not released, queued messages and retained messages across a
-  restart; writes are grouped and synced before the acknowledgements that depend on
-  them. A message for many sessions is written once (`DataPut`, per routing pass) and
-  each session refers to it. No copy of the state stays in memory: a compaction starts
-  when the file is four times what the last one left, replays the file on a thread of its
-  own into `<file>.new`, and a later `Flush` copies the bytes written meanwhile and swaps
-  the files in one step (`RALMQTTReplaceFile`); a failure anywhere leaves a whole journal.
+  restart. Under the broker's lock the records are only sealed in memory (`Flush`, a
+  ticket); outside it, before the acknowledgement that depends on them, `Sync` writes
+  everything sealed in one write and one fsync that serve every connection waiting (group
+  commit; QoS 0 and the rest reach the file within the timer's second). The file is never
+  touched under the lock: on NTFS a write waits for an fsync of the same file. A message
+  for many sessions is written once (`DataPut`, per routing pass) and each session refers
+  to it. No copy of the state stays in memory: a compaction starts when the file is four
+  times what the last one left, replays the file on a thread of its own into
+  `<file>.new`, and a later `Sync` copies the bytes written meanwhile and swaps the files
+  in one step (`RALMQTTReplaceFile`); a failure anywhere leaves a whole journal, and a
+  write always starts at the end of the last whole record.
 - Limits, all on by default and 0 for none: `MaxOutboxSize` (16 MB a connection keeps
-  encoded for a client that does not read: past it QoS 0 is dropped, QoS 1/2 wait in the
-  queue, and a client whose answers do not fit gets 0x97 and is closed),
+  encoded for a client that does not read: the broker's own messages take half of it -
+  past that QoS 0 is dropped and QoS 1/2 wait in the queue - and the other half is the
+  room of the answers, so a client whose answers outgrow it gets 0x97 and is closed),
   `MaxQueuedMessages` (1000), `MaxSessions` (100 000), `MaxSessionsPerUser` (10 000),
   `MaxSubscriptions` (10 000 per session), `MaxRetainedMessages` (100 000),
   `MaxRetainedSize` (1 GB), `MaxTopicLevels` (256) and `MaxSessionExpiry` (7 days, which
-  also ends the sessions of 3.1.1 and MQTT-SN 1.2). Refusals are Quota exceeded (0x97).
+  also ends the sessions of 3.1.1 and MQTT-SN 1.2, and those a journal kept with a longer
+  one). Refusals are Quota exceeded (0x97); claiming a session of an old journal counts
+  in `MaxSessionsPerUser` as a new one.
+- Client identifiers, user names and topics are compared by their bytes
+  (`TRALMQTTStringList`), never by the locale: two spellings of one accented letter are
+  two identifiers.
 - Routing costs what it delivers: the topic tree (subscriptions, and retained messages
   by topic) is walked with an explicit stack and finds a level by hash; a message's
   topic is split once for the permissions of all its subscribers; overlapping
@@ -165,12 +184,20 @@ this package.
   `AuthMethods`. The identifier on a client of another address is taken over only by
   its user; a client whose session was taken over (also by a TCP client) gets a
   DISCONNECT (2.0: 0x8E). A new CONNECT on an address ends what its former connection
-  held.
+  held, and a refused CONNECT keeps no record past the gateway's next pass (forged
+  sources do not fill `MaxClients`).
+- Plain UDP (`Port`) proves no source: a PLAIN password refused there is not reported to
+  brute force (a forged datagram would block the address it names), so brute force does
+  not protect PLAIN on the plain port. Serve password logins on `DTLSPort` (its cookie
+  proves the source, and brute force counts there) or by SCRAM (counted by
+  `ReportLogin`), and set `Port` to 0 where only DTLS should be served.
 - A client takes what its broker session keeps 32 messages at a time, as it can send
   them: the rest waits in the session under `MaxQueuedMessages`, as for a TCP client.
-- QoS -1 (`AllowQoSMinusOne`) has no connection and a source anyone can forge: the
-  address lists judge it, then the permissions judge `QoSMinusOneUser` (empty:
-  anonymous, taken only where the broker takes anonymous clients); never `$` topics.
+- QoS -1 (`AllowQoSMinusOne`) has no connection and a source anyone can forge: only the
+  address lists judge it (`ValidateListedAddress`: flood and rate limit would count a
+  forged source against the address it names), then the permissions judge
+  `QoSMinusOneUser` (empty: anonymous, taken only where the broker takes anonymous
+  clients); never `$` topics.
 - 1.2 learns topic ids through REGISTER (both ways); 2.0 sends the topic name until the
   client has an alias for it. In 2.0 the SUBACK reason code is the granted QoS. A client
   gets at most `MaxTopics` ids per session (1000), never reused: past it a REGISTER (and
@@ -185,8 +212,11 @@ this package.
 `X-MQTT-Retain`), `GET <Domain>/retained/<topic>`, `GET <Domain>/clients`,
 `GET <Domain>/stats`. The server's plugins and authentication apply; the topic goes
 through the broker's `Permissions` with the HTTP user, the identity an authenticator
-accepted (Basic name or token subject; none: `''`), never an unchecked header. A `$`
-topic is refused (403), as for MQTT clients. A retained message keeps its publisher's
+accepted (Basic name or token subject), never an unchecked header. Without one the HTTP
+client is an anonymous MQTT client: taken only where the broker takes those
+(`AllowAnonymous`, no authenticator on the broker), else 403 (`AllowedWithoutSession`). A
+`$` topic is refused (403), as for MQTT clients; a topic past `MaxTopicLevels` is 400 and
+a retained message past `MaxRetainedMessages`/`MaxRetainedSize` 507 Insufficient Storage. A retained message keeps its publisher's
 Content Type only when it is JSON, plain text, octet-stream, PNG or JPEG (anyone who may
 publish there picks it, and it is served from the HTTP server's origin); the rest goes as
 `application/octet-stream`, the original in `X-MQTT-Content-Type`, always with `nosniff`.
