@@ -155,6 +155,27 @@ are hidden in the IDE (`IsPropertyRelevant`).
 - `TestPorts` says whether the ports are free and the certificate loads; the IDE's
   "Test ports" calls it.
 
+### Upgrading a broker from 1.x
+
+What existing applications must change, since the user became what the authentication
+proved:
+
+- An unauthenticated client is the user `''`: rules written for the user name it
+  declares no longer match, `%u` rules do not apply, and every such client shares one
+  `MaxSessionsPerUser` and the ownership of the client identifiers. Authenticate with an
+  authenticator or `Users`, or in `OnConnect` (a client the handler accepts and leaves
+  without `User` has its declared name as its user).
+- MQTT-SN 1.2 clients carry no credentials: with `AllowAnonymous` False (the default)
+  they are refused; set `AllowAnonymous`, or serve them 2.0 with PLAIN or SCRAM. QoS -1
+  publications are dropped unless `QoSMinusOneUser` names a user the `Permissions`
+  allow, or the broker takes anonymous clients.
+- The REST bridge without an HTTP authenticator publishes and reads as an anonymous
+  client: refused (403) unless the broker takes anonymous clients.
+- `Users` names are case-sensitive: `Alice=x` no longer logs in `alice`.
+- An extension's `AttachSession` takes the user it proved (`AUser`, `''` for anonymous)
+  and has an overload with the reason of a refusal (`AReasonCode`); a session it
+  attaches is held until `DetachSession`.
+
 ### Extensions
 
 `TRALMQTTBrokerExtension` is how something that is not a TCP connection becomes a

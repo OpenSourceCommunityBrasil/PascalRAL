@@ -814,7 +814,9 @@ type
     { For an extension: a client connected some other way (MQTT-SN), as AUser
       (empty: anonymous), takes a session; returns it with ASessionPresent. Under
       the broker's rules: nil when the identifier belongs to another user's
-      session, and a connection on it is taken over }
+      session, and a connection on it is taken over. Since 2.0 it takes the
+      user (an extension of 1.x passes the user it proved, '' for anonymous)
+      and the session is the extension's until DetachSession }
     function AttachSession(const AClientID: StringRAL; ACleanStart: boolean;
       AExpiry: Cardinal; out ASessionPresent: boolean;
       const AUser: StringRAL = ''): TRALMQTTBrokerSession; overload;
@@ -929,7 +931,10 @@ type
   published
     { Connections without user name and password are accepted. False, the
       default, as in Mosquitto 2: refused unless an authenticator, Users or
-      OnConnect lets them in }
+      OnConnect lets them in. Since 2.0 it also decides the clients that carry
+      no credentials elsewhere: MQTT-SN 1.2 (and 2.0 without PLAIN or SCRAM),
+      QoS -1 with an empty QoSMinusOneUser and the REST bridge without an HTTP
+      authenticator; an anonymous client is the user '' }
     property AllowAnonymous: boolean read FAllowAnonymous write FAllowAnonymous default False;
     /// Versions accepted.
     property AllowedVersions: TRALMQTTVersions read FAllowedVersions write FAllowedVersions
@@ -1074,7 +1079,8 @@ type
     /// Topic aliases a client may use.
     property TopicAliasMaximum: Word read FTopicAliasMaximum write FTopicAliasMaximum default 10;
     { Users and passwords (name=password) checked when no authenticator is
-      linked; also the SCRAM users. Names are case-sensitive, as MQTT's are }
+      linked; also the SCRAM users. Names are case-sensitive, as MQTT's are
+      (since 2.0: 'Alice' no longer logs in as alice) }
     property Users: TStrings read FUsers write SetUsers;
     /// Path of MQTT over WebSocket.
     property WebSocketPath: StringRAL read FWebSocketPath write FWebSocketPath;

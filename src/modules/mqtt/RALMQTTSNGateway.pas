@@ -99,7 +99,8 @@ type
       UDP source anyone can forge, so nothing proves who sent them. The address
       lists judge the source, then Permissions judge this user. Empty: an
       anonymous client, taken only when the broker takes anonymous clients
-      (AllowAnonymous and no authenticator). Never $ topics }
+      (AllowAnonymous and no authenticator): since 2.0 a gateway that took
+      QoS -1 from anyone needs one of them. Never $ topics }
     property QoSMinusOneUser: StringRAL read FQoSMinusOneUser write FQoSMinusOneUser;
     /// Times a packet to a client is resent before it is taken as lost.
     property RetryCount: IntegerRAL read FRetryCount write FRetryCount default 5;
