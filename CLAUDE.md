@@ -1206,8 +1206,9 @@ certificate needs no chain) and `FromMatches`, judged now, not at signingTime; a
 constructed OCTET STRING is walked over offsets. OpenPGP applies a self-signature only
 once verified (no valid binding: the subkey is dropped; a signing subkey needs its 0x19
 back signature), inflates one compressed packet up to `MaxDecompressedSize` (256 MB).
-DMARC reads the header block as the reader does; no single From, or an address without
-a domain, is permerror + reject (`ShouldReject`). Mail error codes: 6450-6499.
+DMARC reads the header block as the reader does; no single From, an address without a
+domain, or more than `MaxAuthorDomains` (4) author domains is permerror + reject
+(`ShouldReject`), the last without a DNS query. Mail error codes: 6450-6499.
 
 The three servers face clients that break the rules. A login with an authenticator is
 the user it proved (`Identity.Name` must equal the name given; a token naming nobody is

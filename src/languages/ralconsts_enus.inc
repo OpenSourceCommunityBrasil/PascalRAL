@@ -643,6 +643,7 @@
   emDMARCNoFrom = 'The message has no From header.';
   emDMARCManyFrom = 'The message has more than one From header.';
   emDMARCBadFrom = 'The From header has an address without a domain DMARC can judge.';
+  emDMARCManyDomains = 'The From header names more than %d author domains.';
   emDMARCNoRecord = 'No DMARC record for %s.';
   emMailVerifyBadIP = 'The client address %s is not an IP address.';
   cmMailTestConnection = 'Test connection';

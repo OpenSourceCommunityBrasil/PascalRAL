@@ -15,6 +15,10 @@ uses
   RALTypes, RALConsts, RALTools, RALCustomObjects, RALExceptions, RALDNS,
   RALDKIM, RALSMTPServer;
 
+const
+  /// The default MaxAuthorDomains of TRALMailVerifier.
+  RALDMARCMaxAuthorDomains = 4;
+
 type
   /// The result of an SPF check, in the words of RFC 7208 section 2.6.
   TRALSPFVerdict = (
@@ -189,6 +193,7 @@ type
   private
     FAuthServId: StringRAL;
     FDKIM: TRALDKIMVerifier;
+    FMaxAuthorDomains: Integer;
     FOnOrganizationalDomain: TRALOrganizationalDomainEvent;
     /// The resolver used when none is linked.
     FOwnResolver: TRALDNSResolver;
@@ -196,8 +201,9 @@ type
 
     { Evaluates DMARC for the message in AData (from its position, left there):
       the header block read as the message reader reads it, exactly one From
-      field, each author domain judged and the worst verdict kept (RFC 7489
-      6.6.1); anything else is a permerror with a reject disposition. }
+      field of at most MaxAuthorDomains domains, each judged and the worst
+      verdict kept (RFC 7489 6.6.1); anything else is a permerror with a reject
+      disposition. }
     procedure CheckDMARC(AResult: TRALMailVerifyResult; AData: TStream);
     /// Evaluates DMARC for one author domain into AResult.
     procedure CheckDMARCDomain(AResult: TRALMailVerifyResult; const AFrom: StringRAL);
@@ -237,6 +243,13 @@ type
   published
     /// The authserv-id of the header (RFC 8601): the name of this server.
     property AuthServId: StringRAL read FAuthServId write FAuthServId;
+    { The most author domains DMARC judges in the From field, 4 by default: each
+      costs up to two DNS queries, so a From with more is a permerror with a
+      reject disposition, decided without a query (RFC 7489 6.6.1 leaves
+      several authors to the receiver). 1 refuses every From of two domains;
+      below 1 counts as 1. }
+    property MaxAuthorDomains: Integer read FMaxAuthorDomains write FMaxAuthorDomains
+      default RALDMARCMaxAuthorDomains;
     /// Gives an organizational domain when the built-in rules are not enough.
     property OnOrganizationalDomain: TRALOrganizationalDomainEvent
       read FOnOrganizationalDomain write FOnOrganizationalDomain;
@@ -1534,8 +1547,11 @@ end;
   field is unfolded by dropping its line breaks, and its name is what comes
   before the first ':', blanks trimmed, so 'From :' counts): returns how many
   there are; AList receives the domains of their addresses, each once, and
-  AReadable is False when an address has no author domain (or a field none). }
-function CollectFrom(const AHeaders: StringRAL; AList: TStrings; out AReadable: Boolean): Integer;
+  AReadable is False when an address has no author domain (or a field none).
+  AList stops at AMax + 1 domains: past AMax their number does not matter,
+  and each new one costs a search of the list. }
+function CollectFrom(const AHeaders: StringRAL; AList: TStrings; AMax: Integer;
+  out AReadable: Boolean): Integer;
 var
   vPos, vEnd, vLen, vStart: Integer;
   vAddresses: TRALMailAddresses;
@@ -1572,7 +1588,7 @@ var
       vDomain := AuthorDomain(vAddresses[vI].Address);
       if vDomain = '' then
         AReadable := False
-      else if AList.IndexOf(string(vDomain)) < 0 then
+      else if (AList.Count <= AMax) and (AList.IndexOf(string(vDomain)) < 0) then
         AList.Add(string(vDomain));
     end;
   end;
@@ -1678,6 +1694,7 @@ end;
 constructor TRALMailVerifier.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FMaxAuthorDomains := RALDMARCMaxAuthorDomains;
   FOwnResolver := TRALDNSResolver.Create(Self);
   FDKIM := TRALDKIMVerifier.Create(Self);
   FDKIM.OnKeyLookup := DoKeyLookup;
@@ -1747,7 +1764,7 @@ end;
 procedure TRALMailVerifier.CheckDMARC(AResult: TRALMailVerifyResult; AData: TStream);
 var
   vDomains: TStringList;
-  vFields, vInt: Integer;
+  vFields, vInt, vMax: Integer;
   vComplete, vReadable: Boolean;
   vHeaders: StringRAL;
   // the worst verdict of the domains so far
@@ -1775,15 +1792,20 @@ begin
     Refuse(emMailHeaderTooLarge);
     Exit;
   end;
+  vMax := FMaxAuthorDomains;
+  if vMax < 1 then
+    vMax := 1;
   vDomains := TStringList.Create;
   try
-    vFields := CollectFrom(vHeaders, vDomains, vReadable);
+    vFields := CollectFrom(vHeaders, vDomains, vMax, vReadable);
     if vFields = 0 then
       Refuse(emDMARCNoFrom)
     else if vFields > 1 then
       Refuse(emDMARCManyFrom)
     else if not vReadable or (vDomains.Count = 0) then
       Refuse(emDMARCBadFrom)
+    else if vDomains.Count > vMax then
+      Refuse(Format(emDMARCManyDomains, [vMax]))
     else
     begin
       { each author domain is judged, and the worst verdict holds: a fail with
@@ -1817,6 +1839,9 @@ begin
           vSPFAligned := AResult.SPFAligned;
           vDKIMAligned := AResult.DKIMAligned;
         end;
+        // a fail with reject is the worst there is: the other domains ask the DNS for nothing
+        if vWorst = 5 + Ord(dmpReject) then
+          Break;
       end;
       AResult.DMARC := vDMARC;
       AResult.DMARCDisposition := vDisposition;

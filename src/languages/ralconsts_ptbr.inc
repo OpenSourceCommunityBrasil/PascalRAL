@@ -643,6 +643,7 @@
   emDMARCNoFrom = 'A mensagem não tem o cabeçalho From.';
   emDMARCManyFrom = 'A mensagem tem mais de um cabeçalho From.';
   emDMARCBadFrom = 'O cabeçalho From tem um endereço sem domínio que o DMARC possa julgar.';
+  emDMARCManyDomains = 'O cabeçalho From nomeia mais de %d domínios de autor.';
   emDMARCNoRecord = 'Nenhum registro DMARC para %s.';
   emMailVerifyBadIP = 'O endereço do cliente %s não é um endereço IP.';
   cmMailTestConnection = 'Testar conexão';
