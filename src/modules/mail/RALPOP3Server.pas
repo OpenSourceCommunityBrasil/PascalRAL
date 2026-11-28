@@ -223,7 +223,7 @@ begin
         if Length(FIn) - FInPos + 1 > cMaxLine then
         begin
           Send('-ERR line too long'#13#10);
-          CloseAfterFlush := True;
+          CloseLingering;
         end;
         Break;
       end;

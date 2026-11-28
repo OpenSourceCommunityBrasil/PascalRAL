@@ -1175,7 +1175,9 @@ against the RFC 8463 appendix), `TRALIMAPClient`/`TRALPOP3Client` (over `TRALMai
 goes to the caller's stream; `WaitForChanges` is IDLE), `TRALDNSResolver` (`Query` is
 virtual: tests serve a fake zone) and `TRALMailVerifier` (SPF RFC 7208, DMARC, DKIM,
 `Authentication-Results`), `TRALMailStore` + `TRALPOP3Server`/`TRALIMAPServer` (over
-`TRALMailServer` of `RALMailServerBase`; IDLE notices on the next poll pass), `TRALSMIME`
+`TRALMailServer` of `RALMailServerBase`; IDLE notices on the next poll pass; a line
+ends within the 256 KB read ahead (`InputFull`), and a close after refused input is
+`CloseLingering`, or Windows resets the connection and the client loses the reply), `TRALSMIME`
 (CMS of its own, base package untouched) and `TRALOpenPGP` (v4 keys, GnuPG 2.4 interop;
 no AEAD/OCB packets), `TRALMailQueue` (jobs `ral.mail.send` on a
 `TRALJobQueue`: payload = envelope lines + the wire message; each recipient counts on its

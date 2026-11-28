@@ -241,7 +241,8 @@ type
 implementation
 
 const
-  /// The longest command, literals included, in bytes.
+  { The longest command, its lines and literals together, in bytes; one line
+    ends within the 256 KB the connection reads ahead (InputFull). }
   cMaxCommand = 1048576;
   /// The longest literal inside a command other than APPEND, in bytes.
   cMaxLiteral = 65536;
@@ -2222,10 +2223,11 @@ begin
       end;
       if not TakeLine(vLine) then
       begin
-        if Length(FIn) - FInPos + 1 > cMaxCommand then
+        // a line the connection holds no more of without its end is answered now
+        if InputFull then
         begin
           Send('* BYE command too long'#13#10);
-          CloseAfterFlush := True;
+          CloseLingering;
         end;
         Break;
       end;
@@ -2408,7 +2410,7 @@ begin
   if Length(FCmd) > cMaxCommand then
   begin
     Send('* BYE command too long'#13#10);
-    CloseAfterFlush := True;
+    CloseLingering;
     Exit;
   end;
   if LiteralMarker(FCmd) then

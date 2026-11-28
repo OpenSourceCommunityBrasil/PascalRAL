@@ -155,6 +155,12 @@ type
     FInScanned: IntegerRAL;
     /// When a byte was last read or sent (RALSocketNow).
     FLastActive: Int64RAL;
+    /// CloseLingering was called.
+    FLinger: boolean;
+    /// Bytes read and dropped while lingering.
+    FLingered: Int64RAL;
+    /// When a lingering close ends (RALSocketNow); 0 while none runs.
+    FLingerUntil: Int64RAL;
     /// The replies not yet sent.
     FOut: RawByteString;
     /// When the replies queued last moved, or began to wait (RALSocketNow).
@@ -180,12 +186,22 @@ type
 
     /// Starts the TLS handshake once what was queued went out.
     procedure BeginTLS;
+    { Closes once the replies queued went out, without the reset that would
+      lose them on the way (Windows drops what a peer receives behind one):
+      the sending side is shut down and what the client still sends is read
+      and dropped, for 2 s or 1 MB at most. For a reply to input the
+      connection refuses to read. }
+    procedure CloseLingering;
     procedure Closed; override;
     { The text sent when the connection stops working (an exception in the
       protocol code); empty sends nothing. }
     function FaultReply(const AMessage: StringRAL): RawByteString; virtual;
     /// The text sent first (after the handshake on the TLS port); empty sends nothing.
     function Greeting: RawByteString; virtual;
+    { True when more than 256 KB of FIn waits to be processed: the connection
+      reads no more until ProcessInput takes some, so a line that has not ended
+      by then never will (the protocol answers it and closes). }
+    function InputFull: boolean;
     /// Bytes queued and not yet sent.
     function PendingOutput: IntegerRAL;
     { Serves every whole command in FIn from FInPos on, taking what it uses
@@ -392,6 +408,10 @@ implementation
 const
   /// The internal route the login goes through.
   cAuthRoute = 'mail/auth';
+  /// The most a lingering close reads and drops, in bytes.
+  cLingerBytes = 1048576;
+  /// How long a lingering close waits for the client to close, in ms.
+  cLingerTime = 2000;
   /// The unprocessed input after which the connection stops reading, in bytes.
   cMaxInput = 262144;
   /// The queued output after which the connection stops reading, in bytes.
@@ -655,6 +675,18 @@ begin
   // nothing by default
 end;
 
+function TRALMailConnection.InputFull: boolean;
+begin
+  Result := Length(FIn) - FInPos + 1 > cMaxInput;
+end;
+
+procedure TRALMailConnection.CloseLingering;
+begin
+  FLinger := True;
+  // the protocol stops here; FlushOutput starts the lingering once the replies left
+  CloseAfterFlush := True;
+end;
+
 procedure TRALMailConnection.SetLoggedIn(const AUser: StringRAL);
 begin
   FSession.FAuthenticated := True;
@@ -715,6 +747,13 @@ begin
       FOutPos := 1;
     end;
     FChannel.Flush;
+    if FLinger and (FLingerUntil = 0) and not HasOutput then
+    begin
+      // the replies left: the end of the stream follows them, and Serve drops the rest
+      FSocket.ShutdownSend;
+      FLingerUntil := RALSocketNow + cLingerTime;
+      CloseAfterFlush := False;
+    end;
   except
     Result := False;
   end;
@@ -722,10 +761,15 @@ end;
 
 function TRALMailConnection.PollEvents: Word;
 begin
+  if FLingerUntil > 0 then
+  begin
+    Result := RALPollIn;
+    Exit;
+  end;
   Result := inherited PollEvents;
   // a STARTTLS waits for its reply to leave in clear before reading again; a
   // connection with too much unprocessed input or unsent output stops reading
-  if FStartTLS or (Length(FIn) - FInPos + 1 > cMaxInput) or (PendingOutput > cMaxOutput) then
+  if FStartTLS or InputFull or (PendingOutput > cMaxOutput) then
     Result := Result and not RALPollIn;
 end;
 
@@ -782,6 +826,22 @@ var
 begin
   if IsClosed then
     Exit;
+  if FLingerUntil > 0 then
+  begin
+    // what the client still sends is dropped (under TLS too) until it closes, for a while
+    try
+      repeat
+        vRes := FPlain.Read(vBuffer, SizeOf(vBuffer));
+        if vRes > 0 then
+          Inc(FLingered, vRes);
+      until (vRes <= 0) or (FLingered > cLingerBytes);
+    except
+      vRes := 0;
+    end;
+    if (vRes = 0) or (FLingered > cLingerBytes) or (ANow >= FLingerUntil) then
+      Close;
+    Exit;
+  end;
   { replies that do not move for SendTimeout: the client stopped reading, and
     a last reply it never takes would keep the connection forever }
   if (FServer.FSendTimeout > 0) and (FOutPos <= Length(FOut)) and
@@ -840,8 +900,8 @@ begin
   vDone := False;
   if FInPos <= Length(FIn) then
     ProcessInput;
-  while not (FStartTLS or IsClosed or CloseAfterFlush or
-    (Length(FIn) - FInPos + 1 > cMaxInput) or (PendingOutput > cMaxOutput)) do
+  while not (FStartTLS or IsClosed or CloseAfterFlush or InputFull or
+    (PendingOutput > cMaxOutput)) do
   begin
     vRes := FChannel.Read(vBuffer, SizeOf(vBuffer));
     if vRes <= 0 then
