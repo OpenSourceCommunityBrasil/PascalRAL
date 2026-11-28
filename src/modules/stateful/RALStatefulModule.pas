@@ -54,8 +54,8 @@ type
       handlers: the module keeps it, gives it a SessionId and sends the cookie with
       this answer - call it before the first Send of a stream. True when the
       instance is a session, already or now; False at MaxSessions (no session is
-      dropped to make room: the instance lives for this request only), outside a
-      handler and for the other Lifetimes. }
+      dropped to make room: the instance lives for this request only), while the
+      server stops, outside a handler and for the other Lifetimes. }
     function StartSession: Boolean;
 
     /// The module that made it.
@@ -74,7 +74,8 @@ type
   /// One instance and what the module knows about it.
   TRALStatefulHolder = class
   public
-    /// The module does not keep it - an instance of one request: Release frees it.
+    { The module keeps it no more - an instance of one request, or one the server
+      stopped under while a call ran on it: the last Release frees it. }
     Dead: Boolean;
     /// When it was last used (ms tick).
     LastUse: Int64;
@@ -129,9 +130,12 @@ type
     FSessionTimeout: Integer;
     /// The instance of mlShared.
     FShared: TRALStatefulHolder;
+    { The server stopped (Shutdown): no call takes an instance until it starts
+      again. Guarded by FLock. }
+    FStopping: Boolean;
 
     { Takes the holder of ARequest (a user counted on it): its session's, or a
-      new one for this request only (Dead). }
+      new one for this request only (Dead); nil while the server stops. }
     function Acquire(ARequest: TRALRequest): TRALStatefulHolder;
     /// Adds a route for the method ACode at APath.
     procedure AddResourceRoute(const APath: StringRAL; ACode: Pointer;
@@ -155,7 +159,9 @@ type
     procedure RemoveResourceRoutes;
     /// Sends the session cookie.
     procedure SendCookie(AResponse: TRALResponse; const AId: StringRAL);
-    /// Frees the routes, the sessions and the shared instance.
+    { Lets the sessions and the shared instance go: those no call runs on are
+      freed, the others when their last call ends. The routes stay until the
+      server starts again (or the module goes): a call may still be in one. }
     procedure Shutdown;
     { The sessions idle longer than SessionTimeout, taken out of FHolders at most
       once a second, for the caller to free with FreeHolders once it leaves the
@@ -286,6 +292,12 @@ var
   vMethod: TMethod;
 begin
   vHolder := FModule.Acquire(ARequest);
+  if vHolder = nil then
+  begin
+    // the server is stopping: its instances are going
+    AResponse.AnswerError(HTTP_ServiceUnavailable);
+    Exit;
+  end;
   try
     vHolder.Lock.Enter;
     try
@@ -315,10 +327,11 @@ begin
   case FLifetime of
     mlShared:
     begin
-      Result := FShared;
       FLock.Enter;
       try
-        Inc(Result.Users);
+        Result := FShared;
+        if Result <> nil then
+          Inc(Result.Users);
       finally
         FLock.Leave;
       end;
@@ -328,8 +341,11 @@ begin
   else
     vId := ARequest.Params.GetKind[FCookieName, rpkCOOKIE].AsString;
     vNow := RALTickMicro div 1000;
+    vGone := nil;
     FLock.Enter;
     try
+      if FStopping then
+        Exit;
       vGone := Sweep(vNow);
       vIdx := -1;
       if vId <> '' then
@@ -381,6 +397,7 @@ end;
 destructor TRALStatefulModule.Destroy;
 begin
   Shutdown;
+  RemoveResourceRoutes;
   FreeAndNil(FResourceRoutes);
   FreeAndNil(FHolders);
   FreeAndNil(FLock);
@@ -421,19 +438,23 @@ begin
   // a session already, or not one that can become one: no call to answer the cookie with
   if Result or (FLifetime <> mlPerSession) or (AHolder.Response = nil) then
     Exit;
+  vGone := nil;
   FLock.Enter;
   try
-    vGone := Sweep(RALTickMicro div 1000);
-    // at the limit nobody is pushed out for a newcomer
-    Result := (FMaxSessions <= 0) or (FHolders.Count < FMaxSessions);
-    if Result then
+    if not FStopping then
     begin
-      repeat
-        vId := NewSessionId;
-      until FHolders.IndexOf(string(vId)) < 0;
-      AHolder.Resource.FSessionId := vId;
-      AHolder.Dead := False;
-      FHolders.AddObject(string(vId), AHolder);
+      vGone := Sweep(RALTickMicro div 1000);
+      // at the limit nobody is pushed out for a newcomer
+      Result := (FMaxSessions <= 0) or (FHolders.Count < FMaxSessions);
+      if Result then
+      begin
+        repeat
+          vId := NewSessionId;
+        until FHolders.IndexOf(string(vId)) < 0;
+        AHolder.Resource.FSessionId := vId;
+        AHolder.Dead := False;
+        FHolders.AddObject(string(vId), AHolder);
+      end;
     end;
   finally
     FLock.Leave;
@@ -530,8 +551,13 @@ var
   vFirst: TRALStatefulResource;
 begin
   inherited ServerActivating;
-  if FResourceRoutes.Count > 0 then
+  // running already
+  if (FResourceRoutes.Count > 0) and not FStopping then
     Exit;
+  { the routes of the last run stayed until now - a call could still be in one
+    when the server stopped - and are made again: ResourceClass may have changed.
+    No request runs here yet }
+  RemoveResourceRoutes;
   vFirst := NewResource('');
   FDefining := True;
   try
@@ -539,9 +565,18 @@ begin
   finally
     FDefining := False;
   end;
-  if FLifetime = mlShared then
-    FShared := TRALStatefulHolder.Create(vFirst)
-  else
+  FLock.Enter;
+  try
+    if FLifetime = mlShared then
+    begin
+      FShared := TRALStatefulHolder.Create(vFirst);
+      vFirst := nil;
+    end;
+    FStopping := False;
+  finally
+    FLock.Leave;
+  end;
+  if vFirst <> nil then
   begin
     if Assigned(FOnFreeResource) then
       FOnFreeResource(Self, vFirst);
@@ -558,21 +593,34 @@ end;
 procedure TRALStatefulModule.Shutdown;
 var
   vIdx: Integer;
+  vGone: TList;
+
+  { a holder no call runs on goes now; one in use is freed by its last Release }
+  procedure Retire(AHolder: TRALStatefulHolder);
+  begin
+    if AHolder.Users = 0 then
+      vGone.Add(AHolder)
+    else
+      AHolder.Dead := True;
+  end;
+
 begin
   if FLock = nil then
     Exit;
-  RemoveResourceRoutes;
+  vGone := TList.Create;
   FLock.Enter;
   try
-    for vIdx := FHolders.Count - 1 downto 0 do
-      FreeHolder(TRALStatefulHolder(FHolders.Objects[vIdx]));
+    FStopping := True;
+    for vIdx := 0 to FHolders.Count - 1 do
+      Retire(TRALStatefulHolder(FHolders.Objects[vIdx]));
     FHolders.Clear;
     if FShared <> nil then
-      FreeHolder(FShared);
+      Retire(FShared);
     FShared := nil;
   finally
     FLock.Leave;
   end;
+  FreeHolders(vGone);
 end;
 
 function TRALStatefulModule.SessionCount: Integer;
