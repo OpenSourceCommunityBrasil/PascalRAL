@@ -39,16 +39,24 @@ type
     Root: TRALJSONObject;
   end;
 
-  /// The thread that opens the Socket Mode connection again.
+  { The thread that opens the Socket Mode connection again when asked; the channel
+    owns it and waits for it before it is freed. }
   TRALChatSlackReconnector = class(TThread)
   private
     /// The object the thread works for.
     FOwner: TRALChatSlack;
+    /// Signalled when a restart is asked, or to end the thread.
+    FWake: TEvent;
   protected
     procedure Execute; override;
   public
-    /// Starts the thread for AOwner; it frees itself.
+    /// Starts the thread for AOwner, idle until Ask.
     constructor Create(AOwner: TRALChatSlack);
+    /// Ends the thread and waits for it (a restart under way finishes first).
+    destructor Destroy; override;
+
+    /// Asks for a restart; the asks made while one runs make one more at most.
+    procedure Ask;
   end;
 
   { The Slack channel: Events API and interactivity (v0 signature), slash commands,
@@ -64,15 +72,23 @@ type
     /// The id of the bot itself, whose messages are not delivered.
     FBotUserId: StringRAL;
     FButtonsPerRow: Integer;
+    /// Whether the channel is being freed: no restart is asked any more.
+    FClosing: Boolean;
     /// The HTTP client of the channel.
     FHttp: TRALChatHttp;
+    /// Guards FSocket, FStopping, FClosing and FReconnector.
+    FLock: TCriticalSection;
     FMaxDownloadSize: Int64RAL;
     FReceiveMode: TRALChatReceiveMode;
+    /// The thread that opens the connection again, made on the first ask, or nil.
+    FReconnector: TRALChatSlackReconnector;
+    /// Held by Start and Stop, so that the reconnector and the program take turns.
+    FRunLock: TCriticalSection;
     FSigningSecret: StringRAL;
-    /// The WebSocket connection of the receiving mode, or nil.
+    /// The WebSocket connection of the receiving mode, or nil; under FLock.
     FSocket: TRALWebSocketClient;
     FSocketUrl: StringRAL;
-    /// Whether the connection is being closed.
+    /// Whether the connection is being closed; under FLock.
     FStopping: Boolean;
     /// The verifier of the webhook (owned by the base).
     FVerifier: TRALChatHMACVerifier;
@@ -82,6 +98,8 @@ type
     /// Makes one call to the API and says how it came out; never raises.
     procedure Call(const AMethod: StringRAL; ABody: TRALJSONObject; const AQuery: StringRAL;
       AAppToken: Boolean; out AReply: TRALChatSlackReply);
+    /// Closes the Socket Mode connection; under FRunLock.
+    procedure CloseSocket;
     /// Turns a reply into a delivery result.
     procedure FillResult(const AMethod: StringRAL; const AReply: TRALChatSlackReply;
       var AResult: TRALChatSendResult);
@@ -95,6 +113,8 @@ type
     function HostOk(const AUrl: StringRAL): Boolean;
     /// Downloads a received attachment, from the platform's hosts only.
     function LoadMedia(AMedia: TRALChatMedia): TStream;
+    /// Opens the Socket Mode connection; under FRunLock.
+    procedure OpenSocket;
     /// Reads a block_actions payload into AMessages.
     procedure ParseAction(APayload: TRALJSONObject; AMessages: TRALChatMessageList);
     /// Reads a slash command into AMessages.
@@ -106,6 +126,10 @@ type
     procedure ParseObject(ARoot: TRALJSONObject; AMessages: TRALChatMessageList);
     /// Reports an error to the bot, when there is one.
     procedure ReportError(const AText: string);
+    /// Asks the reconnector for a new connection.
+    procedure RequestRestart;
+    /// Closes the connection and opens a new one while Active (the reconnector's work).
+    procedure Restart;
     procedure SetActive(AValue: Boolean);
     procedure SetBot(AValue: TRALChatBot);
     procedure SetClient(AValue: TRALClient);
@@ -193,20 +217,38 @@ const
 constructor TRALChatSlackReconnector.Create(AOwner: TRALChatSlack);
 begin
   FOwner := AOwner;
-  FreeOnTerminate := True;
+  FWake := TEvent.Create(nil, False, False, '');
   inherited Create(False);
+end;
+
+destructor TRALChatSlackReconnector.Destroy;
+begin
+  // the event lives until the thread has ended (inherited waits for it)
+  Terminate;
+  if FWake <> nil then
+    FWake.SetEvent;
+  inherited Destroy;
+  FWake.Free;
+end;
+
+procedure TRALChatSlackReconnector.Ask;
+begin
+  FWake.SetEvent;
 end;
 
 procedure TRALChatSlackReconnector.Execute;
 begin
-  try
-    FOwner.Stop;
-    FOwner.FStopping := False;
-    if FOwner.FActive then
-      FOwner.Start;
-  except
-    on E: Exception do
-      FOwner.ReportError(string(FOwner.Hide(StringRAL(E.Message))));
+  while not Terminated do
+  begin
+    FWake.WaitFor(INFINITE);
+    if Terminated then
+      Break;
+    try
+      FOwner.Restart;
+    except
+      on E: Exception do
+        FOwner.ReportError(string(FOwner.Hide(StringRAL(E.Message))));
+    end;
   end;
 end;
 
@@ -215,6 +257,8 @@ end;
 constructor TRALChatSlack.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FLock := TCriticalSection.Create;
+  FRunLock := TCriticalSection.Create;
   FHttp := TRALChatHttp.Create;
   FHttp.ChannelName := 'slack';
   FApiBase := cRALChatSlackApi;
@@ -244,9 +288,23 @@ begin
 end;
 
 destructor TRALChatSlack.Destroy;
+var
+  vReconnector: TRALChatSlackReconnector;
 begin
+  FLock.Enter;
+  try
+    FClosing := True;
+    vReconnector := FReconnector;
+    FReconnector := nil;
+  finally
+    FLock.Leave;
+  end;
+  // a restart under way ends before the connection is closed for good
+  vReconnector.Free;
   Stop;
   FHttp.Free;
+  FRunLock.Free;
+  FLock.Free;
   inherited Destroy;
 end;
 
@@ -606,6 +664,7 @@ var
   vMessages: TRALChatMessageList;
   vIdx: Integer;
   vPayload: TRALJSONObject;
+  vSocket: TRALWebSocketClient;
 begin
   vRoot := RALChatParseObject(AText);
   if vRoot = nil then
@@ -615,14 +674,21 @@ begin
     vEnvelope := RALChatJStr(vRoot, 'envelope_id');
     if vType = 'disconnect' then
     begin
-      TRALChatSlackReconnector.Create(Self);
+      RequestRestart;
       Exit;
     end;
     if vEnvelope = '' then
       Exit;
     // acknowledged first: Slack waits 3 seconds
-    if FSocket <> nil then
-      FSocket.Send('{"envelope_id":"' + vEnvelope + '"}');
+    FLock.Enter;
+    try
+      vSocket := FSocket;
+    finally
+      FLock.Leave;
+    end;
+    // called from the socket's own thread: the socket outlives this call
+    if vSocket <> nil then
+      vSocket.Send('{"envelope_id":"' + vEnvelope + '"}');
     vPayload := RALChatJObj(vRoot, 'payload');
     if vPayload = nil then
       Exit;
@@ -1022,10 +1088,18 @@ begin
 end;
 
 procedure TRALChatSlack.SocketClose(ASender: TRALWebSocketClient; ACode: Word; const AReason: StringRAL);
+var
+  vAsk: Boolean;
 begin
+  FLock.Enter;
+  try
+    vAsk := (not FStopping) and FActive and (ASender = FSocket);
+  finally
+    FLock.Leave;
+  end;
   // a Socket Mode address is good for one connection: a drop asks for a new one
-  if (not FStopping) and FActive and (ASender = FSocket) then
-    TRALChatSlackReconnector.Create(Self);
+  if vAsk then
+    RequestRestart;
 end;
 
 procedure TRALChatSlack.SocketError(ASender: TRALWebSocketClient; AError: Exception);
@@ -1039,14 +1113,26 @@ begin
 end;
 
 procedure TRALChatSlack.Start;
+begin
+  FRunLock.Enter;
+  try
+    OpenSocket;
+  finally
+    FRunLock.Leave;
+  end;
+end;
+
+procedure TRALChatSlack.OpenSocket;
 var
   vReply: TRALChatSlackReply;
   vUrl: StringRAL;
+  vSocket: TRALWebSocketClient;
 begin
   if FReceiveMode = crmWebhook then
     Exit;
   if FBot = nil then
     raise ERALChatError.Create(emChatNoBot);
+  // only Start and Restart change FSocket, and they hold FRunLock
   if FSocket <> nil then
     Exit;
   vUrl := FSocketUrl;
@@ -1061,27 +1147,90 @@ begin
       vReply.Root.Free;
     end;
   end;
-  FStopping := False;
-  FSocket := TRALWebSocketClient.Create(nil);
+  vSocket := TRALWebSocketClient.Create(nil);
   try
-    FSocket.URL := vUrl;
-    FSocket.OnMessage := SocketMessage;
-    FSocket.OnClose := SocketClose;
-    FSocket.OnError := SocketError;
-    FSocket.Connect;
+    vSocket.URL := vUrl;
+    vSocket.OnMessage := SocketMessage;
+    vSocket.OnClose := SocketClose;
+    vSocket.OnError := SocketError;
+    // published before Connect: the hello may come before Connect returns
+    FLock.Enter;
+    try
+      FStopping := False;
+      FSocket := vSocket;
+    finally
+      FLock.Leave;
+    end;
+    vSocket.Connect;
   except
-    FreeAndNil(FSocket);
+    FLock.Enter;
+    try
+      FSocket := nil;
+    finally
+      FLock.Leave;
+    end;
+    vSocket.Free;
     raise;
   end;
 end;
 
+procedure TRALChatSlack.RequestRestart;
+begin
+  FLock.Enter;
+  try
+    if FClosing then
+      Exit;
+    // one thread for the channel's life: an ask while it restarts adds one restart
+    if FReconnector = nil then
+      FReconnector := TRALChatSlackReconnector.Create(Self);
+    FReconnector.Ask;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TRALChatSlack.Restart;
+var
+  vOpen: Boolean;
+begin
+  FRunLock.Enter;
+  try
+    CloseSocket;
+    FLock.Enter;
+    try
+      vOpen := FActive and not FClosing;
+    finally
+      FLock.Leave;
+    end;
+    if vOpen then
+      OpenSocket;
+  finally
+    FRunLock.Leave;
+  end;
+end;
+
 procedure TRALChatSlack.Stop;
+begin
+  FRunLock.Enter;
+  try
+    CloseSocket;
+  finally
+    FRunLock.Leave;
+  end;
+end;
+
+procedure TRALChatSlack.CloseSocket;
 var
   vSocket: TRALWebSocketClient;
 begin
-  FStopping := True;
-  vSocket := FSocket;
-  FSocket := nil;
+  FLock.Enter;
+  try
+    FStopping := True;
+    vSocket := FSocket;
+    FSocket := nil;
+  finally
+    FLock.Leave;
+  end;
   if vSocket <> nil then
   begin
     try

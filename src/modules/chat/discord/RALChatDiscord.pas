@@ -60,16 +60,24 @@ type
   /// The interactions that can still be answered.
   TRALChatDiscordPendings = array of TRALChatDiscordPending;
 
-  /// The thread that restarts the gateway connection.
+  { The thread that restarts the gateway connection when asked; the channel owns it
+    and waits for it before it is freed. }
   TRALChatDiscordReconnector = class(TThread)
   private
     /// The object the thread works for.
     FOwner: TRALChatDiscord;
+    /// Signalled when a restart is asked, or to end the thread.
+    FWake: TEvent;
   protected
     procedure Execute; override;
   public
-    /// Starts the thread for AOwner; it frees itself.
+    /// Starts the thread for AOwner, idle until Ask.
     constructor Create(AOwner: TRALChatDiscord);
+    /// Ends the thread and waits for it (a restart under way finishes first).
+    destructor Destroy; override;
+
+    /// Asks for a restart; the asks made while one runs make one more at most.
+    procedure Ask;
   end;
 
   /// The thread that sends the heartbeat of the gateway.
@@ -86,10 +94,8 @@ type
   public
     /// Starts the thread for AOwner, beating every AInterval milliseconds.
     constructor Create(AOwner: TRALChatDiscord; AInterval: Integer);
+    /// Stops the thread and waits for it before its event goes.
     destructor Destroy; override;
-
-    /// Stops the thread and waits for it.
-    procedure Quit;
   end;
 
   { The Discord channel: interactions endpoint (Ed25519 verified), messages through
@@ -106,6 +112,8 @@ type
     /// The id of the bot itself, whose messages are not delivered.
     FBotUserId: StringRAL;
     FButtonsPerRow: Integer;
+    /// Whether the channel is being freed: no restart is asked any more.
+    FClosing: Boolean;
     /// The direct message channels opened, as user=channel lines.
     FDmCache: TStringList;
     FEmbedColor: Integer;
@@ -120,13 +128,17 @@ type
     FPending: TRALChatDiscordPendings;
     FPublicKey: StringRAL;
     FReceiveMode: TRALChatReceiveMode;
+    /// The thread that restarts the gateway (op 7), made on the first ask, or nil.
+    FReconnector: TRALChatDiscordReconnector;
+    /// Held by Start and Stop, so that the reconnector and the program take turns.
+    FRunLock: TCriticalSection;
     /// The sequence number of the last gateway event.
     FSeq: Int64RAL;
     /// The id of the gateway session, to resume it.
     FSessionId: StringRAL;
-    /// The WebSocket connection of the receiving mode, or nil.
+    /// The WebSocket connection of the receiving mode, or nil; under FLock.
     FSocket: TRALWebSocketClient;
-    /// Whether the connection is being closed.
+    /// Whether the connection is being closed; under FLock.
     FStopping: Boolean;
     FUseEmbeds: Boolean;
     /// The verifier of the webhook (owned by the base).
@@ -143,6 +155,8 @@ type
     /// Makes one call to the API and says how it came out; never raises.
     procedure Call(AMethod: TRALMethod; const APath: StringRAL; ABody: TRALJSONObject;
       AMedia: TRALChatMedia; AAuth: Boolean; out AReply: TRALChatDiscordReply);
+    /// Closes the gateway connection and stops the heartbeat; under FRunLock.
+    procedure CloseGateway;
     /// The Discord components (buttons, select menu) of AMessage, or nil.
     function ComponentsOf(AMessage: TRALChatMessage): TRALJSONArray;
     /// The channel id to write to; opens a direct message channel for "u:" ids.
@@ -164,6 +178,8 @@ type
     function LoadMedia(AMedia: TRALChatMedia): TStream;
     /// Whether AUrl is a host an attachment may come from.
     function MediaHostOk(const AUrl: StringRAL): Boolean;
+    /// Opens the gateway connection; under FRunLock.
+    procedure OpenGateway;
     /// Reads a MESSAGE_CREATE event into AMessages.
     procedure ParseGatewayMessage(AObj: TRALJSONObject; AMessages: TRALChatMessageList);
     /// Reads an interaction into AMessages and remembers its token.
@@ -172,6 +188,12 @@ type
     function ReadUser(AUser: TRALJSONObject): TRALChatUser;
     /// Reports an error to the bot, when there is one.
     procedure ReportError(const AText: string);
+    /// Asks the reconnector for a restart of the gateway (op 7).
+    procedure RequestRestart;
+    /// Closes the gateway and opens it again while Active (the reconnector's work).
+    procedure Restart;
+    /// Replaces the heartbeat thread by one beating every AInterval milliseconds.
+    procedure RestartBeat(AInterval: Integer);
     /// Sends the identify (or the resume) payload of the gateway.
     procedure SendIdentify;
     procedure SetActive(AValue: Boolean);
@@ -277,20 +299,38 @@ end;
 constructor TRALChatDiscordReconnector.Create(AOwner: TRALChatDiscord);
 begin
   FOwner := AOwner;
-  FreeOnTerminate := True;
+  FWake := TEvent.Create(nil, False, False, '');
   inherited Create(False);
+end;
+
+destructor TRALChatDiscordReconnector.Destroy;
+begin
+  // the event lives until the thread has ended (inherited waits for it)
+  Terminate;
+  if FWake <> nil then
+    FWake.SetEvent;
+  inherited Destroy;
+  FWake.Free;
+end;
+
+procedure TRALChatDiscordReconnector.Ask;
+begin
+  FWake.SetEvent;
 end;
 
 procedure TRALChatDiscordReconnector.Execute;
 begin
-  try
-    FOwner.Stop;
-    FOwner.FStopping := False;
-    if FOwner.FActive then
-      FOwner.Start;
-  except
-    on E: Exception do
-      FOwner.ReportError(string(FOwner.Hide(StringRAL(E.Message))));
+  while not Terminated do
+  begin
+    FWake.WaitFor(INFINITE);
+    if Terminated then
+      Break;
+    try
+      FOwner.Restart;
+    except
+      on E: Exception do
+        FOwner.ReportError(string(FOwner.Hide(StringRAL(E.Message))));
+    end;
   end;
 end;
 
@@ -306,8 +346,12 @@ end;
 
 destructor TRALChatDiscordBeat.Destroy;
 begin
-  FWake.Free;
+  // the event lives until the thread has ended (inherited waits for it)
+  Terminate;
+  if FWake <> nil then
+    FWake.SetEvent;
   inherited Destroy;
+  FWake.Free;
 end;
 
 procedure TRALChatDiscordBeat.Execute;
@@ -323,19 +367,13 @@ begin
   end;
 end;
 
-procedure TRALChatDiscordBeat.Quit;
-begin
-  Terminate;
-  FWake.SetEvent;
-  WaitFor;
-end;
-
 { TRALChatDiscord }
 
 constructor TRALChatDiscord.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FLock := TCriticalSection.Create;
+  FRunLock := TCriticalSection.Create;
   FDmCache := TStringList.Create;
   FHttp := TRALChatHttp.Create;
   FHttp.ChannelName := 'discord';
@@ -364,10 +402,23 @@ begin
 end;
 
 destructor TRALChatDiscord.Destroy;
+var
+  vReconnector: TRALChatDiscordReconnector;
 begin
+  FLock.Enter;
+  try
+    FClosing := True;
+    vReconnector := FReconnector;
+    FReconnector := nil;
+  finally
+    FLock.Leave;
+  end;
+  // a restart under way ends before the connection is closed for good
+  vReconnector.Free;
   Stop;
   FHttp.Free;
   FDmCache.Free;
+  FRunLock.Free;
   FLock.Free;
   inherited Destroy;
 end;
@@ -446,11 +497,12 @@ end;
 procedure TRALChatDiscord.Beat;
 var
   vText: StringRAL;
+  vSocket: TRALWebSocketClient;
 begin
-  if FSocket = nil then
-    Exit;
   FLock.Enter;
   try
+    // CloseGateway stops the heartbeat thread before it frees the socket
+    vSocket := FSocket;
     if FSeq > 0 then
       vText := StringRAL('{"op":1,"d":' + IntToStr(FSeq) + '}')
     else
@@ -458,7 +510,8 @@ begin
   finally
     FLock.Leave;
   end;
-  FSocket.Send(vText);
+  if vSocket <> nil then
+    vSocket.Send(vText);
 end;
 
 function TRALChatDiscord.BuildBody(AMessage: TRALChatMessage; AEdit: Boolean): TRALJSONObject;
@@ -919,14 +972,14 @@ begin
     case vOp of
       10:
       begin
-        FreeAndNil(FBeat);
-        FBeat := TRALChatDiscordBeat.Create(Self, Integer(RALChatJInt(vData, 'heartbeat_interval', 41250)));
+        // every reconnection brings a Hello: the old heartbeat stops first
+        RestartBeat(Integer(RALChatJInt(vData, 'heartbeat_interval', 41250)));
         SendIdentify;
       end;
       1:
         Beat;
       7:
-        TRALChatDiscordReconnector.Create(Self);
+        RequestRestart;
       9:
       begin
         if RALChatJStr(vRoot, 'd') <> 'true' then
@@ -1270,11 +1323,77 @@ begin
     FBot.ReportError(Self, AText);
 end;
 
+procedure TRALChatDiscord.RequestRestart;
+begin
+  FLock.Enter;
+  try
+    if FClosing then
+      Exit;
+    // one thread for the channel's life: an ask while it restarts adds one restart
+    if FReconnector = nil then
+      FReconnector := TRALChatDiscordReconnector.Create(Self);
+    FReconnector.Ask;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TRALChatDiscord.Restart;
+var
+  vOpen: Boolean;
+begin
+  FRunLock.Enter;
+  try
+    CloseGateway;
+    FLock.Enter;
+    try
+      vOpen := FActive and not FClosing;
+    finally
+      FLock.Leave;
+    end;
+    if vOpen then
+      OpenGateway;
+  finally
+    FRunLock.Leave;
+  end;
+end;
+
+procedure TRALChatDiscord.RestartBeat(AInterval: Integer);
+var
+  vOld: TRALChatDiscordBeat;
+begin
+  FLock.Enter;
+  try
+    vOld := FBeat;
+    FBeat := nil;
+  finally
+    FLock.Leave;
+  end;
+  // stops the old thread and waits for it, outside the lock its Beat takes
+  vOld.Free;
+  FLock.Enter;
+  try
+    // a Stop that came meanwhile wants no heartbeat
+    if not FStopping then
+      FBeat := TRALChatDiscordBeat.Create(Self, AInterval);
+  finally
+    FLock.Leave;
+  end;
+end;
+
 procedure TRALChatDiscord.SendIdentify;
 var
   vBody, vData, vProps: TRALJSONObject;
+  vSocket: TRALWebSocketClient;
 begin
-  if FSocket = nil then
+  FLock.Enter;
+  try
+    vSocket := FSocket;
+  finally
+    FLock.Leave;
+  end;
+  // called from the socket's own thread: the socket outlives this call
+  if vSocket = nil then
     Exit;
   vBody := TRALJSONObject.Create;
   try
@@ -1298,7 +1417,7 @@ begin
       vData.Add('properties', vProps);
     end;
     vBody.Add('d', vData);
-    FSocket.Send(vBody.ToJSON);
+    vSocket.Send(vBody.ToJSON);
   finally
     vBody.Free;
   end;
@@ -1360,14 +1479,26 @@ begin
 end;
 
 procedure TRALChatDiscord.Start;
+begin
+  FRunLock.Enter;
+  try
+    OpenGateway;
+  finally
+    FRunLock.Leave;
+  end;
+end;
+
+procedure TRALChatDiscord.OpenGateway;
 var
   vReply: TRALChatDiscordReply;
   vUrl: StringRAL;
+  vSocket: TRALWebSocketClient;
 begin
   if FReceiveMode = crmWebhook then
     Exit;
   if FBot = nil then
     raise ERALChatError.Create(emChatNoBot);
+  // only Start and Restart change FSocket, and they hold FRunLock
   if FSocket <> nil then
     Exit;
   vUrl := FGatewayUrl;
@@ -1382,33 +1513,61 @@ begin
       vReply.Root.Free;
     end;
   end;
-  FStopping := False;
-  FSocket := TRALWebSocketClient.Create(nil);
+  vSocket := TRALWebSocketClient.Create(nil);
   try
-    FSocket.URL := vUrl;
-    FSocket.AutoReconnect := True;
-    FSocket.OnMessage := GatewayMessage;
-    FSocket.OnClose := GatewayClose;
-    FSocket.OnError := GatewayError;
-    FSocket.Connect;
+    vSocket.URL := vUrl;
+    vSocket.AutoReconnect := True;
+    vSocket.OnMessage := GatewayMessage;
+    vSocket.OnClose := GatewayClose;
+    vSocket.OnError := GatewayError;
+    // published before Connect: the Hello may come before Connect returns
+    FLock.Enter;
+    try
+      FStopping := False;
+      FSocket := vSocket;
+    finally
+      FLock.Leave;
+    end;
+    vSocket.Connect;
   except
-    FreeAndNil(FSocket);
+    FLock.Enter;
+    try
+      FSocket := nil;
+    finally
+      FLock.Leave;
+    end;
+    vSocket.Free;
     raise;
   end;
 end;
 
 procedure TRALChatDiscord.Stop;
+begin
+  FRunLock.Enter;
+  try
+    CloseGateway;
+  finally
+    FRunLock.Leave;
+  end;
+end;
+
+procedure TRALChatDiscord.CloseGateway;
 var
   vSocket: TRALWebSocketClient;
+  vBeat: TRALChatDiscordBeat;
 begin
-  FStopping := True;
-  vSocket := FSocket;
-  FSocket := nil;
-  if FBeat <> nil then
-  begin
-    FBeat.Quit;
-    FreeAndNil(FBeat);
+  FLock.Enter;
+  try
+    FStopping := True;
+    vSocket := FSocket;
+    FSocket := nil;
+    vBeat := FBeat;
+    FBeat := nil;
+  finally
+    FLock.Leave;
   end;
+  // the heartbeat may be sending on the socket: it ends before the socket goes
+  vBeat.Free;
   if vSocket <> nil then
   begin
     try
