@@ -1685,41 +1685,72 @@ begin
   end;
 end;
 
-/// Whether AName matches the LIST pattern APattern ('*' any, '%' any but the delimiter).
-function GlobMatch(const APattern, AName: RawByteString; APat, AIdx: IntegerRAL): boolean;
+{ APattern with each run of wildcards as one: '*' when the run holds one, else
+  '%' ('%*' matches what '*' does). }
+function CollapseWildcards(const APattern: RawByteString): RawByteString;
+var
+  vInt, vLen: IntegerRAL;
 begin
-  while APat <= Length(APattern) do
-  begin
-    case APattern[APat] of
-      '*', '%':
-      begin
-        // try every length of the rest
-        while True do
-        begin
-          if GlobMatch(APattern, AName, APat + 1, AIdx) then
-          begin
-            Result := True;
-            Exit;
-          end;
-          if (AIdx > Length(AName)) or ((APattern[APat] = '%') and (AName[AIdx] = '/')) then
-          begin
-            Result := False;
-            Exit;
-          end;
-          Inc(AIdx);
-        end;
-      end;
+  SetLength(Result, Length(APattern));
+  vLen := 0;
+  for vInt := 1 to Length(APattern) do
+    if (APattern[vInt] in ['*', '%']) and (vLen > 0) and (Result[vLen] in ['*', '%']) then
+    begin
+      if APattern[vInt] = '*' then
+        Result[vLen] := '*';
+    end
     else
-      if (AIdx > Length(AName)) or (APattern[APat] <> AName[AIdx]) then
+    begin
+      Inc(vLen);
+      Result[vLen] := APattern[vInt];
+    end;
+  SetLength(Result, vLen);
+end;
+
+{ Whether AName matches the LIST pattern APattern ('*' any, '%' any but the
+  delimiter), its wildcard runs collapsed (CollapseWildcards). One row of
+  matches per pattern byte, no backtracking: a literal byte past the name
+  leaves no match and ends it, so it costs O(Length(AName)^2) at most. }
+function ListMatch(const APattern, AName: RawByteString): boolean;
+var
+  vRow: array of boolean;
+  vPat, vIdx, vLen: IntegerRAL;
+  vAny: boolean;
+  vChar: AnsiChar;
+begin
+  vLen := Length(AName);
+  // vRow[j]: the pattern so far matches the first j bytes of the name
+  SetLength(vRow, vLen + 1);
+  vRow[0] := True;
+  for vIdx := 1 to vLen do
+    vRow[vIdx] := False;
+  for vPat := 1 to Length(APattern) do
+  begin
+    vChar := APattern[vPat];
+    case vChar of
+      '*':
+        for vIdx := 1 to vLen do
+          vRow[vIdx] := vRow[vIdx] or vRow[vIdx - 1];
+      '%':
+        for vIdx := 1 to vLen do
+          vRow[vIdx] := vRow[vIdx] or (vRow[vIdx - 1] and (AName[vIdx] <> '/'));
+    else
+      // right to left, so vRow[vIdx - 1] is still the previous row's
+      vAny := False;
+      for vIdx := vLen downto 1 do
+      begin
+        vRow[vIdx] := vRow[vIdx - 1] and (AName[vIdx] = vChar);
+        vAny := vAny or vRow[vIdx];
+      end;
+      vRow[0] := False;
+      if not vAny then
       begin
         Result := False;
         Exit;
       end;
-      Inc(AIdx);
     end;
-    Inc(APat);
   end;
-  Result := AIdx > Length(AName);
+  Result := vRow[vLen];
 end;
 
 { TRALIMAPConnection }
@@ -2780,7 +2811,8 @@ begin
     Done(ATag, 'OK', 'LIST completed');
     Exit;
   end;
-  vFull := vRef + vPattern;
+  // once per command: a pattern of a million '*' is one
+  vFull := CollapseWildcards(vRef + vPattern);
   vNames := TStringList.Create;
   vAll := TStringList.Create;
   try
@@ -2807,7 +2839,7 @@ begin
     for vInt := 0 to vNames.Count - 1 do
     begin
       vName := RawByteString(vNames[vInt]);
-      if not GlobMatch(vFull, vName, 1, 1) then
+      if not ListMatch(vFull, vName) then
         Continue;
       vAttr := '';
       for vSlash := 0 to vAll.Count - 1 do
