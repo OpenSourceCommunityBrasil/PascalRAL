@@ -14,6 +14,11 @@ uses
   Classes, SysUtils, SyncObjs, Contnrs,
   RALTypes, RALConsts, RALTools, RALChatMessage, RALChatChannel;
 
+const
+  { The most items an outbox holds waiting by default (TRALChatBot.MaxQueued): a
+    platform that stops answering cannot fill the memory. }
+  cRALChatMaxQueued = 100000;
+
 type
   /// The clock of the limiter and the outbox, in milliseconds; a test moves it by hand.
   TRALChatClock = function: Int64RAL of object;
@@ -236,6 +241,7 @@ type
     FLimiter: TRALChatLimiter;
     /// Guards the shared state.
     FLock: TCriticalSection;
+    FMaxPending: Integer;
     /// The queue order of the next item.
     FNextSeq: Int64RAL;
     FOnDone: TRALChatOutDone;
@@ -293,6 +299,9 @@ type
     property Channel: TRALChatChannel read FChannel;
     /// The clock; unset, the monotonic one.
     property Clock: TRALChatClock read FClock write FClock;
+    { The most items that may wait (cRALChatMaxQueued by default); past it Enqueue and
+      SendWait raise ERALChatError and free the message. 0 = no limit. }
+    property MaxPending: Integer read FMaxPending write FMaxPending;
     /// Tells how every item ended.
     property OnDone: TRALChatOutDone read FOnDone write FOnDone;
   end;
@@ -700,6 +709,7 @@ constructor TRALChatOutbox.Create(AChannel: TRALChatChannel);
 begin
   inherited Create;
   FChannel := AChannel;
+  FMaxPending := cRALChatMaxQueued;
   FLimiter := TRALChatLimiter.Create;
   FLock := TCriticalSection.Create;
   FReady := TRALChatOutHeap.Create(True);
@@ -728,6 +738,11 @@ begin
     begin
       AItem.Free;
       raise ERALChatError.CreateFmt(emChatOutboxStopped, [string(FChannel.ChannelName)]);
+    end;
+    if (FMaxPending > 0) and (FCount >= FMaxPending) then
+    begin
+      AItem.Free;
+      raise ERALChatError.CreateFmt(emChatOutboxFull, [string(FChannel.ChannelName), FMaxPending]);
     end;
     AItem.Seq := FNextSeq;
     Inc(FNextSeq);

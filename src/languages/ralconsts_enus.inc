@@ -691,6 +691,7 @@
   emChatSendFailed = 'Sending through the channel %s failed: %s';
   emChatSendTimeout = 'Sending through the channel %s timed out.';
   emChatOutboxStopped = 'The outbox of the channel %s is stopped.';
+  emChatOutboxFull = 'The outbox of the channel %s is full (%d messages waiting).';
   emChatNotSupported = 'The channel %s cannot do this.';
   emChatNoMedia = 'The message has no media to open.';
   emChatBadWebhook = 'The webhook body of the channel %s cannot be read.';

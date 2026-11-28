@@ -691,6 +691,7 @@
   emChatSendFailed = 'O envio pelo canal %s falhou: %s';
   emChatSendTimeout = 'O envio pelo canal %s excedeu o tempo.';
   emChatOutboxStopped = 'A fila de saída do canal %s está parada.';
+  emChatOutboxFull = 'A fila de saída do canal %s está cheia (%d mensagens esperando).';
   emChatNotSupported = 'O canal %s não faz isso.';
   emChatNoMedia = 'A mensagem não tem mídia para abrir.';
   emChatBadWebhook = 'O corpo do webhook do canal %s não pode ser lido.';

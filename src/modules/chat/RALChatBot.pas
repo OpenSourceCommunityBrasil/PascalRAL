@@ -191,6 +191,7 @@ type
     FInterceptors: TList;
     /// Guards the shared state.
     FLock: TCriticalSection;
+    FMaxQueued: Integer;
     FOnCallback: TRALChatMessageEvent;
     FOnError: TRALChatErrorEvent;
     FOnLog: TRALChatLogEvent;
@@ -227,6 +228,7 @@ type
     procedure ResolveChoice(AChannel: TRALChatChannel; AMessage: TRALChatMessage);
     procedure SetChannels(AValue: TRALChatChannels);
     procedure SetCommands(AValue: TRALChatCommands);
+    procedure SetMaxQueued(AValue: Integer);
     procedure SetPersistFile(const AValue: string);
     procedure SetStore(AValue: TRALKeyValueStore);
   protected
@@ -293,6 +295,9 @@ type
     property Commands: TRALChatCommands read FCommands write SetCommands;
     /// What to do with a feature a channel lacks: degrade it to text or raise.
     property Fallback: TRALChatFallback read FFallback write FFallback default cfDegrade;
+    { The most messages that may wait in the outbox of a channel; past it Send, Reply
+      and SendWait raise ERALChatError. 0 = no limit. }
+    property MaxQueued: Integer read FMaxQueued write SetMaxQueued default cRALChatMaxQueued;
     /// A button (or list item) answer arrived.
     property OnCallback: TRALChatMessageEvent read FOnCallback write FOnCallback;
     /// Something failed.
@@ -646,6 +651,7 @@ begin
   FOwnStore := TRALChatStore.Create(Self);
   FSessions := TRALChatSessions.Create(Self);
   FSessionTimeout := 1800;
+  FMaxQueued := cRALChatMaxQueued;
 end;
 
 destructor TRALChatBot.Destroy;
@@ -862,6 +868,7 @@ begin
     else
     begin
       Result := TRALChatOutbox.Create(AChannel);
+      Result.MaxPending := FMaxQueued;
       Result.OnDone := HandleDone;
       FOutboxes.AddObject(string(AChannel.ChannelName), Result);
     end;
@@ -1106,6 +1113,23 @@ end;
 procedure TRALChatBot.SetCommands(AValue: TRALChatCommands);
 begin
   FCommands.Assign(AValue);
+end;
+
+procedure TRALChatBot.SetMaxQueued(AValue: Integer);
+var
+  vIdx: Integer;
+begin
+  if AValue < 0 then
+    AValue := 0;
+  FLock.Enter;
+  try
+    FMaxQueued := AValue;
+    // the outboxes made already take it too
+    for vIdx := 0 to FOutboxes.Count - 1 do
+      TRALChatOutbox(FOutboxes.Objects[vIdx]).MaxPending := AValue;
+  finally
+    FLock.Leave;
+  end;
 end;
 
 procedure TRALChatBot.SetPersistFile(const AValue: string);
