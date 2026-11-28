@@ -36,8 +36,8 @@ type
     { The header error of ARequest against the parsed body ABody, or '' when
       the headers match (Mcp-Method, Mcp-Name, Mcp-Param-*). }
     function HeaderProblem(ARequest: TRALRequest; ABody: TRALJSONObject): StringRAL;
-    /// Whether AOrigin may call the server through ARequest.
-    function OriginAllowed(ARequest: TRALRequest; const AOrigin: StringRAL): Boolean;
+    /// Whether a browser page of AOrigin may call the server (AllowedOrigins).
+    function OriginAllowed(const AOrigin: StringRAL): Boolean;
     /// Answers a message of MCP.
     procedure ReplyMCP(ARequest: TRALRequest; AResponse: TRALResponse);
     /// Answers the protected resource metadata (RFC 9728).
@@ -59,9 +59,11 @@ type
     /// The URL of the metadata document, to set in TRALServerOAuth2.ResourceMetadata.
     function ResourceMetadataURL: StringRAL;
   published
-    { Origins (scheme://host[:port]) that may call the server from a browser;
-      empty = only the server's own host and localhost. A request with another
-      Origin is refused with 403. }
+    { Origins (scheme://host[:port]) that may call the server from a browser.
+      Empty = only the origin of ResourceURL and pages of this machine (http or
+      https on localhost, 127.x.x.x or [::1], any port), never the Host the
+      request names, which DNS rebinding controls. A request with another Origin
+      is refused with 403; one without Origin (not a browser) passes. }
     property AllowedOrigins: TStrings read FAllowedOrigins write SetAllowedOrigins;
     { Authorization servers whose tokens the server takes (their issuer URLs);
       with any, the metadata of RFC 9728 is served. }
@@ -79,6 +81,9 @@ type
   end;
 
 implementation
+
+uses
+  RALNetwork;
 
 const
   /// The path of the metadata document of RFC 9728.
@@ -140,6 +145,21 @@ begin
   else
     Result := #0;
   end;
+end;
+
+/// The origin (scheme://host[:port]) of the URL AURL.
+function OriginOf(const AURL: StringRAL): StringRAL;
+var
+  vPos, vEnd: IntegerRAL;
+begin
+  Result := AURL;
+  vPos := RALPosText('://', AURL);
+  if vPos = 0 then
+    Exit;
+  vEnd := vPos + 3;
+  while (vEnd <= Length(AURL)) and not (AURL[vEnd] in ['/', '?', '#']) do
+    Inc(vEnd);
+  Result := Copy(AURL, 1, vEnd - 1);
 end;
 
 { TRALMCPHTTPChannel }
@@ -280,35 +300,47 @@ begin
     FMCPServer := nil;
 end;
 
-function TRALMCPModule.OriginAllowed(ARequest: TRALRequest; const AOrigin: StringRAL): Boolean;
+function TRALMCPModule.OriginAllowed(const AOrigin: StringRAL): Boolean;
 var
-  vHost: StringRAL;
-  vSlash, vInt: IntegerRAL;
+  vHost, vScheme: StringRAL;
+  vPos, vInt: IntegerRAL;
 begin
+  Result := True;
+  for vInt := 0 to FAllowedOrigins.Count - 1 do
+    if RALSameName(StringRAL(FAllowedOrigins[vInt]), AOrigin) then
+      Exit;
+  Result := False;
   if FAllowedOrigins.Count > 0 then
+    Exit;
+  { Without a list: the origin of ResourceURL and pages of this machine. Never
+    the Host of the request: under DNS rebinding the attacker's name is both
+    the Origin and the Host. }
+  if (FResourceURL <> '') and RALSameName(OriginOf(FResourceURL), AOrigin) then
   begin
-    for vInt := 0 to FAllowedOrigins.Count - 1 do
-      if RALSameName(StringRAL(FAllowedOrigins[vInt]), AOrigin) then
-      begin
-        Result := True;
-        Exit;
-      end;
-    Result := False;
+    Result := True;
     Exit;
   end;
-  // Without a list: the server's own host and the loopback names.
-  vHost := AOrigin;
-  vSlash := Pos('://', string(vHost));
-  if vSlash > 0 then
-    Delete(vHost, 1, vSlash + 2);
-  Result := RALSameName(vHost, ARequest.Host) or RALSameName(vHost, ARequest.GetHeader('Host'));
-  if Result then
+  vPos := RALPosText('://', AOrigin);
+  if vPos = 0 then
     Exit;
-  vSlash := Pos(':', string(vHost));
-  if (vSlash > 0) and (Copy(vHost, 1, 1) <> '[') then
-    vHost := Copy(vHost, 1, vSlash - 1);
-  Result := RALSameName(vHost, 'localhost') or (vHost = '127.0.0.1') or
-    (Copy(vHost, 1, 5) = '[::1]');
+  vScheme := Copy(AOrigin, 1, vPos - 1);
+  if not (RALSameName(vScheme, 'http') or RALSameName(vScheme, 'https')) then
+    Exit;
+  vHost := Copy(AOrigin, vPos + 3, Length(AOrigin));
+  // host, [IPv6] or host:port, [IPv6]:port
+  if Copy(vHost, 1, 1) = '[' then
+    vPos := RALPosText(']', vHost) + 1
+  else
+    vPos := RALPosText(':', vHost);
+  if vPos = 1 then
+    Exit;
+  if vPos > 0 then
+  begin
+    if (vPos <= Length(vHost)) and (vHost[vPos] <> ':') then
+      Exit;
+    vHost := Copy(vHost, 1, vPos - 1);
+  end;
+  Result := RALSameName(vHost, 'localhost') or RALIsLoopbackAddress(vHost);
 end;
 
 procedure TRALMCPModule.ReplyMCP(ARequest: TRALRequest; AResponse: TRALResponse);
@@ -329,7 +361,7 @@ begin
   end;
   // Streamable HTTP: an Origin present and not allowed is 403 (DNS rebinding).
   vOrigin := ARequest.GetHeader('Origin');
-  if (vOrigin <> '') and not OriginAllowed(ARequest, vOrigin) then
+  if (vOrigin <> '') and not OriginAllowed(vOrigin) then
   begin
     AResponse.Answer(HTTP_Forbidden,
       '{"jsonrpc":"2.0","error":{"code":-32600,"message":"Origin not allowed"}}',
