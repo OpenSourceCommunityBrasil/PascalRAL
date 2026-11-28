@@ -46,6 +46,8 @@ const
   RALMQTTDefaultConnectTimeout = 30000;
   /// Default QoS 0 messages a client keeps waiting for the main thread.
   RALMQTTDefaultMaxPendingMessages = 10000;
+  /// Default levels a broker takes in a Topic Name or Filter.
+  RALMQTTDefaultMaxTopicLevels = 256;
   /// Largest Subscription Identifier.
   RALMQTTMaxSubscriptionId = 268435455;
 

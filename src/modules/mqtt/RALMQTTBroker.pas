@@ -474,6 +474,7 @@ type
     FMaxPendingPerAddress: IntegerRAL;
     FMaxQueuedMessages: IntegerRAL;
     FMaxSessionExpiry: Cardinal;
+    FMaxTopicLevels: IntegerRAL;
     FOnAuthChallenge: TRALMQTTBrokerAuthEvent;
     FOnConnect: TRALMQTTBrokerConnectEvent;
     FOnDisconnect: TRALMQTTBrokerDisconnectEvent;
@@ -637,6 +638,8 @@ type
       extension's session leaves the broker's tables (the extension still holds
       it, DetachSession frees it) and nil is returned, else ASession }
     function TakeOver(ASession: TRALMQTTBrokerSession): TRALMQTTBrokerSession;
+    /// ATopic (a name or a filter) has more levels than MaxTopicLevels.
+    function TopicTooDeep(const ATopic: StringRAL): boolean;
     { Whether the user of ASession may publish or subscribe to ATopic; nil is the
       broker itself, which only the broker's own calls pass }
     function UserAllowed(ASession: TRALMQTTBrokerSession; const ATopic: StringRAL;
@@ -795,6 +798,12 @@ type
     { Longest session expiry granted, in seconds, in the CONNECT, the DISCONNECT
       and to an MQTT-SN client; 0 is what the client asks }
     property MaxSessionExpiry: Cardinal read FMaxSessionExpiry write FMaxSessionExpiry default 0;
+    { Levels a Topic Name or Filter may have (a will, a PUBLISH, a SUBSCRIBE, the
+      MQTT-SN gateway's): one with more is refused as invalid, so nobody files
+      chains of thousands of levels in the trees. 256 by default, 0 for the
+      protocol's limit (32 768) }
+    property MaxTopicLevels: IntegerRAL read FMaxTopicLevels write FMaxTopicLevels
+      default RALMQTTDefaultMaxTopicLevels;
     { Answers a step of a custom enhanced authentication; the handler sets
       AClient.User to the user it proved }
     property OnAuthChallenge: TRALMQTTBrokerAuthEvent read FOnAuthChallenge write FOnAuthChallenge;
@@ -1671,6 +1680,7 @@ begin
   FMaxPacketSize := RALMQTTDefaultMaxPacket;
   FMaxPendingPerAddress := RALMQTTDefaultMaxPending;
   FMaxQueuedMessages := 1000;
+  FMaxTopicLevels := RALMQTTDefaultMaxTopicLevels;
   FMaximumQoS := mqQoS2;
   FPermissions := TRALMQTTPermissions.Create(Self, TRALMQTTPermissionItem);
   FReceiveMaximum := 100;
@@ -2342,7 +2352,7 @@ begin
     the broker's $ topics (a will retained there would be a message every
     subscriber's decoder refuses, or a forged $SYS value) }
   if (APacket.Will <> nil) and ((not RALMQTTValidTopicName(APacket.Will.Topic)) or
-     (Pos(StringRAL('$'), APacket.Will.Topic) = 1)) then
+     (Pos(StringRAL('$'), APacket.Will.Topic) = 1) or TopicTooDeep(APacket.Will.Topic)) then
   begin
     if APacket.Version = mv50 then
       RefuseConnect(AConnection, mv50, MQTTRC_TopicNameInvalid,
@@ -2703,9 +2713,9 @@ begin
     RALMQTTMalformed(emMQTTSubIdFromClient, MQTTRC_ProtocolError);
   vTopic := AConnection.FAliasIn.Resolve(APacket.Topic, APacket.Properties.TopicAlias,
     APacket.Properties.Has(MQTTP_TopicAlias));
-  if Pos(StringRAL('$'), vTopic) = 1 then
+  // $-topics are the broker's: a client cannot publish there
+  if (Pos(StringRAL('$'), vTopic) = 1) or TopicTooDeep(vTopic) then
   begin
-    // $-topics are the broker's: a client cannot publish there
     vCode := MQTTRC_TopicNameInvalid;
     vDiscard := True;
   end
@@ -2927,6 +2937,8 @@ begin
         vCode := MQTTRC_TopicFilterInvalid
       else if RALMQTTSplitShared(vItem.TopicFilter, vShare, vFilter) and not FSharedSubscriptions then
         vCode := MQTTRC_SharedSubsNotSupported
+      else if TopicTooDeep(vFilter) then
+        vCode := MQTTRC_TopicFilterInvalid
       else if RALMQTTHasWildcard(vFilter) and not FWildcardSubscriptions then
         vCode := MQTTRC_WildcardSubsNotSupported
       else if (vSubId > 0) and not FSubscriptionIdentifiers then
@@ -3414,6 +3426,11 @@ begin
       ASession.FWake(ASession);
     Result := nil;
   end;
+end;
+
+function TRALMQTTBroker.TopicTooDeep(const ATopic: StringRAL): boolean;
+begin
+  Result := (FMaxTopicLevels > 0) and (RALMQTTTopicLevels(ATopic) > FMaxTopicLevels);
 end;
 
 procedure TRALMQTTBroker.RemoveSession(ASession: TRALMQTTBrokerSession);
@@ -3909,7 +3926,7 @@ procedure TRALMQTTBroker.Publish(const ATopic: StringRAL; const APayload: TBytes
 var
   vMessage: TRALMQTTBrokerMessage;
 begin
-  if not RALMQTTValidTopicName(ATopic) then
+  if (not RALMQTTValidTopicName(ATopic)) or TopicTooDeep(ATopic) then
     raise ERALMQTTError.CreateReason(MQTTRC_TopicNameInvalid,
       Format(emMQTTInvalidTopic, [string(ATopic)]));
   vMessage := TRALMQTTBrokerMessage.Create;
@@ -4132,14 +4149,14 @@ var
   vShare, vFilter: StringRAL;
   vIndex: IntegerRAL;
 begin
-  if not RALMQTTValidTopicFilter(AFilter) then
+  RALMQTTSplitShared(AFilter, vShare, vFilter);
+  if (not RALMQTTValidTopicFilter(AFilter)) or TopicTooDeep(vFilter) then
   begin
     Result := MQTTRC_TopicFilterInvalid;
     Exit;
   end;
   FLock.Acquire;
   try
-    RALMQTTSplitShared(AFilter, vShare, vFilter);
     // a session taken over subscribes nothing: it is no longer the client's
     if ASession.FTakenOver or not UserAllowed(ASession, vFilter, maRead) then
     begin
@@ -4196,7 +4213,8 @@ var
   vMessage: TRALMQTTBrokerMessage;
 begin
   Result := MQTTRC_Success;
-  if not RALMQTTValidTopicName(ATopic) or (Pos(StringRAL('$'), ATopic) = 1) then
+  if not RALMQTTValidTopicName(ATopic) or (Pos(StringRAL('$'), ATopic) = 1) or
+     TopicTooDeep(ATopic) then
   begin
     Result := MQTTRC_TopicNameInvalid;
     Exit;
