@@ -189,6 +189,12 @@ type
     FLastActive: Int64RAL;
     /// True when the last data byte was a CR.
     FLastCR: boolean;
+    /// CloseLingering was called.
+    FLinger: boolean;
+    /// Bytes read and dropped while lingering.
+    FLingered: Int64RAL;
+    /// When a lingering close ends (RALSocketNow); 0 while none runs.
+    FLingerUntil: Int64RAL;
     /// True when MAIL FROM was given in this transaction.
     FMailGiven: boolean;
     /// The replies not yet sent.
@@ -224,6 +230,12 @@ type
     procedure AuthLine(const ALine: RawByteString);
     /// Opens a new message body.
     procedure BeginData;
+    { Closes once the replies queued went out, without the reset that would
+      lose them on the way (Windows drops what a peer receives behind one):
+      the sending side is shut down and what the client still sends is read
+      and dropped, for 2 s or 1 MB at most. For a reply to input the
+      connection refuses to read. }
+    procedure CloseLingering;
     /// Runs one command line.
     procedure Command(const ALine: RawByteString);
     /// Gives the finished message to OnMessage and replies.
@@ -452,6 +464,10 @@ const
   cMaxLine = 16384;
   /// Bad commands after which the connection is closed.
   cMaxBadCommands = 10;
+  /// The most bytes a lingering close reads and drops.
+  cLingerBytes = 1048576;
+  /// How long a lingering close waits for the client to close, in milliseconds.
+  cLingerTime = 2000;
   /// The queued replies after which the connection stops reading, in bytes.
   cMaxOutput = 1048576;
   /// The most bytes handed to the channel in one write: one TLS record.
@@ -661,6 +677,13 @@ begin
   FPhase := sspClosed;
 end;
 
+procedure TRALSMTPConnection.CloseLingering;
+begin
+  FLinger := True;
+  // the dialog stops here; FlushOutput starts the lingering once the replies left
+  CloseAfterFlush := True;
+end;
+
 procedure TRALSMTPConnection.Greet;
 var
   vAccept: boolean;
@@ -747,6 +770,13 @@ begin
       FOutPos := 1;
     end;
     FChannel.Flush;
+    if FLinger and (FLingerUntil = 0) and not HasOutput then
+    begin
+      // the replies left: the end of the stream follows them, and Serve drops the rest
+      FSocket.ShutdownSend;
+      FLingerUntil := RALSocketNow + cLingerTime;
+      CloseAfterFlush := False;
+    end;
   except
     Result := False;
   end;
@@ -754,6 +784,11 @@ end;
 
 function TRALSMTPConnection.PollEvents: Word;
 begin
+  if FLingerUntil > 0 then
+  begin
+    Result := RALPollIn;
+    Exit;
+  end;
   Result := inherited PollEvents;
   { a STARTTLS waits for its 220 to leave in clear before reading again; a
     client that does not read its replies is not read either }
@@ -819,6 +854,22 @@ var
 begin
   if IsClosed then
     Exit;
+  if FLingerUntil > 0 then
+  begin
+    // what the client still sends is dropped (under TLS too) until it closes, for a while
+    try
+      repeat
+        vRes := FPlain.Read(vBuffer, SizeOf(vBuffer));
+        if vRes > 0 then
+          Inc(FLingered, vRes);
+      until (vRes <= 0) or (FLingered > cLingerBytes);
+    except
+      vRes := 0;
+    end;
+    if (vRes = 0) or (FLingered > cLingerBytes) or (ANow >= FLingerUntil) then
+      Close;
+    Exit;
+  end;
   { replies that do not move for SendTimeout: the client stopped reading, and
     a last reply it never takes would keep the connection forever }
   if (FServer.FSendTimeout > 0) and HasOutput and (ANow - FOutMoved > FServer.FSendTimeout) then
@@ -925,7 +976,7 @@ begin
         else if Length(FIn) - FInPos + 1 > cMaxLine then
         begin
           Reply('500 5.5.6 line too long');
-          CloseAfterFlush := True;
+          CloseLingering;
         end;
       end;
     end;
@@ -1181,7 +1232,7 @@ begin
       begin
         // the size is unknown: nothing can be read in step with the client
         Reply('501 5.5.4 BDAT size [LAST]');
-        CloseAfterFlush := True;
+        CloseLingering;
         Exit;
       end;
       { the first chunk opens the message; without MAIL or recipients the chunk
@@ -1207,7 +1258,8 @@ begin
     if FBadCommands > cMaxBadCommands then
     begin
       Reply('421 4.7.0 ' + FServer.FHostName + ' too many errors');
-      CloseAfterFlush := True;
+      // the commands a client pipelined after these stay unread
+      CloseLingering;
     end
     else
       Reply('502 5.5.2 command not recognized');

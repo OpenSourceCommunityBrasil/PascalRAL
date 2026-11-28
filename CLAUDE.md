@@ -1241,7 +1241,8 @@ request, or `Queue` and 202) and the action `TRALSendMail` (a copy of `Message` 
 new connection go through the internal route `smtp/auth`, so the auth, address-list,
 brute-force and flood plugins apply; the input is served a 16 KB block at a time, so a
 message never sits whole in the buffer; data only ends at CRLF.CRLF (SMTP smuggling);
-plain text after STARTTLS is dropped (CVE-2011-0411); `TRALSocketChannel` owns its
+plain text after STARTTLS is dropped (CVE-2011-0411); a close after refused input is
+its own `CloseLingering`, as in the other two; `TRALSocketChannel` owns its
 socket - free the channel stack only). Delphi has no `Trim`/`UniqueString` for
 `RawByteString`: the units carry their own; positions in UTF-8 text go by bytes
 (`RALMailPos`), never `Pos` on a `string` conversion. Tests: `.agents/local/testes/mail`
