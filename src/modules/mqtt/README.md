@@ -95,9 +95,10 @@ are hidden in the IDE (`IsPropertyRelevant`).
   `OnConnect`/`OnAuthChallenge` set it when they authenticate. The declared user name
   never counts on its own: one that differs from the proved user is refused (0x86), and
   an anonymous client is the user `''`. A client identifier belongs to the user whose
-  session holds it: another user cannot resume, take over or clean it (0x85). A session
-  restored from the journal has no user yet: the first user that resumes it owns it, and
-  what was queued for it and that user may not read is dropped.
+  session holds it: another user cannot resume, take over or clean it (0x85). The journal
+  keeps the user of each session; one restored from a journal written before that has no
+  user: the first user that resumes it owns it, and what was queued for it and that user
+  may not read is dropped.
 - `Permissions`: rules of user, client id, topic filter (`%u`, `%c` stand for the user
   and the client as one literal level: a rule with them does not apply when the value
   is empty or holds `+`, `#` or `/`), access and allow; the first that matches decides.
@@ -108,9 +109,27 @@ are hidden in the IDE (`IsPropertyRelevant`).
   by the gateway's `DetachSession`.
 - Retained messages, will with delay, shared subscriptions, session expiry, topic
   aliases, Receive Maximum, `$SYS` topics (`SysTopics`), takeover of a client id.
-- The journal (`SessionStore = mskFile`, in `DataFolder`) keeps sessions, queued
-  messages and retained messages across a restart; writes are grouped and synced before
-  the acknowledgements that depend on them.
+- The journal (`SessionStore = mskFile`, in `DataFolder`, a `RALMQB02` file; `01` is
+  read and written again) keeps sessions with their user, subscriptions, the QoS 2
+  identifiers received and not released, queued messages and retained messages across a
+  restart; writes are grouped and synced before the acknowledgements that depend on
+  them. A message for many sessions is written once (`DataPut`, per routing pass) and
+  each session refers to it. No copy of the state stays in memory: a compaction starts
+  when the file is four times what the last one left, replays the file on a thread of its
+  own into `<file>.new`, and a later `Flush` copies the bytes written meanwhile and swaps
+  the files in one step (`RALMQTTReplaceFile`); a failure anywhere leaves a whole journal.
+- Limits, all on by default and 0 for none: `MaxOutboxSize` (16 MB a connection keeps
+  encoded for a client that does not read: past it QoS 0 is dropped, QoS 1/2 wait in the
+  queue, and a client whose answers do not fit gets 0x97 and is closed),
+  `MaxQueuedMessages` (1000), `MaxSessions` (100 000), `MaxSessionsPerUser` (10 000),
+  `MaxSubscriptions` (10 000 per session), `MaxRetainedMessages` (100 000),
+  `MaxRetainedSize` (1 GB), `MaxTopicLevels` (256) and `MaxSessionExpiry` (7 days, which
+  also ends the sessions of 3.1.1 and MQTT-SN 1.2). Refusals are Quota exceeded (0x97).
+- Routing costs what it delivers: the topic tree (subscriptions, and retained messages
+  by topic) is walked with an explicit stack and finds a level by hash; a message's
+  topic is split once for the permissions of all its subscribers; overlapping
+  subscriptions of one session merge through a mark on the session; what a session has
+  in flight is indexed by packet identifier.
 - Each connection has a send window that grows like TCP slow start; after connections
   that ended soon it starts small. That is what keeps a client on a link that keeps
   dropping from live-locking on redeliveries.

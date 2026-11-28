@@ -1134,7 +1134,14 @@ the journal restored without a user); `%u`/`%c` are one literal level. Handlers 
 `AConnection.FSession` under `FLock`: a takeover sets it to nil. An accepted connection
 is judged by `ValidateAddress` (a flood counts it again at the CONNECT) and, until its
 CONNECT is accepted, held to `MaxConnectSize`, `MaxPendingPerAddress` and
-`ConnectTimeout`. A PUBLISH is never a packet object on the way out: the message builds its topic and 5.0 properties once (`PrepareWire`, under the broker's lock) and `QueuePublish` writes each copy straight into the connection's outbox, adding packet id, Message Expiry left and Subscription Identifiers. Only a session that outlives its connection is journaled (`FJournaled`). The client's certificate rule is
+`ConnectTimeout`. A PUBLISH is never a packet object on the way out: the message builds its topic and 5.0 properties once (`PrepareWire`, under the broker's lock) and `QueuePublish` writes each copy straight into the connection's outbox, adding packet id, Message Expiry left and Subscription Identifiers. Only a session that outlives its connection is journaled (`FJournaled`). The journal
+(`RALMQTTBrokerStore`) keeps no copy of the state: it replays its own file on a thread to
+compact, and a `Flush` swaps the files in one step (`RALMQTTReplaceFile`). A message is
+written once per routing pass (`FJournalData`, reset by `Route` and `SendRetained`):
+reusing the record of an earlier pass would point at one a compaction may have dropped.
+A connection's outbox holds at most `MaxOutboxSize`: QoS 0 past it is dropped, QoS 1/2
+wait (`FOutboxBlocked`, `Refill`), an answer that does not fit closes with 0x97
+(`FOverflow`); `CloseAfterFlush` gives up after `cCloseLinger` (10 s). The client's certificate rule is
 `TRALClient`'s. The MQTT-SN gateway is a `TRALMQTTBrokerExtension` (sessions of the
 broker itself; the wake callback runs under the broker's lock): its CONNECT goes through
 `LoginClient` (the same judgement as a TCP CONNECT; 1.2 is anonymous, 2.0 PLAIN or
