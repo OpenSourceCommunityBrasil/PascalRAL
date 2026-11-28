@@ -155,6 +155,10 @@ type
     procedure StoreRecord(const AAddress: StringRAL; ARecord: TWAStoredSessionRecord);
     /// Keeps the sender keys of ASender in AGroup.
     procedure StoreSenderKeys(const AGroup, ASender: StringRAL; ARecord: TWAStoredSenderKeyRecord);
+    { Decrypts AData with ASession into APlain: False when this session refuses it
+      (ERALWhatsAppError), so the caller tries the next. }
+    function TryDecryptWithSession(ASession: TWAStoredSession; const AData: TBytes;
+      out APlain: TBytes): Boolean;
   public
     /// Works over AStore (not owned) as AIdentity.
     constructor Create(AStore: TRALSignalStore; const AIdentity: TRALSignalIdentity);
@@ -219,6 +223,9 @@ function RALSignalLoadPreKey(AStore: TRALSignalStore; AId: Cardinal;
   out APair: TRALWhatsAppKeyPair): Boolean;
 
 implementation
+
+uses
+  RALExceptions, RALProtobuf;
 
 resourcestring
   /// A Signal message whose version is not 3.
@@ -310,6 +317,18 @@ begin
   vOut := RALHKDFDerive(rhkSHA256, ASecret, Filled(0, 32), RALWAText('WhisperText'), 64);
   ARootKey := RALWACopy(vOut, 0, 32);
   AChainKey := RALWACopy(vOut, 32, 32);
+end;
+
+{ Reads AData into AMessage. A protobuf that does not parse raises ERALWhatsAppError,
+  as every other refusal of the protocol does (the decoder raises its base class). }
+procedure DecodeMessage(AMessage: TRALProtoMessage; const AData: TBytes);
+begin
+  try
+    AMessage.Decode(AData);
+  except
+    on E: ERALException do
+      raise ERALWhatsAppError.Create(rsSignalBad + ' ' + E.Message);
+  end;
 end;
 
 /// The bytes of AData without the version byte; raises when the version is not 3.
@@ -665,7 +684,7 @@ begin
         if AType = smtPreKey then
         begin
           vPre := TWAPreKeySignalMessage.Create;
-          vPre.Decode(Unversion(AData, 0));
+          DecodeMessage(vPre, Unversion(AData, 0));
           vBase := RALWAStripKey(vPre.BaseKey);
           vTheirIdentity := RALWAStripKey(vPre.IdentityKey);
           // a repeated pkmsg reuses the session it already made
@@ -720,18 +739,20 @@ begin
         end
         else
         begin
+          // each try works on a copy, freed whatever happens unless it took its place
           vDone := False;
           if vRecord.Current <> nil then
           begin
             vTry := TWAStoredSession(vRecord.Current.Clone);
             try
-              Result := DecryptWithSession(vTry, AData);
-              vRecord.Current := vTry;
-              vTry := nil;
-              vDone := True;
-            except
-              on E: ERALWhatsAppError do
-                vTry.Free;
+              vDone := TryDecryptWithSession(vTry, AData, Result);
+              if vDone then
+              begin
+                vRecord.Current := vTry;
+                vTry := nil;
+              end;
+            finally
+              vTry.Free;
             end;
           end;
           vIdx := 0;
@@ -739,14 +760,15 @@ begin
           begin
             vTry := TWAStoredSession(vRecord.Previous[vIdx].Clone);
             try
-              Result := DecryptWithSession(vTry, AData);
-              vRecord.Previous.Delete(vIdx);
-              PromoteSession(vRecord, vTry);
-              vTry := nil;
-              vDone := True;
-            except
-              on E: ERALWhatsAppError do
-                vTry.Free;
+              vDone := TryDecryptWithSession(vTry, AData, Result);
+              if vDone then
+              begin
+                vRecord.Previous.Delete(vIdx);
+                PromoteSession(vRecord, vTry);
+                vTry := nil;
+              end;
+            finally
+              vTry.Free;
             end;
             Inc(vIdx);
           end;
@@ -790,7 +812,7 @@ begin
   vMac := RALWACopy(AData, Length(AData) - 8, 8);
   vMsg := TWASignalMessage.Create;
   try
-    vMsg.Decode(Unversion(vSerialized, 0));
+    DecodeMessage(vMsg, Unversion(vSerialized, 0));
     vTheirRatchet := RALWAStripKey(vMsg.RatchetKey);
     vChain := nil;
     for vIdx := 0 to ASession.ReceiverChains.Count - 1 do
@@ -960,7 +982,7 @@ begin
     vRecord := LoadSenderKeys(AGroup, ASender);
     vMsg := TWASenderKeyMessage.Create;
     try
-      vMsg.Decode(Unversion(vSerialized, 0));
+      DecodeMessage(vMsg, Unversion(vSerialized, 0));
       vState := nil;
       for vIdx := 0 to vRecord.States.Count - 1 do
         if vRecord.States[vIdx].KeyId = vMsg.Id then
@@ -1106,7 +1128,7 @@ begin
     vMsg := TWASenderKeyDistribution.Create;
     vNew := TWAStoredSenderKeyRecord.Create;
     try
-      vMsg.Decode(Unversion(AData, 0));
+      DecodeMessage(vMsg, Unversion(AData, 0));
       // the new state first, then the others but one of the same id
       vState := vNew.States.Add;
       vState.KeyId := vMsg.Id;
@@ -1275,6 +1297,18 @@ procedure TRALSignalProtocol.StoreSenderKeys(const AGroup, ASender: StringRAL;
   ARecord: TWAStoredSenderKeyRecord);
 begin
   FStore.PutBytes('sk:' + AGroup + ':' + ASender, ARecord.Encode);
+end;
+
+function TRALSignalProtocol.TryDecryptWithSession(ASession: TWAStoredSession;
+  const AData: TBytes; out APlain: TBytes): Boolean;
+begin
+  try
+    APlain := DecryptWithSession(ASession, AData);
+    Result := True;
+  except
+    on E: ERALWhatsAppError do
+      Result := False;
+  end;
 end;
 
 end.
