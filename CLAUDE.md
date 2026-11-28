@@ -834,9 +834,14 @@ without copies and transforms happen at the edge, writing into the stream that g
   counts nothing.
 - `TRALWebModule`: an empty `DocumentRoot` serves nothing; a relative one is taken from
   the executable's folder; paths with `:`, a byte below 32, a segment ending in a dot or
-  blank, device names or `~` short names are refused or judged by their long name;
-  `BlockedExtensions`, `FollowLinks`, `CacheControl`, ETag/304/Range, `ServePrecompressed`,
-  `MaxFileSize`; sessions only where a handler asks (`OpenSession`), `SameSite=Lax`.
+  blank, a device name in any segment (with any extension: `NUL.tar.gz`, COM0-9 and the
+  superscript digits, `CONIN$`) or `~` short names are refused or judged by their long
+  name; with a `Domain`, the rest of the path is joined to the Domain's folder and must
+  stay under it once resolved (`..\` is a separator to Windows, not to `FixRoute`);
+  `BlockedExtensions`, `FollowLinks`, `CacheControl`, ETag/304/Range, `ServePrecompressed`
+  (the `.br`/`.gz` copy judged by `FollowLinks` and `MaxFileSize` too), `MaxFileSize`;
+  sessions only where a handler asks (`OpenSession`), `SameSite=Lax`, at most
+  `MaxSessions` in memory (past it a new browser gets 503; nobody's is dropped).
 - `HideErrorDetails` (default True) hides exception text in 500s; `TRALServer.ErrorText`
   is the one rule, also for modules. The status page and the error pages name no
   version of RAL or of the engine.
@@ -1023,8 +1028,10 @@ as a fault through the core hook
 
 - `RALTemplate` (`RALModuleWebPackage`): `TRALTemplateEngine` finds templates (`AddTemplate`,
   `OnLoadTemplate`, files under `TemplateRoot`) and keeps them compiled per name and
-  indentation; a replaced compiled tree is retired, not freed (another thread may be
-  rendering it). `TRALMustacheEngine` passes the whole official `mustache/spec` but lambdas;
+  indentation in a sorted table `Find` reads with no lock (a change publishes a new one);
+  a replaced compiled tree is retired, not freed (another thread may be rendering it);
+  `WatchFiles` asks a file's date at most once per `WatchInterval` (2 s), since `Find`
+  runs for every partial of every item. `TRALMustacheEngine` passes the whole official `mustache/spec` but lambdas;
   the parser works on line tokens (standalone lines, block reindentation). Data views
   (`TRALTemplateData`) borrow the data; `RALTemplateDB` walks a dataset with one record view.
 - `TRALViewModule` (`RALViewModule`): routes of `TRALViewRoute` render a template with
