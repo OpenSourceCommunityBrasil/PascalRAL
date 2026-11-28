@@ -143,6 +143,7 @@
   emObjectNoReader = 'No formatter reads %s';
   emObjectNoWriter = 'No formatter writes what Accept asks';
   emObjectNotInteger = '%s: %s is not an integer';
+  emObjectNotChar = '%s: %s is not one character';
   emObjectOutOfRange = '%s: %s is out of the range %s..%s';
   emObjectNotEnum = '%s: "%s" is not a value of %s';
   emObjectNotNumber = '%s: %s is not a number';

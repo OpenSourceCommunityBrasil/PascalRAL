@@ -1771,6 +1771,7 @@ var
   vType: PTypeInfo;
   vItem: TRALJSONValue;
   vName, vText: StringRAL;
+  vChars: UnicodeString;
 begin
   vProps := RALObjectProps(AObj.ClassType);
   vHint := 0;
@@ -1817,11 +1818,19 @@ begin
           SetInt64Prop(AObj, vProp, RALJSONToOrdinal(vItem, vType, vName));
       tkChar, tkWChar:
       begin
+        { one character that fits the type (an AnsiChar up to #255, a
+          WideChar one UTF-16 unit), never cut to its first unit or low byte }
         vText := vItem.AsString;
-        if vText = '' then
+        vChars := UTF8Decode(vText);
+        if vChars = '' then
           SetOrdProp(AObj, vProp, 0)
+        else if Length(vChars) > 1 then
+          raise ERALObjectJSON.CreateFmt(emObjectNotChar, [string(vName), Shown(vText)])
+        else if (vType^.Kind = tkChar) and (Ord(vChars[1]) > 255) then
+          raise ERALObjectJSON.CreateFmt(emObjectOutOfRange, [string(vName), Shown(vText),
+            '#0', '#255'])
         else
-          SetOrdProp(AObj, vProp, Ord(UTF8Decode(vText)[1]));
+          SetOrdProp(AObj, vProp, Ord(vChars[1]));
       end;
       tkEnumeration {$IFDEF FPC}, tkBool{$ENDIF}:
         if not IsBoolType(vType) then
