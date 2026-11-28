@@ -635,7 +635,8 @@
   emDNSNoAnswer = 'DNS: sem resposta de %s em %d ms.';
   emDNSBadResponse = 'DNS: resposta malformada.';
   emDMARCNoFrom = 'A mensagem não tem o cabeçalho From.';
-  emDMARCManyFrom = 'O cabeçalho From tem mais de um domínio.';
+  emDMARCManyFrom = 'A mensagem tem mais de um cabeçalho From.';
+  emDMARCBadFrom = 'O cabeçalho From tem um endereço sem domínio que o DMARC possa julgar.';
   emDMARCNoRecord = 'Nenhum registro DMARC para %s.';
   emMailVerifyBadIP = 'O endereço do cliente %s não é um endereço IP.';
   cmMailTestConnection = 'Testar conexão';

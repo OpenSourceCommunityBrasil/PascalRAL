@@ -635,7 +635,8 @@
   emDNSNoAnswer = 'DNS: sin respuesta de %s en %d ms.';
   emDNSBadResponse = 'DNS: respuesta mal formada.';
   emDMARCNoFrom = 'El mensaje no tiene la cabecera From.';
-  emDMARCManyFrom = 'La cabecera From tiene más de un dominio.';
+  emDMARCManyFrom = 'El mensaje tiene más de una cabecera From.';
+  emDMARCBadFrom = 'La cabecera From tiene una dirección sin un dominio que DMARC pueda juzgar.';
   emDMARCNoRecord = 'No hay registro DMARC para %s.';
   emMailVerifyBadIP = 'La dirección del cliente %s no es una dirección IP.';
   cmMailTestConnection = 'Probar conexión';

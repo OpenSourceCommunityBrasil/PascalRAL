@@ -36,15 +36,16 @@ type
 
   /// The verdict of DMARC (RFC 7489).
   TRALDMARCVerdict = (
-    /// The domain publishes no policy, or the message has no usable From.
+    /// The domain publishes no policy.
     dmvNone,
-    /// SPF or DKIM passed with an aligned domain.
+    /// SPF or DKIM passed with an aligned domain (for every author domain).
     dmvPass,
-    /// Neither SPF nor DKIM passed aligned.
+    /// Neither SPF nor DKIM passed aligned (for one author domain at least).
     dmvFail,
     /// The policy could not be fetched now: try again later.
     dmvTempError,
-    /// The policy is malformed.
+    { The policy is malformed, or the message has no single From author to
+      judge (then DMARCDisposition is dmpReject). }
     dmvPermError
   );
 
@@ -79,7 +80,8 @@ type
     DMARCPolicy: TRALDMARCPolicy;
     /// Why DMARC has no pass or why it failed; empty on a pass.
     DMARCReason: string;
-    /// The domain of the From header; empty when there is none.
+    { The author domain of the From header DMARC judged (of several, the one
+      with the worst verdict); empty when there is none. }
     FromDomain: StringRAL;
     /// The domain DMARC took as the organizational domain of FromDomain.
     OrgDomain: StringRAL;
@@ -97,7 +99,11 @@ type
 
     /// Empties the result for a new message.
     procedure Clear;
-    /// True when DMARC failed and the applied policy is reject: refuse the message.
+    { True when the message should be refused: DMARC failed and the applied
+      policy is reject, or the message has no single From author DMARC can
+      judge - no From field, more than one, an address without a domain, or a
+      header block past RALMailDefaultMaxHeaderSize (a permerror with a reject
+      disposition: RFC 7489 6.6.1). }
     function ShouldReject: Boolean;
   end;
 
@@ -188,8 +194,13 @@ type
     FOwnResolver: TRALDNSResolver;
     FResolver: TRALDNSResolver;
 
-    /// Evaluates DMARC for the From domains of the message.
-    procedure CheckDMARC(AResult: TRALMailVerifyResult; const AFrom: TStrings);
+    { Evaluates DMARC for the message in AData (from its position, left there):
+      the header block read as the message reader reads it, exactly one From
+      field, each author domain judged and the worst verdict kept (RFC 7489
+      6.6.1); anything else is a permerror with a reject disposition. }
+    procedure CheckDMARC(AResult: TRALMailVerifyResult; AData: TStream);
+    /// Evaluates DMARC for one author domain into AResult.
+    procedure CheckDMARCDomain(AResult: TRALMailVerifyResult; const AFrom: StringRAL);
     /// Gives the DKIM verifier the key record from DNS.
     procedure DoKeyLookup(Sender: TObject; const ASelector, ADomain: StringRAL;
       var ARecord: StringRAL; var ATemporary: Boolean);
@@ -244,6 +255,9 @@ function RALOrganizationalDomain(const ADomain: StringRAL): StringRAL;
 
 implementation
 
+uses
+  RALMailMIME;
+
 type
   /// Ends a check with a result: raised for a permerror or temperror.
   ESPFAbort = class(Exception)
@@ -261,8 +275,6 @@ const
   cMaxMX = 10;
   /// PTR names a check validates.
   cMaxPTR = 10;
-  /// Bytes of the message read to find its headers.
-  cMaxHeaderBytes = 262144;
   /// Public suffixes of two labels: the registrable domain under them has three.
   cSuffixes = ' '+
     'co.uk org.uk me.uk ltd.uk plc.uk ac.uk gov.uk net.uk sch.uk com.br net.br ' +
@@ -551,7 +563,7 @@ end;
 
 function TRALMailVerifyResult.ShouldReject: Boolean;
 begin
-  Result := (DMARC = dmvFail) and (DMARCDisposition = dmpReject);
+  Result := (DMARC in [dmvFail, dmvPermError]) and (DMARCDisposition = dmpReject);
 end;
 
 /// TRALSPFChecker
@@ -1428,174 +1440,167 @@ end;
 
 // ---- the headers of a message ----
 
-/// Reads the header block of AData from its position (position kept).
-function ReadHeaderBlock(AData: TStream): StringRAL;
+{ Reads the header block of AData from its position (position kept) as the
+  message reader reads it: lines end at LF (one CR before it belongs to the
+  break) and the first empty line ends the block, which is returned without
+  it. AComplete is False when the block passes RALMailDefaultMaxHeaderSize
+  (the reader's MaxHeaderSize) before it ends: the reader would refuse it. }
+function ReadHeaderBlock(AData: TStream; out AComplete: Boolean): StringRAL;
 var
   vPos: Int64;
-  vBuf: array[0..8191] of Byte;
-  vGot, vOld: Integer;
+  vUsed, vGot, vScan, vLine: Integer;
 begin
-  Result := '';
   vPos := AData.Position;
+  SetLength(Result, 65536);
+  vUsed := 0;
+  vScan := 1;
+  vLine := 1;
+  AComplete := False;
   try
-    while Length(Result) < cMaxHeaderBytes do
+    while not AComplete do
     begin
-      vGot := AData.Read(vBuf[0], SizeOf(vBuf));
+      // the empty line is looked for only in what was not scanned yet
+      while vScan <= vUsed do
+      begin
+        if Result[vScan] = #10 then
+        begin
+          if (vScan = vLine) or ((vScan = vLine + 1) and (Result[vLine] = #13)) then
+          begin
+            SetLength(Result, vLine - 1);
+            AComplete := True;
+            Exit;
+          end;
+          vLine := vScan + 1;
+        end;
+        Inc(vScan);
+      end;
+      if vUsed >= RALMailDefaultMaxHeaderSize then
+        Break;
+      if vUsed + 8192 > Length(Result) then
+        SetLength(Result, Length(Result) * 2);
+      vGot := AData.Read(Result[vUsed + 1], 8192);
       if vGot <= 0 then
+      begin
+        // the input ended inside the headers: what came is the block
+        AComplete := True;
         Break;
-      vOld := Length(Result);
-      SetLength(Result, vOld + vGot);
-      Move(vBuf[0], Result[vOld + 1], vGot);
-      if (Copy(Result, 1, 2) = #13#10) or (Copy(Result, 1, 1) = #10) then
-        Break;
-      if (PosOf(#13#10#13#10, Result, vOld - 2) > 0) or (PosOf(#10#10, Result, vOld - 1) > 0) then
-        Break;
+      end;
+      Inc(vUsed, vGot);
     end;
+    SetLength(Result, vUsed);
   finally
     AData.Position := vPos;
   end;
-  vOld := PosOf(#13#10#13#10, Result);
-  vGot := PosOf(#10#10, Result);
-  if (vOld > 0) and ((vGot = 0) or (vOld < vGot)) then
-    Result := Copy(Result, 1, vOld + 1)
-  else if vGot > 0 then
-    Result := Copy(Result, 1, vGot);
 end;
 
-/// The domains of the addresses of a From header value, lowercase, added once.
-procedure FromDomains(const AValue: StringRAL; AList: TStrings);
+{ The author domain of an address as the message reader gives it: after its
+  last '@', up to a blank, a comment or a bracket, lowercase; '' when that is
+  not a domain name (labels of letters, digits, '-', '_' or UTF-8). }
+function AuthorDomain(const AAddress: StringRAL): StringRAL;
 var
-  vClean, vItem: StringRAL;
-  vInt, vDepth, vStart, vOpen, vClose: Integer;
-  vQuoted: Boolean;
-  vTokens: TStringList;
-  vDomain: StringRAL;
+  vInt, vEnd, vLabel: Integer;
+begin
+  Result := '';
+  vInt := LastPos('@', AAddress);
+  if vInt = 0 then
+    Exit;
+  vEnd := vInt + 1;
+  while (vEnd <= Length(AAddress)) and not (AAddress[vEnd] in [' ', #9, '(', ')', '<', '>',
+    ',', ';', '"']) do
+    Inc(vEnd);
+  Result := Low(Copy(AAddress, vInt + 1, vEnd - vInt - 1));
+  if (Result <> '') and (Result[Length(Result)] = '.') then
+    SetLength(Result, Length(Result) - 1);
+  vLabel := 0;
+  for vInt := 1 to Length(Result) do
+    if Result[vInt] = '.' then
+    begin
+      if vLabel = 0 then
+        Break;
+      vLabel := 0;
+    end
+    else if IsAlnum(Result[vInt]) or (Result[vInt] in ['-', '_']) or (Ord(Result[vInt]) >= $80) then
+      Inc(vLabel)
+    else
+    begin
+      vLabel := 0;
+      Break;
+    end;
+  if vLabel = 0 then
+    Result := '';
+end;
 
-  procedure AddItem(const AText: StringRAL);
+{ The From fields of the header block as the message reader reads them (a
+  field is unfolded by dropping its line breaks, and its name is what comes
+  before the first ':', blanks trimmed, so 'From :' counts): returns how many
+  there are; AList receives the domains of their addresses, each once, and
+  AReadable is False when an address has no author domain (or a field none). }
+function CollectFrom(const AHeaders: StringRAL; AList: TStrings; out AReadable: Boolean): Integer;
+var
+  vPos, vEnd, vLen, vStart: Integer;
+  vAddresses: TRALMailAddresses;
+
+  // the field AHeaders[vStart..AEnd-1]
+  procedure Flush(AEnd: Integer);
   var
-    vAt: Integer;
+    vI, vOut, vColon: Integer;
+    vField, vDomain: StringRAL;
   begin
-    vItem := TrimSpaces(AText);
-    vOpen := PosOf('<', vItem);
-    if vOpen > 0 then
-    begin
-      vClose := PosOf('>', vItem, vOpen);
-      if vClose = 0 then
-        vClose := Length(vItem) + 1;
-      vItem := Copy(vItem, vOpen + 1, vClose - vOpen - 1);
-    end;
-    vItem := TrimSpaces(vItem);
-    vAt := LastPos('@', vItem);
-    if vAt = 0 then
+    if vStart = 0 then
       Exit;
-    vDomain := Low(TrimSpaces(Copy(vItem, vAt + 1, Length(vItem))));
-    while (vDomain <> '') and (vDomain[Length(vDomain)] in ['.', '>', ';', ' ']) do
-      SetLength(vDomain, Length(vDomain) - 1);
-    if (vDomain <> '') and (AList.IndexOf(string(vDomain)) < 0) then
-      AList.Add(string(vDomain));
+    SetLength(vField, AEnd - vStart);
+    vOut := 0;
+    for vI := vStart to AEnd - 1 do
+      if not ((AHeaders[vI] = #10) or ((AHeaders[vI] = #13) and (vI < vLen) and
+         (AHeaders[vI + 1] = #10))) then
+      begin
+        Inc(vOut);
+        vField[vOut] := AHeaders[vI];
+      end;
+    SetLength(vField, vOut);
+    vStart := 0;
+    vColon := PosOf(':', vField);
+    if (vColon = 0) or (Low(RALTrim(Copy(vField, 1, vColon - 1))) <> 'from') then
+      Exit;
+    Inc(Result);
+    vAddresses.Clear;
+    vAddresses.AddText(RALTrim(Copy(vField, vColon + 1, Length(vField))));
+    if vAddresses.Count = 0 then
+      AReadable := False;
+    for vI := 0 to vAddresses.Count - 1 do
+    begin
+      vDomain := AuthorDomain(vAddresses[vI].Address);
+      if vDomain = '' then
+        AReadable := False
+      else if AList.IndexOf(string(vDomain)) < 0 then
+        AList.Add(string(vDomain));
+    end;
   end;
 
 begin
-  // drop comments, hide the text of quoted strings
-  vClean := '';
-  vDepth := 0;
-  vQuoted := False;
-  for vInt := 1 to Length(AValue) do
-  begin
-    if vQuoted then
-    begin
-      if AValue[vInt] = '"' then
-        vQuoted := False;
-      Continue;
-    end;
-    if (AValue[vInt] = '"') and (vDepth = 0) then
-    begin
-      vQuoted := True;
-      vClean := vClean + 'q';
-    end
-    else if AValue[vInt] = '(' then
-      Inc(vDepth)
-    else if AValue[vInt] = ')' then
-    begin
-      if vDepth > 0 then
-        Dec(vDepth);
-    end
-    else if vDepth = 0 then
-      AppendChar(vClean, AValue[vInt]);
-  end;
-  vTokens := TStringList.Create;
+  Result := 0;
+  AReadable := True;
+  vAddresses := TRALMailAddresses.Create(nil);
   try
-    vDepth := 0;
-    vStart := 1;
-    for vInt := 1 to Length(vClean) + 1 do
-      if (vInt > Length(vClean)) or ((vClean[vInt] in [',', ':', ';']) and (vDepth = 0)) then
-      begin
-        vTokens.Add(string(Copy(vClean, vStart, vInt - vStart)));
-        vStart := vInt + 1;
-      end
-      else if vClean[vInt] = '<' then
-        Inc(vDepth)
-      else if vClean[vInt] = '>' then
-        Dec(vDepth);
-    for vInt := 0 to vTokens.Count - 1 do
-      AddItem(StringRAL(vTokens[vInt]));
-  finally
-    vTokens.Free;
-  end;
-end;
-
-/// The domains of every From header in the header block.
-procedure CollectFrom(const AHeaders: StringRAL; AList: TStrings);
-var
-  vLines: TStringList;
-  vInt, vStart: Integer;
-  vText: StringRAL;
-  vLine: StringRAL;
-  vCurrent: StringRAL;
-  vInFrom: Boolean;
-
-  procedure Flush;
-  begin
-    if vInFrom then
-      FromDomains(Copy(vCurrent, 6, Length(vCurrent)), AList);
-    vInFrom := False;
-    vCurrent := '';
-  end;
-
-begin
-  vLines := TStringList.Create;
-  try
-    vText := AHeaders;
-    vStart := 1;
-    for vInt := 1 to Length(vText) + 1 do
-      if (vInt > Length(vText)) or (vText[vInt] = #10) then
-      begin
-        vLine := Copy(vText, vStart, vInt - vStart);
-        if (vLine <> '') and (vLine[Length(vLine)] = #13) then
-          SetLength(vLine, Length(vLine) - 1);
-        vLines.Add(string(vLine));
-        vStart := vInt + 1;
-      end;
-    vInFrom := False;
-    vCurrent := '';
-    for vInt := 0 to vLines.Count - 1 do
+    vStart := 0;
+    vLen := Length(AHeaders);
+    vPos := 1;
+    while vPos <= vLen do
     begin
-      vLine := StringRAL(vLines[vInt]);
-      if (vLine <> '') and (vLine[1] in [' ', #9]) then
-        vCurrent := vCurrent + ' ' + vLine
-      else
+      vEnd := vPos;
+      while (vEnd <= vLen) and (AHeaders[vEnd] <> #10) do
+        Inc(vEnd);
+      // a line that starts with a blank continues the field before it
+      if not ((vStart > 0) and (AHeaders[vPos] in [' ', #9])) then
       begin
-        Flush;
-        if StartsText('from:', vLine) then
-        begin
-          vInFrom := True;
-          vCurrent := vLine;
-        end;
+        Flush(vPos);
+        vStart := vPos;
       end;
+      vPos := vEnd + 1;
     end;
-    Flush;
+    Flush(vLen + 1);
   finally
-    vLines.Free;
+    vAddresses.Free;
   end;
 end;
 
@@ -1739,7 +1744,95 @@ begin
     ARecord := vRes.Records[0].Data;
 end;
 
-procedure TRALMailVerifier.CheckDMARC(AResult: TRALMailVerifyResult; const AFrom: TStrings);
+procedure TRALMailVerifier.CheckDMARC(AResult: TRALMailVerifyResult; AData: TStream);
+var
+  vDomains: TStringList;
+  vFields, vInt: Integer;
+  vComplete, vReadable: Boolean;
+  vHeaders: StringRAL;
+  // the worst verdict of the domains so far
+  vRank, vWorst: Integer;
+  vDMARC: TRALDMARCVerdict;
+  vDisposition, vPolicy: TRALDMARCPolicy;
+  vReason: string;
+  vFromDomain, vOrgDomain: StringRAL;
+  vSPFAligned, vDKIMAligned: Boolean;
+
+  { what refuses the message: no author DMARC can judge }
+  procedure Refuse(const AReason: string);
+  begin
+    AResult.DMARC := dmvPermError;
+    AResult.DMARCPolicy := dmpReject;
+    AResult.DMARCDisposition := dmpReject;
+    AResult.DMARCReason := AReason;
+  end;
+
+begin
+  AResult.DMARC := dmvNone;
+  vHeaders := ReadHeaderBlock(AData, vComplete);
+  if not vComplete then
+  begin
+    Refuse(emMailHeaderTooLarge);
+    Exit;
+  end;
+  vDomains := TStringList.Create;
+  try
+    vFields := CollectFrom(vHeaders, vDomains, vReadable);
+    if vFields = 0 then
+      Refuse(emDMARCNoFrom)
+    else if vFields > 1 then
+      Refuse(emDMARCManyFrom)
+    else if not vReadable or (vDomains.Count = 0) then
+      Refuse(emDMARCBadFrom)
+    else
+    begin
+      { each author domain is judged, and the worst verdict holds: a fail with
+        the strictest disposition, then temperror, permerror, none, pass }
+      vWorst := -1;
+      vDMARC := dmvNone;
+      vDisposition := dmpNone;
+      vPolicy := dmpNone;
+      vSPFAligned := False;
+      vDKIMAligned := False;
+      for vInt := 0 to vDomains.Count - 1 do
+      begin
+        CheckDMARCDomain(AResult, StringRAL(vDomains[vInt]));
+        case AResult.DMARC of
+          dmvFail: vRank := 5 + Ord(AResult.DMARCDisposition);
+          dmvTempError: vRank := 4;
+          dmvPermError: vRank := 3;
+          dmvNone: vRank := 2;
+        else
+          vRank := 1;
+        end;
+        if vRank > vWorst then
+        begin
+          vWorst := vRank;
+          vDMARC := AResult.DMARC;
+          vDisposition := AResult.DMARCDisposition;
+          vPolicy := AResult.DMARCPolicy;
+          vReason := AResult.DMARCReason;
+          vFromDomain := AResult.FromDomain;
+          vOrgDomain := AResult.OrgDomain;
+          vSPFAligned := AResult.SPFAligned;
+          vDKIMAligned := AResult.DKIMAligned;
+        end;
+      end;
+      AResult.DMARC := vDMARC;
+      AResult.DMARCDisposition := vDisposition;
+      AResult.DMARCPolicy := vPolicy;
+      AResult.DMARCReason := vReason;
+      AResult.FromDomain := vFromDomain;
+      AResult.OrgDomain := vOrgDomain;
+      AResult.SPFAligned := vSPFAligned;
+      AResult.DKIMAligned := vDKIMAligned;
+    end;
+  finally
+    vDomains.Free;
+  end;
+end;
+
+procedure TRALMailVerifier.CheckDMARCDomain(AResult: TRALMailVerifyResult; const AFrom: StringRAL);
 var
   vFrom, vOrg, vRecord, vTag, vVal, vSP: StringRAL;
   vFound, vTemp, vAtOrg, vValid, vStrictDKIM, vStrictSPF, vHasRua, vHasSP: Boolean;
@@ -1781,17 +1874,12 @@ var
 
 begin
   AResult.DMARC := dmvNone;
-  if AFrom.Count = 0 then
-  begin
-    AResult.DMARCReason := emDMARCNoFrom;
-    Exit;
-  end;
-  if AFrom.Count > 1 then
-  begin
-    AResult.DMARCReason := emDMARCManyFrom;
-    Exit;
-  end;
-  vFrom := StringRAL(AFrom[0]);
+  AResult.DMARCPolicy := dmpNone;
+  AResult.DMARCDisposition := dmpNone;
+  AResult.DMARCReason := '';
+  AResult.SPFAligned := False;
+  AResult.DKIMAligned := False;
+  vFrom := AFrom;
   vOrg := OrganizationalDomain(vFrom);
   AResult.FromDomain := vFrom;
   AResult.OrgDomain := vOrg;
@@ -1942,7 +2030,6 @@ procedure TRALMailVerifier.Verify(const AIP, AHelo, AMailFrom: StringRAL; AData:
   AResult: TRALMailVerifyResult);
 var
   vChecker: TRALSPFChecker;
-  vFrom: TStringList;
   vAddr: TRALIPBytes;
   vPos: Integer;
   vExpl: StringRAL;
@@ -1969,13 +2056,7 @@ begin
   if AData <> nil then
   begin
     FDKIM.Verify(AData, AResult.DKIM);
-    vFrom := TStringList.Create;
-    try
-      CollectFrom(ReadHeaderBlock(AData), vFrom);
-      CheckDMARC(AResult, vFrom);
-    finally
-      vFrom.Free;
-    end;
+    CheckDMARC(AResult, AData);
   end;
   AResult.AuthenticationResults := HeaderText(AResult, AHelo, AMailFrom);
 end;

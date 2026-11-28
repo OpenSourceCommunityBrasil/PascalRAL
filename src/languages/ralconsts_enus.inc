@@ -635,7 +635,8 @@
   emDNSNoAnswer = 'DNS: no answer from %s within %d ms.';
   emDNSBadResponse = 'DNS: malformed response.';
   emDMARCNoFrom = 'The message has no From header.';
-  emDMARCManyFrom = 'The From header has more than one domain.';
+  emDMARCManyFrom = 'The message has more than one From header.';
+  emDMARCBadFrom = 'The From header has an address without a domain DMARC can judge.';
   emDMARCNoRecord = 'No DMARC record for %s.';
   emMailVerifyBadIP = 'The client address %s is not an IP address.';
   cmMailTestConnection = 'Test connection';
