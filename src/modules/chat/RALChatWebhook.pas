@@ -13,8 +13,8 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs, Contnrs,
-  RALTypes, RALConsts, RALTools, RALMIMETypes, RALServer, RALRoutes, RALRequest,
-  RALResponse, RALChatMessage, RALChatVerify, RALChatChannel, RALChatBot;
+  RALTypes, RALConsts, RALTools, RALMIMETypes, RALThreadSafe, RALServer, RALRoutes,
+  RALRequest, RALResponse, RALChatMessage, RALChatVerify, RALChatChannel, RALChatBot;
 
 type
   TRALChatWebhookModule = class;
@@ -61,21 +61,35 @@ type
     FChannel: TRALChatChannel;
     /// The module that owns it.
     FModule: TRALChatWebhookModule;
-    /// The route of the channel.
-    FRoute: TRALRoute;
   public
     /// The route's handler.
     procedure Handle(ARequest: TRALRequest; AResponse: TRALResponse);
   end;
 
+  { The routes of the channels and their hooks, made together by Refresh and never
+    changed once published: a request that found a route keeps it whole. }
+  TRALChatHookSet = class
+  private
+    /// The hooks, one per route (owned).
+    FHooks: TObjectList;
+    /// The routes of the channels, out of the module's Routes (owned).
+    FRoutes: TRALRoutes;
+  public
+    /// Creates an empty set of routes of AModule (under its Domain).
+    constructor Create(AModule: TRALChatWebhookModule);
+    destructor Destroy; override;
+  end;
+
   { Receives the webhooks of the channels of the linked Bot. The routes are made when
-    the server starts, one per channel, named by ChannelName, under Domain. }
+    the server starts, one per channel, named by ChannelName, under Domain; they are
+    not in Routes, which stays the application's. }
   TRALChatWebhookModule = class(TRALModuleRoutes)
   private
     FBot: TRALChatBot;
     FDedupWindow: Integer;
-    /// One hook per channel route.
-    FHooks: TObjectList;
+    { The current set of channel routes (TRALChatHookSet), read without a lock; a set
+      Refresh replaces is kept until the module is freed. }
+    FHookSets: TRALSnapshots;
     FMaxQueue: Integer;
     FUnsafeSkipVerification: Boolean;
     FWorkerCount: Integer;
@@ -86,8 +100,6 @@ type
     function CountWorkers: Integer;
     /// Whether a message was seen already (marks it seen otherwise).
     function IsDuplicate(AChannel: TRALChatChannel; AMessage: TRALChatMessage): Boolean;
-    /// Removes the routes the module made.
-    procedure RemoveRoutes;
     procedure SetBot(AValue: TRALChatBot);
     /// Starts the worker threads.
     procedure StartWorkers;
@@ -106,9 +118,14 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
+    /// The module's own Routes first, then the route of a channel.
+    function CanAnswerRoute(ARequest: TRALRequest; AResponse: TRALResponse): TRALRoute; override;
     function DefaultContentType: StringRAL; override;
+    /// The module's own Routes and the routes of the channels.
+    function GetListRoutes: TList; override;
     { Makes the routes again from the bot's channels, for a channel added while the
-      server runs. }
+      server runs: the new set replaces the old one whole, and a request already on an
+      old route finishes on it (the old set is kept until the module is freed). }
     procedure Refresh;
 
     { Accepts a webhook that fails verification (a test only: every request logs a
@@ -253,21 +270,53 @@ begin
   FModule.HandleHook(FChannel, ARequest, AResponse);
 end;
 
+{ TRALChatHookSet }
+
+constructor TRALChatHookSet.Create(AModule: TRALChatWebhookModule);
+begin
+  inherited Create;
+  FHooks := TObjectList.Create(True);
+  FRoutes := TRALRoutes.Create(AModule, TRALRoute);
+end;
+
+destructor TRALChatHookSet.Destroy;
+begin
+  FRoutes.Free;
+  FHooks.Free;
+  inherited Destroy;
+end;
+
 { TRALChatWebhookModule }
 
 constructor TRALChatWebhookModule.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FDedupWindow := 86400;
-  FHooks := TObjectList.Create(True);
+  FHookSets := TRALSnapshots.Create;
   FMaxQueue := 10000;
 end;
 
 destructor TRALChatWebhookModule.Destroy;
 begin
   StopWorkers;
-  FHooks.Free;
+  FHookSets.Free;
   inherited Destroy;
+end;
+
+function TRALChatWebhookModule.CanAnswerRoute(ARequest: TRALRequest;
+  AResponse: TRALResponse): TRALRoute;
+var
+  vSet: TRALChatHookSet;
+begin
+  Result := inherited CanAnswerRoute(ARequest, AResponse);
+  if Result <> nil then
+    Exit;
+  vSet := TRALChatHookSet(FHookSets.Current);
+  if vSet = nil then
+    Exit;
+  Result := vSet.FRoutes.CanAnswerRoute(ARequest);
+  if (Result <> nil) and Assigned(OnBeforeAnswer) then
+    OnBeforeAnswer(ARequest, AResponse);
 end;
 
 function TRALChatWebhookModule.CountWorkers: Integer;
@@ -282,6 +331,18 @@ end;
 function TRALChatWebhookModule.DefaultContentType: StringRAL;
 begin
   Result := rctTEXTPLAIN;
+end;
+
+function TRALChatWebhookModule.GetListRoutes: TList;
+var
+  vSet: TRALChatHookSet;
+  vIdx: Integer;
+begin
+  Result := inherited GetListRoutes;
+  vSet := TRALChatHookSet(FHookSets.Current);
+  if vSet <> nil then
+    for vIdx := 0 to vSet.FRoutes.Count - 1 do
+      Result.Add(vSet.FRoutes.Items[vIdx]);
 end;
 
 procedure TRALChatWebhookModule.HandleHook(AChannel: TRALChatChannel; ARequest: TRALRequest;
@@ -433,32 +494,34 @@ end;
 procedure TRALChatWebhookModule.Refresh;
 var
   vIdx: Integer;
+  vSet: TRALChatHookSet;
   vHook: TRALChatHook;
+  vRoute: TRALRoute;
 begin
-  RemoveRoutes;
-  if FBot = nil then
-    Exit;
-  for vIdx := 0 to FBot.Channels.Count - 1 do
-    if (FBot.Channels[vIdx].Channel <> nil) and
-       (FBot.Channels[vIdx].Channel.ChannelName <> '') then
-    begin
-      vHook := TRALChatHook.Create;
-      vHook.FModule := Self;
-      vHook.FChannel := FBot.Channels[vIdx].Channel;
-      vHook.FRoute := CreateRoute(vHook.FChannel.ChannelName,
-        vHook.Handle, 'Chat webhook');
-      vHook.FRoute.AllowedMethods := [amGET, amPOST];
-      FHooks.Add(vHook);
-    end;
-end;
-
-procedure TRALChatWebhookModule.RemoveRoutes;
-var
-  vIdx: Integer;
-begin
-  for vIdx := FHooks.Count - 1 downto 0 do
-    TRALChatHook(FHooks[vIdx]).FRoute.Free;
-  FHooks.Clear;
+  vSet := TRALChatHookSet.Create(Self);
+  try
+    if FBot <> nil then
+      for vIdx := 0 to FBot.Channels.Count - 1 do
+        if (FBot.Channels[vIdx].Channel <> nil) and
+           (FBot.Channels[vIdx].Channel.ChannelName <> '') then
+        begin
+          vHook := TRALChatHook.Create;
+          vSet.FHooks.Add(vHook);
+          vHook.FModule := Self;
+          vHook.FChannel := FBot.Channels[vIdx].Channel;
+          vRoute := TRALRoute(vSet.FRoutes.Add);
+          vRoute.Route := vHook.FChannel.ChannelName;
+          vRoute.Description.Text := 'Chat webhook';
+          vRoute.AllowedMethods := [amGET, amPOST];
+          vRoute.OnReply := vHook.Handle;
+        end;
+  except
+    vSet.Free;
+    raise;
+  end;
+  { one write puts the whole set in place, never a route freed or moved under a request
+    of another thread; the set replaced stays until the module goes }
+  FHookSets.Publish(vSet);
 end;
 
 procedure TRALChatWebhookModule.ServerActivating;
