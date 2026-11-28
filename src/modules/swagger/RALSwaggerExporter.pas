@@ -213,31 +213,35 @@ var
   vSubRoutes: TList;
 begin
   Result := TRALJSONObject.Create;
+  try
+    // authentication
+    if AServer.Authentication <> nil then
+      RouteToJSON(Result, AServer, nil, AServer.Authentication.AuthRoute);
 
-  // authentication
-  if AServer.Authentication <> nil then
-    RouteToJSON(Result, AServer, nil, AServer.Authentication.AuthRoute);
-
-  // adicionando rotas do server
-  for vInt1 := 0 to Pred(AServer.Routes.Count) do
-  begin
-    vRoute := TRALRoute(AServer.Routes.Items[vInt1]);
-    RouteToJSON(Result, AServer, nil, vRoute);
-  end;
-
-  // adicionando submodules
-  for vInt1 := 0 to Pred(AServer.CountSubModules) do
-  begin
-    vSubRoutes := AServer.SubModule[vInt1].GetListRoutes;
-    try
-      for vInt2 := 0 to Pred(vSubRoutes.Count) do
-      begin
-        vRoute := TRALRoute(vSubRoutes.Items[vInt2]);
-        RouteToJSON(Result, AServer, AServer.SubModule[vInt1], vRoute);
-      end;
-    finally
-      FreeAndNil(vSubRoutes);
+    // the server's routes
+    for vInt1 := 0 to Pred(AServer.Routes.Count) do
+    begin
+      vRoute := TRALRoute(AServer.Routes.Items[vInt1]);
+      RouteToJSON(Result, AServer, nil, vRoute);
     end;
+
+    // the modules' routes
+    for vInt1 := 0 to Pred(AServer.CountSubModules) do
+    begin
+      vSubRoutes := AServer.SubModule[vInt1].GetListRoutes;
+      try
+        for vInt2 := 0 to Pred(vSubRoutes.Count) do
+        begin
+          vRoute := TRALRoute(vSubRoutes.Items[vInt2]);
+          RouteToJSON(Result, AServer, AServer.SubModule[vInt1], vRoute);
+        end;
+      finally
+        FreeAndNil(vSubRoutes);
+      end;
+    end;
+  except
+    Result.Free;
+    raise;
   end;
 end;
 
@@ -595,7 +599,16 @@ begin
       vStrRoute := vStrRoute + '/' + vStrAux;
     end;
 
-    vRoute := TRALJSONObject.Create;
+    { one path item per path: two routes of one path (Server.Get and Server.Post
+      make one each) put their methods in the same item, already in the paths,
+      so nothing built here is left out of them }
+    if AItem.Get(vStrRoute) is TRALJSONObject then
+      vRoute := TRALJSONObject(AItem.Get(vStrRoute))
+    else
+    begin
+      vRoute := TRALJSONObject.Create;
+      AItem.Add(vStrRoute, vRoute);
+    end;
 
     for vMethod := Low(TRALMethod) to High(TRALMethod) do
     begin
@@ -608,11 +621,15 @@ begin
         if vMethod = amQUERY then
           Continue;
 
+        // a method another route of the path documented first stays as it is
+        vStrMethod := LowerCase(RALMethodToHTTPMethod(vMethod));
+        if vRoute.Get(vStrMethod) <> nil then
+          Continue;
+
         vjMethod := TRALJSONObject.Create;
+        vRoute.Add(vStrMethod, vjMethod);
         vHasSchemas := ARoute.OpenAPISchemas(vMethod, vRequestSchema, vResponseSchema,
           vSuccess);
-
-        vStrMethod := LowerCase(RALMethodToHTTPMethod(vMethod));
 
         // the route's group is its tag; without one, the module or the server
         if ARoute.GetRouteGroup <> nil then
@@ -709,14 +726,8 @@ begin
           end;
         end;
         vjMethod.Add('responses', vAux1);
-
-        vRoute.Add(vStrMethod, vjMethod);
       end;
     end;
-    if assigned(AItem.Get(vStrRoute)) then // the path exists: the method joins it
-      TRALJSONObject(AItem.Get(vStrRoute)).Add(vStrMethod, vjMethod)
-    else
-      AItem.Add(vStrRoute, vRoute)
   finally
     FreeAndNil(vURIParams);
   end;
