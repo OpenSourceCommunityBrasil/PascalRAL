@@ -232,6 +232,41 @@ type
     property UserName: StringRAL read FUserName write FUserName;
   end;
 
+  { Idle copies of the settings of a TRALSMTPClient, each kept with its connection
+    for the next send; thread safe. Take hands one out (or a new copy), Give takes
+    it back: at most MaxIdle wait, so threads that come and go leave no client
+    and no socket behind. }
+  TRALSMTPClientPool = class
+  private
+    /// Changes with Clear: a copy taken before is freed when it comes back.
+    FGeneration: IntegerRAL;
+    /// The copies not in use.
+    FIdle: TList;
+    /// Guards FIdle and FGeneration.
+    FLock: TCriticalSection;
+    FMaxIdle: IntegerRAL;
+  public
+    /// A pool keeping at most AMaxIdle copies.
+    constructor Create(AMaxIdle: IntegerRAL);
+    destructor Destroy; override;
+
+    /// Frees the idle copies (their connections close); one in use is freed when given back.
+    procedure Clear;
+    { Gives back a copy Take returned: kept for the next Take when Clear did not
+      run since and fewer than MaxIdle wait, freed otherwise. }
+    procedure Give(AClient: TRALSMTPClient; AGeneration: IntegerRAL);
+    { An idle copy, or a new copy of ASource (nil when there is none and ASource is
+      nil); AGeneration is for Give. }
+    function Take(ASource: TRALSMTPClient; out AGeneration: IntegerRAL): TRALSMTPClient;
+
+    /// Most idle copies kept.
+    property MaxIdle: IntegerRAL read FMaxIdle write FMaxIdle;
+  end;
+
+const
+  /// Default TRALSMTPClientPool.MaxIdle of the send action and the mail queue.
+  RALSMTPPoolMaxIdle = 8;
+
 { Whether AAddress is a mailbox an SMTP envelope may carry as it is (RFC 5321
   4.1.2, with the UTF-8 of RFC 6531): a dot-string or quoted local part, '@', and
   a domain or an address literal; never a control byte, '<' or '>'. Empty is the
@@ -1078,6 +1113,85 @@ begin
   if not Connected then
     raise ERALSMTPError.CreateReply(0, emMailNotConnected);
   FLink.Write(AData, ASize);
+end;
+
+{ TRALSMTPClientPool }
+
+constructor TRALSMTPClientPool.Create(AMaxIdle: IntegerRAL);
+begin
+  inherited Create;
+  FIdle := TList.Create;
+  FLock := TCriticalSection.Create;
+  FMaxIdle := AMaxIdle;
+end;
+
+destructor TRALSMTPClientPool.Destroy;
+begin
+  Clear;
+  FLock.Free;
+  FIdle.Free;
+  inherited Destroy;
+end;
+
+procedure TRALSMTPClientPool.Clear;
+var
+  vOld: TList;
+  vInt: IntegerRAL;
+begin
+  // the connections close (QUIT) outside the lock
+  vOld := TList.Create;
+  try
+    FLock.Acquire;
+    try
+      Inc(FGeneration);
+      vOld.Assign(FIdle);
+      FIdle.Clear;
+    finally
+      FLock.Release;
+    end;
+    for vInt := 0 to vOld.Count - 1 do
+      TRALSMTPClient(vOld[vInt]).Free;
+  finally
+    vOld.Free;
+  end;
+end;
+
+procedure TRALSMTPClientPool.Give(AClient: TRALSMTPClient; AGeneration: IntegerRAL);
+begin
+  if AClient = nil then
+    Exit;
+  FLock.Acquire;
+  try
+    if (AGeneration = FGeneration) and (FIdle.Count < FMaxIdle) then
+    begin
+      FIdle.Add(AClient);
+      AClient := nil;
+    end;
+  finally
+    FLock.Release;
+  end;
+  AClient.Free;
+end;
+
+function TRALSMTPClientPool.Take(ASource: TRALSMTPClient; out AGeneration: IntegerRAL): TRALSMTPClient;
+begin
+  Result := nil;
+  FLock.Acquire;
+  try
+    AGeneration := FGeneration;
+    if FIdle.Count > 0 then
+    begin
+      Result := TRALSMTPClient(FIdle[FIdle.Count - 1]);
+      FIdle.Delete(FIdle.Count - 1);
+    end;
+  finally
+    FLock.Release;
+  end;
+  if (Result = nil) and (ASource <> nil) then
+  begin
+    Result := TRALSMTPClient.Create(nil);
+    Result.Assign(ASource);
+  end;
 end;
 
 end.

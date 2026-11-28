@@ -11,7 +11,7 @@ unit RALMailQueue;
 interface
 
 uses
-  Classes, SysUtils, SyncObjs,
+  Classes, SysUtils,
   RALTypes, RALConsts, RALTools, RALCustomObjects, RALExceptions, RALErrorCodes, RALStream,
   RALMailMIME, RALSMTPClient, RALJobStore, RALJobQueue;
 
@@ -37,20 +37,19 @@ type
   private
     FActive: Boolean;
     FClient: TRALSMTPClient;
-    /// One SMTP client per worker thread.
-    FClients: TStringList;
     FFolder: string;
     /// The handler of the queue's own jobs.
     FHandler: TRALJobHandler;
     /// The queue created when Queue is not set.
     FInternal: TRALJobQueue;
-    /// Guards FClients.
-    FLock: TCriticalSection;
     FMaxAge: IntegerRAL;
     FMaxAttempts: IntegerRAL;
     FOnBounced: TRALMailBouncedEvent;
     FOnDeferred: TRALMailDeferredEvent;
     FOnDelivered: TRALMailDeliveredEvent;
+    { Copies of Client each job takes and gives back, idle ones with their
+      connection: workers that end leave none behind. }
+    FPool: TRALSMTPClientPool;
     FQueue: TRALJobQueue;
     FRetryDelay: IntegerRAL;
     FRetryMaxDelay: IntegerRAL;
@@ -58,8 +57,6 @@ type
 
     /// Sends the message of AJob and decides between done, retry and bounce.
     procedure ExecuteJob(Sender: TObject; AJob: TRALJob);
-    /// Frees the per-thread clients.
-    procedure FreeClients;
     /// The queue in use: Queue, else the internal one.
     function JobQueue: TRALJobQueue;
     /// The wait in milliseconds before the attempt after AAttempt.
@@ -68,8 +65,6 @@ type
     procedure SetClient(AValue: TRALSMTPClient);
     procedure SetFolder(const AValue: string);
     procedure SetQueue(AValue: TRALJobQueue);
-    /// The calling thread's own client, a copy of Client.
-    function ThreadClient: TRALSMTPClient;
   protected
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -244,8 +239,7 @@ end;
 constructor TRALMailQueue.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FLock := TCriticalSection.Create;
-  FClients := TStringList.Create;
+  FPool := TRALSMTPClientPool.Create(RALSMTPPoolMaxIdle);
   FMaxAge := 432000;
   FMaxAttempts := 10;
   FRetryDelay := 60000;
@@ -257,9 +251,7 @@ destructor TRALMailQueue.Destroy;
 begin
   Stop;
   FreeAndNil(FInternal);
-  FreeClients;
-  FClients.Free;
-  FLock.Free;
+  FPool.Free;
   inherited Destroy;
 end;
 
@@ -279,7 +271,11 @@ begin
   if Operation <> opRemove then
     Exit;
   if AComponent = FClient then
-    FClient := nil
+  begin
+    FClient := nil;
+    if FPool <> nil then
+      FPool.Clear;
+  end
   else if AComponent = FQueue then
   begin
     FQueue := nil;
@@ -296,6 +292,9 @@ begin
   FClient := AValue;
   if FClient <> nil then
     FClient.FreeNotification(Self);
+  // the copies hold the old settings
+  if FPool <> nil then
+    FPool.Clear;
 end;
 
 procedure TRALMailQueue.SetFolder(const AValue: string);
@@ -377,6 +376,11 @@ begin
   end;
   if FClient = nil then
     raise ERALException.Create(emMailQueueNoClient);
+  // every worker may keep its connection between jobs
+  if FWorkers > RALSMTPPoolMaxIdle then
+    FPool.MaxIdle := FWorkers
+  else
+    FPool.MaxIdle := RALSMTPPoolMaxIdle;
   vQueue := JobQueue;
   if vQueue = FInternal then
   begin
@@ -395,43 +399,7 @@ begin
   if FInternal <> nil then
     FInternal.Stop;
   // the workers are gone: their connections close
-  FreeClients;
-end;
-
-procedure TRALMailQueue.FreeClients;
-var
-  vInt: IntegerRAL;
-begin
-  FLock.Acquire;
-  try
-    for vInt := 0 to FClients.Count - 1 do
-      FClients.Objects[vInt].Free;
-    FClients.Clear;
-  finally
-    FLock.Release;
-  end;
-end;
-
-function TRALMailQueue.ThreadClient: TRALSMTPClient;
-var
-  vKey: string;
-  vIndex: IntegerRAL;
-begin
-  vKey := IntToStr(Int64(TThread.CurrentThread.ThreadID));
-  FLock.Acquire;
-  try
-    vIndex := FClients.IndexOf(vKey);
-    if vIndex >= 0 then
-      Result := TRALSMTPClient(FClients.Objects[vIndex])
-    else
-    begin
-      Result := TRALSMTPClient.Create(nil);
-      Result.Assign(FClient);
-      FClients.AddObject(vKey, Result);
-    end;
-  finally
-    FLock.Release;
-  end;
+  FPool.Clear;
 end;
 
 function TRALMailQueue.RetryWait(AAttempt: IntegerRAL): Int64RAL;
@@ -532,7 +500,10 @@ var
   vErrorCode: IntegerRAL;
   vResult: TRALSMTPRecipientResult;
   vExpired: Boolean;
+  vGeneration: IntegerRAL;
 begin
+  vClient := nil;
+  vGeneration := 0;
   vEnvelope := TRALMailEnvelope.Create;
   vDelivered := TStringList.Create;
   vRemaining := TStringList.Create;
@@ -554,7 +525,9 @@ begin
       vData.WriteBuffer(AJob.Payload[vStart], Length(AJob.Payload) - vStart + 1);
     vData.Position := 0;
 
-    vClient := ThreadClient;
+    vClient := FPool.Take(FClient, vGeneration);
+    if vClient = nil then
+      raise ERALException.Create(emMailQueueNoClient);
     vErrorCode := -1;
     vReason := '';
     try
@@ -645,6 +618,7 @@ begin
       end;
     end;
   finally
+    FPool.Give(vClient, vGeneration);
     vData.Free;
     vRemaining.Free;
     vDelivered.Free;

@@ -13,7 +13,7 @@ interface
 {$IF Defined(FPC) or Defined(DELPHIXE3UP)}
 
 uses
-  Classes, SysUtils, SyncObjs,
+  Classes, SysUtils,
   {$IFDEF FPC}
   ActnList,
   {$ELSE}
@@ -43,23 +43,18 @@ type
   TRALSendMail = class(TRALMailActionBase)
   private
     FClient: TRALSMTPClient;
-    /// Copies of Client by thread id.
-    FClients: TStringList;
-    /// Guards FClients.
-    FLock: TCriticalSection;
     FMessage: TRALMailMessage;
     FOnFailed: TRALSendMailFailedEvent;
     FOnPrepare: TRALSendMailPrepareEvent;
     FOnSent: TRALSendMailSentEvent;
+    { Copies of Client a send takes and gives back, idle ones with their
+      connection: a thread that ends leaves none behind. }
+    FPool: TRALSMTPClientPool;
     FQueue: TRALMailQueue;
 
-    /// Frees the copies of Client.
-    procedure FreeClients;
     procedure SetClient(const AValue: TRALSMTPClient);
     procedure SetMessage(const AValue: TRALMailMessage);
     procedure SetQueue(const AValue: TRALMailQueue);
-    /// The copy of Client of the calling thread.
-    function ThreadClient: TRALSMTPClient;
   protected
     /// Whether the action can send now: a Client or a Queue is linked.
     function CanAct: boolean; virtual;
@@ -112,35 +107,16 @@ begin
   // the action works without a handler of its own
   DisableIfNoHandler := False;
   FMessage := TRALMailMessage.Create;
-  FClients := TStringList.Create;
-  FLock := TCriticalSection.Create;
+  FPool := TRALSMTPClientPool.Create(RALSMTPPoolMaxIdle);
 end;
 
 destructor TRALSendMail.Destroy;
 begin
   SetClient(nil);
   SetQueue(nil);
-  FreeClients;
-  FreeAndNil(FClients);
-  FreeAndNil(FLock);
+  FreeAndNil(FPool);
   FreeAndNil(FMessage);
   inherited Destroy;
-end;
-
-procedure TRALSendMail.FreeClients;
-var
-  vInt: IntegerRAL;
-begin
-  if FLock = nil then
-    Exit;
-  FLock.Acquire;
-  try
-    for vInt := 0 to FClients.Count - 1 do
-      FClients.Objects[vInt].Free;
-    FClients.Clear;
-  finally
-    FLock.Release;
-  end;
 end;
 
 procedure TRALSendMail.SetClient(const AValue: TRALSMTPClient);
@@ -152,7 +128,9 @@ begin
   FClient := AValue;
   if FClient <> nil then
     FClient.FreeNotification(Self);
-  FreeClients;
+  // the copies hold the old settings
+  if FPool <> nil then
+    FPool.Clear;
 end;
 
 procedure TRALSendMail.SetMessage(const AValue: TRALMailMessage);
@@ -179,32 +157,11 @@ begin
   if AComponent = FClient then
   begin
     FClient := nil;
-    FreeClients;
+    if FPool <> nil then
+      FPool.Clear;
   end
   else if AComponent = FQueue then
     FQueue := nil;
-end;
-
-function TRALSendMail.ThreadClient: TRALSMTPClient;
-var
-  vKey: string;
-  vIndex: IntegerRAL;
-begin
-  vKey := IntToStr(Int64(TThread.CurrentThread.ThreadID));
-  FLock.Acquire;
-  try
-    vIndex := FClients.IndexOf(vKey);
-    if vIndex >= 0 then
-      Result := TRALSMTPClient(FClients.Objects[vIndex])
-    else
-    begin
-      Result := TRALSMTPClient.Create(nil);
-      Result.Assign(FClient);
-      FClients.AddObject(vKey, Result);
-    end;
-  finally
-    FLock.Release;
-  end;
 end;
 
 function TRALSendMail.CanAct: boolean;
@@ -216,6 +173,8 @@ function TRALSendMail.Send: boolean;
 var
   vMessage: TRALMailMessage;
   vJob: StringRAL;
+  vClient: TRALSMTPClient;
+  vGeneration: IntegerRAL;
 begin
   Result := False;
   vMessage := TRALMailMessage.Create;
@@ -230,7 +189,17 @@ begin
       if FQueue <> nil then
         vJob := FQueue.Enqueue(vMessage)
       else
-        ThreadClient.Send(vMessage);
+      begin
+        vClient := FPool.Take(FClient, vGeneration);
+        if vClient = nil then
+          raise ERALException.Create(emMailActionNoClient);
+        try
+          vClient.Send(vMessage);
+        finally
+          // a refusal leaves the copy usable; a broken connection reopens on the next send
+          FPool.Give(vClient, vGeneration);
+        end;
+      end;
       Result := True;
     except
       on E: Exception do
