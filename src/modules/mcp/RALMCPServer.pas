@@ -637,6 +637,11 @@ type
     procedure SetResourceTemplates(AValue: TRALMCPResourceTemplates);
     procedure SetTaskStore(AValue: TRALKeyValueStore);
     procedure SetTools(AValue: TRALMCPTools);
+    { Whether ACall may reach a task AOwner made with the tool AToolName: the
+      same caller, with the Roles of the tool, which this server must know.
+      The one rule of tasks/get, tasks/update, tasks/cancel and listens; a
+      refused task is answered as one that does not exist. }
+    function TaskAllowed(ACall: TRALMCPCall; const AOwner, AToolName: StringRAL): Boolean;
     /// What binds a state to ACall: its method, name or URI, arguments and caller.
     function StateBinding(ACall: TRALMCPCall): StringRAL;
     /// The text key that ciphers request states, derived from StateKey.
@@ -720,8 +725,10 @@ type
     property TaskPollInterval: IntegerRAL read FTaskPollInterval write FTaskPollInterval
       default 1000;
     { Where task snapshots are kept besides memory, so that tasks/get works on
-      any server sharing the store, for the caller that made the task; nil =
-      memory only. A store that fails leaves the copy in memory as it is. }
+      any server sharing the store, for the caller that made the task and with
+      the Roles of its tool (a server without that tool answers that the task
+      does not exist); nil = memory only. A store that fails leaves the copy in
+      memory as it is. }
     property TaskStore: TRALKeyValueStore read FTaskStore write SetTaskStore;
     /// How long a finished task is kept, in milliseconds from when it finished.
     property TaskTTL: IntegerRAL read FTaskTTL write FTaskTTL default 3600000;
@@ -2207,9 +2214,11 @@ begin
     FServer.FLock.Leave;
   end;
   try
+    // with the tool: whoever reads it back judges its Roles
     vStore := FServer.FTaskStore;
     if vStore <> nil then
-      vStore.Put(FTask.StoreKey, RawByteString(vSnapshot.ToJSON), FServer.FTaskTTL);
+      vStore.Put(FTask.StoreKey, RawByteString('{"tool":' + Quote(FTask.ToolName) +
+        ',"task":' + vSnapshot.ToJSON + '}'), FServer.FTaskTTL);
   except
     // the store is a copy: tasks/get on this server answers from memory
   end;
@@ -2563,7 +2572,6 @@ var
   vArray: TRALJSONArray;
   vInt: IntegerRAL;
   vTask: TRALMCPTaskItem;
-  vOwner: StringRAL;
 begin
   if not ACall.Channel.Streaming then
     Refuse(cRALJSONRPCInternalError, 'subscriptions/listen needs a live stream');
@@ -2609,8 +2617,8 @@ begin
       if not ACall.HasCapability('extensions.' + cRALMCPTasksExtension) then
         Refuse(cRALMCPMissingCapability, 'Missing required client capability',
           '{"requiredCapabilities":{"extensions":{"' + cRALMCPTasksExtension + '":{}}}}', 400);
-      // only the caller's own tasks of this server: their changes come from here
-      vOwner := CallerOf(ACall);
+      { only tasks of this server the caller may reach (TaskAllowed): their
+        changes come from here }
       vArray := TRALJSONArray.Create;
       vAccepted.Add('taskIds', vArray);
       FLock.Enter;
@@ -2618,7 +2626,7 @@ begin
         for vInt := 0 to TRALJSONArray(vList).Count - 1 do
         begin
           vTask := TaskOf(FTasks, TRALJSONArray(vList).Items[vInt].AsString);
-          if (vTask = nil) or (vTask.Owner <> vOwner) then
+          if (vTask = nil) or not TaskAllowed(ACall, vTask.Owner, vTask.ToolName) then
             Continue;
           vSub.TaskIds.Add(string(vTask.TaskId));
           vArray.Add(vTask.TaskId);
@@ -2727,66 +2735,75 @@ begin
 end;
 
 function TRALMCPServer.DoTask(ACall: TRALMCPCall): TRALJSONObject;
+const
+  cTaskNotFound = 'Failed to retrieve task: Task not found';
 var
-  vId, vOwner: StringRAL;
+  vId: StringRAL;
   vTask: TRALMCPTaskItem;
-  vTool: TRALMCPTool;
-  vResponses: TRALJSON;
+  vResponses, vEntry: TRALJSON;
+  vStore: TRALKeyValueStore;
   vStored: RawByteString;
 begin
   if not ACall.HasCapability('extensions.' + cRALMCPTasksExtension) then
     Refuse(cRALMCPMissingCapability, 'Missing required client capability',
       '{"requiredCapabilities":{"extensions":{"' + cRALMCPTasksExtension + '":{}}}}', 400);
   vId := StrOf(ACall.Params, 'taskId');
-  vOwner := CallerOf(ACall);
+  Result := nil;
   FLock.Enter;
   try
     PruneTasks;
-    { A task belongs to who made it, and still needs the Roles of its tool:
-      another caller is told it does not exist (tasks extension). }
     vTask := TaskOf(FTasks, vId);
-    if (vTask <> nil) and (vTask.Owner <> vOwner) then
-      vTask := nil;
     if vTask <> nil then
     begin
-      vTool := FTools.Find(vTask.ToolName);
-      if (vTool <> nil) and not MayUse(ACall, vTool.Roles) then
-        vTask := nil;
-    end;
-    if vTask = nil then
-    begin
-      if (ACall.Method = 'tasks/get') and (FTaskStore <> nil) and
-        FTaskStore.Get(TaskStoreKey(vOwner, vId), vStored) then
+      // refused as one that does not exist, never looked up in the store
+      if not TaskAllowed(ACall, vTask.Owner, vTask.ToolName) then
+        Refuse(cRALJSONRPCInvalidParams, cTaskNotFound);
+      if ACall.Method = 'tasks/get' then
+        Result := vTask.Snapshot(FTaskTTL, FTaskPollInterval)
+      else if ACall.Method = 'tasks/update' then
       begin
-        Result := TRALJSONObject(TRALJSON.ParseJSON(StringRAL(vStored)));
-        Exit;
-      end;
-      Refuse(cRALJSONRPCInvalidParams, 'Failed to retrieve task: Task not found');
-    end;
-    if ACall.Method = 'tasks/get' then
-      Result := vTask.Snapshot(FTaskTTL, FTaskPollInterval)
-    else if ACall.Method = 'tasks/update' then
-    begin
-      vResponses := ACall.Params.Find('inputResponses');
-      if (vResponses = nil) or (vResponses.Kind <> rjkObject) then
-        Refuse(cRALJSONRPCInvalidParams, 'Invalid params');
-      if vTask.Status = mtsInputRequired then
+        vResponses := ACall.Params.Find('inputResponses');
+        if (vResponses = nil) or (vResponses.Kind <> rjkObject) then
+          Refuse(cRALJSONRPCInvalidParams, 'Invalid params');
+        if vTask.Status = mtsInputRequired then
+        begin
+          vTask.InputResponses.Free;
+          vTask.InputResponses := TRALJSONObject(Clone(vResponses));
+          vTask.Wake.SetEvent;
+        end;
+        Result := TRALJSONObject.Create;
+      end
+      else
       begin
-        vTask.InputResponses.Free;
-        vTask.InputResponses := TRALJSONObject(Clone(vResponses));
+        vTask.CancelAsked := True;
         vTask.Wake.SetEvent;
+        Result := TRALJSONObject.Create;
       end;
-      Result := TRALJSONObject.Create;
-    end
-    else
-    begin
-      vTask.CancelAsked := True;
-      vTask.Wake.SetEvent;
-      Result := TRALJSONObject.Create;
     end;
   finally
     FLock.Leave;
   end;
+  if Result <> nil then
+    Exit;
+  { Not in memory: tasks/get reads the snapshot another server (or this one,
+    before pruning) filed in TaskStore, outside the lock - the store may be a
+    network away - and judged by the same rule. }
+  vStore := FTaskStore;
+  if (ACall.Method = 'tasks/get') and (vStore <> nil) and
+    vStore.Get(TaskStoreKey(CallerOf(ACall), vId), vStored) then
+  begin
+    vEntry := TRALJSON.ParseJSON(StringRAL(vStored));
+    try
+      if (vEntry is TRALJSONObject) and
+        (TRALJSONObject(vEntry).Find('task') is TRALJSONObject) and
+        TaskAllowed(ACall, CallerOf(ACall), StrOf(vEntry, 'tool')) then
+        Result := TRALJSONObject(TRALJSONObject(vEntry).Extract('task'));
+    finally
+      vEntry.Free;
+    end;
+  end;
+  if Result = nil then
+    Refuse(cRALJSONRPCInvalidParams, cTaskNotFound);
 end;
 
 function TRALMCPServer.DoToolCall(ACall: TRALMCPCall): TRALJSONObject;
@@ -3373,6 +3390,19 @@ function TRALMCPServer.StateCipherKey: StringRAL;
 begin
   // a key of its own for the cipher, 43 characters whatever StateKey is
   Result := B64Url(HMAC256('ral-mcp-state', GetStateKey));
+end;
+
+function TRALMCPServer.TaskAllowed(ACall: TRALMCPCall;
+  const AOwner, AToolName: StringRAL): Boolean;
+var
+  vTool: TRALMCPTool;
+begin
+  Result := AOwner = CallerOf(ACall);
+  if Result then
+  begin
+    vTool := FTools.Find(AToolName);
+    Result := (vTool <> nil) and MayUse(ACall, vTool.Roles);
+  end;
 end;
 
 function TRALMCPServer.UnsealState(ACall: TRALMCPCall; const ASealed: StringRAL): StringRAL;
