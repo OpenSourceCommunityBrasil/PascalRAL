@@ -314,18 +314,33 @@ end;
 
 { The reader method suffix of a field of AMessage: a string field of proto3, or
   of editions unless features.utf8_validation is NONE, is refused when it is not
-  UTF-8 (VerifiedString); proto2 takes the bytes as they are. }
+  UTF-8 (VerifiedString); proto2 takes the bytes as they are. In editions the
+  feature of the field wins, then that of its message and of the messages
+  around it, then the file's. }
 function ReadMethod(AMessage: TRALProtoMessageDef; AField: TRALProtoFieldDef): string;
 var
   vVerify: Boolean;
+  vValue: StringRAL;
+  vScope: TRALProtoMessageDef;
 begin
   Result := WireMethod(AField);
   if AField.FieldType <> rftString then
     Exit;
   case AMessage.FileDef.Syntax of
     rsxProto3: vVerify := True;
-    rsxEditions: vVerify := not AField.UTF8Unchecked and
-      (AMessage.FileDef.Options.Values['features.utf8_validation'] <> 'NONE');
+    rsxEditions:
+    begin
+      vValue := AField.UTF8Validation;
+      vScope := AMessage;
+      while (vValue = '') and (vScope <> nil) do
+      begin
+        vValue := vScope.UTF8Validation;
+        vScope := vScope.Parent;
+      end;
+      if vValue = '' then
+        vValue := StringRAL(AMessage.FileDef.Options.Values['features.utf8_validation']);
+      vVerify := vValue <> 'NONE';
+    end;
   else
     vVerify := False;
   end;

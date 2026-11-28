@@ -54,7 +54,7 @@ type
     FOneofIndex: IntegerRAL;
     FPacked: Boolean;
     FTypeName: StringRAL;
-    FUTF8Unchecked: Boolean;
+    FUTF8Validation: StringRAL;
   public
     /// Whether the field is a map (a repeated entry message with key and value).
     function IsMap: Boolean;
@@ -87,8 +87,9 @@ type
     property PackedEncoding: Boolean read FPacked write FPacked;
     /// The type as written in the .proto (a scalar name or a message/enum name).
     property TypeName: StringRAL read FTypeName write FTypeName;
-    /// Whether the field says [features.utf8_validation = NONE] (editions).
-    property UTF8Unchecked: Boolean read FUTF8Unchecked write FUTF8Unchecked;
+    { What the field says in [features.utf8_validation = ...] (editions):
+      NONE, VERIFY, or '' for what its message (or the file) says. }
+    property UTF8Validation: StringRAL read FUTF8Validation write FUTF8Validation;
   end;
 
   /// A value of an enum.
@@ -163,6 +164,7 @@ type
     FName: StringRAL;
     FOneofs: TStringList;
     FParent: TRALProtoMessageDef;
+    FUTF8Validation: StringRAL;
 
     function GetEnum(AIndex: IntegerRAL): TRALProtoEnumDef;
     function GetEnumCount: IntegerRAL;
@@ -205,6 +207,9 @@ type
     property Oneofs: TStringList read FOneofs;
     /// The message this one is nested in, nil at the top.
     property Parent: TRALProtoMessageDef read FParent write FParent;
+    { What option features.utf8_validation says in the message (editions):
+      NONE, VERIFY, or '' for what encloses it. }
+    property UTF8Validation: StringRAL read FUTF8Validation write FUTF8Validation;
   end;
 
   /// A method of a service.
@@ -1201,7 +1206,7 @@ begin
     else if vName = 'features.repeated_field_encoding' then
       AField.PackedEncoding := (vValue = 'PACKED') and (AField.FieldLabel = rflRepeated)
     else if vName = 'features.utf8_validation' then
-      AField.UTF8Unchecked := vValue = 'NONE';
+      AField.UTF8Validation := vValue;
     if IsSymbol(',') then
       Next
     else
@@ -1232,10 +1237,12 @@ procedure TRALProtoParser.ParseMessageBody(AMessage: TRALProtoMessageDef);
 var
   vLabel: StringRAL;
   vOneof: IntegerRAL;
-  vOptions: TStringList;
+  vOptions, vOneofOptions: TStringList;
 begin
+  vOneofOptions := nil;
   vOptions := TStringList.Create;
   try
+    vOneofOptions := TStringList.Create;
     while not IsSymbol('}') do
     begin
       if FKind = rtkEOF then
@@ -1268,7 +1275,7 @@ begin
           if IsSymbol(';') then
             Next
           else if IsSymbol('option') then
-            ParseOption(vOptions)
+            ParseOption(vOneofOptions)
           else
             ParseField(AMessage, vOneof, '');
         end;
@@ -1285,7 +1292,10 @@ begin
         ParseField(AMessage, -1, vLabel);
       end;
     end;
+    // an option of the message holds wherever it is written in the body
+    AMessage.UTF8Validation := StringRAL(vOptions.Values['features.utf8_validation']);
   finally
+    vOneofOptions.Free;
     vOptions.Free;
   end;
   Next;
