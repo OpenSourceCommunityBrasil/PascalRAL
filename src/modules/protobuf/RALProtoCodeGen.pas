@@ -312,6 +312,27 @@ begin
   Result := False;
 end;
 
+{ The reader method suffix of a field of AMessage: a string field of proto3, or
+  of editions unless features.utf8_validation is NONE, is refused when it is not
+  UTF-8 (VerifiedString); proto2 takes the bytes as they are. }
+function ReadMethod(AMessage: TRALProtoMessageDef; AField: TRALProtoFieldDef): string;
+var
+  vVerify: Boolean;
+begin
+  Result := WireMethod(AField);
+  if AField.FieldType <> rftString then
+    Exit;
+  case AMessage.FileDef.Syntax of
+    rsxProto3: vVerify := True;
+    rsxEditions: vVerify := not AField.UTF8Unchecked and
+      (AMessage.FileDef.Options.Values['features.utf8_validation'] <> 'NONE');
+  else
+    vVerify := False;
+  end;
+  if vVerify then
+    Result := 'VerifiedString';
+end;
+
 /// The wire type constant of a singular value.
 function WireConst(AField: TRALProtoFieldDef): string;
 begin
@@ -1102,7 +1123,7 @@ begin
       else if vField.FieldType in [rftString, rftBytes] then
       begin
         Add('      if AWire = rpwLengthDelimited then');
-        Add('        AReader.ReadRepeated%s(F%s)', [WireMethod(vField), vName]);
+        Add('        AReader.ReadRepeated%s(F%s)', [ReadMethod(AMessage, vField), vName]);
       end
       else
       begin
@@ -1136,7 +1157,7 @@ begin
     end
     else
     begin
-      vRead := 'AReader.Read' + WireMethod(vField);
+      vRead := 'AReader.Read' + ReadMethod(AMessage, vField);
       if (vField.FieldType = rftEnum) and vField.EnumType.Closed then
       begin
         Add('      begin');

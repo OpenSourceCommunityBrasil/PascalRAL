@@ -54,6 +54,7 @@ type
     FOneofIndex: IntegerRAL;
     FPacked: Boolean;
     FTypeName: StringRAL;
+    FUTF8Unchecked: Boolean;
   public
     /// Whether the field is a map (a repeated entry message with key and value).
     function IsMap: Boolean;
@@ -86,6 +87,8 @@ type
     property PackedEncoding: Boolean read FPacked write FPacked;
     /// The type as written in the .proto (a scalar name or a message/enum name).
     property TypeName: StringRAL read FTypeName write FTypeName;
+    /// Whether the field says [features.utf8_validation = NONE] (editions).
+    property UTF8Unchecked: Boolean read FUTF8Unchecked write FUTF8Unchecked;
   end;
 
   /// A value of an enum.
@@ -1196,7 +1199,9 @@ begin
         AField.FieldLabel := rflRequired;
     end
     else if vName = 'features.repeated_field_encoding' then
-      AField.PackedEncoding := (vValue = 'PACKED') and (AField.FieldLabel = rflRepeated);
+      AField.PackedEncoding := (vValue = 'PACKED') and (AField.FieldLabel = rflRepeated)
+    else if vName = 'features.utf8_validation' then
+      AField.UTF8Unchecked := vValue = 'NONE';
     if IsSymbol(',') then
       Next
     else

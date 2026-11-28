@@ -1016,7 +1016,14 @@ as a fault through the core hook
   (generated once, then given its JSON by hand). Generated units register their classes
   (`RALProtoFindMessage`, for `Any`). On Delphi `UTF8String + AnsiChar` goes through the
   ANSI page: bytes are appended with `RALProtoAppendByte`. NaN/Infinity come from `Math`,
-  never from a division (FPU exception).
+  never from a division (FPU exception). A map entry is appended as read and the earlier
+  ones of a key go in one hashed pass (`DropDuplicateKeys`, from the generated `EndMerge`);
+  the reader grows the array of a repeated field by doubling and cuts it when the
+  `MergeFrom` that started it ends; the string fields of proto3 and editions are read
+  with `ReadVerifiedString` (UTF-8 checked, proto2 not); nested `Any` values share one
+  `MaxDepth` (a threadvar of `RALProtobufWKT` and `TRALProtoReader.Depth`). A change to
+  what `RALProtoCodeGen` writes means running `ralprotoc` again on `RALWhatsAppProto`
+  and the suite's units, and editing `RALProtobufWKT` by hand.
 - `RALModuleGrpcPackage`: `TRALGrpcModule` claims `POST /pkg.Service/Method` of a gRPC
   content type in `CanAnswerRoute` (internal route); gRPC-Web and gRPC-Web text put the
   status in a trailer frame and run on every engine; native gRPC needs trailers

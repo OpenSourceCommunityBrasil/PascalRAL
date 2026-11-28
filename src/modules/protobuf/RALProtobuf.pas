@@ -276,6 +276,8 @@ type
     /// Reads one uint64-sized value or a packed run of them into AValues.
     procedure ReadRepeatedUInt64(AWire: TRALProtoWireType; AKind: TRALProtoScalar;
       var AValues: TRALProtoUInt64Array);
+    /// Reads one string into AValues, as ReadVerifiedString.
+    procedure ReadRepeatedVerifiedString(var AValues: TRALProtoStringArray);
     /// Reads an sfixed32.
     function ReadSFixed32: Integer;
     /// Reads an sfixed64.
@@ -292,6 +294,10 @@ type
     function ReadUInt32: Cardinal;
     /// Reads a uint64.
     function ReadUInt64: UInt64RAL;
+    { Reads a length and the text, refused when it is not well-formed UTF-8: the
+      string fields of proto3 and of editions (ReadString takes the bytes as they
+      are, as proto2 does). }
+    function ReadVerifiedString: StringRAL;
     /// Reads a varint of up to 10 bytes.
     function ReadVarint: UInt64RAL;
     /// Skips the value of a field whose tag was just read.
@@ -544,6 +550,62 @@ var
 procedure ProtoError(const AText: string);
 begin
   raise ERALException.Create('Protobuf: ' + AText);
+end;
+
+{ Whether the ACount bytes at AData are well-formed UTF-8 (RFC 3629): no
+  overlong form, no surrogate, nothing past U+10FFFF. }
+function ValidUTF8(AData: PByte; ACount: IntegerRAL): Boolean;
+var
+  vEnd: NativeUInt;
+  vNeed: IntegerRAL;
+  vByte, vLow, vHigh: Byte;
+begin
+  Result := False;
+  vEnd := NativeUInt(AData) + NativeUInt(ACount);
+  while NativeUInt(AData) < vEnd do
+  begin
+    vByte := AData^;
+    Inc(AData);
+    if vByte < $80 then
+      Continue;
+    // the range of the second byte rules out overlongs, surrogates and > U+10FFFF
+    vLow := $80;
+    vHigh := $BF;
+    case vByte of
+      $C2..$DF: vNeed := 1;
+      $E0..$EF:
+        begin
+          vNeed := 2;
+          if vByte = $E0 then
+            vLow := $A0
+          else if vByte = $ED then
+            vHigh := $9F;
+        end;
+      $F0..$F4:
+        begin
+          vNeed := 3;
+          if vByte = $F0 then
+            vLow := $90
+          else if vByte = $F4 then
+            vHigh := $8F;
+        end;
+    else
+      Exit;
+    end;
+    if NativeUInt(AData) + NativeUInt(vNeed) > vEnd then
+      Exit;
+    if (AData^ < vLow) or (AData^ > vHigh) then
+      Exit;
+    while vNeed > 1 do
+    begin
+      Inc(AData);
+      if (AData^ and $C0) <> $80 then
+        Exit;
+      Dec(vNeed);
+    end;
+    Inc(AData);
+  end;
+  Result := True;
 end;
 
 /// The zigzag form of an sint32.
@@ -2047,6 +2109,15 @@ begin
   end;
 end;
 
+procedure TRALProtoReader.ReadRepeatedVerifiedString(var AValues: TRALProtoStringArray);
+var
+  vValue: StringRAL;
+  vIndex: IntegerRAL;
+begin
+  vValue := ReadVerifiedString;
+  vIndex := GrowRun(@AValues, rpgString, 1);
+  AValues[vIndex] := vValue;
+end;
 function TRALProtoReader.ReadSFixed32: Integer;
 begin
   Result := Integer(ReadFixed32);
@@ -2141,6 +2212,21 @@ begin
   FDepth := AValue;
   if FDepth > FDeepest then
     FDeepest := FDepth;
+end;
+
+function TRALProtoReader.ReadVerifiedString: StringRAL;
+var
+  vLength: IntegerRAL;
+  vData: PByte;
+begin
+  vLength := ReadLength;
+  vData := PByte(NativeUInt(FData) + NativeUInt(FPosition));
+  if not ValidUTF8(vData, vLength) then
+    ProtoError('string field with invalid UTF-8');
+  SetLength(Result, vLength);
+  if vLength > 0 then
+    Move(vData^, Result[1], vLength);
+  Inc(FPosition, vLength);
 end;
 
 procedure TRALProtoReader.SkipField(AField: IntegerRAL; AWire: TRALProtoWireType);

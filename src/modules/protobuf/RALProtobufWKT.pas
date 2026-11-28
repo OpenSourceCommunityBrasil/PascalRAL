@@ -1423,7 +1423,7 @@ begin
   case AField of
     1:
       if AWire = rpwLengthDelimited then
-        AReader.ReadRepeatedString(FPaths)
+        AReader.ReadRepeatedVerifiedString(FPaths)
       else
         Result := False;
   else
@@ -2112,7 +2112,7 @@ begin
   case AField of
     1:
       if AWire = rpwLengthDelimited then
-        FValue := AReader.ReadString
+        FValue := AReader.ReadVerifiedString
       else
         Result := False;
   else
@@ -2430,7 +2430,7 @@ begin
   case AField of
     1:
       if AWire = rpwLengthDelimited then
-        FKey := AReader.ReadString
+        FKey := AReader.ReadVerifiedString
       else
         Result := False;
     2:
@@ -2568,7 +2568,7 @@ begin
         Result := False;
     3:
       if AWire = rpwLengthDelimited then
-        SetStringValue(AReader.ReadString)
+        SetStringValue(AReader.ReadVerifiedString)
       else
         Result := False;
     4:
@@ -2883,7 +2883,7 @@ begin
   case AField of
     1:
       if AWire = rpwLengthDelimited then
-        FTypeUrl := AReader.ReadString
+        FTypeUrl := AReader.ReadVerifiedString
       else
         Result := False;
     2:
