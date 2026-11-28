@@ -66,7 +66,12 @@ type
   TRALSMIMEInfo = record
     /// The signing certificate is valid at the signing time (or now).
     CertificateValid: Boolean;
-    /// The signing certificate leads to one of the trusted certificates.
+    { The signing certificate is one of the trusted certificates, or it may sign
+      mail (keyUsage digitalSignature or nonRepudiation, extKeyUsage
+      emailProtection, when present) and leads to a trusted certificate through
+      certificates that may issue (basicConstraints cA TRUE, keyCertSign,
+      pathLenConstraint; RFC 5280 6.1, RFC 8550 4.4), each valid and signing the
+      one below. False when no trusted certificates are given. }
     ChainTrusted: Boolean;
     /// The content algorithm, 'aes256-cbc' for instance; empty when not encrypted.
     ContentCipher: StringRAL;
@@ -262,6 +267,12 @@ implementation
 { ---------------------------------------------------------------- constants }
 
 const
+  /// The emailProtection key purpose (RFC 5280 4.2.1.12).
+  OID_EMAIL_PROTECTION = '1.3.6.1.5.5.7.3.4';
+  /// anyExtendedKeyUsage.
+  OID_ANY_EXT_KEY_USAGE = '2.5.29.37.0';
+  /// keyUsage nonRepudiation (contentCommitment), bit 1.
+  KU_NON_REPUDIATION = $02;
   /// The contentType attribute.
   OID_ATTR_CONTENT_TYPE = '1.2.840.113549.1.9.3';
   /// The messageDigest attribute.
@@ -1267,27 +1278,146 @@ begin
   end;
 end;
 
-/// Whether the certificate chain from ACert reaches one of the anchors.
+{ What the extensions of a certificate allow (RFC 5280 4.2.1.3, 4.2.1.9,
+  4.2.1.12). }
+procedure CertUsageOf(const ACert: TBytes; out AV3, AIsCA: Boolean; out APathLen,
+  AKeyUsage: IntegerRAL; out AHasExtUsage, AEmailProtection: Boolean);
+var
+  vParts, vTBS, vExts, vExt, vItems: TRALBytesArray;
+  vInt, vJ, vK, vIdx, vBit: IntegerRAL;
+  vValue, vBits: TBytes;
+  vOID: StringRAL;
+begin
+  AV3 := False;
+  AIsCA := False;
+  APathLen := -1;
+  AKeyUsage := -1;
+  AHasExtUsage := False;
+  AEmailProtection := False;
+  vParts := Items(ACert);
+  vTBS := Items(Item(vParts, 0));
+  vIdx := 0;
+  if TagOf(Item(vTBS, 0)) = $A0 then
+  begin
+    vIdx := 1;
+    vValue := ContentOf(Item(Items(vTBS[0]), 0));
+    AV3 := (Length(vValue) = 1) and (vValue[0] = 2);
+  end;
+  for vInt := vIdx + 5 to High(vTBS) do
+    if TagOf(vTBS[vInt]) = $A3 then
+    begin
+      vExts := Items(ContentOf(vTBS[vInt]));
+      for vJ := 0 to High(vExts) do
+      begin
+        vExt := Items(vExts[vJ]);
+        if Length(vExt) < 2 then
+          Continue;
+        vOID := OIDOf(vExt[0]);
+        vValue := OctetsOf(vExt[High(vExt)]);
+        if vOID = OID_BASIC_CONSTRAINTS then
+        begin
+          // SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER OPTIONAL }
+          vItems := Items(vValue);
+          for vBit := 0 to High(vItems) do
+            if TagOf(vItems[vBit]) = ASN1_BOOLEAN then
+              AIsCA := (Length(ContentOf(vItems[vBit])) = 1) and (ContentOf(vItems[vBit])[0] <> 0)
+            else if TagOf(vItems[vBit]) = ASN1_INTEGER then
+            begin
+              vBits := ContentOf(vItems[vBit]);
+              if (Length(vBits) = 0) or (vBits[0] >= $80) then
+                APathLen := 0
+              else if Length(vBits) > 3 then
+                APathLen := MaxInt
+              else
+              begin
+                APathLen := 0;
+                for vK := 0 to High(vBits) do
+                  APathLen := (APathLen shl 8) or vBits[vK];
+              end;
+            end;
+        end
+        else if vOID = OID_KEY_USAGE then
+        begin
+          // BIT STRING: unused bits, then bit 0 is the top bit of the first byte
+          vBits := ContentOf(vValue);
+          AKeyUsage := 0;
+          for vBit := 0 to 15 do
+            if (1 + vBit div 8 < Length(vBits)) and
+               ((vBits[1 + vBit div 8] and ($80 shr (vBit mod 8))) <> 0) then
+              AKeyUsage := AKeyUsage or (1 shl vBit);
+        end
+        else if vOID = OID_EXT_KEY_USAGE then
+        begin
+          AHasExtUsage := True;
+          vItems := Items(vValue);
+          for vBit := 0 to High(vItems) do
+            if (OIDOf(vItems[vBit]) = OID_EMAIL_PROTECTION) or
+               (OIDOf(vItems[vBit]) = OID_ANY_EXT_KEY_USAGE) then
+              AEmailProtection := True;
+        end;
+      end;
+    end;
+end;
+
+{ Whether a certificate may sign mail (RFC 8550 4.4.2, 4.4.4): a keyUsage, when
+  present, has digitalSignature or nonRepudiation, and an extKeyUsage, when
+  present, emailProtection or anyExtendedKeyUsage. }
+function CertSignsMail(const ACert: TBytes): Boolean;
+var
+  vV3, vIsCA, vHasExt, vEmail: Boolean;
+  vPathLen, vUsage: IntegerRAL;
+begin
+  CertUsageOf(ACert, vV3, vIsCA, vPathLen, vUsage, vHasExt, vEmail);
+  Result := ((vUsage < 0) or ((vUsage and (RAL_KU_DIGITAL_SIGNATURE or KU_NON_REPUDIATION)) <> 0)) and
+    (not vHasExt or vEmail);
+end;
+
+{ Whether a certificate may issue the one below it, with ABelow intermediate
+  certificates that are not self-issued between them and the signer (RFC 5280
+  6.1.4): basicConstraints cA TRUE, keyCertSign when keyUsage is present, and
+  ABelow within pathLenConstraint. A trusted version 1 certificate (no
+  extensions: an old root) may issue; an untrusted one never does. }
+function CertIssues(const ACert: TBytes; AAnchor: Boolean; ABelow: IntegerRAL): Boolean;
+var
+  vV3, vIsCA, vHasExt, vEmail: Boolean;
+  vPathLen, vUsage: IntegerRAL;
+begin
+  CertUsageOf(ACert, vV3, vIsCA, vPathLen, vUsage, vHasExt, vEmail);
+  if not vV3 then
+    Result := AAnchor
+  else
+    Result := vIsCA and ((vUsage < 0) or ((vUsage and RAL_KU_KEY_CERT_SIGN) <> 0)) and
+      ((vPathLen < 0) or (ABelow <= vPathLen));
+end;
+
+{ Whether the certificate chain from ACert reaches one of the anchors at
+  AWhenUTC: ACert is an anchor itself, or it may sign mail and every
+  certificate above it, up to an anchor, may issue (CertIssues), is valid then
+  and signed the one below. }
 function ChainTrusted(const ACert: TBytes; const APool, AAnchors: TRALBytesArray;
   AWhenUTC: TDateTime): Boolean;
 var
   vCur, vSerial, vIssuer, vSubject, vCandSerial, vCandIssuer, vCandSubject: TBytes;
   vCurCert, vCand: TRALX509Certificate;
   vKey: TRALRSAKey;
-  vDepth, vInt: IntegerRAL;
+  vDepth, vInt, vBelow: IntegerRAL;
   vFound, vOK: Boolean;
   vNext: TBytes;
 begin
   Result := False;
+  // a trusted signer certificate needs no chain
+  for vInt := 0 to High(AAnchors) do
+    if SameBytes(AAnchors[vInt], ACert) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  if not CertSignsMail(ACert) then
+    Exit;
   vCur := ACert;
+  vBelow := 0;
   for vDepth := 0 to 9 do
   begin
-    for vInt := 0 to High(AAnchors) do
-      if SameBytes(AAnchors[vInt], vCur) then
-      begin
-        Result := True;
-        Exit;
-      end;
     CertNames(vCur, vSerial, vIssuer, vSubject);
     vCurCert := TRALX509Certificate.Create(vCur);
     try
@@ -1303,7 +1433,8 @@ begin
         else
           Break;
         CertNames(vNext, vCandSerial, vCandIssuer, vCandSubject);
-        if not SameBytes(vCandSubject, vIssuer) then
+        if not SameBytes(vCandSubject, vIssuer) or
+           not CertIssues(vNext, vInt <= High(AAnchors), vBelow) then
           Continue;
         vCand := TRALX509Certificate.Create(vNext);
         try
@@ -1334,6 +1465,10 @@ begin
       Result := True;
       Exit;
     end;
+    // an intermediate certificate: counts for the pathLenConstraint above it
+    CertNames(vNext, vCandSerial, vCandIssuer, vCandSubject);
+    if not SameBytes(vCandIssuer, vCandSubject) then
+      Inc(vBelow);
     vCur := vNext;
   end;
 end;
