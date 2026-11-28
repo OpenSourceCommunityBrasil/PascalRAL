@@ -86,8 +86,14 @@ type
     procedure BlockAll(AUntil: Int64RAL);
     /// Holds one conversation until AUntil.
     procedure BlockChat(const AChat: string; AUntil: Int64RAL);
-    /// Sets the rates (changed ones start new buckets).
-    procedure Configure(ARates: TRALChatRates);
+    { When the levels of AChat and APair (its hold, its bucket, the pair's bucket) let
+      a message go, in clock milliseconds; ANow when they do now. }
+    function ChatAt(const AChat, APair: string; ANow: Int64RAL): Int64RAL;
+    /// Sets the rates (changed ones start new buckets); True when one changed.
+    function Configure(ARates: TRALChatRates): Boolean;
+    { When the levels of the whole channel (its hold, its bucket) let a message go,
+      in clock milliseconds; ANow when they do now. }
+    function GlobalAt(ANow: Int64RAL): Int64RAL;
     /// Takes a token at each level for a message to AChat and APair.
     procedure Take(const AChat, APair: string; ANow: Int64RAL);
     /// Milliseconds a message to AChat and APair must still wait; 0 = it may go now.
@@ -133,6 +139,8 @@ type
     PairKey: string;
     /// How it ended.
     Result: TRALChatSendResult;
+    /// Its place in the queue order of the outbox.
+    Seq: Int64RAL;
     /// The message acted on by an edit or a delete.
     TargetId: StringRAL;
     /// Signalled when it ends, for SendWait.
@@ -141,28 +149,116 @@ type
     destructor Destroy; override;
   end;
 
+  /// The items of one conversation that wait, in queue order.
+  TRALChatOutConv = class
+  private
+    /// The items (TRALChatOutItem, not owned); the first one waiting is at FHead.
+    FItems: TList;
+    /// The index of the first item waiting.
+    FHead: Integer;
+  public
+    /// When the first item may go at the soonest: the key of the waiting heap.
+    At: Int64RAL;
+    /// Whether its first item is being delivered (it is in no heap meanwhile).
+    Busy: Boolean;
+    /// RALKeyedHash of Key.
+    Hash: Cardinal;
+    /// The conversation's key (the chat id).
+    Key: string;
+    /// The next conversation of the same hash bucket of the outbox.
+    Next: TRALChatOutConv;
+
+    /// Creates the TRALChatOutConv of AKey, whose hash is AHash.
+    constructor Create(const AKey: string; AHash: Cardinal);
+    destructor Destroy; override;
+
+    /// Queues AItem after the others.
+    procedure Add(AItem: TRALChatOutItem);
+    /// How many items wait.
+    function Count: Integer;
+    /// Takes the first item out of the queue (it is not freed).
+    procedure Drop;
+    /// The first item; the conversation is never empty while it exists.
+    function First: TRALChatOutItem;
+  end;
+
+  /// Conversations: the hash table of an outbox.
+  TRALChatOutConvs = array of TRALChatOutConv;
+
+  { A binary heap of conversations, by At and then by the queue order of their first
+    item, or by that order only. }
+  TRALChatOutHeap = class
+  private
+    /// Orders by the queue order only.
+    FBySeq: Boolean;
+    FCount: Integer;
+    /// The heap, FCount of it in use.
+    FItems: array of TRALChatOutConv;
+
+    /// Whether A comes before B.
+    function Before(A, B: TRALChatOutConv): Boolean;
+    /// Moves the conversation at AIndex down to its place.
+    procedure SiftDown(AIndex: Integer);
+    /// Moves the conversation at AIndex up to its place.
+    procedure SiftUp(AIndex: Integer);
+  public
+    /// A heap by queue order only when ABySeq, else by At first.
+    constructor Create(ABySeq: Boolean);
+
+    /// Empties the heap (the conversations are not freed).
+    procedure Clear;
+    /// Takes the first conversation out; nil when empty.
+    function Pop: TRALChatOutConv;
+    /// Adds AConv.
+    procedure Push(AConv: TRALChatOutConv);
+    /// The first conversation; nil when empty.
+    function Top: TRALChatOutConv;
+
+    /// How many conversations it holds.
+    property Count: Integer read FCount;
+  end;
+
   { The outbox of one channel. Delivery runs on a thread of its own, in queue order
-    per conversation; OnDone runs on that thread. }
+    per conversation; OnDone runs on that thread. Choosing the next delivery costs
+    O(log n) amortized in the conversations that wait. }
   TRALChatOutbox = class
   private
     FChannel: TRALChatChannel;
     FClock: TRALChatClock;
-    /// What waits to be delivered, in queue order.
-    FItems: TList;
+    /// How many conversations wait.
+    FConvCount: Integer;
+    { The conversations that wait (owned), a hash table chained by Next, its length
+      a power of two }
+    FConvs: TRALChatOutConvs;
+    /// How many items wait.
+    FCount: Integer;
     /// Spaces the deliveries.
     FLimiter: TRALChatLimiter;
     /// Guards the shared state.
     FLock: TCriticalSection;
+    /// The queue order of the next item.
+    FNextSeq: Int64RAL;
     FOnDone: TRALChatOutDone;
+    { The conversations whose levels let them go by the time the channel's do, by
+      queue order (checked again when taken). }
+    FReady: TRALChatOutHeap;
     /// Whether the outbox was stopped.
     FStopped: Boolean;
     /// The delivery thread, started with the first item.
     FThread: TRALChatOutThread;
+    /// The other conversations, by At (a time they cannot go before).
+    FWaiting: TRALChatOutHeap;
     /// Wakes the delivery thread.
     FWake: TEvent;
 
     /// Queues an item and starts the thread when needed.
     procedure Add(AItem: TRALChatOutItem);
+    /// When the first item of AConv may go by its own levels, at the soonest.
+    function ConvAt(AConv: TRALChatOutConv; ANow: Int64RAL): Int64RAL;
+    /// The conversation of AKey; nil when none waits and not ACreate.
+    function ConvOf(const AKey: string; ACreate: Boolean): TRALChatOutConv;
+    /// Takes AConv, empty now, out of the table and frees it.
+    procedure DropConv(AConv: TRALChatOutConv);
     /// The text of AText without the channel's token.
     function Mask(const AText: StringRAL): StringRAL;
     /// Builds the item of an operation.
@@ -172,6 +268,8 @@ type
     function Now: Int64RAL;
     /// Delivers one item and settles its fate.
     procedure Process(AItem: TRALChatOutItem);
+    /// Puts every conversation that waits back to be judged again (the rates changed).
+    procedure Requeue;
     /// The delivery loop.
     procedure Run;
   public
@@ -240,12 +338,13 @@ end;
 constructor TRALChatLimiter.Create;
 begin
   inherited Create;
-  FBlockedChats := TStringList.Create;
+  // the keys are the platforms' ids, which differ by case
+  FBlockedChats := TRALChatKeyList.Create;
   FBlockedChats.Sorted := True;
   FBlockedChats.Duplicates := dupIgnore;
-  FChatBuckets := TStringList.Create;
+  FChatBuckets := TRALChatKeyList.Create;
   FChatBuckets.Sorted := True;
-  FPairBuckets := TStringList.Create;
+  FPairBuckets := TRALChatKeyList.Create;
   FPairBuckets.Sorted := True;
 end;
 
@@ -301,13 +400,49 @@ begin
   Result := TRALChatBucket(AList.Objects[vIdx]);
 end;
 
-procedure TRALChatLimiter.Configure(ARates: TRALChatRates);
+function TRALChatLimiter.ChatAt(const AChat, APair: string; ANow: Int64RAL): Int64RAL;
+var
+  vBucket: TRALChatBucket;
+  vIdx: Integer;
+  vAt: Int64RAL;
+begin
+  Result := ANow;
+  vIdx := FBlockedChats.IndexOf(AChat);
+  if vIdx >= 0 then
+  begin
+    vAt := TRALChatHold(FBlockedChats.Objects[vIdx]).Expires;
+    if vAt > Result then
+      Result := vAt
+    else
+    begin
+      FBlockedChats.Objects[vIdx].Free;
+      FBlockedChats.Delete(vIdx);
+    end;
+  end;
+  vBucket := BucketOf(FChatBuckets, AChat, FPerChat, FPerChatBurst, ANow);
+  if vBucket <> nil then
+  begin
+    vAt := ANow + vBucket.WaitMs(ANow);
+    if vAt > Result then
+      Result := vAt;
+  end;
+  vBucket := BucketOf(FPairBuckets, APair, FPerPair, FPerPairBurst, ANow);
+  if vBucket <> nil then
+  begin
+    vAt := ANow + vBucket.WaitMs(ANow);
+    if vAt > Result then
+      Result := vAt;
+  end;
+end;
+
+function TRALChatLimiter.Configure(ARates: TRALChatRates): Boolean;
 var
   vIdx: Integer;
 begin
-  if (FTotalRate = ARates.Total) and (FTotalBurst = ARates.TotalBurst) and
+  Result := not ((FTotalRate = ARates.Total) and (FTotalBurst = ARates.TotalBurst) and
      (FPerChat = ARates.PerChat) and (FPerChatBurst = ARates.PerChatBurst) and
-     (FPerPair = ARates.PerPair) and (FPerPairBurst = ARates.PerPairBurst) then
+     (FPerPair = ARates.PerPair) and (FPerPairBurst = ARates.PerPairBurst));
+  if not Result then
     Exit;
   FTotalRate := ARates.Total;
   FTotalBurst := ARates.TotalBurst;
@@ -322,6 +457,23 @@ begin
   for vIdx := 0 to FPairBuckets.Count - 1 do
     FPairBuckets.Objects[vIdx].Free;
   FPairBuckets.Clear;
+end;
+
+function TRALChatLimiter.GlobalAt(ANow: Int64RAL): Int64RAL;
+var
+  vAt: Int64RAL;
+begin
+  Result := ANow;
+  if FBlockedAll > Result then
+    Result := FBlockedAll;
+  if FTotalRate > 0 then
+  begin
+    if FTotal = nil then
+      FTotal := TRALChatBucket.Create(FTotalRate, FTotalBurst, ANow);
+    vAt := ANow + FTotal.WaitMs(ANow);
+    if vAt > Result then
+      Result := vAt;
+  end;
 end;
 
 procedure TRALChatLimiter.Prune(AList: TStringList; ANow: Int64RAL);
@@ -358,47 +510,13 @@ end;
 
 function TRALChatLimiter.WaitMs(const AChat, APair: string; ANow: Int64RAL): Int64RAL;
 var
-  vBucket: TRALChatBucket;
-  vIdx: Integer;
-  vWait: Int64RAL;
+  vAt: Int64RAL;
 begin
-  Result := 0;
-  if FBlockedAll > ANow then
-    Result := FBlockedAll - ANow;
-  vIdx := FBlockedChats.IndexOf(AChat);
-  if vIdx >= 0 then
-  begin
-    vWait := TRALChatHold(FBlockedChats.Objects[vIdx]).Expires - ANow;
-    if vWait > Result then
-      Result := vWait
-    else if vWait <= 0 then
-    begin
-      FBlockedChats.Objects[vIdx].Free;
-      FBlockedChats.Delete(vIdx);
-    end;
-  end;
-  if FTotalRate > 0 then
-  begin
-    if FTotal = nil then
-      FTotal := TRALChatBucket.Create(FTotalRate, FTotalBurst, ANow);
-    vWait := FTotal.WaitMs(ANow);
-    if vWait > Result then
-      Result := vWait;
-  end;
-  vBucket := BucketOf(FChatBuckets, AChat, FPerChat, FPerChatBurst, ANow);
-  if vBucket <> nil then
-  begin
-    vWait := vBucket.WaitMs(ANow);
-    if vWait > Result then
-      Result := vWait;
-  end;
-  vBucket := BucketOf(FPairBuckets, APair, FPerPair, FPerPairBurst, ANow);
-  if vBucket <> nil then
-  begin
-    vWait := vBucket.WaitMs(ANow);
-    if vWait > Result then
-      Result := vWait;
-  end;
+  Result := GlobalAt(ANow);
+  vAt := ChatAt(AChat, APair, ANow);
+  if vAt > Result then
+    Result := vAt;
+  Result := Result - ANow;
 end;
 
 { TRALChatOutThread }
@@ -423,15 +541,169 @@ begin
   inherited Destroy;
 end;
 
+{ TRALChatOutConv }
+
+constructor TRALChatOutConv.Create(const AKey: string; AHash: Cardinal);
+begin
+  inherited Create;
+  FItems := TList.Create;
+  Key := AKey;
+  Hash := AHash;
+end;
+
+destructor TRALChatOutConv.Destroy;
+begin
+  FItems.Free;
+  inherited Destroy;
+end;
+
+procedure TRALChatOutConv.Add(AItem: TRALChatOutItem);
+begin
+  FItems.Add(AItem);
+end;
+
+function TRALChatOutConv.Count: Integer;
+begin
+  Result := FItems.Count - FHead;
+end;
+
+procedure TRALChatOutConv.Drop;
+var
+  vIdx: Integer;
+begin
+  Inc(FHead);
+  // the room of the items gone is taken back once it is half the list
+  if FHead * 2 >= FItems.Count then
+  begin
+    for vIdx := FHead to FItems.Count - 1 do
+      FItems[vIdx - FHead] := FItems[vIdx];
+    FItems.Count := FItems.Count - FHead;
+    FHead := 0;
+  end;
+end;
+
+function TRALChatOutConv.First: TRALChatOutItem;
+begin
+  Result := TRALChatOutItem(FItems[FHead]);
+end;
+
+{ TRALChatOutHeap }
+
+constructor TRALChatOutHeap.Create(ABySeq: Boolean);
+begin
+  inherited Create;
+  FBySeq := ABySeq;
+end;
+
+function TRALChatOutHeap.Before(A, B: TRALChatOutConv): Boolean;
+begin
+  if (not FBySeq) and (A.At <> B.At) then
+    Result := A.At < B.At
+  else
+    Result := A.First.Seq < B.First.Seq;
+end;
+
+procedure TRALChatOutHeap.Clear;
+begin
+  FCount := 0;
+end;
+
+function TRALChatOutHeap.Pop: TRALChatOutConv;
+begin
+  if FCount = 0 then
+  begin
+    Result := nil;
+    Exit;
+  end;
+  Result := FItems[0];
+  Dec(FCount);
+  if FCount > 0 then
+  begin
+    FItems[0] := FItems[FCount];
+    SiftDown(0);
+  end;
+  FItems[FCount] := nil;
+end;
+
+procedure TRALChatOutHeap.Push(AConv: TRALChatOutConv);
+begin
+  if FCount = Length(FItems) then
+    if FCount < 16 then
+      SetLength(FItems, 16)
+    else
+      SetLength(FItems, FCount * 2);
+  FItems[FCount] := AConv;
+  Inc(FCount);
+  SiftUp(FCount - 1);
+end;
+
+procedure TRALChatOutHeap.SiftDown(AIndex: Integer);
+var
+  vChild: Integer;
+  vConv: TRALChatOutConv;
+begin
+  vConv := FItems[AIndex];
+  while True do
+  begin
+    vChild := AIndex * 2 + 1;
+    if vChild >= FCount then
+      Break;
+    if (vChild + 1 < FCount) and Before(FItems[vChild + 1], FItems[vChild]) then
+      Inc(vChild);
+    if not Before(FItems[vChild], vConv) then
+      Break;
+    FItems[AIndex] := FItems[vChild];
+    AIndex := vChild;
+  end;
+  FItems[AIndex] := vConv;
+end;
+
+procedure TRALChatOutHeap.SiftUp(AIndex: Integer);
+var
+  vParent: Integer;
+  vConv: TRALChatOutConv;
+begin
+  vConv := FItems[AIndex];
+  while AIndex > 0 do
+  begin
+    vParent := (AIndex - 1) div 2;
+    if not Before(vConv, FItems[vParent]) then
+      Break;
+    FItems[AIndex] := FItems[vParent];
+    AIndex := vParent;
+  end;
+  FItems[AIndex] := vConv;
+end;
+
+function TRALChatOutHeap.Top: TRALChatOutConv;
+begin
+  if FCount = 0 then
+    Result := nil
+  else
+    Result := FItems[0];
+end;
+
 { TRALChatOutbox }
+
+/// Orders two items by their place in the queue.
+function CompareSeq(AItem1, AItem2: Pointer): Integer;
+begin
+  if TRALChatOutItem(AItem1).Seq < TRALChatOutItem(AItem2).Seq then
+    Result := -1
+  else if TRALChatOutItem(AItem1).Seq > TRALChatOutItem(AItem2).Seq then
+    Result := 1
+  else
+    Result := 0;
+end;
 
 constructor TRALChatOutbox.Create(AChannel: TRALChatChannel);
 begin
   inherited Create;
   FChannel := AChannel;
-  FItems := TList.Create;
   FLimiter := TRALChatLimiter.Create;
   FLock := TCriticalSection.Create;
+  FReady := TRALChatOutHeap.Create(True);
+  FWaiting := TRALChatOutHeap.Create(False);
   FWake := TEvent.Create(nil, False, False, '');
 end;
 
@@ -439,13 +711,16 @@ destructor TRALChatOutbox.Destroy;
 begin
   Stop;
   FWake.Free;
+  FWaiting.Free;
+  FReady.Free;
   FLock.Free;
   FLimiter.Free;
-  FItems.Free;
   inherited Destroy;
 end;
 
 procedure TRALChatOutbox.Add(AItem: TRALChatOutItem);
+var
+  vConv: TRALChatOutConv;
 begin
   FLock.Enter;
   try
@@ -454,13 +729,95 @@ begin
       AItem.Free;
       raise ERALChatError.CreateFmt(emChatOutboxStopped, [string(FChannel.ChannelName)]);
     end;
-    FItems.Add(AItem);
+    AItem.Seq := FNextSeq;
+    Inc(FNextSeq);
+    vConv := ConvOf(AItem.ChatKey, True);
+    vConv.Add(AItem);
+    // a conversation that waited already keeps its first item and its place
+    if vConv.Count = 1 then
+      FWaiting.Push(vConv);
+    Inc(FCount);
     if FThread = nil then
       FThread := TRALChatOutThread.Create(Self);
   finally
     FLock.Leave;
   end;
   FWake.SetEvent;
+end;
+
+function TRALChatOutbox.ConvAt(AConv: TRALChatOutConv; ANow: Int64RAL): Int64RAL;
+var
+  vItem: TRALChatOutItem;
+begin
+  vItem := AConv.First;
+  Result := FLimiter.ChatAt(vItem.ChatKey, vItem.PairKey, ANow);
+  if vItem.NotBefore > Result then
+    Result := vItem.NotBefore;
+end;
+
+function TRALChatOutbox.ConvOf(const AKey: string; ACreate: Boolean): TRALChatOutConv;
+var
+  vHash: Cardinal;
+  vOld: TRALChatOutConvs;
+  vIdx: Integer;
+  vConv, vNext: TRALChatOutConv;
+begin
+  // keyed: the chat ids may come from the webhook, so nobody picks the chain
+  vHash := RALKeyedHash(Pointer(AKey), Length(AKey) * SizeOf(Char), False);
+  Result := nil;
+  if Length(FConvs) > 0 then
+  begin
+    Result := FConvs[vHash and Cardinal(Length(FConvs) - 1)];
+    while (Result <> nil) and ((Result.Hash <> vHash) or (Result.Key <> AKey)) do
+      Result := Result.Next;
+  end;
+  if (Result <> nil) or not ACreate then
+    Exit;
+  if FConvCount >= Length(FConvs) then
+  begin
+    // the table doubles at one conversation a bucket
+    vOld := FConvs;
+    FConvs := nil;
+    if Length(vOld) = 0 then
+      SetLength(FConvs, 64)
+    else
+      SetLength(FConvs, Length(vOld) * 2);
+    for vIdx := 0 to Length(vOld) - 1 do
+    begin
+      vConv := vOld[vIdx];
+      while vConv <> nil do
+      begin
+        vNext := vConv.Next;
+        vConv.Next := FConvs[vConv.Hash and Cardinal(Length(FConvs) - 1)];
+        FConvs[vConv.Hash and Cardinal(Length(FConvs) - 1)] := vConv;
+        vConv := vNext;
+      end;
+    end;
+  end;
+  Result := TRALChatOutConv.Create(AKey, vHash);
+  vIdx := Integer(vHash and Cardinal(Length(FConvs) - 1));
+  Result.Next := FConvs[vIdx];
+  FConvs[vIdx] := Result;
+  Inc(FConvCount);
+end;
+
+procedure TRALChatOutbox.DropConv(AConv: TRALChatOutConv);
+var
+  vIdx: Integer;
+  vConv: TRALChatOutConv;
+begin
+  vIdx := Integer(AConv.Hash and Cardinal(Length(FConvs) - 1));
+  if FConvs[vIdx] = AConv then
+    FConvs[vIdx] := AConv.Next
+  else
+  begin
+    vConv := FConvs[vIdx];
+    while vConv.Next <> AConv do
+      vConv := vConv.Next;
+    vConv.Next := AConv.Next;
+  end;
+  Dec(FConvCount);
+  AConv.Free;
 end;
 
 procedure TRALChatOutbox.Enqueue(AKind: TRALChatOutKind; AMessage: TRALChatMessage;
@@ -507,7 +864,7 @@ function TRALChatOutbox.Pending: Integer;
 begin
   FLock.Enter;
   try
-    Result := FItems.Count;
+    Result := FCount;
   finally
     FLock.Leave;
   end;
@@ -520,7 +877,7 @@ var
   vWait: Int64RAL;
   vFinal: Boolean;
   vFree: Boolean;
-  vIdx: Integer;
+  vConv: TRALChatOutConv;
 begin
   vResult.Ok := False;
   vResult.MessageId := '';
@@ -545,6 +902,8 @@ begin
   vFree := False;
   FLock.Enter;
   try
+    // the item is the first of its conversation, which stays while it waits
+    vConv := ConvOf(AItem.ChatKey, False);
     if (not vResult.Ok) and vResult.Transient and (AItem.Attempts < FChannel.MaxRetries) and
        not FStopped then
     begin
@@ -563,14 +922,20 @@ begin
           FLimiter.BlockChat(AItem.ChatKey, vNow + vResult.RetryAfterMs);
       AItem.NotBefore := vNow + vWait;
       vFinal := False;
-    end;
-    if vFinal then
+      vConv.At := AItem.NotBefore;
+    end
+    else
     begin
-      vIdx := FItems.IndexOf(AItem);
-      if vIdx >= 0 then
-        FItems.Delete(vIdx);
+      vConv.Drop;
+      Dec(FCount);
       AItem.Result := vResult;
+      vConv.At := 0;
     end;
+    vConv.Busy := False;
+    if vConv.Count > 0 then
+      FWaiting.Push(vConv)
+    else
+      DropConv(vConv);
   finally
     FLock.Leave;
   end;
@@ -598,71 +963,133 @@ begin
     AItem.Free;
 end;
 
+procedure TRALChatOutbox.Requeue;
+var
+  vIdx: Integer;
+  vConv: TRALChatOutConv;
+begin
+  FReady.Clear;
+  FWaiting.Clear;
+  for vIdx := 0 to Length(FConvs) - 1 do
+  begin
+    vConv := FConvs[vIdx];
+    while vConv <> nil do
+    begin
+      if not vConv.Busy then
+      begin
+        vConv.At := 0;
+        FWaiting.Push(vConv);
+      end;
+      vConv := vConv.Next;
+    end;
+  end;
+end;
+
 procedure TRALChatOutbox.Run;
 var
-  vIdx, vK: Integer;
-  vItem, vBest: TRALChatOutItem;
-  vAt, vBestAt, vNow: Int64RAL;
-  vSeen: TStringList;
-  vWaitMs: Int64RAL;
+  vConv, vBest: TRALChatOutConv;
+  vItem: TRALChatOutItem;
+  vAt, vBestAt, vGo, vNow: Int64RAL;
+  vWaitMs, vLast: Int64RAL;
+  vFromReady: Boolean;
 begin
-  vSeen := TStringList.Create;
-  try
-    vSeen.Sorted := True;
-    vSeen.Duplicates := dupIgnore;
-    while True do
-    begin
+  vLast := 0;
+  { The next to go is the conversation whose first item may go soonest, ties to the
+    one queued first; the channel's levels (vGo) hold every one alike. Keys only
+    ever fall behind the truth (a pair's bucket another conversation used), so a
+    conversation is judged again when taken and put back when it cannot go yet. }
+  while True do
+  begin
+    vItem := nil;
+    vWaitMs := 1000;
+    FLock.Enter;
+    try
+      if FStopped then
+        Break;
+      vNow := Now;
+      // new rates, or a clock set back (a test's): every key is judged again
+      if FLimiter.Configure(FChannel.Rates) or (vNow < vLast) then
+        Requeue;
+      vLast := vNow;
+      vGo := FLimiter.GlobalAt(vNow);
+      // the ones that may go by the time the channel may, to the ready heap
+      vConv := FWaiting.Top;
+      while (vConv <> nil) and (vConv.At <= vGo) do
+      begin
+        FWaiting.Pop;
+        vConv.At := ConvAt(vConv, vNow);
+        if vConv.At <= vGo then
+          FReady.Push(vConv)
+        else
+          FWaiting.Push(vConv);
+        vConv := FWaiting.Top;
+      end;
       vBest := nil;
       vBestAt := 0;
-      vWaitMs := 1000;
-      FLock.Enter;
-      try
-        if FStopped then
-          Break;
-        vNow := Now;
-        FLimiter.Configure(FChannel.Rates);
-        vSeen.Clear;
-        for vIdx := 0 to FItems.Count - 1 do
-        begin
-          vItem := TRALChatOutItem(FItems[vIdx]);
-          // only the first item of a conversation may go: the order is kept
-          if vSeen.Find(vItem.ChatKey, vK) then
-            Continue;
-          vSeen.Add(vItem.ChatKey);
-          vAt := vNow + FLimiter.WaitMs(vItem.ChatKey, vItem.PairKey, vNow);
-          if vItem.NotBefore > vAt then
-            vAt := vItem.NotBefore;
-          if (vBest = nil) or (vAt < vBestAt) then
-          begin
-            vBest := vItem;
-            vBestAt := vAt;
-          end;
-        end;
-        if (vBest <> nil) and (vBestAt <= vNow) then
-          FLimiter.Take(vBest.ChatKey, vBest.PairKey, vNow)
-        else if vBest <> nil then
-        begin
-          vWaitMs := vBestAt - vNow;
-          vBest := nil;
-        end
-        else
-          vBest := nil;
-      finally
-        FLock.Leave;
-      end;
-      if vBest <> nil then
-        Process(vBest)
-      else
+      vConv := FReady.Top;
+      while vConv <> nil do
       begin
-        if vWaitMs > 1000 then
-          vWaitMs := 1000;
-        if vWaitMs < 1 then
-          vWaitMs := 1;
-        FWake.WaitFor(Cardinal(vWaitMs));
+        vAt := ConvAt(vConv, vNow);
+        if vAt <= vGo then
+        begin
+          vBest := vConv;
+          vBestAt := vGo;
+          Break;
+        end;
+        FReady.Pop;
+        vConv.At := vAt;
+        FWaiting.Push(vConv);
+        vConv := FReady.Top;
       end;
+      vFromReady := vBest <> nil;
+      if vBest = nil then
+      begin
+        // none before the channel's levels: the soonest of the others
+        vConv := FWaiting.Top;
+        while vConv <> nil do
+        begin
+          vAt := ConvAt(vConv, vNow);
+          // a key a little ahead of the truth (a clock set back) is taken as it is
+          if vAt <= vConv.At then
+          begin
+            vBest := vConv;
+            vBestAt := vAt;
+            if vGo > vBestAt then
+              vBestAt := vGo;
+            Break;
+          end;
+          FWaiting.Pop;
+          vConv.At := vAt;
+          FWaiting.Push(vConv);
+          vConv := FWaiting.Top;
+        end;
+      end;
+      if (vBest <> nil) and (vBestAt <= vNow) then
+      begin
+        // vBest is the top of the heap it came from
+        if vFromReady then
+          FReady.Pop
+        else
+          FWaiting.Pop;
+        vBest.Busy := True;
+        vItem := vBest.First;
+        FLimiter.Take(vItem.ChatKey, vItem.PairKey, vNow);
+      end
+      else if vBest <> nil then
+        vWaitMs := vBestAt - vNow;
+    finally
+      FLock.Leave;
     end;
-  finally
-    vSeen.Free;
+    if vItem <> nil then
+      Process(vItem)
+    else
+    begin
+      if vWaitMs > 1000 then
+        vWaitMs := 1000;
+      if vWaitMs < 1 then
+        vWaitMs := 1;
+      FWake.WaitFor(Cardinal(vWaitMs));
+    end;
   end;
 end;
 
@@ -703,6 +1130,7 @@ var
   vItem: TRALChatOutItem;
   vResult: TRALChatSendResult;
   vEnded: TList;
+  vConv: TRALChatOutConv;
 begin
   FLock.Enter;
   try
@@ -719,7 +1147,7 @@ begin
     vThread.WaitFor;
     vThread.Free;
   end;
-  // what never went fails; waiters are released
+  // what never went fails, in queue order; waiters are released
   vResult.Ok := False;
   vResult.MessageId := '';
   vResult.Transient := False;
@@ -731,12 +1159,26 @@ begin
   try
     FLock.Enter;
     try
-      for vIdx := 0 to FItems.Count - 1 do
-        vEnded.Add(FItems[vIdx]);
-      FItems.Clear;
+      for vIdx := 0 to Length(FConvs) - 1 do
+        while FConvs[vIdx] <> nil do
+        begin
+          vConv := FConvs[vIdx];
+          FConvs[vIdx] := vConv.Next;
+          while vConv.Count > 0 do
+          begin
+            vEnded.Add(vConv.First);
+            vConv.Drop;
+          end;
+          vConv.Free;
+        end;
+      FConvCount := 0;
+      FReady.Clear;
+      FWaiting.Clear;
+      FCount := 0;
     finally
       FLock.Leave;
     end;
+    vEnded.Sort(CompareSeq);
     for vIdx := 0 to vEnded.Count - 1 do
     begin
       vItem := TRALChatOutItem(vEnded[vIdx]);

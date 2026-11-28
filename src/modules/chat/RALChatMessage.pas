@@ -363,6 +363,18 @@ type
     property Messages[AIndex: Integer]: TRALChatMessage read GetItem; default;
   end;
 
+  { A string list that compares its items by their characters, case included and
+    without the locale: the keys of the chat module carry the platforms' ids, which
+    differ by case. Set Sorted for lookups in O(log n). }
+  TRALChatKeyList = class(TStringList)
+  protected
+    {$IFDEF FPC}
+    function DoCompareText(const s1, s2: string): PtrInt; override;
+    {$ELSE}
+    function CompareStrings(const S1, S2: string): Integer; override;
+    {$ENDIF}
+  end;
+
   { What a channel can do and its size limits; a channel sets it in its constructor
     to what its platform allows. }
   TRALChatCapabilities = class(TPersistent)
@@ -695,6 +707,20 @@ function TRALChatMessageList.GetItem(AIndex: Integer): TRALChatMessage;
 begin
   Result := TRALChatMessage(inherited Items[AIndex]);
 end;
+
+{ TRALChatKeyList }
+
+{$IFDEF FPC}
+function TRALChatKeyList.DoCompareText(const s1, s2: string): PtrInt;
+begin
+  Result := CompareStr(s1, s2);
+end;
+{$ELSE}
+function TRALChatKeyList.CompareStrings(const S1, S2: string): Integer;
+begin
+  Result := CompareStr(S1, S2);
+end;
+{$ENDIF}
 
 { TRALChatCapabilities }
 
