@@ -2383,6 +2383,7 @@ procedure TRALIMAPConnection.InputLine(const ALine: RawByteString);
 var
   vCmd: RawByteString;
   vPos: IntegerRAL;
+  vIsAppend: boolean;
 begin
   if FAppendStream <> nil then
   begin
@@ -2408,7 +2409,11 @@ begin
   begin
     vPos := 1;
     ReadAtom(FCmd, vPos);
-    if RALMailUpper(ReadAtom(FCmd, vPos)) = 'APPEND' then
+    vIsAppend := RALMailUpper(ReadAtom(FCmd, vPos)) = 'APPEND';
+    { the message of an APPEND is the literal after its mailbox; a literal in
+      the mailbox's place is the mailbox (an astring, a UTF-8 name) }
+    SkipBlanks(FCmd, vPos);
+    if vIsAppend and (vPos <= Length(FCmd)) then
       BeginAppend
     else
       BeginLiteral;
