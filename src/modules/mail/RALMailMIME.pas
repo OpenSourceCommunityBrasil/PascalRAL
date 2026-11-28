@@ -332,6 +332,28 @@ begin
   PByte(NativeUInt(Pointer(AText)) + NativeUInt(vLength))^ := AValue;
 end;
 
+{ Appends AText to the first ACount bytes of ABuffer, which doubles when it is
+  full: a value built from many pieces is copied a bounded number of times.
+  ABuffer starts empty and only this fills it (it is written in place); the
+  caller cuts it to ACount at the end. }
+procedure AppendText(var ABuffer: StringRAL; var ACount: IntegerRAL; const AText: StringRAL);
+var
+  vLength, vNeed: IntegerRAL;
+begin
+  vLength := Length(AText);
+  if vLength = 0 then
+    Exit;
+  vNeed := ACount + vLength;
+  if vNeed > Length(ABuffer) then
+  begin
+    if vNeed < MaxInt div 2 then
+      vNeed := vNeed * 2;
+    SetLength(ABuffer, vNeed);
+  end;
+  Move(Pointer(AText)^, PByte(NativeUInt(Pointer(ABuffer)) + NativeUInt(ACount))^, vLength);
+  Inc(ACount, vLength);
+end;
+
 /// Appends a Unicode code point as UTF-8.
 procedure AppendUTF8(var AText: StringRAL; ACode: Cardinal);
 begin
@@ -517,64 +539,56 @@ end;
 
 function RALMailDecodeWords(const AText: StringRAL): StringRAL;
 var
-  vPos, vEnd, vScan: IntegerRAL;
-  vWord, vDecoded, vGap: StringRAL;
+  vPos, vLen, vRun, vQ, vEnd, vCount: IntegerRAL;
+  vDecoded: StringRAL;
   vOk, vLastWasWord: Boolean;
 begin
+  { one pass: the text between words is copied in runs (from vRun), and the end
+    of a word is looked for only after a well-formed =?charset?B? or ?Q? head,
+    so each byte is scanned a bounded number of times }
   Result := '';
+  vCount := 0;
+  vLen := Length(AText);
   vPos := 1;
+  vRun := 1;
   vLastWasWord := False;
-  vGap := '';
-  while vPos <= Length(AText) do
+  while vPos < vLen do
   begin
-    if (AText[vPos] = '=') and (vPos < Length(AText)) and (AText[vPos + 1] = '?') then
+    if (AText[vPos] = '=') and (AText[vPos + 1] = '?') then
     begin
-      // find the end ?= after charset?enc?text
-      vScan := vPos + 2;
-      vEnd := 0;
-      // skip charset and encoding (two '?')
-      while (vScan <= Length(AText)) and (AText[vScan] <> '?') do
-        Inc(vScan);
-      Inc(vScan, 3);
-      while vScan < Length(AText) do
+      vQ := vPos + 2;
+      while (vQ <= vLen) and (AText[vQ] <> '?') do
+        Inc(vQ);
+      if (vQ + 2 <= vLen) and (AText[vQ + 1] in ['B', 'b', 'Q', 'q']) and (AText[vQ + 2] = '?') then
       begin
-        if (AText[vScan] = '?') and (AText[vScan + 1] = '=') then
-        begin
-          vEnd := vScan + 1;
+        // the first ?= after the head ends the word
+        vEnd := vQ + 3;
+        while (vEnd < vLen) and not ((AText[vEnd] = '?') and (AText[vEnd + 1] = '=')) do
+          Inc(vEnd);
+        // none left: no later word can end either
+        if vEnd >= vLen then
           Break;
-        end;
-        Inc(vScan);
-      end;
-      if vEnd > 0 then
-      begin
-        vWord := Copy(AText, vPos, vEnd - vPos + 1);
-        vDecoded := DecodeWord(vWord, vOk);
+        Inc(vEnd);
+        vDecoded := DecodeWord(Copy(AText, vPos, vEnd - vPos + 1), vOk);
         if vOk then
         begin
           // white space between two encoded words is dropped (RFC 2047 6.2)
           if not vLastWasWord then
-            Result := Result + vGap;
-          vGap := '';
-          Result := Result + vDecoded;
+            AppendText(Result, vCount, Copy(AText, vRun, vPos - vRun));
+          AppendText(Result, vCount, vDecoded);
           vLastWasWord := True;
           vPos := vEnd + 1;
+          vRun := vPos;
           Continue;
         end;
       end;
     end;
-    if AText[vPos] in [' ', #9] then
-    begin
-      AppendByte(vGap, Ord(AText[vPos]));
-      Inc(vPos);
-      Continue;
-    end;
-    Result := Result + vGap;
-    vGap := '';
-    vLastWasWord := False;
-    AppendByte(Result, Ord(AText[vPos]));
+    if not (AText[vPos] in [' ', #9]) then
+      vLastWasWord := False;
     Inc(vPos);
   end;
-  Result := Result + vGap;
+  AppendText(Result, vCount, Copy(AText, vRun, MaxInt));
+  SetLength(Result, vCount);
 end;
 
 function RALMailEncodeQP(const AText: StringRAL): StringRAL;
@@ -1009,13 +1023,14 @@ end;
 
 function TRALMailIn.ReadLine(out ALine: StringRAL; out ABreak: Boolean): Boolean;
 var
-  vInt, vEnd: IntegerRAL;
+  vInt, vEnd, vFrom: IntegerRAL;
 begin
   ALine := '';
   ABreak := False;
+  vFrom := FPos;
   while True do
   begin
-    for vInt := FPos to FCount - 1 do
+    for vInt := vFrom to FCount - 1 do
       if FBuffer[vInt] = 10 then
       begin
         vEnd := vInt;
@@ -1029,6 +1044,8 @@ begin
         Result := True;
         Exit;
       end;
+    // what was scanned is not scanned again: Fill moves it to the start
+    vFrom := FCount - FPos;
     if not Fill then
     begin
       // the last line, without a break
@@ -1433,29 +1450,37 @@ type
     ContentID: StringRAL;
   end;
 
-  /// The reader of a message: parts by boundaries, decoded into their targets.
+  { The reader of a message: parts by boundaries, decoded into their targets.
+    The parts are walked with a stack of the open multiparts, never by
+    recursion: a message nests as deep as its sender wants. }
   TRALMailReader = class
   private
-    /// True when FPending holds a line to give back.
-    FHasPending: Boolean;
+    /// The open multiparts' boundaries: FDepth of them, innermost last.
+    FBoundaries: array of StringRAL;
+    /// How many multiparts are open.
+    FDepth: IntegerRAL;
     /// The buffered input.
     FIn: TRALMailIn;
     /// The message being filled.
     FMessage: TRALMailMessage;
-    /// The line given back by a part reader, to read again.
-    FPending: StringRAL;
-    /// Whether FPending had a line break.
-    FPendingBreak: Boolean;
+    { The same FDepth boundaries sorted by their bytes: a line is tested
+      against all of them by a binary search. }
+    FSorted: array of StringRAL;
 
-    /// The next line, or the one pushed back.
-    function NextLine(out ALine: StringRAL; out ABreak: Boolean): Boolean;
-    /// Reads a part body up to one of ABoundaries; returns the boundary line met (or '').
-    function ReadBody(ATarget: TStream; const AEncoding: StringRAL;
-      const ABoundaries: TStrings): StringRAL;
+    /// Whether AName is in FSorted; AIndex is where it is, or would go.
+    function FindBoundary(const AName: StringRAL; out AIndex: IntegerRAL): Boolean;
+    /// Closes the innermost multipart.
+    procedure PopBoundary;
+    /// Opens a multipart of boundary AName.
+    procedure PushBoundary(const AName: StringRAL);
+    { Reads a part body up to a boundary line of an open multipart; returns
+      that line without its trailing blanks, or '' at the end of the input. }
+    function ReadBody(ATarget: TStream; const AEncoding: StringRAL): StringRAL;
     /// Reads a block of header lines (unfolded) up to the empty line.
     procedure ReadHeaders(AList: TStrings);
-    /// Reads a part whose headers are in AHeaders; returns the boundary line that ends.
-    function ReadPart(AHeaders: TStrings; const ABoundaries: TStrings): StringRAL;
+    { Reads a part that is not a multipart, whose headers are in AHeaders, into
+      the text, the HTML or an attachment; returns the boundary line that ends it. }
+    function ReadLeaf(AHeaders: TStrings): StringRAL;
   public
     /// Creates a reader that fills AMessage from AStream.
     constructor Create(AMessage: TRALMailMessage; AStream: TStream);
@@ -1497,23 +1522,72 @@ begin
   inherited Destroy;
 end;
 
-function TRALMailReader.NextLine(out ALine: StringRAL; out ABreak: Boolean): Boolean;
+function TRALMailReader.FindBoundary(const AName: StringRAL; out AIndex: IntegerRAL): Boolean;
+var
+  vLow, vHigh, vMid: IntegerRAL;
 begin
-  if FHasPending then
+  // StringRAL compares byte by byte on both compilers (no locale)
+  vLow := 0;
+  vHigh := FDepth - 1;
+  while vLow <= vHigh do
   begin
-    ALine := FPending;
-    ABreak := FPendingBreak;
-    FHasPending := False;
-    Result := True;
-  end
-  else
-    Result := FIn.ReadLine(ALine, ABreak);
+    vMid := (vLow + vHigh) shr 1;
+    if FSorted[vMid] < AName then
+      vLow := vMid + 1
+    else if FSorted[vMid] = AName then
+    begin
+      AIndex := vMid;
+      Result := True;
+      Exit;
+    end
+    else
+      vHigh := vMid - 1;
+  end;
+  AIndex := vLow;
+  Result := False;
 end;
 
-function TRALMailReader.ReadBody(ATarget: TStream; const AEncoding: StringRAL;
-  const ABoundaries: TStrings): StringRAL;
+procedure TRALMailReader.PopBoundary;
 var
-  vLine, vOut, vCarry, vB64: StringRAL;
+  vIdx: IntegerRAL;
+begin
+  FindBoundary(FBoundaries[FDepth - 1], vIdx);
+  Dec(FDepth);
+  FBoundaries[FDepth] := '';
+  { the slots after vIdx move down by their pointers, as TStringList.Delete
+    does: the last one then holds a copy that is cleared without a release }
+  FSorted[vIdx] := '';
+  if vIdx < FDepth then
+  begin
+    Move(FSorted[vIdx + 1], FSorted[vIdx], (FDepth - vIdx) * SizeOf(Pointer));
+    PPointer(@FSorted[FDepth])^ := nil;
+  end;
+end;
+
+procedure TRALMailReader.PushBoundary(const AName: StringRAL);
+var
+  vIdx: IntegerRAL;
+begin
+  if FDepth = Length(FBoundaries) then
+  begin
+    SetLength(FBoundaries, FDepth * 2 + 8);
+    SetLength(FSorted, FDepth * 2 + 8);
+  end;
+  FBoundaries[FDepth] := AName;
+  FindBoundary(AName, vIdx);
+  // the slots from vIdx move up by their pointers; FSorted[FDepth] is empty
+  if vIdx < FDepth then
+  begin
+    Move(FSorted[vIdx], FSorted[vIdx + 1], (FDepth - vIdx) * SizeOf(Pointer));
+    PPointer(@FSorted[vIdx])^ := nil;
+  end;
+  FSorted[vIdx] := AName;
+  Inc(FDepth);
+end;
+
+function TRALMailReader.ReadBody(ATarget: TStream; const AEncoding: StringRAL): StringRAL;
+var
+  vLine, vOut, vCarry, vB64, vTrim, vName: StringRAL;
   vBreak, vFirst, vPrevBreak: Boolean;
   vInt: IntegerRAL;
   vBytes: TBytes;
@@ -1522,17 +1596,21 @@ begin
   vFirst := True;
   vPrevBreak := False;
   vCarry := '';
-  while NextLine(vLine, vBreak) do
+  while FIn.ReadLine(vLine, vBreak) do
   begin
-    // a boundary line ends the part
-    if (ABoundaries <> nil) and (Copy(vLine, 1, 2) = '--') then
-      for vInt := 0 to ABoundaries.Count - 1 do
-        if (RALTrimRight(vLine) = '--' + StringRAL(ABoundaries[vInt])) or
-           (RALTrimRight(vLine) = '--' + StringRAL(ABoundaries[vInt]) + '--') then
-        begin
-          Result := RALTrimRight(vLine);
-          Exit;
-        end;
+    // a boundary line of an open multipart ends the part: --name or --name--
+    if (FDepth > 0) and (Length(vLine) >= 2) and (vLine[1] = '-') and (vLine[2] = '-') then
+    begin
+      vTrim := RALTrimRight(vLine);
+      vName := Copy(vTrim, 3, MaxInt);
+      if FindBoundary(vName, vInt) or ((Length(vName) >= 2) and
+         (Copy(vName, Length(vName) - 1, 2) = '--') and
+         FindBoundary(Copy(vName, 1, Length(vName) - 2), vInt)) then
+      begin
+        Result := vTrim;
+        Exit;
+      end;
+    end;
     if AEncoding = 'base64' then
     begin
       // whole groups of 4 are decoded now, the rest waits for the next line
@@ -1583,27 +1661,43 @@ end;
 
 procedure TRALMailReader.ReadHeaders(AList: TStrings);
 var
-  vLine: StringRAL;
-  vBreak: Boolean;
+  vLine, vField: StringRAL;
+  vBreak, vHas: Boolean;
+  vCount: IntegerRAL;
 begin
-  while NextLine(vLine, vBreak) do
+  // a folded field is built in its own buffer and listed once it is whole
+  vHas := False;
+  vField := '';
+  vCount := 0;
+  while FIn.ReadLine(vLine, vBreak) do
   begin
     if vLine = '' then
-      Exit;
-    if (vLine[1] in [' ', #9]) and (AList.Count > 0) then
-      // a folded line continues the previous one
-      AList[AList.Count - 1] := AList[AList.Count - 1] + string(vLine)
-    else
-      AList.Add(string(vLine));
+      Break;
+    if not (vHas and (vLine[1] in [' ', #9])) then
+    begin
+      if vHas then
+      begin
+        SetLength(vField, vCount);
+        AList.Add(string(vField));
+        vField := '';
+        vCount := 0;
+      end;
+      vHas := True;
+    end;
+    AppendText(vField, vCount, vLine);
+  end;
+  if vHas then
+  begin
+    SetLength(vField, vCount);
+    AList.Add(string(vField));
   end;
 end;
 
-function TRALMailReader.ReadPart(AHeaders: TStrings; const ABoundaries: TStrings): StringRAL;
+function TRALMailReader.ReadLeaf(AHeaders: TStrings): StringRAL;
 var
-  vType, vMain, vBoundary, vLine, vEnd, vName, vCharset, vText: StringRAL;
+  vType, vMain, vLine, vName, vCharset, vText: StringRAL;
   vEncoding, vDisposition: StringRAL;
   vTarget: TStream;
-  vSub: TStringList;
   vAttach: TRALMailAttachment;
   vIsAttachment: Boolean;
 begin
@@ -1613,32 +1707,6 @@ begin
   vMain := RALMailHeaderMain(vType);
   vEncoding := LowerASCII(HeaderOf(AHeaders, 'content-transfer-encoding'));
   vDisposition := HeaderOf(AHeaders, 'content-disposition');
-  if Copy(vMain, 1, 10) = 'multipart/' then
-  begin
-    vBoundary := RALMailHeaderParam(vType, 'boundary');
-    ABoundaries.Insert(0, string(vBoundary));
-    try
-      // the preamble, up to the first boundary
-      vEnd := ReadBody(nil, '7bit-skip', ABoundaries);
-      while (vEnd <> '') and (vEnd = '--' + vBoundary) do
-      begin
-        vSub := TStringList.Create;
-        try
-          ReadHeaders(vSub);
-          vEnd := ReadPart(vSub, ABoundaries);
-        finally
-          vSub.Free;
-        end;
-      end;
-      // the epilogue after this multipart's closing boundary
-      if vEnd = '--' + vBoundary + '--' then
-        vEnd := ReadBody(nil, '7bit-skip', ABoundaries);
-    finally
-      ABoundaries.Delete(ABoundaries.IndexOf(string(vBoundary)));
-    end;
-    Result := vEnd;
-    Exit;
-  end;
   vName := RALMailHeaderParam(vDisposition, 'filename');
   if vName = '' then
     vName := RALMailHeaderParam(vType, 'name');
@@ -1650,7 +1718,7 @@ begin
   begin
     vTarget := TMemoryStream.Create;
     try
-      Result := ReadBody(vTarget, vEncoding, ABoundaries);
+      Result := ReadBody(vTarget, vEncoding);
       SetLength(vText, vTarget.Size);
       if vTarget.Size > 0 then
         Move(TMemoryStream(vTarget).Memory^, Pointer(vText)^, vTarget.Size);
@@ -1676,7 +1744,7 @@ begin
   vAttach.ContentID := vLine;
   vTarget := TRALBodyStream.Create(-1, FMessage.SpoolAbove);
   try
-    Result := ReadBody(vTarget, vEncoding, ABoundaries);
+    Result := ReadBody(vTarget, vEncoding);
   except
     vTarget.Free;
     raise;
@@ -1687,14 +1755,13 @@ end;
 
 procedure TRALMailReader.Run;
 var
-  vHeaders, vBoundaries: TStringList;
+  vHeaders: TStringList;
   vInt, vPos: IntegerRAL;
-  vName, vValue, vLower: StringRAL;
+  vName, vValue, vLower, vType, vEnd: StringRAL;
   vKnown: Boolean;
   vKey: IntegerRAL;
 begin
   vHeaders := TStringList.Create;
-  vBoundaries := TStringList.Create;
   try
     ReadHeaders(vHeaders);
     for vInt := 0 to vHeaders.Count - 1 do
@@ -1743,10 +1810,33 @@ begin
       else if not vKnown then
         FMessage.Headers.Add(string(vName) + '=' + string(RALMailDecodeWords(vValue)));
     end;
-    ReadPart(vHeaders, vBoundaries);
+    // the parts, the message itself first
+    while True do
+    begin
+      vType := HeaderOf(vHeaders, 'content-type');
+      if Copy(RALMailHeaderMain(vType), 1, 10) = 'multipart/' then
+      begin
+        PushBoundary(RALMailHeaderParam(vType, 'boundary'));
+        // the preamble, up to the first boundary
+        vEnd := ReadBody(nil, '7bit-skip');
+      end
+      else
+        vEnd := ReadLeaf(vHeaders);
+      { vEnd opens the next part of the innermost multipart, or closes it (its
+        epilogue is skipped) and is then the parent's to judge }
+      while (FDepth > 0) and (vEnd <> '--' + FBoundaries[FDepth - 1]) do
+      begin
+        if vEnd = '--' + FBoundaries[FDepth - 1] + '--' then
+          vEnd := ReadBody(nil, '7bit-skip');
+        PopBoundary;
+      end;
+      if FDepth = 0 then
+        Break;
+      vHeaders.Clear;
+      ReadHeaders(vHeaders);
+    end;
   finally
     vHeaders.Free;
-    vBoundaries.Free;
   end;
 end;
 

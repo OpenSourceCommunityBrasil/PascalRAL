@@ -326,20 +326,37 @@ end;
   ABody gets what was read past it. AData is left after what was read. }
 procedure ReadHeaders(AData: TStream; var AHeaders: TRALDKIMHeaders; out ABody: RawByteString);
 var
-  vBlock, vText: RawByteString;
-  vRead, vEnd, vStart, vInt, vCount: IntegerRAL;
+  vText: RawByteString;
+  vRead, vEnd, vStart, vInt, vCount, vUsed, vFrom: IntegerRAL;
 begin
-  vText := '';
-  SetLength(vBlock, cReadBlock);
+  { the blocks go into a buffer that doubles, and the empty line is looked for
+    only in what each block added (3 bytes back, for one split across two) }
+  SetLength(vText, cReadBlock);
+  vUsed := 0;
+  vEnd := 0;
   repeat
-    vRead := AData.Read(vBlock[1], cReadBlock);
+    if vUsed + cReadBlock > Length(vText) then
+      SetLength(vText, Length(vText) * 2);
+    vRead := AData.Read(vText[vUsed + 1], cReadBlock);
     if vRead > 0 then
-      vText := vText + Copy(vBlock, 1, vRead);
-    if Copy(vText, 1, 2) = #13#10 then
-      vEnd := 1
-    else
-      vEnd := Pos(RawByteString(#13#10#13#10), vText);
+    begin
+      vFrom := vUsed - 2;
+      if vFrom < 1 then
+        vFrom := 1;
+      Inc(vUsed, vRead);
+      if (vUsed >= 2) and (vText[1] = #13) and (vText[2] = #10) then
+        vEnd := 1
+      else
+        for vInt := vFrom to vUsed - 3 do
+          if (vText[vInt] = #13) and (vText[vInt + 1] = #10) and
+             (vText[vInt + 2] = #13) and (vText[vInt + 3] = #10) then
+          begin
+            vEnd := vInt;
+            Break;
+          end;
+    end;
   until (vEnd > 0) or (vRead <= 0);
+  SetLength(vText, vUsed);
   if vEnd = 0 then
   begin
     // headers only
@@ -369,7 +386,8 @@ begin
     begin
       if vInt > vStart then
       begin
-        SetLength(AHeaders, vCount + 1);
+        if vCount = Length(AHeaders) then
+          SetLength(AHeaders, vCount * 2 + 16);
         AHeaders[vCount].Raw := Copy(vText, vStart, vInt - vStart);
         AHeaders[vCount].Name := TrimWSP(Copy(AHeaders[vCount].Raw, 1,
           Pos(RawByteString(':'), AHeaders[vCount].Raw) - 1));
@@ -381,6 +399,7 @@ begin
     else
       Inc(vInt);
   end;
+  SetLength(AHeaders, vCount);
 end;
 
 /// One header field canonicalized, with its CRLF unless ANoCRLF.
