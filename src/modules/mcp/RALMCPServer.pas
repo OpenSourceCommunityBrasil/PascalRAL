@@ -611,7 +611,11 @@ type
     function InputRequiredResult(ACall: TRALMCPCall): TRALJSONObject;
     /// Whether the request of ACall may use ATool (Roles).
     function MayUse(ACall: TRALMCPCall; const ARoles: StringRAL): Boolean;
-    /// Sends AMessage to the listens subscribed by AFilter (and, for tasks, ATaskId).
+    { Under FLock: frees the finished tasks past TaskTTL and answers how many
+      still run. }
+    function PruneTasks: IntegerRAL;
+    { Sends AParams (owned) as AMethod to the listens subscribed by AFilter (and,
+      for tasks, ATaskId); the messages go out after FLock is released. }
     procedure Publish(const AFilter, AMethod: StringRAL; AParams: TRALJSONObject;
       const AURI: StringRAL = ''; const ATaskId: StringRAL = '');
     { The state signed for the client: AState with an expiry, bound to the
@@ -686,9 +690,10 @@ type
     property TaskPollInterval: IntegerRAL read FTaskPollInterval write FTaskPollInterval
       default 1000;
     { Where task snapshots are kept besides memory, so that tasks/get works on
-      any server sharing the store; nil = memory only. }
+      any server sharing the store; nil = memory only. A store that fails
+      leaves the copy in memory as it is. }
     property TaskStore: TRALKeyValueStore read FTaskStore write SetTaskStore;
-    /// How long a task is kept, in milliseconds from its creation.
+    /// How long a finished task is kept, in milliseconds from when it finished.
     property TaskTTL: IntegerRAL read FTaskTTL write FTaskTTL default 3600000;
     /// The tools.
     property Tools: TRALMCPTools read FTools write SetTools;
@@ -713,11 +718,16 @@ const
   /// The JSON Schema types of the parameter kinds.
   cParamTypes: array[TRALMCPParamType] of StringRAL = ('string', 'number', 'integer',
     'boolean', 'object', 'array');
+  /// The states a task does not leave.
+  cTaskFinal = [mtsCompleted, mtsFailed, mtsCancelled];
 
 type
   /// An open subscriptions/listen.
   TRALMCPSubscription = class
   public
+    { Publish calls sending to Channel now, outside FLock; the listen frees
+      the subscription only when none is left. }
+    Busy: IntegerRAL;
     /// The transport of the stream.
     Channel: TRALMCPChannel;
     /// The JSON of the request id.
@@ -737,17 +747,20 @@ type
     destructor Destroy; override;
   end;
 
-  /// A task: its state, and the input it waits for.
+  { A task: its state, and the input it waits for. The server frees it only
+    once its thread is done with it. }
   TRALMCPTaskItem = class
   public
     /// Whether tasks/cancel asked to stop.
     CancelAsked: Boolean;
     /// When it was created, ISO 8601.
     CreatedAt: StringRAL;
-    /// When it was created, in ticks of the server clock.
-    CreatedTick: Int64;
+    /// Whether its thread is past the last use of the task (set under the lock).
+    Done: Boolean;
     /// The error of a failed task, JSON text.
     Error: StringRAL;
+    /// When it reached a final state, in ticks of the server clock.
+    FinishedTick: Int64;
     /// The input requests pending, JSON text.
     InputRequests: StringRAL;
     /// The answers that came with tasks/update, JSON object owned.
@@ -762,6 +775,8 @@ type
     StatusMessage: StringRAL;
     /// The task id.
     TaskId: StringRAL;
+    /// The thread that runs it, owned; nil while it starts.
+    Thread: TThread;
     /// Wakes the task when input arrives or it is cancelled.
     Wake: TEvent;
 
@@ -795,10 +810,22 @@ type
     FTask: TRALMCPTaskItem;
     /// The tool run.
     FTool: TRALMCPTool;
+
+    { Files the task's snapshot in TaskStore and sends it to the listens; a
+      failure of either leaves the state in memory as it is. }
+    procedure Report;
+    { Moves the task to AStatus under the server's lock, with AData (the input
+      requests, the result or the error, JSON text) and AMessage, then reports
+      every state but working. }
+    procedure SetStatus(AStatus: TRALMCPTaskStatus; const AData: StringRAL = '';
+      const AMessage: StringRAL = '');
+    { Waits for the answers of tasks/update: the answers (owned by the
+      caller), or nil when the task was cancelled. }
+    function WaitInput: TRALJSONObject;
   protected
     procedure Execute; override;
   public
-    /// Runs ATool with AParams (owned) for ATask on AServer.
+    /// Runs ATool with AParams and ACapabilities (owned) for ATask on AServer.
     constructor Create(AServer: TRALMCPServer; ATool: TRALMCPTool; ATask: TRALMCPTaskItem;
       AParams: TRALJSONObject; ACapabilities: TRALJSON);
     destructor Destroy; override;
@@ -948,6 +975,20 @@ end;
 function Ticks: Int64;
 begin
   Result := RALTickMicro div 1000;
+end;
+
+/// The task ATaskId of ATasks (the server's, under its lock); nil when none.
+function TaskOf(ATasks: TList; const ATaskId: StringRAL): TRALMCPTaskItem;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to ATasks.Count - 1 do
+  begin
+    Result := TRALMCPTaskItem(ATasks[vInt]);
+    if Result.TaskId = ATaskId then
+      Exit;
+  end;
+  Result := nil;
 end;
 
 { ERALMCPError }
@@ -1910,6 +1951,8 @@ end;
 
 destructor TRALMCPTaskItem.Destroy;
 begin
+  // the thread is done with the task: this joins it, a moment at most
+  Thread.Free;
   InputResponses.Free;
   Wake.Free;
   inherited Destroy;
@@ -1961,7 +2004,8 @@ begin
   FTask := ATask;
   FParams := AParams;
   FCapabilities := ACapabilities;
-  FreeOnTerminate := True;
+  // the task owns the thread: it is freed with the task, once it ended
+  FreeOnTerminate := False;
   inherited Create(False);
 end;
 
@@ -1978,71 +2022,40 @@ var
   vCall: TRALMCPCall;
   vResult: TRALMCPToolResult;
   vAnswer: TRALJSONObject;
-  vState: StringRAL;
+  vState, vRequests: StringRAL;
   vResponses: TRALJSONObject;
-  vDone: Boolean;
+  vWaiting: Boolean;
 begin
   vChannel := TRALMCPTaskChannel.Create;
   vChannel.Task := FTask;
   vState := '';
   vResponses := nil;
   try
-    vDone := False;
-    while not vDone do
-    begin
-      vCall := TRALMCPCall.Create(FServer, vChannel, 'tools/call', FParams);
-      vResult := TRALMCPToolResult.Create;
-      try
-        vCall.FCapabilities := FCapabilities;
-        vCall.FState := vState;
-        vCall.FInputResponses := vResponses;
-        vCall.FTask := FTask;
+    try
+      repeat
+        vWaiting := False;
+        vCall := TRALMCPCall.Create(FServer, vChannel, 'tools/call', FParams);
+        vResult := TRALMCPToolResult.Create;
         try
+          vCall.FCapabilities := FCapabilities;
+          vCall.FState := vState;
+          vCall.FInputResponses := vResponses;
+          vCall.FTask := FTask;
           if Assigned(FTool.OnCall) then
             FTool.OnCall(FServer, vCall, vResult);
           if FTask.CancelAsked then
-          begin
-            FServer.FLock.Enter;
-            try
-              FTask.Status := mtsCancelled;
-              FTask.LastUpdatedAt := RALMCPNow;
-            finally
-              FServer.FLock.Leave;
-            end;
-            vDone := True;
-          end
+            SetStatus(mtsCancelled)
           else if vCall.InputRequired then
           begin
             // The task waits for tasks/update, then runs the tool again with
             // the answers and its state, as a retried call would.
-            FServer.FLock.Enter;
-            try
-              FTask.Status := mtsInputRequired;
-              if vCall.FInputRequests <> nil then
-                FTask.InputRequests := vCall.FInputRequests.ToJSON
-              else
-                FTask.InputRequests := '{}';
-              FTask.LastUpdatedAt := RALMCPNow;
-              vState := vCall.FNewState;
-            finally
-              FServer.FLock.Leave;
-            end;
-            FServer.Publish('task', 'notifications/tasks', FTask.Snapshot(FServer.TaskTTL,
-              FServer.TaskPollInterval), '', FTask.TaskId);
-            while (FTask.InputResponses = nil) and not FTask.CancelAsked and not Terminated do
-              FTask.Wake.WaitFor(1000);
-            FServer.FLock.Enter;
-            try
-              FreeAndNil(vResponses);
-              vResponses := FTask.InputResponses;
-              FTask.InputResponses := nil;
-              FTask.InputRequests := '';
-              if not FTask.CancelAsked then
-                FTask.Status := mtsWorking;
-              FTask.LastUpdatedAt := RALMCPNow;
-            finally
-              FServer.FLock.Leave;
-            end;
+            if vCall.FInputRequests <> nil then
+              vRequests := vCall.FInputRequests.ToJSON
+            else
+              vRequests := '{}';
+            vState := vCall.FNewState;
+            SetStatus(mtsInputRequired, vRequests);
+            vWaiting := True;
           end
           else
           begin
@@ -2053,48 +2066,117 @@ begin
               if vResult.Structured <> nil then
                 vAnswer.Add('structuredContent', Clone(vResult.Structured));
               vAnswer.Add('isError', vResult.IsError);
-              FServer.FLock.Enter;
-              try
-                FTask.Result := vAnswer.ToJSON;
-                FTask.Status := mtsCompleted;
-                FTask.LastUpdatedAt := RALMCPNow;
-              finally
-                FServer.FLock.Leave;
-              end;
+              SetStatus(mtsCompleted, vAnswer.ToJSON);
             finally
               vAnswer.Free;
             end;
-            vDone := True;
           end;
-        except
-          on E: Exception do
-          begin
-            FServer.FLock.Enter;
-            try
-              FTask.Status := mtsFailed;
-              FTask.StatusMessage := StringRAL(UTF8Encode(E.Message));
-              FTask.Error := '{"code":-32603,"message":' +
-                Quote(StringRAL(UTF8Encode(E.Message))) + '}';
-              FTask.LastUpdatedAt := RALMCPNow;
-            finally
-              FServer.FLock.Leave;
-            end;
-            vDone := True;
-          end;
+        finally
+          vCall.FInputResponses := nil;
+          vResult.Free;
+          vCall.Free;
         end;
-      finally
-        vCall.FInputResponses := nil;
-        vResult.Free;
-        vCall.Free;
-      end;
-      if vDone then
-        FServer.Publish('task', 'notifications/tasks', FTask.Snapshot(FServer.TaskTTL,
-          FServer.TaskPollInterval), '', FTask.TaskId);
+        if vWaiting then
+        begin
+          FreeAndNil(vResponses);
+          vResponses := WaitInput;
+          if vResponses = nil then
+          begin
+            SetStatus(mtsCancelled);
+            vWaiting := False;
+          end
+          else
+            SetStatus(mtsWorking);
+        end;
+      until not vWaiting;
+    except
+      on E: Exception do
+        SetStatus(mtsFailed, '{"code":-32603,"message":' +
+          Quote(StringRAL(UTF8Encode(E.Message))) + '}', StringRAL(UTF8Encode(E.Message)));
     end;
   finally
     vResponses.Free;
     vChannel.Free;
+    // the last use of the task: from here the server may free it (and join us)
+    FServer.FLock.Enter;
+    try
+      FTask.Done := True;
+    finally
+      FServer.FLock.Leave;
+    end;
   end;
+end;
+
+procedure TRALMCPTaskThread.Report;
+var
+  vSnapshot: TRALJSONObject;
+  vStore: TRALKeyValueStore;
+begin
+  FServer.FLock.Enter;
+  try
+    vSnapshot := FTask.Snapshot(FServer.FTaskTTL, FServer.FTaskPollInterval);
+  finally
+    FServer.FLock.Leave;
+  end;
+  try
+    vStore := FServer.FTaskStore;
+    if vStore <> nil then
+      vStore.Put('mcp.task:' + FTask.TaskId, RawByteString(vSnapshot.ToJSON), FServer.FTaskTTL);
+  except
+    // the store is a copy: tasks/get on this server answers from memory
+  end;
+  try
+    FServer.Publish('task', 'notifications/tasks', vSnapshot, '', FTask.TaskId);
+  except
+    // a listen that fails does not stop the task
+  end;
+end;
+
+procedure TRALMCPTaskThread.SetStatus(AStatus: TRALMCPTaskStatus; const AData: StringRAL;
+  const AMessage: StringRAL);
+begin
+  FServer.FLock.Enter;
+  try
+    FTask.Status := AStatus;
+    FTask.LastUpdatedAt := RALMCPNow;
+    if AStatus = mtsInputRequired then
+      FTask.InputRequests := AData
+    else
+      FTask.InputRequests := '';
+    case AStatus of
+      mtsCompleted: FTask.Result := AData;
+      mtsFailed:
+      begin
+        FTask.Error := AData;
+        FTask.StatusMessage := AMessage;
+      end;
+    end;
+    if AStatus in cTaskFinal then
+      FTask.FinishedTick := Ticks;
+  finally
+    FServer.FLock.Leave;
+  end;
+  if AStatus <> mtsWorking then
+    Report;
+end;
+
+function TRALMCPTaskThread.WaitInput: TRALJSONObject;
+begin
+  Result := nil;
+  repeat
+    FServer.FLock.Enter;
+    try
+      if FTask.CancelAsked or Terminated then
+        Exit;
+      Result := FTask.InputResponses;
+      FTask.InputResponses := nil;
+    finally
+      FServer.FLock.Leave;
+    end;
+    if Result <> nil then
+      Exit;
+    FTask.Wake.WaitFor(1000);
+  until False;
 end;
 
 { TRALMCPServer }
@@ -2123,7 +2205,7 @@ var
   vWait: IntegerRAL;
 begin
   StopListens;
-  // Listens and task threads see FStopping and leave; give them a moment.
+  // Listens see FStopping and leave; give them a moment.
   vWait := 0;
   while (vWait < 100) and (FSubscriptions.Count > 0) do
   begin
@@ -2140,23 +2222,11 @@ begin
   finally
     FLock.Leave;
   end;
-  vWait := 0;
-  while vWait < 50 do
-  begin
-    FLock.Enter;
-    try
-      vInt := 0;
-      while (vInt < FTasks.Count) and
-        (TRALMCPTaskItem(FTasks[vInt]).Status in [mtsCompleted, mtsFailed, mtsCancelled]) do
-        Inc(vInt);
-      if vInt >= FTasks.Count then
-        Break;
-    finally
-      FLock.Leave;
-    end;
-    Sleep(20);
-    Inc(vWait);
-  end;
+  { Every task thread ends before what it reads goes (the lock, the tools, the
+    listens): a tool that runs long sees ACall.Cancelled. }
+  for vInt := 0 to FTasks.Count - 1 do
+    if TRALMCPTaskItem(FTasks[vInt]).Thread <> nil then
+      TRALMCPTaskItem(FTasks[vInt]).Thread.WaitFor;
   for vInt := 0 to FTasks.Count - 1 do
     TObject(FTasks[vInt]).Free;
   FTasks.Free;
@@ -2471,12 +2541,18 @@ begin
     while not ACall.Channel.Cancelled and not FStopping do
       Sleep(50);
   finally
-    FLock.Enter;
-    try
-      FSubscriptions.Remove(vSub);
-    finally
-      FLock.Leave;
-    end;
+    // a Publish still sending to the channel ends first (its send has a timeout)
+    repeat
+      FLock.Enter;
+      try
+        FSubscriptions.Remove(vSub);
+        vInt := vSub.Busy;
+      finally
+        FLock.Leave;
+      end;
+      if vInt > 0 then
+        Sleep(1);
+    until vInt = 0;
     vSub.Free;
   end;
   Result := TRALJSONObject.Create;
@@ -2536,7 +2612,6 @@ end;
 function TRALMCPServer.DoTask(ACall: TRALMCPCall): TRALJSONObject;
 var
   vId: StringRAL;
-  vInt: IntegerRAL;
   vTask: TRALMCPTaskItem;
   vResponses: TRALJSON;
   vStored: RawByteString;
@@ -2547,21 +2622,8 @@ begin
   vId := StrOf(ACall.Params, 'taskId');
   FLock.Enter;
   try
-    // Tasks past their TTL go.
-    for vInt := FTasks.Count - 1 downto 0 do
-    begin
-      vTask := TRALMCPTaskItem(FTasks[vInt]);
-      if (vTask.Status in [mtsCompleted, mtsFailed, mtsCancelled]) and
-        (Ticks - vTask.CreatedTick > FTaskTTL) then
-      begin
-        FTasks.Delete(vInt);
-        vTask.Free;
-      end;
-    end;
-    vTask := nil;
-    for vInt := 0 to FTasks.Count - 1 do
-      if TRALMCPTaskItem(FTasks[vInt]).TaskId = vId then
-        vTask := TRALMCPTaskItem(FTasks[vInt]);
+    PruneTasks;
+    vTask := TaskOf(FTasks, vId);
     if vTask = nil then
     begin
       if (ACall.Method = 'tasks/get') and (FTaskStore <> nil) and
@@ -2608,6 +2670,7 @@ var
   vFits: Boolean;
   vProblem: StringRAL;
   vTask: TRALMCPTaskItem;
+  vThread: TRALMCPTaskThread;
 begin
   vTool := FTools.Find(StrOf(ACall.Params, 'name'));
   if (vTool = nil) or not MayUse(ACall, vTool.Roles) then
@@ -2651,17 +2714,30 @@ begin
       vTask.Status := mtsWorking;
       vTask.CreatedAt := RALMCPNow;
       vTask.LastUpdatedAt := vTask.CreatedAt;
-      vTask.CreatedTick := Ticks;
       FLock.Enter;
       try
+        PruneTasks;
         FTasks.Add(vTask);
       finally
         FLock.Leave;
       end;
-      TRALMCPTaskThread.Create(Self, vTool, vTask, TRALJSONObject(Clone(ACall.Params)),
-        Clone(ACall.Capabilities));
+      try
+        vThread := TRALMCPTaskThread.Create(Self, vTool, vTask,
+          TRALJSONObject(Clone(ACall.Params)), Clone(ACall.Capabilities));
+      except
+        // no thread, no task: nothing is left working forever
+        FLock.Enter;
+        try
+          FTasks.Remove(vTask);
+        finally
+          FLock.Leave;
+        end;
+        vTask.Free;
+        raise;
+      end;
       FLock.Enter;
       try
+        vTask.Thread := vThread;
         Result := vTask.Snapshot(FTaskTTL, FTaskPollInterval);
       finally
         FLock.Leave;
@@ -2983,6 +3059,41 @@ begin
   Publish('tools', 'notifications/tools/list_changed', TRALJSONObject.Create);
 end;
 
+function TRALMCPServer.PruneTasks: IntegerRAL;
+var
+  vInt: IntegerRAL;
+  vTask: TRALMCPTaskItem;
+  vNow: Int64;
+begin
+  Result := 0;
+  vNow := Ticks;
+  for vInt := FTasks.Count - 1 downto 0 do
+  begin
+    vTask := TRALMCPTaskItem(FTasks[vInt]);
+    { a task is freed only once its thread is done with it (freeing the task
+      joins the thread); TThread.Finished comes too early on FPC }
+    if not vTask.Done then
+    begin
+      Inc(Result);
+      Continue;
+    end;
+    if not (vTask.Status in cTaskFinal) then
+    begin
+      // the thread ended without a final state
+      vTask.Status := mtsFailed;
+      vTask.Error := '{"code":-32603,"message":"Internal error"}';
+      vTask.InputRequests := '';
+      vTask.LastUpdatedAt := RALMCPNow;
+      vTask.FinishedTick := vNow;
+    end;
+    if vNow - vTask.FinishedTick > FTaskTTL then
+    begin
+      FTasks.Delete(vInt);
+      vTask.Free;
+    end;
+  end;
+end;
+
 procedure TRALMCPServer.Publish(const AFilter, AMethod: StringRAL; AParams: TRALJSONObject;
   const AURI, ATaskId: StringRAL);
 var
@@ -2990,10 +3101,13 @@ var
   vSub: TRALMCPSubscription;
   vMessage, vParams, vMeta: TRALJSONObject;
   vWants: Boolean;
+  vTargets: TList;
 begin
+  vTargets := TList.Create;
   try
-    if (AFilter = 'task') and (FTaskStore <> nil) then
-      FTaskStore.Put('mcp.task:' + ATaskId, RawByteString(AParams.ToJSON), FTaskTTL);
+    { Under the lock only the listens that want the message are taken, each
+      marked busy so that it is not freed; the sends, which may wait for a
+      client that does not read, go out after the lock is released. }
     FLock.Enter;
     try
       for vInt := 0 to FSubscriptions.Count - 1 do
@@ -3009,8 +3123,19 @@ begin
           vWants := vSub.ResourceURIs.IndexOf(string(AURI)) >= 0
         else
           vWants := vSub.TaskIds.IndexOf(string(ATaskId)) >= 0;
-        if not vWants then
-          Continue;
+        if vWants then
+        begin
+          vTargets.Add(vSub);
+          Inc(vSub.Busy);
+        end;
+      end;
+    finally
+      FLock.Leave;
+    end;
+    for vInt := 0 to vTargets.Count - 1 do
+    begin
+      vSub := TRALMCPSubscription(vTargets[vInt]);
+      try
         vMessage := TRALJSONObject.Create;
         try
           vMessage.Add('jsonrpc', '2.0');
@@ -3024,11 +3149,18 @@ begin
         finally
           vMessage.Free;
         end;
+      except
+        // a listen that fails does not keep the message from the others
       end;
-    finally
-      FLock.Leave;
+      FLock.Enter;
+      try
+        Dec(vSub.Busy);
+      finally
+        FLock.Leave;
+      end;
     end;
   finally
+    vTargets.Free;
     AParams.Free;
   end;
 end;
