@@ -15,8 +15,8 @@ unit RALObjectJSON;
 interface
 
 uses
-  Classes, SysUtils, TypInfo, Variants, DB,
-  RALTypes, RALTools, RALBase64, RALJson;
+  Classes, SysUtils, TypInfo, Variants, DB, SyncObjs,
+  RALTypes, RALConsts, RALTools, RALBase64, RALJson;
 
 type
   /// How property names become JSON names.
@@ -228,6 +228,71 @@ type
       AOptions: TRALObjectJSONOptions; ADepth: IntegerRAL = 0);
   end;
 
+  /// Builds the object a TRALClassCache keeps for AClass.
+  TRALClassCacheFactory = function(AClass: TClass): TObject;
+
+  { One object per class, built once by a factory and then read from any thread
+    without a lock: a snapshot sorted by class, replaced whole (under a lock)
+    when a class is added. Replaced snapshots and every object built live until
+    the cache is freed, since another thread may still read them. }
+  TRALClassCache = class
+  private
+    FAll: TList;
+    FFactory: TRALClassCacheFactory;
+    FLock: TCriticalSection;
+    FRetired: TList;
+    FSnapshot: TObject;
+  public
+    /// A cache whose objects AFactory builds.
+    constructor Create(AFactory: TRALClassCacheFactory);
+    destructor Destroy; override;
+
+    { Forgets every class, so the next Get builds it again (what a registration
+      that changes the result calls); the objects built stay alive. }
+    procedure Clear;
+    /// The object of AClass, built the first time it is asked; never free it.
+    function Get(AClass: TClass): TObject;
+
+    { Held while the factory runs: what the factory reads changes under it
+      (it is reentrant, so Clear may be called while holding it). }
+    property Lock: TCriticalSection read FLock;
+  end;
+
+  { The published properties of a class as the serializer reads and writes
+    them (RALObjectProps): declaration order, and the JSON name of each under
+    every naming, worked out once per class. Shared by every thread. }
+  TRALObjectProps = class
+  private
+    FCount: IntegerRAL;
+    FDeclared: array of StringRAL;
+    FIgnored: array of boolean;
+    FList: PPropList;
+    FNames: array[TRALObjectNaming] of array of StringRAL;
+
+    function GetIgnored(AIndex: IntegerRAL): boolean;
+    function GetProp(AIndex: IntegerRAL): PPropInfo;
+  public
+    /// Reads the properties of AClass and their names.
+    constructor Create(AClass: TClass);
+    destructor Destroy; override;
+
+    { The index of the property AName names under ANaming - its JSON name, else
+      its declared name in any case - or -1; a property left out is never
+      found. AHint is where the search starts and where it ended, so members in
+      the order of the properties are found at the first try. }
+    function Find(const AName: StringRAL; ANaming: TRALObjectNaming;
+      var AHint: IntegerRAL): IntegerRAL;
+    /// The JSON name of the property AIndex under ANaming.
+    function Name(AIndex: IntegerRAL; ANaming: TRALObjectNaming): StringRAL;
+
+    /// How many published properties.
+    property Count: IntegerRAL read FCount;
+    /// Whether the property AIndex is left out of JSON ([JSONIgnore]).
+    property Ignored[AIndex: IntegerRAL]: boolean read GetIgnored;
+    /// The property AIndex, in declaration order.
+    property Prop[AIndex: IntegerRAL]: PPropInfo read GetProp;
+  end;
+
 { A new object of AClass through the right constructor: TRALObject and
   TComponent (owner nil) virtually, TCollectionItem refused (it needs its
   collection), any other class with TObject.Create. }
@@ -287,6 +352,25 @@ function RALFindObjectClass(const AName: StringRAL): TClass;
 function RALJSONQuote(const AText: StringRAL): StringRAL;
 /// The type info of a published property (the same on Delphi and FPC).
 function RALPropType(AProp: PPropInfo): PTypeInfo;
+{ The published properties of AClass with their JSON names, read once per
+  class and shared by every thread; never free the result. }
+function RALObjectProps(AClass: TClass): TRALObjectProps;
+{ The values the ordinal type AType holds (integer, Int64, char,
+  enumeration), from AMin to AMax; a 64-bit unsigned type stops at High(Int64). }
+procedure RALOrdinalRange(AType: PTypeInfo; out AMin, AMax: Int64RAL);
+{ The ordinal of AType that AText spells: an integer, a number with no
+  fraction (1e3), or for an enumeration the name of a value in any case.
+  Anything else, or a value out of the range of AType, raises ERALObjectJSON
+  with a message that names AName. }
+function RALTextToOrdinal(const AText: StringRAL; AType: PTypeInfo;
+  const AName: StringRAL): Int64RAL;
+{ The ordinal of AType that the JSON number or string AValue holds, as
+  RALTextToOrdinal reads it; any other JSON value raises ERALObjectJSON. }
+function RALJSONToOrdinal(AValue: TRALJSONValue; AType: PTypeInfo;
+  const AName: StringRAL): Int64RAL;
+{ The number the JSON number or string (with '.' for the decimals) AValue
+  holds; anything else raises ERALObjectJSON with a message that names AName. }
+function RALJSONToFloat(AValue: TRALJSONValue; const AName: StringRAL): Double;
 
 implementation
 
@@ -301,12 +385,23 @@ var
   gClasses: TStringList;
   /// Format settings with "." for the decimals.
   gFormat: TFormatSettings;
+  /// The properties of each class, with their JSON names (RALObjectProps).
+  gProps: TRALClassCache;
+  /// The attribute hook the names in gProps were worked out with.
+  gPropsHook: TRALPropertyNameHook = nil;
 
 { registries keep the class pointer in Objects; the name is only for sorting }
 
 procedure RALRegisterPropertyName(AClass: TClass; const APropName, AJSONName: StringRAL);
 begin
-  gNames.Values[AClass.ClassName + '.' + string(APropName)] := string(AJSONName);
+  { under the lock the names are worked out with; they are worked out again }
+  gProps.Lock.Acquire;
+  try
+    gNames.Values[AClass.ClassName + '.' + string(APropName)] := string(AJSONName);
+    gProps.Clear;
+  finally
+    gProps.Lock.Release;
+  end;
 end;
 
 /// The registered JSON name of APropName in AClass or an ancestor, or ''.
@@ -415,6 +510,339 @@ begin
   {$ELSE}
   Result := AProp^.PropType^;
   {$ENDIF}
+end;
+
+{ TRALClassCache }
+
+type
+  /// The classes of a TRALClassCache and their objects, sorted by class.
+  TRALClassSnapshot = class
+  public
+    Keys: array of TClass;
+    Values: array of TObject;
+
+    /// Whether AClass is in the snapshot; AIndex is where it is or would go.
+    function Find(AClass: TClass; out AIndex: IntegerRAL): boolean;
+  end;
+
+function TRALClassSnapshot.Find(AClass: TClass; out AIndex: IntegerRAL): boolean;
+var
+  vLow, vHigh, vMid: IntegerRAL;
+begin
+  vLow := 0;
+  vHigh := Length(Keys) - 1;
+  while vLow <= vHigh do
+  begin
+    vMid := (vLow + vHigh) shr 1;
+    if Keys[vMid] = AClass then
+    begin
+      AIndex := vMid;
+      Result := True;
+      Exit;
+    end;
+    if NativeUInt(Keys[vMid]) < NativeUInt(AClass) then
+      vLow := vMid + 1
+    else
+      vHigh := vMid - 1;
+  end;
+  AIndex := vLow;
+  Result := False;
+end;
+
+constructor TRALClassCache.Create(AFactory: TRALClassCacheFactory);
+begin
+  inherited Create;
+  FAll := TList.Create;
+  FFactory := AFactory;
+  FLock := TCriticalSection.Create;
+  FRetired := TList.Create;
+  FSnapshot := TRALClassSnapshot.Create;
+end;
+
+destructor TRALClassCache.Destroy;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to FAll.Count - 1 do
+    TObject(FAll[vInt]).Free;
+  for vInt := 0 to FRetired.Count - 1 do
+    TObject(FRetired[vInt]).Free;
+  FAll.Free;
+  FRetired.Free;
+  FSnapshot.Free;
+  FLock.Free;
+  inherited;
+end;
+
+procedure TRALClassCache.Clear;
+begin
+  FLock.Acquire;
+  try
+    FRetired.Add(FSnapshot);
+    FSnapshot := TRALClassSnapshot.Create;
+  finally
+    FLock.Release;
+  end;
+end;
+
+function TRALClassCache.Get(AClass: TClass): TObject;
+var
+  vSnap, vNew: TRALClassSnapshot;
+  vIdx, vInt: IntegerRAL;
+begin
+  vSnap := TRALClassSnapshot(FSnapshot);
+  if vSnap.Find(AClass, vIdx) then
+  begin
+    Result := vSnap.Values[vIdx];
+    Exit;
+  end;
+  FLock.Acquire;
+  try
+    vSnap := TRALClassSnapshot(FSnapshot);
+    if vSnap.Find(AClass, vIdx) then
+    begin
+      Result := vSnap.Values[vIdx];
+      Exit;
+    end;
+    Result := FFactory(AClass);
+    FAll.Add(Result);
+    { a new snapshot with AClass at vIdx; readers keep the old one }
+    vNew := TRALClassSnapshot.Create;
+    SetLength(vNew.Keys, Length(vSnap.Keys) + 1);
+    SetLength(vNew.Values, Length(vNew.Keys));
+    for vInt := 0 to High(vNew.Keys) do
+      if vInt < vIdx then
+      begin
+        vNew.Keys[vInt] := vSnap.Keys[vInt];
+        vNew.Values[vInt] := vSnap.Values[vInt];
+      end
+      else if vInt > vIdx then
+      begin
+        vNew.Keys[vInt] := vSnap.Keys[vInt - 1];
+        vNew.Values[vInt] := vSnap.Values[vInt - 1];
+      end;
+    vNew.Keys[vIdx] := AClass;
+    vNew.Values[vIdx] := Result;
+    FRetired.Add(vSnap);
+    FSnapshot := vNew;
+  finally
+    FLock.Release;
+  end;
+end;
+
+{ TRALObjectProps }
+
+constructor TRALObjectProps.Create(AClass: TClass);
+var
+  vInt: IntegerRAL;
+  vNaming: TRALObjectNaming;
+  vName, vHookName: StringRAL;
+  vIgnore: boolean;
+begin
+  inherited Create;
+  FCount := GetPropList(PTypeInfo(AClass.ClassInfo), tkProperties, nil, False);
+  if FCount <= 0 then
+  begin
+    FCount := 0;
+    Exit;
+  end;
+  GetMem(FList, FCount * SizeOf(PPropInfo));
+  GetPropList(PTypeInfo(AClass.ClassInfo), tkProperties, FList, False);
+  SetLength(FDeclared, FCount);
+  SetLength(FIgnored, FCount);
+  for vNaming := Low(TRALObjectNaming) to High(TRALObjectNaming) do
+    SetLength(FNames[vNaming], FCount);
+  for vInt := 0 to FCount - 1 do
+  begin
+    FDeclared[vInt] := StringRAL(FList^[vInt]^.Name);
+    { the registered name, else what the attributes say, else the naming }
+    vName := RegisteredName(AClass, FDeclared[vInt]);
+    if (vName = '') and Assigned(RALPropertyNameHook) then
+    begin
+      vHookName := '';
+      vIgnore := False;
+      if RALPropertyNameHook(AClass, FDeclared[vInt], vHookName, vIgnore) then
+      begin
+        FIgnored[vInt] := vIgnore;
+        vName := vHookName;
+      end;
+    end;
+    for vNaming := Low(TRALObjectNaming) to High(TRALObjectNaming) do
+      if vName <> '' then
+        FNames[vNaming][vInt] := vName
+      else
+        FNames[vNaming][vInt] := TRALObjectJSON.JSONName(FDeclared[vInt], vNaming);
+  end;
+end;
+
+destructor TRALObjectProps.Destroy;
+begin
+  if FList <> nil then
+    FreeMem(FList);
+  inherited;
+end;
+
+function TRALObjectProps.Find(const AName: StringRAL; ANaming: TRALObjectNaming;
+  var AHint: IntegerRAL): IntegerRAL;
+var
+  vStep: IntegerRAL;
+begin
+  if (AHint < 0) or (AHint >= FCount) then
+    AHint := 0;
+  { the JSON names, from the hint around }
+  Result := AHint;
+  for vStep := 1 to FCount do
+  begin
+    if (not FIgnored[Result]) and (FNames[ANaming][Result] = AName) then
+    begin
+      AHint := Result + 1;
+      Exit;
+    end;
+    Inc(Result);
+    if Result = FCount then
+      Result := 0;
+  end;
+  { then the declared names, in any case }
+  for vStep := 0 to FCount - 1 do
+    if (not FIgnored[vStep]) and RALSameName(FDeclared[vStep], AName) then
+    begin
+      Result := vStep;
+      AHint := vStep + 1;
+      Exit;
+    end;
+  Result := -1;
+end;
+
+function TRALObjectProps.GetIgnored(AIndex: IntegerRAL): boolean;
+begin
+  Result := FIgnored[AIndex];
+end;
+
+function TRALObjectProps.GetProp(AIndex: IntegerRAL): PPropInfo;
+begin
+  Result := FList^[AIndex];
+end;
+
+function TRALObjectProps.Name(AIndex: IntegerRAL; ANaming: TRALObjectNaming): StringRAL;
+begin
+  Result := FNames[ANaming][AIndex];
+end;
+
+/// Builds the TRALObjectProps of AClass for gProps.
+function BuildProps(AClass: TClass): TObject;
+begin
+  Result := TRALObjectProps.Create(AClass);
+end;
+
+function RALObjectProps(AClass: TClass): TRALObjectProps;
+begin
+  { names worked out with another attribute hook are stale }
+  if @gPropsHook <> @RALPropertyNameHook then
+  begin
+    gProps.Lock.Acquire;
+    try
+      if @gPropsHook <> @RALPropertyNameHook then
+      begin
+        gProps.Clear;
+        gPropsHook := RALPropertyNameHook;
+      end;
+    finally
+      gProps.Lock.Release;
+    end;
+  end;
+  Result := TRALObjectProps(gProps.Get(AClass));
+end;
+
+{ conversions }
+
+/// AText cut to what an error message shows of a client's value.
+function Shown(const AText: StringRAL): string;
+begin
+  if Length(AText) > 64 then
+    Result := string(Copy(AText, 1, 64)) + '...'
+  else
+    Result := string(AText);
+end;
+
+procedure RALOrdinalRange(AType: PTypeInfo; out AMin, AMax: Int64RAL);
+var
+  vData: PTypeData;
+begin
+  vData := GetTypeData(AType);
+  case AType^.Kind of
+    tkInt64:
+    begin
+      AMin := vData^.MinInt64Value;
+      AMax := vData^.MaxInt64Value;
+      if AMin > AMax then
+      begin
+        { UInt64 }
+        AMin := 0;
+        AMax := High(Int64RAL);
+      end;
+    end;
+    {$IFDEF FPC}
+    tkQWord:
+    begin
+      AMin := 0;
+      AMax := High(Int64RAL);
+    end;
+    {$ENDIF}
+  else
+    if vData^.OrdType = otULong then
+    begin
+      AMin := Cardinal(vData^.MinValue);
+      AMax := Cardinal(vData^.MaxValue);
+    end
+    else
+    begin
+      AMin := vData^.MinValue;
+      AMax := vData^.MaxValue;
+    end;
+  end;
+end;
+
+function RALTextToOrdinal(const AText: StringRAL; AType: PTypeInfo;
+  const AName: StringRAL): Int64RAL;
+var
+  vFloat: Double;
+  vMin, vMax: Int64RAL;
+begin
+  if not TryStrToInt64(string(AText), Result) then
+  begin
+    if AType^.Kind = tkEnumeration then
+    begin
+      Result := GetEnumValue(AType, string(AText));
+      if Result < 0 then
+        raise ERALObjectJSON.CreateFmt(emObjectNotEnum, [string(AName), Shown(AText),
+          string(AType^.Name)]);
+      Exit;
+    end;
+    { a number with no fraction is an integer too (1e3, 2.0) }
+    if not (TryStrToFloat(string(AText), vFloat, gFormat) and (vFloat >= -9.2e18) and
+       (vFloat <= 9.2e18) and (Frac(vFloat) = 0)) then
+      raise ERALObjectJSON.CreateFmt(emObjectNotInteger, [string(AName), Shown(AText)]);
+    Result := Trunc(vFloat);
+  end;
+  RALOrdinalRange(AType, vMin, vMax);
+  if (Result < vMin) or (Result > vMax) then
+    raise ERALObjectJSON.CreateFmt(emObjectOutOfRange, [string(AName), Shown(AText),
+      IntToStr(vMin), IntToStr(vMax)]);
+end;
+
+function RALJSONToOrdinal(AValue: TRALJSONValue; AType: PTypeInfo;
+  const AName: StringRAL): Int64RAL;
+begin
+  if not (AValue.JsonType in [rjtNumber, rjtString]) then
+    raise ERALObjectJSON.CreateFmt(emObjectNotInteger, [string(AName), Shown(AValue.ToJSON)]);
+  Result := RALTextToOrdinal(AValue.AsString, AType, AName);
+end;
+
+function RALJSONToFloat(AValue: TRALJSONValue; const AName: StringRAL): Double;
+begin
+  if not ((AValue.JsonType in [rjtNumber, rjtString]) and
+     TryStrToFloat(string(AValue.AsString), Result, gFormat)) then
+    raise ERALObjectJSON.CreateFmt(emObjectNotNumber, [string(AName), Shown(AValue.ToJSON)]);
 end;
 
 function RALJSONQuote(const AText: StringRAL): StringRAL;
@@ -720,23 +1148,6 @@ begin
   {$ENDIF}
 end;
 
-/// JSON name of AProp: registered name, attribute hook or Naming.
-function PropName(AProp: PPropInfo): StringRAL;
-begin
-  Result := StringRAL(AProp^.Name);
-end;
-
-/// The properties of AObj in declaration order.
-function PropsOf(AObj: TObject; out AList: PPropList): IntegerRAL;
-begin
-  AList := nil;
-  Result := GetPropList(PTypeInfo(AObj.ClassInfo), tkProperties, nil, False);
-  if Result <= 0 then
-    Exit;
-  GetMem(AList, Result * SizeOf(PPropInfo));
-  Result := GetPropList(PTypeInfo(AObj.ClassInfo), tkProperties, AList, False);
-end;
-
 /// AValue as text, in the date format of AOptions.
 function DateText(AValue: TDateTime; AOptions: TRALObjectJSONOptions): StringRAL;
 begin
@@ -747,16 +1158,19 @@ begin
   end;
 end;
 
-/// The date AValue holds, in the format of AOptions.
-function JSONDate(AValue: TRALJSONValue; AOptions: TRALObjectJSONOptions): TDateTime;
+{ The date AValue (Unix seconds or ISO 8601 text) holds for the member AName;
+  raises ERALObjectJSON otherwise. }
+function JSONDate(AValue: TRALJSONValue; const AName: StringRAL): TDateTime;
 var
   vText: StringRAL;
 begin
   if AValue.JsonType = rjtNumber then
   begin
-    Result := RALGMTToDateTime(UnixDateDelta + AValue.AsFloat / SecsPerDay);
+    Result := RALGMTToDateTime(UnixDateDelta + RALJSONToFloat(AValue, AName) / SecsPerDay);
     Exit;
   end;
+  if AValue.JsonType <> rjtString then
+    raise ERALObjectJSON.CreateFmt(emObjectNotDate, [string(AName), Shown(AValue.ToJSON)]);
   vText := AValue.AsString;
   if vText = '' then
   begin
@@ -764,7 +1178,7 @@ begin
     Exit;
   end;
   if not RALTryISO8601ToDateTime(vText, Result) then
-    raise ERALObjectJSON.CreateFmt('Not a date: %s', [string(vText)]);
+    raise ERALObjectJSON.CreateFmt(emObjectNotDate, [string(AName), Shown(vText)]);
   { RAL's ISO reader keeps a 'Z' as written: a UTC value goes back to local }
   if vText[RALHighStr(vText)] in ['Z', 'z'] then
     Result := RALGMTToDateTime(Result);
@@ -825,25 +1239,19 @@ end;
 procedure WriteValueOf(AObj: TObject; AWriter: TRALJSONTextWriter;
   AOptions: TRALObjectJSONOptions; ADepth: IntegerRAL); forward;
 
-{ the JSON name of AProp of AClass: the attribute's, else by the naming; False
-  when the property is left out }
-function NameOf(AClass: TClass; AProp: PPropInfo; AOptions: TRALObjectJSONOptions;
-  out AName: StringRAL): boolean;
+type
+  /// Names, one per field of a dataset.
+  TRALFieldNames = array of StringRAL;
+
+/// The JSON names of the fields of ADataSet under ANaming, in field order.
+function FieldNames(ADataSet: TDataSet; ANaming: TRALObjectNaming): TRALFieldNames;
 var
-  vIgnore: boolean;
+  vInt: IntegerRAL;
 begin
-  Result := True;
-  AName := RegisteredName(AClass, PropName(AProp));
-  if AName <> '' then
-    Exit;
-  if Assigned(RALPropertyNameHook) and
-     RALPropertyNameHook(AClass, PropName(AProp), AName, vIgnore) then
-  begin
-    Result := not vIgnore;
-    if AName <> '' then
-      Exit;
-  end;
-  AName := TRALObjectJSON.JSONName(PropName(AProp), AOptions.Naming);
+  Result := nil;
+  SetLength(Result, ADataSet.FieldCount);
+  for vInt := 0 to ADataSet.FieldCount - 1 do
+    Result[vInt] := TRALObjectJSON.JSONName(StringRAL(ADataSet.Fields[vInt].FieldName), ANaming);
 end;
 
 /// Writes the records of ADataSet as a JSON array.
@@ -853,6 +1261,7 @@ var
   vBook: TBookmark;
   vInt: IntegerRAL;
   vField: TField;
+  vNames: TRALFieldNames;
 begin
   AWriter.BeginArray;
   if ADataSet.Active then
@@ -860,6 +1269,7 @@ begin
     ADataSet.DisableControls;
     vBook := ADataSet.GetBookmark;
     try
+      vNames := FieldNames(ADataSet, AOptions.Naming);
       ADataSet.First;
       while not ADataSet.Eof do
       begin
@@ -867,7 +1277,7 @@ begin
         for vInt := 0 to ADataSet.FieldCount - 1 do
         begin
           vField := ADataSet.Fields[vInt];
-          AWriter.Name(TRALObjectJSON.JSONName(StringRAL(vField.FieldName), AOptions.Naming));
+          AWriter.Name(vNames[vInt]);
           if vField.IsNull then
             AWriter.ValueNull
           else
@@ -902,8 +1312,8 @@ end;
 procedure WriteProps(AObj: TObject; AWriter: TRALJSONTextWriter;
   AOptions: TRALObjectJSONOptions; ADepth: IntegerRAL);
 var
-  vList: PPropList;
-  vCount, vInt: IntegerRAL;
+  vProps: TRALObjectProps;
+  vInt: IntegerRAL;
   vProp: PPropInfo;
   vType: PTypeInfo;
   vName: StringRAL;
@@ -914,101 +1324,98 @@ var
   vIdx: IntegerRAL;
 begin
   AWriter.BeginObject;
-  vCount := PropsOf(AObj, vList);
-  try
-    for vInt := 0 to vCount - 1 do
-    begin
-      vProp := vList^[vInt];
-      if vProp^.GetProc = nil then
-        Continue;
-      vType := RALPropType(vProp);
-      if vType^.Kind in [tkMethod, tkInterface, tkArray, tkRecord, tkDynArray] then
-        Continue;
-      if not NameOf(AObj.ClassType, vProp, AOptions, vName) then
-        Continue;
-      case vType^.Kind of
-        tkInteger, tkChar, tkWChar, tkEnumeration {$IFDEF FPC}, tkBool{$ENDIF}:
-        begin
-          vOrd := GetOrdProp(AObj, vProp);
-          if AOptions.SkipDefault and (vProp^.Default <> Integer($80000000)) and
-             (vOrd = vProp^.Default) then
-            Continue;
-          AWriter.Name(vName);
-          if IsBoolType(vType) then
-            AWriter.ValueBoolean(vOrd <> 0)
-          else if vType^.Kind = tkEnumeration then
-          begin
-            if AOptions.EnumAs = eaNumber then
-              AWriter.ValueInteger(vOrd)
-            else
-              AWriter.ValueString(StringRAL(GetEnumName(vType, vOrd)));
-          end
-          else if vType^.Kind in [tkChar, tkWChar] then
-            AWriter.ValueString(UTF8Encode(WideString(WideChar(vOrd))))
-          else
-            AWriter.ValueInteger(vOrd);
-        end;
-        tkInt64 {$IFDEF FPC}, tkQWord{$ENDIF}:
-        begin
-          AWriter.Name(vName);
-          AWriter.ValueInteger(GetInt64Prop(AObj, vProp));
-        end;
-        tkFloat:
-        begin
-          AWriter.Name(vName);
-          if IsDateType(vType) then
-          begin
-            if GetFloatProp(AObj, vProp) = 0 then
-              AWriter.ValueNull
-            else if AOptions.DateFormat = dfUnix then
-              AWriter.ValueInteger(Round((RALDateTimeToGMT(GetFloatProp(AObj, vProp)) -
-                UnixDateDelta) * SecsPerDay))
-            else
-              AWriter.ValueString(DateText(GetFloatProp(AObj, vProp), AOptions));
-          end
-          else
-            AWriter.ValueFloat(GetFloatProp(AObj, vProp));
-        end;
-        tkSet:
-        begin
-          AWriter.Name(vName);
-          AWriter.BeginArray;
-          vSet := GetSetProp(AObj, vProp, False);
-          vSetList := TStringList.Create;
-          try
-            vSetList.CommaText := vSet;
-            for vIdx := 0 to vSetList.Count - 1 do
-              AWriter.ValueString(StringRAL(Trim(vSetList[vIdx])));
-          finally
-            vSetList.Free;
-          end;
-          AWriter.EndArray;
-        end;
-        tkClass:
-        begin
-          vChild := GetObjectProp(AObj, vProp);
-          if (vChild = nil) and AOptions.SkipNil then
-            Continue;
-          AWriter.Name(vName);
-          if vChild = nil then
-            AWriter.ValueNull
-          else
-            WriteValueOf(vChild, AWriter, AOptions, ADepth + 1);
-        end;
-        tkVariant:
-        begin
-          AWriter.Name(vName);
-          AWriter.ValueString(StringRAL(VarToStr(GetVariantProp(AObj, vProp))));
-        end;
-      else
-        { the string kinds }
+  vProps := RALObjectProps(AObj.ClassType);
+  for vInt := 0 to vProps.Count - 1 do
+  begin
+    vProp := vProps.Prop[vInt];
+    if (vProp^.GetProc = nil) or vProps.Ignored[vInt] then
+      Continue;
+    vType := RALPropType(vProp);
+    if vType^.Kind in [tkMethod, tkInterface, tkArray, tkRecord, tkDynArray] then
+      Continue;
+    vName := vProps.Name(vInt, AOptions.Naming);
+    case vType^.Kind of
+      tkInteger, tkChar, tkWChar, tkEnumeration {$IFDEF FPC}, tkBool{$ENDIF}:
+      begin
+        vOrd := GetOrdProp(AObj, vProp);
+        if AOptions.SkipDefault and (vProp^.Default <> Integer($80000000)) and
+           (vOrd = vProp^.Default) then
+          Continue;
+        { GetOrdProp gives a Cardinal above High(Integer) as negative }
+        if GetTypeData(vType)^.OrdType = otULong then
+          vOrd := Cardinal(vOrd);
         AWriter.Name(vName);
-        AWriter.ValueString(GetText(AObj, vProp));
+        if IsBoolType(vType) then
+          AWriter.ValueBoolean(vOrd <> 0)
+        else if vType^.Kind = tkEnumeration then
+        begin
+          if AOptions.EnumAs = eaNumber then
+            AWriter.ValueInteger(vOrd)
+          else
+            AWriter.ValueString(StringRAL(GetEnumName(vType, vOrd)));
+        end
+        else if vType^.Kind in [tkChar, tkWChar] then
+          AWriter.ValueString(UTF8Encode(WideString(WideChar(vOrd))))
+        else
+          AWriter.ValueInteger(vOrd);
       end;
+      tkInt64 {$IFDEF FPC}, tkQWord{$ENDIF}:
+      begin
+        AWriter.Name(vName);
+        AWriter.ValueInteger(GetInt64Prop(AObj, vProp));
+      end;
+      tkFloat:
+      begin
+        AWriter.Name(vName);
+        if IsDateType(vType) then
+        begin
+          if GetFloatProp(AObj, vProp) = 0 then
+            AWriter.ValueNull
+          else if AOptions.DateFormat = dfUnix then
+            AWriter.ValueInteger(Round((RALDateTimeToGMT(GetFloatProp(AObj, vProp)) -
+              UnixDateDelta) * SecsPerDay))
+          else
+            AWriter.ValueString(DateText(GetFloatProp(AObj, vProp), AOptions));
+        end
+        else
+          AWriter.ValueFloat(GetFloatProp(AObj, vProp));
+      end;
+      tkSet:
+      begin
+        AWriter.Name(vName);
+        AWriter.BeginArray;
+        vSet := GetSetProp(AObj, vProp, False);
+        vSetList := TStringList.Create;
+        try
+          vSetList.CommaText := vSet;
+          for vIdx := 0 to vSetList.Count - 1 do
+            AWriter.ValueString(StringRAL(Trim(vSetList[vIdx])));
+        finally
+          vSetList.Free;
+        end;
+        AWriter.EndArray;
+      end;
+      tkClass:
+      begin
+        vChild := GetObjectProp(AObj, vProp);
+        if (vChild = nil) and AOptions.SkipNil then
+          Continue;
+        AWriter.Name(vName);
+        if vChild = nil then
+          AWriter.ValueNull
+        else
+          WriteValueOf(vChild, AWriter, AOptions, ADepth + 1);
+      end;
+      tkVariant:
+      begin
+        AWriter.Name(vName);
+        AWriter.ValueString(StringRAL(VarToStr(GetVariantProp(AObj, vProp))));
+      end;
+    else
+      { the string kinds }
+      AWriter.Name(vName);
+      AWriter.ValueString(GetText(AObj, vProp));
     end;
-  finally
-    if vList <> nil then
-      FreeMem(vList);
   end;
   AWriter.EndObject;
 end;
@@ -1127,15 +1534,24 @@ end;
 procedure ReadDataSet(AValue: TRALJSONValue; ADataSet: TDataSet;
   AOptions: TRALObjectJSONOptions);
 var
-  vInt, vMember, vIdx: IntegerRAL;
+  vInt, vMember, vIdx, vHint, vStep: IntegerRAL;
   vRow: TRALJSONObject;
   vField: TField;
   vItem: TRALJSONValue;
+  vName: StringRAL;
+  vNames, vDeclared: TRALFieldNames;
 begin
   if not (AValue is TRALJSONArray) then
-    raise ERALObjectJSON.Create('A dataset is read from an array');
+    raise ERALObjectJSON.Create(emObjectNeedsArray);
   if not ADataSet.Active then
     ADataSet.Open;
+  { the names of the fields once, and each member looked up from where the
+    last one was found: rows usually keep the order of the fields }
+  vNames := FieldNames(ADataSet, AOptions.Naming);
+  SetLength(vDeclared, ADataSet.FieldCount);
+  for vIdx := 0 to ADataSet.FieldCount - 1 do
+    vDeclared[vIdx] := StringRAL(ADataSet.Fields[vIdx].FieldName);
+  vHint := 0;
   for vInt := 0 to TRALJSONArray(AValue).Count - 1 do
   begin
     if not (TRALJSONArray(AValue).Get(vInt) is TRALJSONObject) then
@@ -1144,15 +1560,18 @@ begin
     ADataSet.Append;
     for vMember := 0 to vRow.Count - 1 do
     begin
+      vName := vRow.GetName(vMember);
       vField := nil;
-      for vIdx := 0 to ADataSet.FieldCount - 1 do
-        if (TRALObjectJSON.JSONName(StringRAL(ADataSet.Fields[vIdx].FieldName),
-            AOptions.Naming) = vRow.GetName(vMember)) or
-           SameText(ADataSet.Fields[vIdx].FieldName, string(vRow.GetName(vMember))) then
+      for vStep := 0 to High(vNames) do
+      begin
+        vIdx := (vHint + vStep) mod Length(vNames);
+        if (vNames[vIdx] = vName) or RALSameName(vDeclared[vIdx], vName) then
         begin
           vField := ADataSet.Fields[vIdx];
+          vHint := vIdx + 1;
           Break;
         end;
+      end;
       if vField = nil then
         Continue;
       vItem := vRow.Get(vMember);
@@ -1160,14 +1579,20 @@ begin
         vField.Clear
       else
         case vField.DataType of
-          ftSmallint, ftInteger, ftWord, ftLargeint, ftAutoInc:
-            vField.AsLargeInt := vItem.AsInteger;
+          ftSmallint:
+            vField.AsInteger := RALJSONToOrdinal(vItem, TypeInfo(SmallInt), vName);
+          ftWord:
+            vField.AsInteger := RALJSONToOrdinal(vItem, TypeInfo(Word), vName);
+          ftInteger, ftAutoInc:
+            vField.AsInteger := RALJSONToOrdinal(vItem, TypeInfo(Integer), vName);
+          ftLargeint:
+            vField.AsLargeInt := RALJSONToOrdinal(vItem, TypeInfo(Int64), vName);
           ftFloat, ftCurrency, ftBCD, ftFMTBcd:
-            vField.AsFloat := vItem.AsFloat;
+            vField.AsFloat := RALJSONToFloat(vItem, vName);
           ftBoolean:
             vField.AsBoolean := vItem.AsBoolean;
           ftDate, ftTime, ftDateTime, ftTimeStamp:
-            vField.AsDateTime := JSONDate(vItem, AOptions);
+            vField.AsDateTime := JSONDate(vItem, vName);
           ftBlob, ftGraphic, ftVarBytes, ftBytes:
             vField.AsBytes := TRALBase64.DecodeAsBytes(vItem.AsString);
         else
@@ -1203,7 +1628,7 @@ begin
     Exit;
   end;
   if not (AValue is TRALJSONArray) then
-    raise ERALObjectJSON.CreateFmt('%s is read from an array', [AObj.ClassName]);
+    raise ERALObjectJSON.Create(emObjectNeedsArray);
   vArr := TRALJSONArray(AValue);
   if AObj is TCollection then
   begin
@@ -1252,180 +1677,169 @@ begin
   end;
 end;
 
-/// The property of AObj that AName names, by the naming or as declared.
-function FindProp(AObj: TObject; AList: PPropList; ACount: IntegerRAL;
-  const AName: StringRAL; AOptions: TRALObjectJSONOptions): PPropInfo;
-var
-  vInt: IntegerRAL;
-  vName: StringRAL;
+/// Whether AProp is written straight to a field, with no setter method.
+function WritesField(AProp: PPropInfo): boolean;
 begin
-  for vInt := 0 to ACount - 1 do
-  begin
-    Result := AList^[vInt];
-    if NameOf(AObj.ClassType, Result, AOptions, vName) and ((vName = AName) or
-       SameText(string(PropName(Result)), string(AName))) then
-      Exit;
-  end;
-  Result := nil;
+  {$IFDEF FPC}
+  Result := ((AProp^.PropProcs shr 2) and 3) = ptField;
+  {$ELSE}
+  Result := (NativeUInt(AProp^.SetProc) shr (SizeOf(Pointer) * 8 - 8)) = $FF;
+  {$ENDIF}
 end;
 
-/// Reads the members of AValue into the published properties of AObj.
+{ The set of AType that the JSON array or comma text AValue names; raises
+  ERALObjectJSON naming the member AName when an element is not one. }
+function SetOf(AValue: TRALJSONValue; AType: PTypeInfo; const AName: StringRAL): Integer;
+var
+  vSet: string;
+  vIdx: IntegerRAL;
+begin
+  vSet := '';
+  if AValue is TRALJSONArray then
+    for vIdx := 0 to TRALJSONArray(AValue).Count - 1 do
+    begin
+      if vSet <> '' then
+        vSet := vSet + ',';
+      vSet := vSet + string(TRALJSONArray(AValue).Get(vIdx).AsString);
+    end
+  else
+    vSet := string(AValue.AsString);
+  try
+    Result := StringToSet(AType, vSet);
+  except
+    raise ERALObjectJSON.CreateFmt(emObjectNotSet, [string(AName), Shown(StringRAL(vSet))]);
+  end;
+end;
+
+{ Reads AValue into the object property AProp of AObj. An object it holds is
+  filled in place, writable or not; else a new one is filled, handed to the
+  setter and freed when the property did not keep it (a setter that copies
+  with Assign). A null with naClear writes nil, and the object it replaced is
+  freed only when nil went straight to a field: a setter decides what becomes
+  of the object it replaces. }
+procedure ReadObjectProp(AValue: TRALJSONValue; AObj: TObject; AProp: PPropInfo;
+  AOptions: TRALObjectJSONOptions; ADepth: IntegerRAL);
+var
+  vChild: TObject;
+begin
+  vChild := GetObjectProp(AObj, AProp);
+  if AValue.IsNull then
+  begin
+    if (AOptions.NullAs = naClear) and (AProp^.SetProc <> nil) and (vChild <> nil) then
+    begin
+      SetObjectProp(AObj, AProp, nil);
+      if WritesField(AProp) and (GetObjectProp(AObj, AProp) <> vChild) then
+        vChild.Free;
+    end;
+    Exit;
+  end;
+  if vChild <> nil then
+  begin
+    ReadInto(AValue, vChild, AOptions, ADepth + 1);
+    Exit;
+  end;
+  if AProp^.SetProc = nil then
+    Exit;
+  vChild := NewItem(GetTypeData(RALPropType(AProp))^.ClassType);
+  try
+    ReadInto(AValue, vChild, AOptions, ADepth + 1);
+    SetObjectProp(AObj, AProp, vChild);
+  except
+    if GetObjectProp(AObj, AProp) <> vChild then
+      vChild.Free;
+    raise;
+  end;
+  if GetObjectProp(AObj, AProp) <> vChild then
+    vChild.Free;
+end;
+
+{ Reads the members of AValue into the published properties of AObj. Each
+  value is converted before its setter runs: one that does not fit raises
+  ERALObjectJSON naming the member, and what a setter raises goes up as it is. }
 procedure ReadProps(AValue: TRALJSONObject; AObj: TObject; AOptions: TRALObjectJSONOptions;
   ADepth: IntegerRAL);
 var
-  vList: PPropList;
-  vCount, vMember, vIdx: IntegerRAL;
+  vProps: TRALObjectProps;
+  vMember, vIdx, vHint: IntegerRAL;
   vProp: PPropInfo;
   vType: PTypeInfo;
   vItem: TRALJSONValue;
-  vChild: TObject;
-  vSet: string;
-  vOrd: IntegerRAL;
-  vText: StringRAL;
-  vClass: TClass;
+  vName, vText: StringRAL;
 begin
-  vCount := PropsOf(AObj, vList);
-  try
-    for vMember := 0 to AValue.Count - 1 do
+  vProps := RALObjectProps(AObj.ClassType);
+  vHint := 0;
+  for vMember := 0 to AValue.Count - 1 do
+  begin
+    vName := AValue.GetName(vMember);
+    vIdx := vProps.Find(vName, AOptions.Naming, vHint);
+    if vIdx < 0 then
     begin
-      vProp := FindProp(AObj, vList, vCount, AValue.GetName(vMember), AOptions);
-      if vProp = nil then
-      begin
-        if not AOptions.IgnoreUnknown then
-          raise ERALObjectJSON.CreateFmt('%s has no property for "%s"',
-            [AObj.ClassName, string(AValue.GetName(vMember))]);
-        Continue;
-      end;
-      vItem := AValue.Get(vMember);
-      vType := RALPropType(vProp);
-
-      { an object property is filled in place, writable or not }
-      if vType^.Kind = tkClass then
-      begin
-        vChild := GetObjectProp(AObj, vProp);
-        if vItem.IsNull then
-        begin
-          if (AOptions.NullAs = naClear) and (vProp^.SetProc <> nil) and (vChild <> nil) then
-          begin
-            SetObjectProp(AObj, vProp, nil);
-            vChild.Free;
-          end;
-          Continue;
-        end;
-        if vChild = nil then
-        begin
-          if vProp^.SetProc = nil then
-            Continue;
-          vClass := GetTypeData(vType)^.ClassType;
-          vChild := NewItem(vClass);
-          SetObjectProp(AObj, vProp, vChild);
-        end;
-        ReadInto(vItem, vChild, AOptions, ADepth + 1);
-        Continue;
-      end;
-
-      if vProp^.SetProc = nil then
-        Continue;
-      if vItem.IsNull then
-      begin
-        if AOptions.NullAs = naClear then
-          case vType^.Kind of
-            tkInteger, tkChar, tkWChar, tkEnumeration, tkSet {$IFDEF FPC}, tkBool{$ENDIF}:
-              SetOrdProp(AObj, vProp, 0);
-            tkInt64 {$IFDEF FPC}, tkQWord{$ENDIF}: SetInt64Prop(AObj, vProp, 0);
-            tkFloat: SetFloatProp(AObj, vProp, 0);
-            tkVariant: SetVariantProp(AObj, vProp, Null);
-          else
-            SetText(AObj, vProp, '');
-          end;
-        Continue;
-      end;
-
-      try
-        case vType^.Kind of
-          tkInteger:
-            if vItem.JsonType = rjtString then
-              SetOrdProp(AObj, vProp, StrToInt(string(vItem.AsString)))
-            else
-              SetOrdProp(AObj, vProp, vItem.AsInteger);
-          tkChar, tkWChar:
-          begin
-            vText := vItem.AsString;
-            if vText = '' then
-              SetOrdProp(AObj, vProp, 0)
-            else
-              SetOrdProp(AObj, vProp, Ord(UTF8Decode(vText)[1]));
-          end;
-          tkEnumeration {$IFDEF FPC}, tkBool{$ENDIF}:
-          begin
-            if IsBoolType(vType) then
-            begin
-              if vItem.JsonType = rjtBoolean then
-                SetOrdProp(AObj, vProp, Ord(vItem.AsBoolean))
-              else
-                SetOrdProp(AObj, vProp, Ord(SameText(string(vItem.AsString), 'true') or
-                  (vItem.AsString = '1')));
-            end
-            else if vItem.JsonType = rjtNumber then
-              SetOrdProp(AObj, vProp, vItem.AsInteger)
-            else
-            begin
-              vOrd := GetEnumValue(vType, string(vItem.AsString));
-              if vOrd < 0 then
-                raise ERALObjectJSON.CreateFmt('"%s" is not a value of %s',
-                  [string(vItem.AsString), string(vType^.Name)]);
-              SetOrdProp(AObj, vProp, vOrd);
-            end;
-          end;
-          tkInt64 {$IFDEF FPC}, tkQWord{$ENDIF}:
-            if vItem.JsonType = rjtString then
-              SetInt64Prop(AObj, vProp, StrToInt64(string(vItem.AsString)))
-            else
-              SetInt64Prop(AObj, vProp, vItem.AsInteger);
-          tkFloat:
-          begin
-            if IsDateType(vType) then
-              SetFloatProp(AObj, vProp, JSONDate(vItem, AOptions))
-            else if vItem.JsonType = rjtString then
-              SetFloatProp(AObj, vProp, StrToFloat(string(vItem.AsString), gFormat))
-            else
-              SetFloatProp(AObj, vProp, vItem.AsFloat);
-          end;
-          tkSet:
-          begin
-            vSet := '';
-            if vItem is TRALJSONArray then
-            begin
-              for vIdx := 0 to TRALJSONArray(vItem).Count - 1 do
-              begin
-                if vSet <> '' then
-                  vSet := vSet + ',';
-                vSet := vSet + string(TRALJSONArray(vItem).Get(vIdx).AsString);
-              end;
-            end
-            else
-              vSet := string(vItem.AsString);
-            SetSetProp(AObj, vProp, vSet);
-          end;
-          tkVariant:
-            SetVariantProp(AObj, vProp, vItem.AsValue);
-        else
-          if vItem.JsonType in [rjtObject, rjtArray] then
-            SetText(AObj, vProp, vItem.ToJson)
-          else
-            SetText(AObj, vProp, vItem.AsString);
-        end;
-      except
-        on E: ERALObjectJSON do
-          raise;
-        on E: Exception do
-          raise ERALObjectJSON.CreateFmt('%s.%s: %s', [AObj.ClassName,
-            string(PropName(vProp)), E.Message]);
-      end;
+      if not AOptions.IgnoreUnknown then
+        raise ERALObjectJSON.CreateFmt(emObjectUnknownMember, [Shown(vName)]);
+      Continue;
     end;
-  finally
-    if vList <> nil then
-      FreeMem(vList);
+    vProp := vProps.Prop[vIdx];
+    vItem := AValue.Get(vMember);
+    vType := RALPropType(vProp);
+    if vType^.Kind = tkClass then
+    begin
+      ReadObjectProp(vItem, AObj, vProp, AOptions, ADepth);
+      Continue;
+    end;
+    if vProp^.SetProc = nil then
+      Continue;
+    if vItem.IsNull then
+    begin
+      if AOptions.NullAs = naClear then
+        case vType^.Kind of
+          tkInteger, tkChar, tkWChar, tkEnumeration, tkSet {$IFDEF FPC}, tkBool{$ENDIF}:
+            SetOrdProp(AObj, vProp, 0);
+          tkInt64 {$IFDEF FPC}, tkQWord{$ENDIF}: SetInt64Prop(AObj, vProp, 0);
+          tkFloat: SetFloatProp(AObj, vProp, 0);
+          tkVariant: SetVariantProp(AObj, vProp, Null);
+        else
+          SetText(AObj, vProp, '');
+        end;
+      Continue;
+    end;
+
+    case vType^.Kind of
+      tkInteger, tkInt64 {$IFDEF FPC}, tkQWord{$ENDIF}:
+        if vType^.Kind = tkInteger then
+          SetOrdProp(AObj, vProp, RALJSONToOrdinal(vItem, vType, vName))
+        else
+          SetInt64Prop(AObj, vProp, RALJSONToOrdinal(vItem, vType, vName));
+      tkChar, tkWChar:
+      begin
+        vText := vItem.AsString;
+        if vText = '' then
+          SetOrdProp(AObj, vProp, 0)
+        else
+          SetOrdProp(AObj, vProp, Ord(UTF8Decode(vText)[1]));
+      end;
+      tkEnumeration {$IFDEF FPC}, tkBool{$ENDIF}:
+        if not IsBoolType(vType) then
+          SetOrdProp(AObj, vProp, RALJSONToOrdinal(vItem, vType, vName))
+        else if vItem.JsonType = rjtBoolean then
+          SetOrdProp(AObj, vProp, Ord(vItem.AsBoolean))
+        else
+          SetOrdProp(AObj, vProp, Ord(SameText(string(vItem.AsString), 'true') or
+            (vItem.AsString = '1')));
+      tkFloat:
+        if IsDateType(vType) then
+          SetFloatProp(AObj, vProp, JSONDate(vItem, vName))
+        else
+          SetFloatProp(AObj, vProp, RALJSONToFloat(vItem, vName));
+      tkSet:
+        SetOrdProp(AObj, vProp, SetOf(vItem, vType, vName));
+      tkVariant:
+        SetVariantProp(AObj, vProp, vItem.AsValue);
+    else
+      if vItem.JsonType in [rjtObject, rjtArray] then
+        SetText(AObj, vProp, vItem.ToJson)
+      else
+        SetText(AObj, vProp, vItem.AsString);
+    end;
   end;
 end;
 
@@ -1448,7 +1862,7 @@ begin
   else if AValue is TRALJSONObject then
     ReadProps(TRALJSONObject(AValue), AObj, AOptions, ADepth)
   else
-    raise ERALObjectJSON.CreateFmt('%s is read from an object', [AObj.ClassName]);
+    raise ERALObjectJSON.Create(emObjectNeedsObject);
 end;
 
 class procedure TRALObjectJSON.FromJSON(AJSON: TRALJSONValue; AObj: TObject;
@@ -1496,8 +1910,10 @@ initialization
   gFormat := {$IFDEF FPC}DefaultFormatSettings{$ELSE}FormatSettings{$ENDIF};
   gFormat.DecimalSeparator := '.';
   gFormat.ThousandSeparator := #0;
+  gProps := TRALClassCache.Create(BuildProps);
 
 finalization
+  FreeAndNil(gProps);
   FreeAndNil(gNames);
   FreeAndNil(gConverters);
   FreeAndNil(gLists);

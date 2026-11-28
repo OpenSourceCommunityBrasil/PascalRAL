@@ -142,6 +142,16 @@
   emObjectUnreadable = 'The body could not be read: %s';
   emObjectNoReader = 'No formatter reads %s';
   emObjectNoWriter = 'No formatter writes what Accept asks';
+  emObjectNotInteger = '%s: %s is not an integer';
+  emObjectOutOfRange = '%s: %s is out of the range %s..%s';
+  emObjectNotEnum = '%s: "%s" is not a value of %s';
+  emObjectNotNumber = '%s: %s is not a number';
+  emObjectNotDate = '%s: %s is not a date';
+  emObjectNotSet = '%s: "%s" names a value the set does not have';
+  emObjectUnknownMember = 'No property reads "%s"';
+  emObjectNeedsArray = 'An array was expected';
+  emObjectNeedsObject = 'An object was expected';
+  emObjectCSVRepeated = 'The CSV header repeats the column "%s"';
   wmValTitle = 'One or more fields are invalid';
   wmValRequired = 'is required';
   wmValMinLength = 'must have at least %s characters';

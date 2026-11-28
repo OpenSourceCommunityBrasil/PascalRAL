@@ -972,6 +972,14 @@ and an object route answers 500). Traps:
   own digits (trailing decimal zeros dropped) and does the same only for an exponent
   (CSV, YAML in `src/common/RALYAML`).
 - q values and other decimals parse with a '.' format, never the machine's locale.
+- Names are worked out once per class (`RALObjectProps`, a `TRALClassCache`: a snapshot
+  read without a lock, rebuilt after `RALRegisterPropertyName` or a new attribute hook);
+  the attribute rules and the validation patterns (`RALPatternMatch`, up to
+  `RALMaxCachedPatterns`) are compiled once too. Never a lookup per member and request.
+- A value is converted before its setter runs (`RALJSONToOrdinal`, `RALTextToOrdinal`,
+  `RALJSONToFloat`): one that does not fit the type (1.5, 300 in a `Byte`, an unknown
+  enumeration name) raises `ERALObjectJSON` naming the member, never -1 or a cut value.
+  A null with `naClear` frees the old object only when nil went straight to a field.
 - Controllers: among routes of equal weight the first wins, so literal paths are
   registered before `{param}` ones; a generic method may not use an implementation-only
   type (E2506), hence `TRALProxyInvoker` in the interface section.

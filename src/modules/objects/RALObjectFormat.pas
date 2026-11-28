@@ -52,7 +52,10 @@ type
 
   { HTML forms: application/x-www-form-urlencoded and multipart/form-data read
     into the published properties by name; written urlencoded (simple
-    properties only). }
+    properties only). Every value of a field goes into a list or set property
+    (a TStrings, TCollection, TList or set: tags=a, tags=b); any other property
+    takes the last value of its field, as the urlencoded decoder of the core
+    keeps it (it merges a repeated name; multipart parts arrive one each). }
   TRALFormFormatter = class(TRALObjectFormatter)
   public
     class function Handles(const AMediaType: StringRAL): boolean; override;
@@ -63,7 +66,8 @@ type
   end;
 
   { CSV (RFC 4180, comma, header line): a collection, a registered list or a
-    dataset as rows; an object alone as one row. Reads into a collection. }
+    dataset as rows; an object alone as one row. Reads into a collection; a
+    header that names a column twice is refused. }
   TRALCSVFormatter = class(TRALObjectFormatter)
   public
     class function CanRead(AClass: TClass): boolean; override;
@@ -376,20 +380,70 @@ begin
   Result := 'application/x-www-form-urlencoded';
 end;
 
+/// Whether the property of AProps that AName names takes a list of values.
+function TakesList(AProps: TRALObjectProps; const AName: StringRAL;
+  ANaming: TRALObjectNaming; var AHint: IntegerRAL): boolean;
+var
+  vIdx: IntegerRAL;
+  vType: PTypeInfo;
+  vClass: TClass;
+begin
+  Result := False;
+  vIdx := AProps.Find(AName, ANaming, AHint);
+  if vIdx < 0 then
+    Exit;
+  vType := RALPropType(AProps.Prop[vIdx]);
+  if vType^.Kind = tkSet then
+    Result := True
+  else if vType^.Kind = tkClass then
+  begin
+    vClass := GetTypeData(vType)^.ClassType;
+    Result := vClass.InheritsFrom(TStrings) or vClass.InheritsFrom(TCollection) or
+      vClass.InheritsFrom(TList);
+  end;
+end;
+
 class procedure TRALFormFormatter.Read(ARequest: TRALRequest; AObj: TObject;
   AOptions: TRALObjectJSONOptions);
 var
   vJSON: TRALJSONObject;
-  vInt: IntegerRAL;
+  vList: TRALJSONArray;
+  vProps: TRALObjectProps;
+  vInt, vHint: IntegerRAL;
   vParam: TRALParam;
+  vValue: TRALJSONValue;
+  vNaming: TRALObjectNaming;
 begin
-  { the fields as a JSON object of strings: the serializer converts the types }
+  { the fields as a JSON object of strings (the serializer converts the types):
+    an array of every value for a list property, else the last value }
+  vProps := RALObjectProps(AObj.ClassType);
+  vHint := 0;
+  vNaming := onAsIs;
+  if AOptions <> nil then
+    vNaming := AOptions.Naming;
   vJSON := TRALJSONObject.Create;
   try
     for vInt := 0 to ARequest.Params.Count - 1 do
     begin
       vParam := ARequest.Params.Index[vInt];
-      if vParam.Kind in [rpkFIELD, rpkBODY] then
+      if not (vParam.Kind in [rpkFIELD, rpkBODY]) then
+        Continue;
+      vValue := vJSON.Get(vParam.ParamName);
+      if vValue is TRALJSONArray then
+        TRALJSONArray(vValue).Add(vParam.AsString)
+      else if vValue <> nil then
+      begin
+        { the last value, as the urlencoded decoder keeps it }
+        vJSON.Extract(vParam.ParamName).Free;
+        vJSON.Add(vParam.ParamName, vParam.AsString);
+      end
+      else if TakesList(vProps, vParam.ParamName, vNaming, vHint) then
+      begin
+        vList := TRALJSONArray.Create;
+        vJSON.Add(vParam.ParamName, vList);
+        vList.Add(vParam.AsString);
+      end
+      else
         vJSON.Add(vParam.ParamName, vParam.AsString);
     end;
     TRALObjectJSON.FromJSON(vJSON, AObj, AOptions);
@@ -541,97 +595,149 @@ begin
   end;
 end;
 
-/// Splits CSV text into rows of fields (RFC 4180).
-procedure ParseCSV(const AText: StringRAL; ARows: TList);
+type
+  /// The fields of a CSV row, as the bytes they are.
+  TRALCSVRow = array of StringRAL;
+  /// The rows of a CSV text.
+  TRALCSVRows = array of TRALCSVRow;
+
+{ Splits CSV text into rows of fields (RFC 4180). A field is copied from the
+  text a run of bytes at a time, never a character at a time: UTF-8 stays as
+  it came. }
+function ParseCSV(const AText: StringRAL): TRALCSVRows;
 var
-  vInt, vLen: IntegerRAL;
+  vInt, vLast, vStart, vRows, vCols: IntegerRAL;
   vField: StringRAL;
-  vRow: TStringList;
+  vRow: TRALCSVRow;
+  vResult: TRALCSVRows;
   vQuoted: boolean;
   vChar: AnsiChar;
+
+  { Appends to vField the bytes from vStart to just before AEnd (indexes of
+    AText; Copy counts from 1 whatever POSINISTR is). }
+  procedure Take(AEnd: IntegerRAL);
+  begin
+    if AEnd > vStart then
+      vField := vField + Copy(AText, vStart - POSINISTR + 1, AEnd - vStart);
+  end;
+
+  /// Ends the field that runs to just before AEnd.
+  procedure EndField(AEnd: IntegerRAL);
+  begin
+    Take(AEnd);
+    if vCols = Length(vRow) then
+      SetLength(vRow, vCols * 2 + 4);
+    vRow[vCols] := vField;
+    Inc(vCols);
+    vField := '';
+  end;
+
+  /// Ends the row.
+  procedure EndRow;
+  begin
+    SetLength(vRow, vCols);
+    if vRows = Length(vResult) then
+      SetLength(vResult, vRows * 2 + 4);
+    vResult[vRows] := vRow;
+    Inc(vRows);
+    vRow := nil;
+    vCols := 0;
+  end;
+
 begin
-  vLen := Length(AText);
-  vInt := POSINISTR;
-  vRow := TStringList.Create;
+  vResult := nil;
+  vRow := nil;
+  vRows := 0;
+  vCols := 0;
   vField := '';
   vQuoted := False;
-  while vInt <= vLen + POSINISTR - 1 do
+  vLast := RALHighStr(AText);
+  vInt := POSINISTR;
+  vStart := vInt;
+  while vInt <= vLast do
   begin
     vChar := AText[vInt];
     if vQuoted then
     begin
       if vChar = '"' then
       begin
-        if (vInt < vLen + POSINISTR - 1) and (AText[vInt + 1] = '"') then
+        Take(vInt);
+        if (vInt < vLast) and (AText[vInt + 1] = '"') then
         begin
           vField := vField + '"';
           Inc(vInt);
         end
         else
           vQuoted := False;
-      end
-      else
-        vField := vField + vChar;
+        vStart := vInt + 1;
+      end;
     end
     else if vChar = '"' then
-      vQuoted := True
+    begin
+      Take(vInt);
+      vQuoted := True;
+      vStart := vInt + 1;
+    end
     else if vChar = ',' then
     begin
-      vRow.Add(string(vField));
-      vField := '';
+      EndField(vInt);
+      vStart := vInt + 1;
     end
     else if (vChar = #13) or (vChar = #10) then
     begin
-      if (vChar = #13) and (vInt < vLen + POSINISTR - 1) and (AText[vInt + 1] = #10) then
+      EndField(vInt);
+      if (vChar = #13) and (vInt < vLast) and (AText[vInt + 1] = #10) then
         Inc(vInt);
-      vRow.Add(string(vField));
-      vField := '';
-      ARows.Add(vRow);
-      vRow := TStringList.Create;
-    end
-    else
-      vField := vField + vChar;
+      EndRow;
+      vStart := vInt + 1;
+    end;
     Inc(vInt);
   end;
-  if (vField <> '') or (vRow.Count > 0) then
+  if (vStart <= vLast) or (vField <> '') or (vCols > 0) then
   begin
-    vRow.Add(string(vField));
-    ARows.Add(vRow);
-  end
-  else
-    vRow.Free;
+    EndField(vLast + 1);
+    EndRow;
+  end;
+  SetLength(vResult, vRows);
+  Result := vResult;
 end;
 
 class procedure TRALCSVFormatter.Read(ARequest: TRALRequest; AObj: TObject;
   AOptions: TRALObjectJSONOptions);
 var
-  vRows: TList;
+  vRows: TRALCSVRows;
   vArr: TRALJSONArray;
   vObj: TRALJSONObject;
-  vHeader, vRow: TStringList;
   vInt, vCol: IntegerRAL;
 begin
-  vRows := TList.Create;
+  vRows := ParseCSV(ARequest.RequestText);
+  if Length(vRows) = 0 then
+    Exit;
+  { a column the header names twice is refused }
+  vObj := TRALJSONObject.Create;
+  try
+    for vCol := 0 to High(vRows[0]) do
+    begin
+      if vObj.Get(vRows[0][vCol]) <> nil then
+        raise ERALObjectJSON.CreateFmt(emObjectCSVRepeated, [string(Copy(vRows[0][vCol], 1, 64))]);
+      vObj.Add(vRows[0][vCol], '');
+    end;
+  finally
+    vObj.Free;
+  end;
   vArr := TRALJSONArray.Create;
   try
-    ParseCSV(ARequest.RequestText, vRows);
-    if vRows.Count = 0 then
-      Exit;
-    vHeader := TStringList(vRows[0]);
-    for vInt := 1 to vRows.Count - 1 do
+    { each object belongs to the array as soon as it exists }
+    for vInt := 1 to High(vRows) do
     begin
-      vRow := TStringList(vRows[vInt]);
       vObj := TRALJSONObject.Create;
-      for vCol := 0 to vHeader.Count - 1 do
-        if vCol < vRow.Count then
-          vObj.Add(StringRAL(vHeader[vCol]), StringRAL(vRow[vCol]));
       vArr.Add(vObj);
+      for vCol := 0 to High(vRows[0]) do
+        if vCol <= High(vRows[vInt]) then
+          vObj.Add(vRows[0][vCol], vRows[vInt][vCol]);
     end;
     TRALObjectJSON.FromJSON(vArr, AObj, AOptions);
   finally
-    for vInt := 0 to vRows.Count - 1 do
-      TObject(vRows[vInt]).Free;
-    vRows.Free;
     vArr.Free;
   end;
 end;

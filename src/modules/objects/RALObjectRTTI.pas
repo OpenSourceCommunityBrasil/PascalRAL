@@ -16,7 +16,7 @@ interface
 
 {$IFDEF RALHasExtRTTI}
 uses
-  Classes, SysUtils, TypInfo, Rtti, SyncObjs,
+  Classes, SysUtils, TypInfo, Rtti,
   RALTypes, RALConsts, RALTools, RALJson, RALRegex, RALObjectJSON, RALObjectBinding;
 
 type
@@ -112,13 +112,34 @@ type
 implementation
 
 {$IFDEF RALHasExtRTTI}
+type
+  /// A property with validation attributes.
+  TRALRuleProp = record
+    /// Its validation attributes, in declaration order.
+    Attrs: array of TCustomAttribute;
+    /// What [JSONName] calls it; '' = its name by the naming.
+    Name: string;
+    /// The property.
+    Prop: TRttiProperty;
+  end;
+
+  /// The properties of a class that have validation attributes, read once.
+  TRALClassRules = class
+  public
+    /// The properties, in declaration order.
+    Props: array of TRALRuleProp;
+
+    /// Reads the attributes of the properties of AClass.
+    constructor Create(AClass: TClass);
+  end;
+
 var
   /// RTTI context of the unit.
   gContext: TRttiContext;
-  /// RTTI properties per class, read once.
-  gCache: TStringList;
-  /// Guards gCache.
-  gLock: TCriticalSection;
+  /// The validation attributes of each class.
+  gRules: TRALClassCache;
+  /// The regex of [Email].
+  gEmail: TRALRegex;
 
 { attributes }
 
@@ -153,83 +174,105 @@ begin
   FPattern := APattern;
 end;
 
-{ the name hook: what [JSONName] and [JSONIgnore] say, cached per class and
-  property ('' nothing, '-' ignored, else the name) }
+{ the name hook: what [JSONName] and [JSONIgnore] say; asked once per class
+  and property (RALObjectProps keeps the answer) }
 function NameHook(AClass: TClass; const APropName: StringRAL; out AJSONName: StringRAL;
   out AIgnore: boolean): boolean;
 var
-  vKey, vValue: string;
-  vIdx: Integer;
   vType: TRttiType;
   vProp: TRttiProperty;
   vAttr: TCustomAttribute;
 begin
   AJSONName := '';
   AIgnore := False;
-  vKey := AClass.ClassName + '.' + string(APropName);
-  gLock.Acquire;
-  try
-    vIdx := gCache.IndexOfName(vKey);
-    if vIdx >= 0 then
-      vValue := gCache.ValueFromIndex[vIdx]
-    else
-    begin
-      vValue := '';
-      vType := gContext.GetType(AClass);
-      vProp := nil;
-      if vType <> nil then
-        vProp := vType.GetProperty(string(APropName));
-      if vProp <> nil then
-        for vAttr in vProp.GetAttributes do
-          if vAttr is JSONIgnoreAttribute then
-            vValue := '-'
-          else if (vAttr is JSONNameAttribute) and (vValue <> '-') then
-            vValue := '=' + JSONNameAttribute(vAttr).Name;
-      gCache.Add(vKey + '=' + vValue);
-    end;
-  finally
-    gLock.Release;
-  end;
-  Result := vValue <> '';
-  if vValue = '-' then
-    AIgnore := True
-  else if Result then
-    AJSONName := StringRAL(Copy(vValue, 2, MaxInt));
+  vType := gContext.GetType(AClass);
+  vProp := nil;
+  if vType <> nil then
+    vProp := vType.GetProperty(string(APropName));
+  if vProp <> nil then
+    for vAttr in vProp.GetAttributes do
+      if vAttr is JSONIgnoreAttribute then
+        AIgnore := True
+      else if vAttr is JSONNameAttribute then
+        AJSONName := StringRAL(JSONNameAttribute(vAttr).Name);
+  if AIgnore then
+    AJSONName := '';
+  Result := AIgnore or (AJSONName <> '');
 end;
 
-/// The validation hook: the attributes of every property of AObj.
-procedure AttributeValidation(AObj: TObject; AErrors: TStrings);
+constructor TRALClassRules.Create(AClass: TClass);
 var
   vType: TRttiType;
   vProp: TRttiProperty;
   vAttr: TCustomAttribute;
-  vValue: TValue;
-  vText, vName: string;
-  vJSONName: StringRAL;
-  vIgnore, vEmpty: boolean;
-  vNumber: Double;
-
-  procedure Fail(const AMessage: string);
-  begin
-    AErrors.Add(vName + '=' + AMessage);
-  end;
-
+  vRule: TRALRuleProp;
 begin
-  vType := gContext.GetType(AObj.ClassType);
+  inherited Create;
+  vType := gContext.GetType(AClass);
   if vType = nil then
     Exit;
   for vProp in vType.GetProperties do
   begin
     if not vProp.IsReadable then
       Continue;
-    vName := vProp.Name;
-    if NameHook(AObj.ClassType, StringRAL(vProp.Name), vJSONName, vIgnore) and (vJSONName <> '') then
-      vName := string(vJSONName)
-    else
-      vName := string(TRALObjectJSON.JSONName(StringRAL(vProp.Name), RALObjectSettings.JSON.Naming));
-    vValue := TValue.Empty;
+    vRule.Attrs := nil;
+    vRule.Name := '';
+    vRule.Prop := vProp;
     for vAttr in vProp.GetAttributes do
+      if vAttr is JSONNameAttribute then
+        vRule.Name := JSONNameAttribute(vAttr).Name
+      else if (vAttr is RequiredAttribute) or (vAttr is MinLengthAttribute) or
+         (vAttr is MaxLengthAttribute) or (vAttr is RangeAttribute) or
+         (vAttr is PatternAttribute) or (vAttr is EmailAttribute) then
+      begin
+        SetLength(vRule.Attrs, Length(vRule.Attrs) + 1);
+        vRule.Attrs[High(vRule.Attrs)] := vAttr;
+      end;
+    if Length(vRule.Attrs) > 0 then
     begin
+      SetLength(Props, Length(Props) + 1);
+      Props[High(Props)] := vRule;
+    end;
+  end;
+end;
+
+/// Builds the TRALClassRules of AClass for gRules.
+function BuildRules(AClass: TClass): TObject;
+begin
+  Result := TRALClassRules.Create(AClass);
+end;
+
+/// The validation hook: the attributes of every property of AObj.
+procedure AttributeValidation(AObj: TObject; AErrors: TStrings);
+var
+  vRules: TRALClassRules;
+  vInt, vAt: Integer;
+  vProp: TRttiProperty;
+  vAttr: TCustomAttribute;
+  vValue: TValue;
+  vText: string;
+  vEmpty: boolean;
+  vNumber: Double;
+
+  procedure Fail(const AMessage: string);
+  var
+    vName: string;
+  begin
+    vName := vRules.Props[vInt].Name;
+    if vName = '' then
+      vName := string(TRALObjectJSON.JSONName(StringRAL(vProp.Name), RALObjectSettings.JSON.Naming));
+    AErrors.Add(vName + '=' + AMessage);
+  end;
+
+begin
+  vRules := TRALClassRules(gRules.Get(AObj.ClassType));
+  for vInt := 0 to High(vRules.Props) do
+  begin
+    vProp := vRules.Props[vInt].Prop;
+    vValue := TValue.Empty;
+    for vAt := 0 to High(vRules.Props[vInt].Attrs) do
+    begin
+      vAttr := vRules.Props[vInt].Attrs[vAt];
       if vValue.IsEmpty then
         vValue := vProp.GetValue(AObj);
       vEmpty := vValue.IsEmpty or (vValue.IsObject and (vValue.AsObject = nil));
@@ -270,14 +313,12 @@ begin
       end
       else if vAttr is PatternAttribute then
       begin
-        if not RALRegexIsMatch(UTF8Encode(vText), StringRAL('^(?:' +
-           PatternAttribute(vAttr).Pattern + ')$')) then
+        if not RALPatternMatch(UTF8Encode(vText), UTF8Encode(PatternAttribute(vAttr).Pattern)) then
           Fail(string(wmValPattern));
       end
       else if vAttr is EmailAttribute then
       begin
-        if not RALRegexIsMatch(UTF8Encode(vText),
-           '^[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$') then
+        if not gEmail.IsMatch(UTF8Encode(vText)) then
           Fail(string(wmValEmail));
       end;
     end;
@@ -451,9 +492,10 @@ begin
   Result := ValueToText(TValue.From<T>(AValue), AOptions);
 end;
 
-/// The value of type ATypeInfo that AJSON holds.
+{ The value of type ATypeInfo that AJSON holds; AName is what a message about a
+  value that does not fit calls it. }
 function ReadValue(AJSON: TRALJSONValue; ATypeInfo: PTypeInfo;
-  AOptions: TRALObjectJSONOptions; ADepth: Integer): TValue;
+  AOptions: TRALObjectJSONOptions; ADepth: Integer; const AName: StringRAL): TValue;
 var
   vType, vElem: TRttiType;
   vField, vHas, vVal: TRttiField;
@@ -471,16 +513,10 @@ begin
   vType := gContext.GetType(ATypeInfo);
   case ATypeInfo^.Kind of
     tkInteger:
-      if AJSON.JsonType = rjtString then
-        Result := TValue.FromOrdinal(ATypeInfo, StrToInt(string(AJSON.AsString)))
-      else
-        Result := TValue.FromOrdinal(ATypeInfo, AJSON.AsInteger);
+      Result := TValue.FromOrdinal(ATypeInfo, RALJSONToOrdinal(AJSON, ATypeInfo, AName));
     tkInt64:
     begin
-      if AJSON.JsonType = rjtString then
-        Result := StrToInt64(string(AJSON.AsString))
-      else
-        Result := AJSON.AsInteger;
+      Result := RALJSONToOrdinal(AJSON, ATypeInfo, AName);
       Result := Result.Cast(ATypeInfo);
     end;
     tkFloat:
@@ -489,12 +525,12 @@ begin
       begin
         vDate := 0;
         if AJSON.JsonType = rjtNumber then
-          vDate := RALGMTToDateTime(UnixDateDelta + AJSON.AsFloat / SecsPerDay)
+          vDate := RALGMTToDateTime(UnixDateDelta + RALJSONToFloat(AJSON, AName) / SecsPerDay)
         else
         begin
           vText := AJSON.AsString;
           if (vText <> '') and not RALTryISO8601ToDateTime(vText, vDate) then
-            raise ERALObjectJSON.CreateFmt('Not a date: %s', [string(vText)]);
+            raise ERALObjectJSON.CreateFmt(emObjectNotDate, [string(AName), string(vText)]);
           if (vText <> '') and (vText[RALHighStr(vText)] in ['Z', 'z']) then
             vDate := RALGMTToDateTime(vDate);
         end;
@@ -502,22 +538,14 @@ begin
       end
       else
       begin
-        Result := TValue.From<Extended>(AJSON.AsFloat);
+        Result := TValue.From<Extended>(RALJSONToFloat(AJSON, AName));
         Result := Result.Cast(ATypeInfo);
       end;
     tkEnumeration:
       if ATypeInfo = TypeInfo(Boolean) then
         Result := AJSON.AsBoolean
-      else if AJSON.JsonType = rjtNumber then
-        Result := TValue.FromOrdinal(ATypeInfo, AJSON.AsInteger)
       else
-      begin
-        vInt := GetEnumValue(ATypeInfo, string(AJSON.AsString));
-        if vInt < 0 then
-          raise ERALObjectJSON.CreateFmt('"%s" is not a value of %s',
-            [string(AJSON.AsString), string(ATypeInfo^.Name)]);
-        Result := TValue.FromOrdinal(ATypeInfo, vInt);
-      end;
+        Result := TValue.FromOrdinal(ATypeInfo, RALJSONToOrdinal(AJSON, ATypeInfo, AName));
     tkString, tkLString, tkWString, tkUString:
     begin
       Result := TValue.From<string>(UTF8ToString(AJSON.AsString));
@@ -530,7 +558,8 @@ begin
       vElem := TRttiDynamicArrayType(vType).ElementType;
       SetLength(vItems, TRALJSONArray(AJSON).Count);
       for vInt := 0 to High(vItems) do
-        vItems[vInt] := ReadValue(TRALJSONArray(AJSON).Get(vInt), vElem.Handle, AOptions, ADepth + 1);
+        vItems[vInt] := ReadValue(TRALJSONArray(AJSON).Get(vInt), vElem.Handle, AOptions,
+          ADepth + 1, AName);
       Result := TValue.FromArray(ATypeInfo, vItems);
     end;
     tkClass:
@@ -550,11 +579,11 @@ begin
             if Length(vAdd.GetParameters) = 1 then
               Break;
           if (vAdd = nil) or not (AJSON is TRALJSONArray) then
-            raise ERALObjectJSON.CreateFmt('%s is read from an array', [vClass.ClassName]);
+            raise ERALObjectJSON.Create(emObjectNeedsArray);
           vElem := vAdd.GetParameters[0].ParamType;
           for vInt := 0 to TRALJSONArray(AJSON).Count - 1 do
             vAdd.Invoke(vObj, [ReadValue(TRALJSONArray(AJSON).Get(vInt), vElem.Handle,
-              AOptions, ADepth + 1)]);
+              AOptions, ADepth + 1, AName)]);
         end
         else
           TRALObjectJSON.FromJSON(AJSON, vObj, AOptions);
@@ -572,7 +601,7 @@ begin
         if not AJSON.IsNull then
         begin
           vVal.SetValue(Result.GetReferenceToRawData,
-            ReadValue(AJSON, vVal.FieldType.Handle, AOptions, ADepth + 1));
+            ReadValue(AJSON, vVal.FieldType.Handle, AOptions, ADepth + 1, AName));
           vHas.SetValue(Result.GetReferenceToRawData, True);
         end;
         Exit;
@@ -590,7 +619,8 @@ begin
         if (vMember = nil) or (vMember.IsNull and (vField.FieldType.TypeKind <> tkRecord)) then
           Continue;
         vField.SetValue(Result.GetReferenceToRawData,
-          ReadValue(vMember, vField.FieldType.Handle, AOptions, ADepth + 1));
+          ReadValue(vMember, vField.FieldType.Handle, AOptions, ADepth + 1,
+          StringRAL(vField.Name)));
       end;
     end;
   else
@@ -610,7 +640,7 @@ begin
   if not Result then
     Exit;
   if not (AValue is TRALJSONArray) then
-    raise ERALObjectJSON.CreateFmt('%s is read from an array', [AObj.ClassName]);
+    raise ERALObjectJSON.Create(emObjectNeedsArray);
   vType := gContext.GetType(AObj.ClassType);
   vClear := vType.GetMethod('Clear');
   if vClear <> nil then
@@ -622,7 +652,7 @@ begin
   vElem := vAdd.GetParameters[0].ParamType;
   for vInt := 0 to TRALJSONArray(AValue).Count - 1 do
     vAdd.Invoke(AObj, [ReadValue(TRALJSONArray(AValue).Get(vInt), vElem.Handle, AOptions,
-      ADepth + 1)]);
+      ADepth + 1, StringRAL(vElem.Name))]);
 end;
 
 class function TRALObjectRTTI.ValueFromJSON(AJSON: TRALJSONValue; ATypeInfo: PTypeInfo;
@@ -634,7 +664,7 @@ begin
   if vOwned then
     AOptions := TRALObjectJSONOptions.Create;
   try
-    Result := ReadValue(AJSON, ATypeInfo, AOptions, 0);
+    Result := ReadValue(AJSON, ATypeInfo, AOptions, 0, StringRAL(ATypeInfo^.Name));
   finally
     if vOwned then
       AOptions.Free;
@@ -663,8 +693,9 @@ end;
 
 initialization
   gContext := TRttiContext.Create;
-  gCache := TStringList.Create;
-  gLock := TCriticalSection.Create;
+  gRules := TRALClassCache.Create(BuildRules);
+  gEmail := TRALRegex.Create('^[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?' +
+    '(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$');
   RALPropertyNameHook := NameHook;
   RALObjectFactoryHook := RTTIFactory;
   RALObjectWriteHook := WriteHook;
@@ -677,8 +708,8 @@ finalization
   RALObjectWriteHook := nil;
   RALObjectReadHook := nil;
   RALUnregisterValidationHook(AttributeValidation);
-  FreeAndNil(gLock);
-  FreeAndNil(gCache);
+  FreeAndNil(gRules);
+  FreeAndNil(gEmail);
   gContext.Free;
 {$ENDIF}
 

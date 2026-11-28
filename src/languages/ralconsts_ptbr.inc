@@ -142,6 +142,16 @@
   emObjectUnreadable = 'Não foi possível ler o corpo: %s';
   emObjectNoReader = 'Nenhum formatador lê %s';
   emObjectNoWriter = 'Nenhum formatador escreve o que o Accept pede';
+  emObjectNotInteger = '%s: %s não é um inteiro';
+  emObjectOutOfRange = '%s: %s está fora do intervalo %s..%s';
+  emObjectNotEnum = '%s: "%s" não é um valor de %s';
+  emObjectNotNumber = '%s: %s não é um número';
+  emObjectNotDate = '%s: %s não é uma data';
+  emObjectNotSet = '%s: "%s" nomeia um valor que o conjunto não tem';
+  emObjectUnknownMember = 'Nenhuma propriedade lê "%s"';
+  emObjectNeedsArray = 'Era esperado um array';
+  emObjectNeedsObject = 'Era esperado um objeto';
+  emObjectCSVRepeated = 'O cabeçalho do CSV repete a coluna "%s"';
   wmValTitle = 'Um ou mais campos são inválidos';
   wmValRequired = 'é obrigatório';
   wmValMinLength = 'deve ter ao menos %s caracteres';

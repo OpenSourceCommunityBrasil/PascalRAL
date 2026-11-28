@@ -97,14 +97,127 @@ function RALObjectSchema(AClass: TClass; ARules: TRALValidationRules = nil): Str
 procedure RALRegisterValidationHook(AHook: TRALObjectValidationHook);
 /// Removes AHook.
 procedure RALUnregisterValidationHook(AHook: TRALObjectValidationHook);
+{ Whether the regular expression APattern (RALRegex) matches the whole of
+  AText. Each pattern is compiled once and kept for every thread, up to
+  RALMaxCachedPatterns of them. }
+function RALPatternMatch(const AText, APattern: StringRAL): boolean;
+
+var
+  { How many patterns RALPatternMatch keeps compiled (1024 by default; 0 = no
+    limit); past it a new pattern is compiled on every call. }
+  RALMaxCachedPatterns: IntegerRAL = 1024;
 
 implementation
+
+uses
+  SyncObjs;
+
+const
+  /// What vrEmail accepts.
+  cEmailPattern = '^[A-Za-z0-9.!#$%&''*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}' +
+    '[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$';
+
+type
+  /// The patterns compiled so far and their regexes, sorted by pattern.
+  TRALPatternSnapshot = class
+  public
+    Keys: array of StringRAL;
+    Values: array of TRALRegex;
+
+    /// Whether APattern is in the snapshot; AIndex is where it is or would go.
+    function Find(const APattern: StringRAL; out AIndex: IntegerRAL): boolean;
+  end;
 
 var
   /// Settings of the binding, shared by every route.
   gSettings: TRALObjectBindingSettings;
   /// Validation hooks registered.
   gHooks: array of TRALObjectValidationHook;
+  /// The compiled patterns, read without a lock.
+  gPatterns: TRALPatternSnapshot;
+  /// Guards the change of gPatterns.
+  gPatternLock: TCriticalSection;
+  /// Snapshots replaced and every regex compiled, freed at the end.
+  gPatternKept: TList;
+  /// The regexes of vrEmail, vrUrl and vrUUID.
+  gEmail, gUrl, gUUID: TRALRegex;
+
+function TRALPatternSnapshot.Find(const APattern: StringRAL; out AIndex: IntegerRAL): boolean;
+var
+  vLow, vHigh, vMid: IntegerRAL;
+begin
+  vLow := 0;
+  vHigh := Length(Keys) - 1;
+  while vLow <= vHigh do
+  begin
+    vMid := (vLow + vHigh) shr 1;
+    if Keys[vMid] = APattern then
+    begin
+      AIndex := vMid;
+      Result := True;
+      Exit;
+    end;
+    if Keys[vMid] < APattern then
+      vLow := vMid + 1
+    else
+      vHigh := vMid - 1;
+  end;
+  AIndex := vLow;
+  Result := False;
+end;
+
+function RALPatternMatch(const AText, APattern: StringRAL): boolean;
+var
+  vSnap, vNew: TRALPatternSnapshot;
+  vIdx, vInt: IntegerRAL;
+  vRegex, vKept: TRALRegex;
+begin
+  vSnap := gPatterns;
+  if vSnap.Find(APattern, vIdx) then
+  begin
+    Result := vSnap.Values[vIdx].IsMatch(AText);
+    Exit;
+  end;
+  { compiled outside the lock, then kept unless another thread kept it first
+    or the cache is full }
+  vRegex := TRALRegex.Create('^(?:' + APattern + ')$');
+  try
+    Result := vRegex.IsMatch(AText);
+    gPatternLock.Acquire;
+    try
+      vSnap := gPatterns;
+      if (not vSnap.Find(APattern, vIdx)) and ((RALMaxCachedPatterns <= 0) or
+         (Length(vSnap.Keys) < RALMaxCachedPatterns)) then
+      begin
+        gPatternKept.Add(vRegex);
+        vKept := vRegex;
+        vRegex := nil;
+        vNew := TRALPatternSnapshot.Create;
+        SetLength(vNew.Keys, Length(vSnap.Keys) + 1);
+        SetLength(vNew.Values, Length(vNew.Keys));
+        for vInt := 0 to High(vNew.Keys) do
+          if vInt < vIdx then
+          begin
+            vNew.Keys[vInt] := vSnap.Keys[vInt];
+            vNew.Values[vInt] := vSnap.Values[vInt];
+          end
+          else if vInt > vIdx then
+          begin
+            vNew.Keys[vInt] := vSnap.Keys[vInt - 1];
+            vNew.Values[vInt] := vSnap.Values[vInt - 1];
+          end;
+        vNew.Keys[vIdx] := APattern;
+        vNew.Values[vIdx] := vKept;
+        gPatternKept.Add(vSnap);
+        gPatterns := vNew;
+      end;
+    finally
+      gPatternLock.Release;
+    end;
+  finally
+    vRegex.Free;
+  end;
+end;
 
 function RALObjectSettings: TRALObjectBindingSettings;
 begin
@@ -285,29 +398,13 @@ end;
 
 { validation }
 
-/// The published property named AField of AObj, or nil.
-function FindProp(AObj: TObject; const AField: StringRAL): PPropInfo;
+/// Frees the objects of AList.
+procedure FreeObjects(AList: TList);
 var
-  vList: PPropList;
-  vCount, vInt: IntegerRAL;
+  vInt: IntegerRAL;
 begin
-  Result := nil;
-  vCount := GetPropList(PTypeInfo(AObj.ClassInfo), tkProperties, nil, False);
-  if vCount <= 0 then
-    Exit;
-  GetMem(vList, vCount * SizeOf(PPropInfo));
-  try
-    GetPropList(PTypeInfo(AObj.ClassInfo), tkProperties, vList, False);
-    for vInt := 0 to vCount - 1 do
-      if SameText(string(vList^[vInt]^.Name), string(AField)) or
-         (TRALObjectJSON.JSONName(StringRAL(vList^[vInt]^.Name), gSettings.JSON.Naming) = AField) then
-      begin
-        Result := vList^[vInt];
-        Exit;
-      end;
-  finally
-    FreeMem(vList);
-  end;
+  for vInt := 0 to AList.Count - 1 do
+    TObject(AList[vInt]).Free;
 end;
 
 /// The value of the property as text, and whether it is empty.
@@ -406,8 +503,9 @@ end;
 
 function RALValidateObject(AObj: TObject; ARules: TRALValidationRules; AErrors: TStrings): boolean;
 var
-  vInt, vHook: IntegerRAL;
+  vInt, vHook, vIdx, vHint: IntegerRAL;
   vRule: TRALValidationRule;
+  vProps: TRALObjectProps;
   vProp: PPropInfo;
   vText, vMsg: StringRAL;
   vEmpty, vIsNumber, vOk: boolean;
@@ -418,6 +516,9 @@ var
 begin
   vCount := AErrors.Count;
   if (AObj <> nil) and (ARules <> nil) then
+  begin
+    vProps := RALObjectProps(AObj.ClassType);
+    vHint := 0;
     for vInt := 0 to ARules.Count - 1 do
     begin
       vRule := ARules[vInt];
@@ -427,9 +528,10 @@ begin
           gSettings.OnCustomValidation(AObj, vRule, AErrors);
         Continue;
       end;
-      vProp := FindProp(AObj, vRule.Field);
-      if vProp = nil then
+      vIdx := vProps.Find(vRule.Field, gSettings.JSON.Naming, vHint);
+      if vIdx < 0 then
         Continue;
+      vProp := vProps.Prop[vIdx];
       vText := ValueOf(AObj, vProp, vEmpty, vIsNumber, vNumber);
       vOk := True;
       if vRule.Rule = vrRequired then
@@ -443,12 +545,10 @@ begin
           vrMaxLength: vOk := CharCount(vText) <= StrToIntDef(string(vRule.Value), MaxInt);
           vrMin: vOk := vIsNumber and (vNumber >= InvFloat(vRule.Value));
           vrMax: vOk := vIsNumber and (vNumber <= InvFloat(vRule.Value));
-          vrPattern: vOk := RALRegexIsMatch(vText, '^(?:' + vRule.Value + ')$', []);
-          vrEmail: vOk := RALRegexIsMatch(vText,
-            '^[A-Za-z0-9.!#$%&''*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$', []);
-          vrUrl: vOk := RALRegexIsMatch(vText, '^[Hh][Tt][Tt][Pp][Ss]?://[^\s/?#]+[^\s]*$', []);
-          vrUUID: vOk := RALRegexIsMatch(vText,
-            '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$', []);
+          vrPattern: vOk := RALPatternMatch(vText, vRule.Value);
+          vrEmail: vOk := gEmail.IsMatch(vText);
+          vrUrl: vOk := gUrl.IsMatch(vText);
+          vrUUID: vOk := gUUID.IsMatch(vText);
           vrIn:
           begin
             vList := TStringList.Create;
@@ -467,10 +567,10 @@ begin
         vMsg := vRule.Message;
         if vMsg = '' then
           vMsg := DefaultMessage(vRule);
-        AErrors.Add(string(TRALObjectJSON.JSONName(StringRAL(vProp^.Name), gSettings.JSON.Naming)) +
-          '=' + string(vMsg));
+        AErrors.Add(string(vProps.Name(vIdx, gSettings.JSON.Naming)) + '=' + string(vMsg));
       end;
     end;
+  end;
   if AObj <> nil then
     for vHook := 0 to High(gHooks) do
       gHooks[vHook](AObj, AErrors);
@@ -781,6 +881,13 @@ end;
 
 initialization
   gSettings := TRALObjectBindingSettings.Create;
+  gPatterns := TRALPatternSnapshot.Create;
+  gPatternLock := TCriticalSection.Create;
+  gPatternKept := TList.Create;
+  gEmail := TRALRegex.Create(cEmailPattern);
+  gUrl := TRALRegex.Create('^[Hh][Tt][Tt][Pp][Ss]?://[^\s/?#]+[^\s]*$');
+  gUUID := TRALRegex.Create(
+    '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$');
   RALObjectRouteRunner := RunObjectRoute;
   RALObjectSchemaProvider := SchemaProvider;
 
@@ -788,5 +895,12 @@ finalization
   RALObjectRouteRunner := nil;
   RALObjectSchemaProvider := nil;
   FreeAndNil(gSettings);
+  FreeAndNil(gEmail);
+  FreeAndNil(gUrl);
+  FreeAndNil(gUUID);
+  FreeObjects(gPatternKept);
+  FreeAndNil(gPatternKept);
+  FreeAndNil(gPatterns);
+  FreeAndNil(gPatternLock);
 
 end.
