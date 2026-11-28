@@ -50,7 +50,8 @@ type
 
   { Checks every uploaded file of a request before any route runs. Infected
     files are answered 422, files that could not be checked 503 (see
-    ScanFailAction). Nothing of the file is written anywhere. }
+    ScanFailAction), which names the reason only with the server's
+    HideErrorDetails off. Nothing of the file is written anywhere. }
   TRALUploadScanPlugin = class(TRALPlugin)
   private
     FOnScanUpload: TRALUploadScanEvent;
@@ -85,6 +86,9 @@ type
   end;
 
 implementation
+
+uses
+  RALServer;
 
 const
   /// Status of a request carrying an infected file.
@@ -145,6 +149,11 @@ begin
     uvError:
       if FScanFailAction = sfaReject then
       begin
+        { the reason names the scanner's host, its port and the system's errors:
+          the client reads it only where the server shows error details, as
+          TRALServer.ErrorText does; OnScanUpload had it whole }
+        if not ((Server is TRALServer) and not TRALServer(Server).HideErrorDetails) then
+          vThreat := SError503;
         AResponse.AddHeader('Retry-After', cRetryAfter);
         AResponse.AnswerProblem(HTTP_ServiceUnavailable,
           StringRAL(Format(RALGetErrorMessage(ecScanFailed), [string(vName), string(vThreat)])));
