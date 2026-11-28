@@ -140,8 +140,12 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    { The format the Accept header AAccept asks among Formats (the first of the three
-      types it lists); False when it asks none of them. }
+    { The format among Formats the Accept header AAccept prefers to the route's own
+      JSON, by RFC 9110 12.5.1: each type weighs the q of the most specific range
+      that matches it (q=0 refuses it), the highest weight wins and, between
+      formats, the one listed first. An equal weight leaves the JSON as it is
+      unless the client named the format itself, so a wildcard alone never
+      rewrites an answer. False when no format wins. }
     function FormatOf(const AAccept: StringRAL; out AFormat: TRALHypermediaFormat): Boolean;
     procedure ProcessRequest(ARequest: TRALRequest; AResponse: TRALResponse;
       var AHandled: Boolean); override;
@@ -349,34 +353,128 @@ begin
   inherited Destroy;
 end;
 
+type
+  { How one media range of an Accept header matched a type: Spec 3 names it,
+    2 is its type/*, 1 is */*, 0 none; Weight its q; Order where the range is. }
+  TRALAcceptMatch = record
+    Spec: Integer;
+    Weight: Double;
+    Order: Integer;
+  end;
+
+{ The q of the parameters AParams of a media range (';level=1;q=0.5'): 1 without
+  one or with one that is not a number; Val reads it with a '.', whatever the
+  locale says (RFC 9110 12.4.2). }
+function AcceptWeight(const AParams: string): Double;
+var
+  vRest, vParam: string;
+  vPos, vCode: Integer;
+  vValue: Double;
+begin
+  Result := 1;
+  vRest := AParams;
+  while vRest <> '' do
+  begin
+    vPos := Pos(';', vRest + ';');
+    vParam := Trim(Copy(vRest, 1, vPos - 1));
+    Delete(vRest, 1, vPos);
+    if Copy(vParam, 1, 2) = 'q=' then
+    begin
+      Val(Trim(Copy(vParam, 3, MaxInt)), vValue, vCode);
+      if vCode = 0 then
+      begin
+        if vValue < 0 then
+          vValue := 0
+        else if vValue > 1 then
+          vValue := 1;
+        Result := vValue;
+      end;
+      Exit;
+    end;
+  end;
+end;
+
+{ Keeps in AMatch the range ARange (q AWeight, the AOrder-th) when it matches
+  AType more specifically than the match kept: the most specific range decides
+  a type's weight (RFC 9110 12.5.1). }
+procedure AcceptConsider(var AMatch: TRALAcceptMatch; const AType, ARange: string;
+  AWeight: Double; AOrder: Integer);
+var
+  vSpec: Integer;
+begin
+  if ARange = AType then
+    vSpec := 3
+  else if ARange = Copy(AType, 1, Pos('/', AType)) + '*' then
+    vSpec := 2
+  else if ARange = '*/*' then
+    vSpec := 1
+  else
+    vSpec := 0;
+  if vSpec > AMatch.Spec then
+  begin
+    AMatch.Spec := vSpec;
+    AMatch.Weight := AWeight;
+    AMatch.Order := AOrder;
+  end;
+end;
+
 function TRALHypermediaPlugin.FormatOf(const AAccept: StringRAL;
   out AFormat: TRALHypermediaFormat): Boolean;
+const
+  cTypes: array[TRALHypermediaFormat] of string = (rctHAL, rctJSONAPI, 'text/html');
 var
-  vText: string;
-  vBest, vPos: Integer;
+  vText, vRange: string;
+  vStart, vEnd, vSemi, vOrder: Integer;
+  vWeight: Double;
   vFormat: TRALHypermediaFormat;
+  vMatch: array[TRALHypermediaFormat] of TRALAcceptMatch;
+  vJson: TRALAcceptMatch;
 begin
   Result := False;
   AFormat := hfHAL;
+  if AAccept = '' then
+    Exit;
+  FillChar(vMatch, SizeOf(vMatch), 0);
+  FillChar(vJson, SizeOf(vJson), 0);
   vText := LowerCase(string(AAccept));
-  vBest := MaxInt;
-  for vFormat := Low(TRALHypermediaFormat) to High(TRALHypermediaFormat) do
+  vOrder := 0;
+  vStart := 1;
+  for vEnd := 1 to Length(vText) + 1 do
   begin
-    if not (vFormat in FFormats) then
+    if (vEnd <= Length(vText)) and (vText[vEnd] <> ',') then
       Continue;
-    case vFormat of
-      hfHAL: vPos := Pos(rctHAL, vText);
-      hfJSONAPI: vPos := Pos(rctJSONAPI, vText);
-    else
-      vPos := Pos('text/html', vText);
-    end;
-    if (vPos > 0) and (vPos < vBest) then
+    vRange := Copy(vText, vStart, vEnd - vStart);
+    vStart := vEnd + 1;
+    vWeight := 1;
+    vSemi := Pos(';', vRange);
+    if vSemi > 0 then
     begin
-      vBest := vPos;
+      vWeight := AcceptWeight(Copy(vRange, vSemi + 1, MaxInt));
+      vRange := Copy(vRange, 1, vSemi - 1);
+    end;
+    vRange := Trim(vRange);
+    if vRange = '' then
+      Continue;
+    Inc(vOrder);
+    for vFormat := Low(TRALHypermediaFormat) to High(TRALHypermediaFormat) do
+      AcceptConsider(vMatch[vFormat], cTypes[vFormat], vRange, vWeight, vOrder);
+    AcceptConsider(vJson, rctAPPLICATIONJSON, vRange, vWeight, vOrder);
+  end;
+
+  // the format of the highest weight; between equals, the one the client listed first
+  for vFormat := Low(TRALHypermediaFormat) to High(TRALHypermediaFormat) do
+    if (vFormat in FFormats) and (vMatch[vFormat].Spec > 0) and (vMatch[vFormat].Weight > 0) and
+       ((not Result) or (vMatch[vFormat].Weight > vMatch[AFormat].Weight) or
+        ((vMatch[vFormat].Weight = vMatch[AFormat].Weight) and
+         (vMatch[vFormat].Order < vMatch[AFormat].Order))) then
+    begin
       AFormat := vFormat;
       Result := True;
     end;
-  end;
+  // against the route's own JSON: a tie rewrites only what the client named
+  if Result then
+    Result := (vMatch[AFormat].Weight > vJson.Weight) or
+      ((vMatch[AFormat].Weight = vJson.Weight) and (vMatch[AFormat].Spec = 3));
 end;
 
 procedure TRALHypermediaPlugin.Notification(AComponent: TComponent; Operation: TOperation);
