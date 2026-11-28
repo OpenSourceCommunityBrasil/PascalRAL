@@ -209,7 +209,9 @@ type
     /// The wire forms answered; another gRPC content type is 415.
     property AcceptProtocols: TRALGrpcProtocols read FAcceptProtocols write FAcceptProtocols
       default [gpNative, gpWeb, gpWebText];
-    /// The largest request message accepted (RESOURCE_EXHAUSTED above); 0 = no limit.
+    { The largest request message accepted, as it arrives and once a gzip one is
+      inflated (RESOURCE_EXHAUSTED above). Default 4 MB, as gRPC's; 0 = no limit
+      (an inflated message still stops at RALMaxDecompressedSize). }
     property MaxMessageSize: IntegerRAL read FMaxMessageSize write FMaxMessageSize
       default cRALGrpcMaxMessage;
     /// Methods answered by events.
@@ -384,7 +386,7 @@ begin
         if not FCompressed then
           raise ERALGrpcError.CreateStatus(RAL_GRPC_INTERNAL,
             'compressed message without grpc-encoding');
-        vData := RALGrpcGunzip(vData);
+        vData := RALGrpcGunzip(vData, FModule.MaxMessageSize);
       end;
       vFrame := TRALGrpcFrame.Create;
       vFrame.Data := vData;

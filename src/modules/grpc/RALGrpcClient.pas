@@ -79,7 +79,9 @@ type
     property Client: TRALClient read FClient write SetClient;
     /// Compresses requests with gzip (grpc-encoding); needs RALCompressZLib linked.
     property Compress: Boolean read FCompress write FCompress default False;
-    /// The largest reply message accepted; 0 = no limit.
+    { The largest reply message accepted, as it arrives and once a gzip one is
+      inflated. Default 4 MB, as gRPC's; 0 = no limit (an inflated message still
+      stops at RALMaxDecompressedSize). }
     property MaxMessageSize: IntegerRAL read FMaxMessageSize write FMaxMessageSize
       default cRALGrpcMaxMessage;
     /// Headers sent with every call (name=value).
@@ -101,6 +103,12 @@ type
   private
     /// True after the caller cancelled the call.
     FCancelled: Boolean;
+    /// The message of FFailStatus.
+    FFailMessage: StringRAL;
+    { The status of a gRPC error raised while a piece was read (a message past
+      MaxMessageSize); OK when none. The engine would report it as a transport
+      error, so the call raises it itself. }
+    FFailStatus: IntegerRAL;
     /// Whether OnData received any piece.
     FFed: Boolean;
     /// Called for each reply message.
@@ -166,7 +174,7 @@ begin
       Continue;
     end;
     if (vFlags and cRALGrpcFlagCompressed) <> 0 then
-      vData := RALGrpcGunzip(vData);
+      vData := RALGrpcGunzip(vData, FReader.MaxMessage);
     vMessage := FReplyClass.Create;
     try
       vMessage.Decode(vData);
@@ -195,8 +203,17 @@ procedure TRALGrpcCallReader.OnData(ASender: TObject; AResponse: TRALResponse;
   const ABuffer; ASize: IntegerRAL; var ACancel: Boolean);
 begin
   FFed := True;
-  FReader.Feed(ABuffer, ASize);
-  Drain(ACancel);
+  try
+    FReader.Feed(ABuffer, ASize);
+    Drain(ACancel);
+  except
+    on E: ERALGrpcError do
+    begin
+      FFailStatus := E.Status;
+      FFailMessage := E.StatusMessage;
+      ACancel := True;
+    end;
+  end;
 end;
 
 { TRALGrpcClient }
@@ -323,6 +340,12 @@ begin
         on E: Exception do
         begin
           // the call raises for a transport failure or a cancel
+          if vCall.FFailStatus <> RAL_GRPC_OK then
+          begin
+            FLastStatus := vCall.FFailStatus;
+            FLastStatusMessage := vCall.FFailMessage;
+            raise ERALGrpcError.CreateStatus(FLastStatus, FLastStatusMessage);
+          end;
           if vCall.FCancelled then
             FLastStatus := RAL_GRPC_CANCELLED
           else if (FTimeout > 0) and (Pos('imeout', E.Message) > 0) then
@@ -332,6 +355,12 @@ begin
           FLastStatusMessage := StringRAL(E.Message);
           raise ERALGrpcError.CreateStatus(FLastStatus, FLastStatusMessage);
         end;
+      end;
+      if vCall.FFailStatus <> RAL_GRPC_OK then
+      begin
+        FLastStatus := vCall.FFailStatus;
+        FLastStatusMessage := vCall.FFailMessage;
+        raise ERALGrpcError.CreateStatus(FLastStatus, FLastStatusMessage);
       end;
       // an answer the engine did not hand over in pieces (not 2xx, or buffered)
       if not vCall.FFed and (vResponse.StatusCode = HTTP_OK) and (vResponse.ResponseStream <> nil) and

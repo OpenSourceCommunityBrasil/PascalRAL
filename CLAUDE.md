@@ -1023,6 +1023,10 @@ as a fault through the core hook
   (`TRALNgHttp2Server`), and an answer with no message puts `grpc-status` in the headers.
   Client and bidi streams are half duplex. `TRALGrpcClient` reads replies through
   `OnReceiveData` (live) and raises `ERALGrpcError` for a status other than OK.
+  `MaxMessageSize` (4 MB) bounds a frame and what a gzip one inflates to
+  (`RALGrpcGunzip` writes into a sink that refuses past it); an error raised while
+  a piece is read is kept by the call, since the engine would only report a
+  transport error.
 
 ### Templates, JSON-RPC and MCP (`src/modules/web`, `jsonrpc`, `mcp`)
 

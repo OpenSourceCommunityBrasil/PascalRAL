@@ -151,8 +151,11 @@ function RALGrpcTrailerFrame(AStatus: IntegerRAL; const AMessage: StringRAL;
   ATrailers: TStrings): TBytes;
 /// Reads the lines of a trailer frame into AList as name=value, names in lower case.
 procedure RALGrpcParseTrailers(const AData: TBytes; AList: TStrings);
-/// Undoes gzip on a compressed message (the gzip unit must be linked: RALCompressZLib).
-function RALGrpcGunzip(const AData: TBytes): TBytes;
+{ Undoes gzip on a compressed message (the gzip unit must be linked:
+  RALCompressZLib). Raises RESOURCE_EXHAUSTED as soon as the message inflates
+  past AMaxSize bytes (4 MB by default; 0 leaves only RALMaxDecompressedSize). }
+function RALGrpcGunzip(const AData: TBytes;
+  AMaxSize: IntegerRAL = cRALGrpcMaxMessage): TBytes;
 
 implementation
 
@@ -164,12 +167,108 @@ const
     'OUT_OF_RANGE', 'UNIMPLEMENTED', 'INTERNAL', 'UNAVAILABLE', 'DATA_LOSS',
     'UNAUTHENTICATED');
 
-/// Compresses or expands ABytes through the registered gzip coder.
-function GzipBytes(const ABytes: TBytes; ACompress: Boolean): TBytes;
+type
+  { The bytes a gzip message inflates to, written straight into a TBytes that
+    doubles as it grows, refused past FLimit bytes (0 = no limit): the message
+    stops there, one coder buffer past it at most. A plain TStream, so that
+    every Write of the RTL reaches the one below (TMemoryStream has others). }
+  TRALGrpcBytesSink = class(TStream)
+  private
+    FBytes: TBytes;
+    FLimit: Int64RAL;
+    FPosition: Int64RAL;
+    FSize: Int64RAL;
+  public
+    /// A sink that refuses more than ALimit bytes; 0 = no limit.
+    constructor Create(ALimit: Int64RAL);
+
+    function Read(var Buffer; Count: Longint): Longint; override;
+    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
+    /// The bytes written, cut to their size; the sink is left empty.
+    function TakeBytes: TBytes;
+    function Write(const Buffer; Count: Longint): Longint; override;
+  end;
+
+constructor TRALGrpcBytesSink.Create(ALimit: Int64RAL);
+begin
+  inherited Create;
+  FLimit := ALimit;
+end;
+
+function TRALGrpcBytesSink.Read(var Buffer; Count: Longint): Longint;
+var
+  vLeft: Int64RAL;
+begin
+  Result := 0;
+  vLeft := FSize - FPosition;
+  if vLeft > Count then
+    vLeft := Count;
+  if vLeft <= 0 then
+    Exit;
+  Move(FBytes[FPosition], Buffer, vLeft);
+  Inc(FPosition, vLeft);
+  Result := Longint(vLeft);
+end;
+
+function TRALGrpcBytesSink.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
+begin
+  case Origin of
+    soCurrent: FPosition := FPosition + Offset;
+    soEnd: FPosition := FSize + Offset;
+  else
+    FPosition := Offset;
+  end;
+  if FPosition < 0 then
+    FPosition := 0;
+  Result := FPosition;
+end;
+
+function TRALGrpcBytesSink.TakeBytes: TBytes;
+begin
+  SetLength(FBytes, FSize);
+  Result := FBytes;
+  FBytes := nil;
+  FSize := 0;
+  FPosition := 0;
+end;
+
+function TRALGrpcBytesSink.Write(const Buffer; Count: Longint): Longint;
+var
+  vEnd, vCapacity: Int64RAL;
+begin
+  Result := 0;
+  if Count <= 0 then
+    Exit;
+  vEnd := FPosition + Count;
+  if (FLimit > 0) and (vEnd > FLimit) then
+    raise ERALGrpcError.CreateStatus(RAL_GRPC_RESOURCE_EXHAUSTED,
+      StringRAL(Format('message inflates past %d bytes', [FLimit])));
+  if vEnd > Length(FBytes) then
+  begin
+    vCapacity := 2 * Int64RAL(Length(FBytes));
+    if vCapacity < 65536 then
+      vCapacity := 65536;
+    if vCapacity < vEnd then
+      vCapacity := vEnd;
+    if (FLimit > 0) and (vCapacity > FLimit) then
+      vCapacity := FLimit;
+    SetLength(FBytes, vCapacity);
+  end;
+  Move(Buffer, FBytes[FPosition], Count);
+  FPosition := vEnd;
+  if vEnd > FSize then
+    FSize := vEnd;
+  Result := Count;
+end;
+
+{ Compresses or expands ABytes through the registered gzip coder; what it expands
+  to stops at AMaxSize bytes (0 = no limit). }
+function GzipBytes(const ABytes: TBytes; ACompress: Boolean; AMaxSize: IntegerRAL): TBytes;
 var
   vClass: TRALCompressClass;
   vCoder: TRALCompress;
   vIn, vOut: TStream;
+  vSink: TRALGrpcBytesSink;
 begin
   vClass := GetCompressClass(ctGZip);
   if vClass = nil then
@@ -183,16 +282,26 @@ begin
       vIn.WriteBuffer(ABytes[0], Length(ABytes));
     vIn.Position := 0;
     if ACompress then
-      vOut := vCoder.Compress(vIn)
+    begin
+      vOut := vCoder.Compress(vIn); // an empty message still gets its gzip member
+      try
+        vOut.Position := 0;
+        SetLength(Result, vOut.Size);
+        if vOut.Size > 0 then
+          vOut.ReadBuffer(Result[0], vOut.Size);
+      finally
+        vOut.Free;
+      end;
+    end
     else
-      vOut := vCoder.Decompress(vIn);
-    try
-      vOut.Position := 0;
-      SetLength(Result, vOut.Size);
-      if vOut.Size > 0 then
-        vOut.ReadBuffer(Result[0], vOut.Size);
-    finally
-      vOut.Free;
+    begin
+      vSink := TRALGrpcBytesSink.Create(AMaxSize);
+      try
+        vCoder.DecompressTo(vIn, vSink);
+        Result := vSink.TakeBytes;
+      finally
+        vSink.Free;
+      end;
     end;
   finally
     vIn.Free;
@@ -373,7 +482,7 @@ var
   vLength: Cardinal;
 begin
   if ACompress then
-    vData := GzipBytes(AMessage, True)
+    vData := GzipBytes(AMessage, True, 0)
   else
     vData := AMessage;
   vLength := Length(vData);
@@ -390,9 +499,9 @@ begin
     Move(vData[0], Result[5], Length(vData));
 end;
 
-function RALGrpcGunzip(const AData: TBytes): TBytes;
+function RALGrpcGunzip(const AData: TBytes; AMaxSize: IntegerRAL): TBytes;
 begin
-  Result := GzipBytes(AData, False);
+  Result := GzipBytes(AData, False, AMaxSize);
 end;
 
 function RALGrpcMessageFrame(AMessage: TRALProtoMessage; ACompress: Boolean): TBytes;
