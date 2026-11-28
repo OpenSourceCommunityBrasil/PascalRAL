@@ -49,8 +49,23 @@ type
     FAccess: TRALMQTTAccess;
     FAllow: boolean;
     FClientID: StringRAL;
+    /// TopicFilter holds '%c'.
+    FHasClient: boolean;
+    /// TopicFilter holds '%u'.
+    FHasUser: boolean;
+    /// Levels in FLevels.
+    FLevelCount: IntegerRAL;
+    /// TopicFilter split at '/' once, when it is set.
+    FLevels: TRALMQTTLevels;
     FTopicFilter: StringRAL;
     FUser: StringRAL;
+
+    { Whether the rule's filter, '%u' and '%c' read as AUser and AClientID,
+      matches the topic split in ALevels (a filter at subscription time is
+      matched as a topic) }
+    function Covers(const ALevels: TRALMQTTLevels; ACount: IntegerRAL;
+      const AUser, AClientID: StringRAL): boolean;
+    procedure SetTopicFilter(const AValue: StringRAL);
   protected
     function GetDisplayName: string; override;
   public
@@ -65,7 +80,7 @@ type
     /// Client identifier it applies to; '*' or empty is any.
     property ClientID: StringRAL read FClientID write FClientID;
     /// Topics it covers (wildcards allowed, %u and %c replaced).
-    property TopicFilter: StringRAL read FTopicFilter write FTopicFilter;
+    property TopicFilter: StringRAL read FTopicFilter write SetTopicFilter;
     /// User it applies to (case-sensitive); '*' or empty is any.
     property User: StringRAL read FUser write FUser;
   end;
@@ -80,6 +95,10 @@ type
     { Whether AUser/AClientID may AAccess ATopic (a Topic Name, or for maRead
       at subscription time a Topic Filter); True with no rules at all }
     function Allowed(const AUser, AClientID, ATopic: StringRAL; AAccess: TRALMQTTAccess): boolean;
+    { Allowed for a topic already split (RALMQTTSplitLevels): the broker splits
+      a message once for all its subscribers }
+    function AllowedLevels(const AUser, AClientID: StringRAL; const ALevels: TRALMQTTLevels;
+      ACount: IntegerRAL; AAccess: TRALMQTTAccess): boolean;
 
     /// Permission AIndex.
     property Items[AIndex: IntegerRAL]: TRALMQTTPermissionItem read GetItem; default;
@@ -267,6 +286,38 @@ type
     property Retain: boolean read FRetain;
   end;
 
+  /// Objects of a TRALMQTTRing or of a table.
+  TRALMQTTObjects = array of TObject;
+
+  { A list on a ring buffer (the queue of a session): adding at the end and
+    taking the first cost O(1), taking one from the middle shifts the shorter
+    side. Not thread-safe }
+  TRALMQTTRing = class
+  private
+    FCount: IntegerRAL;
+    /// Slot of the first item.
+    FHead: IntegerRAL;
+    /// The slots, 2^n of them.
+    FItems: TRALMQTTObjects;
+
+    function GetItem(AIndex: IntegerRAL): TObject;
+    /// Makes room for ACapacity items, in order from slot 0.
+    procedure Grow(ACapacity: IntegerRAL);
+    procedure SetCount(AValue: IntegerRAL);
+    procedure SetItem(AIndex: IntegerRAL; AValue: TObject);
+  public
+    /// Adds AItem at the end.
+    procedure Add(AItem: TObject);
+    /// Takes the item AIndex out of the list (it is not freed).
+    procedure Delete(AIndex: IntegerRAL);
+
+    { Items held; a larger value adds nil items at the end, a smaller one
+      drops the last ones (not freed) }
+    property Count: IntegerRAL read FCount write SetCount;
+    /// Item AIndex, from the first.
+    property Items[AIndex: IntegerRAL]: TObject read GetItem write SetItem; default;
+  end;
+
   { Session state of a client in the broker: subscriptions, messages in flight
     and queued, QoS 2 received and not released, the will. Lives across
     connections until its expiry }
@@ -290,14 +341,28 @@ type
     FIds: TRALMQTTPacketIds;
     /// QoS 2 identifiers received and not released.
     FIncoming: TList;
-    /// Messages sent and not yet acknowledged.
-    FInflight: TList;
+    /// Messages in flight.
+    FInflightCount: IntegerRAL;
+    { Messages sent and not yet acknowledged, in order: the first of a list
+      linked through the messages (TRALMQTTOutMessage) }
+    FInflightFirst: TObject;
+    { The messages in flight by packet identifier: open addressing on 2^n
+      slots, so an acknowledgement finds its message in O(1) }
+    FInflightIndex: TRALMQTTObjects;
+    /// The last message in flight.
+    FInflightLast: TObject;
     /// The journal holds a record of the session.
     FJournaled: boolean;
+    /// Messages in flight sent on this connection (not Pending).
+    FOnWire: IntegerRAL;
     /// The session outlives the connection (and the journal keeps it).
     FPersistent: boolean;
     /// Messages waiting to be sent.
-    FQueue: TList;
+    FQueue: TRALMQTTRing;
+    /// Position of the session among the targets of the message being routed.
+    FRouteIndex: IntegerRAL;
+    /// Routing pass (TRALMQTTBroker's) FRouteIndex belongs to.
+    FRouteMark: Cardinal;
     /// The last connection lasted under five seconds: resends start slowly.
     FShortLived: boolean;
     /// Subscriptions by filter.
@@ -491,10 +556,12 @@ type
     FReceiveMaximum: Word;
     FResponseInformation: StringRAL;
     FRetainAvailable: boolean;
-    /// Retained messages by topic.
-    FRetained: TStringList;
+    /// Retained messages by the levels of their topics.
+    FRetained: TRALMQTTTopicTree;
     /// TLS contexts replaced, freed when the broker stops.
     FRetiredContexts: TList;
+    /// Routing passes so far: marks the sessions a message already targets.
+    FRouteMark: Cardinal;
     /// The listeners are open.
     FRunning: boolean;
     FServerKeepAlive: Word;
@@ -549,6 +616,10 @@ type
       AQoS: TRALMQTTQoS; ARetain: boolean; const ASubIds: array of Cardinal; AStore: boolean);
     /// Takes a subscription out of the tree or its share group.
     procedure DetachSub(ASub: TObject);
+    /// Takes AMessage out of the retained messages, and lets it go; under FLock.
+    procedure DropRetained(AMessage: TRALMQTTBrokerMessage);
+    /// Lets every retained message go, the journal untouched; under FLock.
+    procedure ReleaseRetained;
     /// Removes every subscription of ASession.
     procedure DropSubscriptions(ASession: TRALMQTTBrokerSession);
     { Drops from a claimed session (FClaimable) what was queued or in flight
@@ -644,6 +715,9 @@ type
       broker itself, which only the broker's own calls pass }
     function UserAllowed(ASession: TRALMQTTBrokerSession; const ATopic: StringRAL;
       AAccess: TRALMQTTAccess): boolean;
+    /// UserAllowed for a topic already split (RALMQTTSplitLevels).
+    function UserAllowedLevels(ASession: TRALMQTTBrokerSession; const ALevels: TRALMQTTLevels;
+      ACount: IntegerRAL; AAccess: TRALMQTTAccess): boolean;
   protected
     function CreateRALSSL: TRALSSL; override;
     function IPv6IsImplemented: boolean; override;
@@ -966,10 +1040,14 @@ type
     /// Identifier in the journal; 0 when not kept.
     JournalId: Int64RAL;
     Message: TRALMQTTBrokerMessage;
+    /// Next message in flight of the session.
+    Next: TRALMQTTOutMessage;
     /// Packet identifier; 0 before it is sent.
     PacketId: Word;
     /// In flight before this connection, not sent again yet.
     Pending: boolean;
+    /// Previous message in flight of the session.
+    Prev: TRALMQTTOutMessage;
     /// QoS of the delivery.
     QoS: TRALMQTTQoS;
     /// PUBREC came and PUBREL went (QoS 2).
@@ -993,6 +1071,196 @@ type
 
     destructor Destroy; override;
   end;
+
+{ ---- the messages in flight of a session: a list in order, indexed by id ---- }
+
+/// Slot of APacketId in a table of ASize (2^n) slots.
+function InflightSlot(APacketId: Word; ASize: IntegerRAL): IntegerRAL;
+begin
+  // the identifiers are handed out in turn: they spread over the slots as they are
+  Result := APacketId and (ASize - 1);
+end;
+
+/// Files AOut in the index of ASession (its PacketId is not there yet).
+procedure InflightIndexPut(ASession: TRALMQTTBrokerSession; AOut: TRALMQTTOutMessage);
+var
+  vSlot: IntegerRAL;
+begin
+  vSlot := InflightSlot(AOut.PacketId, Length(ASession.FInflightIndex));
+  while ASession.FInflightIndex[vSlot] <> nil do
+    vSlot := (vSlot + 1) and High(ASession.FInflightIndex);
+  ASession.FInflightIndex[vSlot] := AOut;
+end;
+
+/// Adds AOut at the end of what ASession has in flight.
+procedure InflightAdd(ASession: TRALMQTTBrokerSession; AOut: TRALMQTTOutMessage);
+var
+  vOld: TRALMQTTObjects;
+  vInt: IntegerRAL;
+begin
+  // the index keeps at most half its slots full
+  if (ASession.FInflightCount + 1) * 2 > Length(ASession.FInflightIndex) then
+  begin
+    vOld := ASession.FInflightIndex;
+    ASession.FInflightIndex := nil;
+    SetLength(ASession.FInflightIndex, Length(vOld) * 2 + 16 * Ord(vOld = nil));
+    for vInt := 0 to High(vOld) do
+      if vOld[vInt] <> nil then
+        InflightIndexPut(ASession, TRALMQTTOutMessage(vOld[vInt]));
+  end;
+  InflightIndexPut(ASession, AOut);
+  AOut.Next := nil;
+  AOut.Prev := TRALMQTTOutMessage(ASession.FInflightLast);
+  if AOut.Prev <> nil then
+    AOut.Prev.Next := AOut
+  else
+    ASession.FInflightFirst := AOut;
+  ASession.FInflightLast := AOut;
+  Inc(ASession.FInflightCount);
+  if not AOut.Pending then
+    Inc(ASession.FOnWire);
+end;
+
+/// The message ASession has in flight with APacketId, or nil.
+function InflightFind(ASession: TRALMQTTBrokerSession; APacketId: Word): TRALMQTTOutMessage;
+var
+  vSlot: IntegerRAL;
+begin
+  Result := nil;
+  if ASession.FInflightCount = 0 then
+    Exit;
+  vSlot := InflightSlot(APacketId, Length(ASession.FInflightIndex));
+  while ASession.FInflightIndex[vSlot] <> nil do
+  begin
+    if TRALMQTTOutMessage(ASession.FInflightIndex[vSlot]).PacketId = APacketId then
+    begin
+      Result := TRALMQTTOutMessage(ASession.FInflightIndex[vSlot]);
+      Exit;
+    end;
+    vSlot := (vSlot + 1) and High(ASession.FInflightIndex);
+  end;
+end;
+
+/// Takes AOut out of what ASession has in flight (it is not freed).
+procedure InflightRemove(ASession: TRALMQTTBrokerSession; AOut: TRALMQTTOutMessage);
+var
+  vHole, vSlot, vHome, vMask: IntegerRAL;
+  vTable: TRALMQTTObjects;
+begin
+  vTable := ASession.FInflightIndex;
+  vMask := High(vTable);
+  vHole := InflightSlot(AOut.PacketId, Length(vTable));
+  while (vTable[vHole] <> nil) and (vTable[vHole] <> AOut) do
+    vHole := (vHole + 1) and vMask;
+  if vTable[vHole] = nil then
+    Exit; // not in flight
+  // linear probing: the ones after the hole that would not be found move back into it
+  vTable[vHole] := nil;
+  vSlot := vHole;
+  repeat
+    vSlot := (vSlot + 1) and vMask;
+    if vTable[vSlot] = nil then
+      Break;
+    vHome := InflightSlot(TRALMQTTOutMessage(vTable[vSlot]).PacketId, Length(vTable));
+    if ((vHole <= vSlot) and ((vHome <= vHole) or (vHome > vSlot))) or
+       ((vHole > vSlot) and (vHome <= vHole) and (vHome > vSlot)) then
+    begin
+      vTable[vHole] := vTable[vSlot];
+      vTable[vSlot] := nil;
+      vHole := vSlot;
+    end;
+  until False;
+  if AOut.Prev <> nil then
+    AOut.Prev.Next := AOut.Next
+  else
+    ASession.FInflightFirst := AOut.Next;
+  if AOut.Next <> nil then
+    AOut.Next.Prev := AOut.Prev
+  else
+    ASession.FInflightLast := AOut.Prev;
+  AOut.Next := nil;
+  AOut.Prev := nil;
+  Dec(ASession.FInflightCount);
+  if not AOut.Pending then
+    Dec(ASession.FOnWire);
+end;
+
+{ TRALMQTTRing }
+
+procedure TRALMQTTRing.Add(AItem: TObject);
+begin
+  if FCount = Length(FItems) then
+    Grow(FCount + 1);
+  FItems[(FHead + FCount) and High(FItems)] := AItem;
+  Inc(FCount);
+end;
+
+procedure TRALMQTTRing.Delete(AIndex: IntegerRAL);
+var
+  vInt, vMask: IntegerRAL;
+begin
+  if (AIndex < 0) or (AIndex >= FCount) then
+    Exit;
+  vMask := High(FItems);
+  if AIndex < FCount div 2 then
+  begin
+    // the ones before it move one slot on, and the head with them
+    for vInt := AIndex downto 1 do
+      FItems[(FHead + vInt) and vMask] := FItems[(FHead + vInt - 1) and vMask];
+    FItems[FHead] := nil;
+    FHead := (FHead + 1) and vMask;
+  end
+  else
+  begin
+    for vInt := AIndex to FCount - 2 do
+      FItems[(FHead + vInt) and vMask] := FItems[(FHead + vInt + 1) and vMask];
+    FItems[(FHead + FCount - 1) and vMask] := nil;
+  end;
+  Dec(FCount);
+end;
+
+function TRALMQTTRing.GetItem(AIndex: IntegerRAL): TObject;
+begin
+  Result := FItems[(FHead + AIndex) and High(FItems)];
+end;
+
+procedure TRALMQTTRing.Grow(ACapacity: IntegerRAL);
+var
+  vNew: TRALMQTTObjects;
+  vSize, vInt: IntegerRAL;
+begin
+  vSize := 16;
+  while vSize < ACapacity do
+    vSize := vSize * 2;
+  if vSize <= Length(FItems) then
+    Exit;
+  SetLength(vNew, vSize);
+  for vInt := 0 to FCount - 1 do
+    vNew[vInt] := FItems[(FHead + vInt) and High(FItems)];
+  FItems := vNew;
+  FHead := 0;
+end;
+
+procedure TRALMQTTRing.SetCount(AValue: IntegerRAL);
+var
+  vInt: IntegerRAL;
+begin
+  if AValue < 0 then
+    AValue := 0;
+  if AValue > Length(FItems) then
+    Grow(AValue);
+  // slots leaving or joining the list hold nil
+  for vInt := AValue to FCount - 1 do
+    FItems[(FHead + vInt) and High(FItems)] := nil;
+  for vInt := FCount to AValue - 1 do
+    FItems[(FHead + vInt) and High(FItems)] := nil;
+  FCount := AValue;
+end;
+
+procedure TRALMQTTRing.SetItem(AIndex: IntegerRAL; AValue: TObject);
+begin
+  FItems[(FHead + AIndex) and High(FItems)] := AValue;
+end;
 
 { TRALMQTTListener }
 
@@ -1049,11 +1317,94 @@ begin
     FAccess := TRALMQTTPermissionItem(Source).Access;
     FAllow := TRALMQTTPermissionItem(Source).Allow;
     FClientID := TRALMQTTPermissionItem(Source).ClientID;
-    FTopicFilter := TRALMQTTPermissionItem(Source).TopicFilter;
+    SetTopicFilter(TRALMQTTPermissionItem(Source).TopicFilter);
     FUser := TRALMQTTPermissionItem(Source).User;
   end
   else
     inherited Assign(Source);
+end;
+
+{ Whether the rule level ARule, its '%u' and '%c' read as AUser and AClientID,
+  is ALevel, byte by byte and with no copy }
+function RALMQTTRuleLevelIs(const ARule, ALevel, AUser, AClientID: StringRAL): boolean;
+var
+  vRule, vLevel, vRuleLen, vLevelLen, vLen: IntegerRAL;
+  vValue: StringRAL;
+begin
+  Result := False;
+  vRuleLen := Length(ARule);
+  vLevelLen := Length(ALevel);
+  vRule := 1;
+  vLevel := 1;
+  while vRule <= vRuleLen do
+  begin
+    if (ARule[vRule] = '%') and (vRule < vRuleLen) and
+       ((ARule[vRule + 1] = 'u') or (ARule[vRule + 1] = 'c')) then
+    begin
+      if ARule[vRule + 1] = 'u' then
+        vValue := AUser
+      else
+        vValue := AClientID;
+      vLen := Length(vValue);
+      if (vLevel + vLen - 1 > vLevelLen) or
+         ((vLen > 0) and not CompareMem(Pointer(vValue), @ALevel[vLevel], vLen)) then
+        Exit;
+      Inc(vLevel, vLen);
+      Inc(vRule, 2);
+    end
+    else
+    begin
+      if (vLevel > vLevelLen) or (ARule[vRule] <> ALevel[vLevel]) then
+        Exit;
+      Inc(vLevel);
+      Inc(vRule);
+    end;
+  end;
+  Result := vLevel > vLevelLen;
+end;
+
+function TRALMQTTPermissionItem.Covers(const ALevels: TRALMQTTLevels; ACount: IntegerRAL;
+  const AUser, AClientID: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
+begin
+  Result := False;
+  if FTopicFilter = '' then
+    Exit;
+  // the '$' rule: $SYS/... is not reached by a rule starting with a wildcard
+  if (ALevels[0] <> '') and (ALevels[0][1] = '$') and
+     ((FTopicFilter[1] = '#') or (FTopicFilter[1] = '+')) then
+    Exit;
+  for vInt := 0 to FLevelCount - 1 do
+  begin
+    // '#' takes this level and everything below it, the parent level too
+    if FLevels[vInt] = '#' then
+    begin
+      Result := True;
+      Exit;
+    end;
+    if vInt >= ACount then
+      Exit;
+    if FLevels[vInt] = '+' then
+      Continue;
+    if FHasUser or FHasClient then
+    begin
+      if not RALMQTTRuleLevelIs(FLevels[vInt], ALevels[vInt], AUser, AClientID) then
+        Exit;
+    end
+    else if FLevels[vInt] <> ALevels[vInt] then
+      Exit;
+  end;
+  Result := FLevelCount = ACount;
+end;
+
+procedure TRALMQTTPermissionItem.SetTopicFilter(const AValue: StringRAL);
+begin
+  FTopicFilter := AValue;
+  // split once here: Allowed runs for every subscriber of every message
+  RALMQTTSplitLevels(AValue, FLevels, FLevelCount);
+  FHasUser := Pos(StringRAL('%u'), AValue) > 0;
+  FHasClient := Pos(StringRAL('%c'), AValue) > 0;
 end;
 
 function TRALMQTTPermissionItem.GetDisplayName: string;
@@ -1074,50 +1425,40 @@ begin
   Result := TRALMQTTPermissionItem(inherited Add);
 end;
 
-{ AFilter of a rule with '%u' and '%c' replaced by AUser and AClientID, each a
-  literal level; False when the rule cannot apply: an empty value, or one with
-  '+', '#' or '/', would not stand for one level of its own (CVE-2017-7650) }
-function RALMQTTRuleFilter(const AFilter, AUser, AClientID: StringRAL;
-  out AResult: StringRAL): boolean;
-var
-  vInt, vLen, vStart: IntegerRAL;
-  vValue: StringRAL;
+{ Whether AValue may stand for '%u' or '%c': an empty value, or one with '+',
+  '#' or '/', would not be one literal level of its own (CVE-2017-7650) }
+function RALMQTTRuleValue(const AValue: StringRAL): boolean;
 begin
-  Result := False;
-  AResult := '';
-  vLen := Length(AFilter);
-  vStart := 1;
-  vInt := 1;
-  while vInt < vLen do
-  begin
-    if (AFilter[vInt] = '%') and ((AFilter[vInt + 1] = 'u') or (AFilter[vInt + 1] = 'c')) then
-    begin
-      if AFilter[vInt + 1] = 'u' then
-        vValue := AUser
-      else
-        vValue := AClientID;
-      if (vValue = '') or RALMQTTHasWildcard(vValue) or (Pos(StringRAL('/'), vValue) > 0) then
-        Exit;
-      // runs of the rule are copied whole: a UTF8String + AnsiChar goes through the ANSI page
-      AResult := AResult + Copy(AFilter, vStart, vInt - vStart) + vValue;
-      Inc(vInt, 2);
-      vStart := vInt;
-    end
-    else
-      Inc(vInt);
-  end;
-  AResult := AResult + Copy(AFilter, vStart, MaxInt);
-  Result := True;
+  Result := (AValue <> '') and (not RALMQTTHasWildcard(AValue)) and
+            (Pos(StringRAL('/'), AValue) = 0);
 end;
 
 function TRALMQTTPermissions.Allowed(const AUser, AClientID, ATopic: StringRAL;
   AAccess: TRALMQTTAccess): boolean;
 var
+  vLevels: TRALMQTTLevels;
+  vCount: IntegerRAL;
+begin
+  if (Count = 0) or (ATopic = '') then
+  begin
+    Result := Count = 0;
+    Exit;
+  end;
+  RALMQTTSplitLevels(ATopic, vLevels, vCount);
+  Result := AllowedLevels(AUser, AClientID, vLevels, vCount, AAccess);
+end;
+
+function TRALMQTTPermissions.AllowedLevels(const AUser, AClientID: StringRAL;
+  const ALevels: TRALMQTTLevels; ACount: IntegerRAL; AAccess: TRALMQTTAccess): boolean;
+var
   vInt: IntegerRAL;
   vItem: TRALMQTTPermissionItem;
-  vFilter: StringRAL;
+  vChecked, vUserOk, vClientOk: boolean;
 begin
   Result := Count = 0;
+  vChecked := False;
+  vUserOk := False;
+  vClientOk := False;
   for vInt := 0 to Count - 1 do
   begin
     vItem := Items[vInt];
@@ -1128,13 +1469,20 @@ begin
     if (vItem.ClientID <> '') and (vItem.ClientID <> '*') and (vItem.ClientID <> AClientID) then
       Continue;
     // %u and %c stand for the user and the client; most rules have neither
-    vFilter := vItem.TopicFilter;
-    if (Pos(StringRAL('%'), vFilter) > 0) and
-       not RALMQTTRuleFilter(vItem.TopicFilter, AUser, AClientID, vFilter) then
-      Continue;
+    if vItem.FHasUser or vItem.FHasClient then
+    begin
+      if not vChecked then
+      begin
+        vUserOk := RALMQTTRuleValue(AUser);
+        vClientOk := RALMQTTRuleValue(AClientID);
+        vChecked := True;
+      end;
+      if (vItem.FHasUser and not vUserOk) or (vItem.FHasClient and not vClientOk) then
+        Continue;
+    end;
     { a Topic Name is matched by the rule; a subscription filter is covered
-      when it is the rule itself or something the rule matches }
-    if (vFilter = ATopic) or RALMQTTTopicMatches(vFilter, ATopic) then
+      when it is something the rule matches (the rule itself included) }
+    if vItem.Covers(ALevels, ACount, AUser, AClientID) then
     begin
       Result := vItem.Allow;
       Exit;
@@ -1287,8 +1635,7 @@ begin
   FClientID := AClientID;
   FIds := TRALMQTTPacketIds.Create;
   FIncoming := TList.Create;
-  FInflight := TList.Create;
-  FQueue := TList.Create;
+  FQueue := TRALMQTTRing.Create;
   FSubscriptions := TStringList.Create;
   FSubscriptions.CaseSensitive := True;
   FSubscriptions.Sorted := True;
@@ -1297,16 +1644,21 @@ end;
 destructor TRALMQTTBrokerSession.Destroy;
 var
   vInt: IntegerRAL;
+  vOut, vNext: TRALMQTTOutMessage;
 begin
-  for vInt := 0 to FInflight.Count - 1 do
-    TObject(FInflight[vInt]).Free;
+  vOut := TRALMQTTOutMessage(FInflightFirst);
+  while vOut <> nil do
+  begin
+    vNext := vOut.Next;
+    vOut.Free;
+    vOut := vNext;
+  end;
   for vInt := 0 to FQueue.Count - 1 do
-    TObject(FQueue[vInt]).Free;
+    FQueue[vInt].Free;
   for vInt := 0 to FSubscriptions.Count - 1 do
     FSubscriptions.Objects[vInt].Free;
   FreeAndNil(FSubscriptions);
   FreeAndNil(FQueue);
-  FreeAndNil(FInflight);
   FreeAndNil(FIncoming);
   FreeAndNil(FIds);
   FreeAndNil(FWill);
@@ -1704,9 +2056,7 @@ begin
   FSessions := TStringList.Create;
   FSessions.CaseSensitive := True;
   FSessions.Sorted := True;
-  FRetained := TStringList.Create;
-  FRetained.CaseSensitive := True;
-  FRetained.Sorted := True;
+  FRetained := TRALMQTTTopicTree.Create;
   FShares := TStringList.Create;
   FShares.CaseSensitive := True;
   FShares.Sorted := True;
@@ -1732,8 +2082,7 @@ begin
   for vInt := 0 to FSessions.Count - 1 do
     FSessions.Objects[vInt].Free;
   FreeAndNil(FSessions);
-  for vInt := 0 to FRetained.Count - 1 do
-    TRALMQTTBrokerMessage(FRetained.Objects[vInt]).Release;
+  ReleaseRetained;
   FreeAndNil(FRetained);
   for vInt := 0 to FShares.Count - 1 do
     FShares.Objects[vInt].Free;
@@ -2047,9 +2396,7 @@ begin
         FShares.Objects[vInt].Free;
       FShares.Clear;
       FTree.Clear;
-      for vInt := 0 to FRetained.Count - 1 do
-        TRALMQTTBrokerMessage(FRetained.Objects[vInt]).Release;
-      FRetained.Clear;
+      ReleaseRetained;
     finally
       FLock.Release;
     end;
@@ -2196,6 +2543,16 @@ begin
     Result := True // the broker itself
   else
     Result := FPermissions.Allowed(ASession.FUserName, ASession.FClientID, ATopic, AAccess);
+end;
+
+function TRALMQTTBroker.UserAllowedLevels(ASession: TRALMQTTBrokerSession;
+  const ALevels: TRALMQTTLevels; ACount: IntegerRAL; AAccess: TRALMQTTAccess): boolean;
+begin
+  if ASession = nil then
+    Result := True // the broker itself
+  else
+    Result := FPermissions.AllowedLevels(ASession.FUserName, ASession.FClientID, ALevels,
+      ACount, AAccess);
 end;
 
 { ---- CONNECT ---- }
@@ -2841,13 +3198,7 @@ begin
     vSession := AConnection.FSession;
     if vSession = nil then
       Exit;
-    vOut := nil;
-    for vInt := 0 to vSession.FInflight.Count - 1 do
-      if TRALMQTTOutMessage(vSession.FInflight[vInt]).PacketId = APacket.PacketId then
-      begin
-        vOut := TRALMQTTOutMessage(vSession.FInflight[vInt]);
-        Break;
-      end;
+    vOut := InflightFind(vSession, APacket.PacketId);
     if vOut = nil then
     begin
       if APacket.PacketType = mptPUBREC then
@@ -2882,7 +3233,7 @@ begin
     // PUBACK, PUBCOMP, or a refusal in PUBREC [MQTT-4.4.0-2]
     if vSession.FWindow < AConnection.FReceiveMax then
       Inc(vSession.FWindow);
-    vSession.FInflight.Remove(vOut);
+    InflightRemove(vSession, vOut);
     vSession.FIds.Release(vOut.PacketId);
     if (FStore <> nil) and vSession.FPersistent then
       FStore.OutDone(vSession.FClientID, vOut.JournalId);
@@ -3362,33 +3713,42 @@ end;
 
 procedure TRALMQTTBroker.DropUnreadable(ASession: TRALMQTTBrokerSession);
 var
-  vInt: IntegerRAL;
-  vOut: TRALMQTTOutMessage;
+  vInt, vKeep: IntegerRAL;
+  vOut, vNext: TRALMQTTOutMessage;
 begin
   // with no rule everything may be read
   if FPermissions.Count = 0 then
     Exit;
-  for vInt := ASession.FInflight.Count - 1 downto 0 do
+  vOut := TRALMQTTOutMessage(ASession.FInflightFirst);
+  while vOut <> nil do
   begin
-    vOut := TRALMQTTOutMessage(ASession.FInflight[vInt]);
-    if UserAllowed(ASession, vOut.Message.FTopic, maRead) then
-      Continue;
-    ASession.FInflight.Delete(vInt);
-    ASession.FIds.Release(vOut.PacketId);
-    if (FStore <> nil) and ASession.FPersistent then
-      FStore.OutDone(ASession.FClientID, vOut.JournalId);
-    vOut.Free;
+    vNext := vOut.Next;
+    if not UserAllowed(ASession, vOut.Message.FTopic, maRead) then
+    begin
+      InflightRemove(ASession, vOut);
+      ASession.FIds.Release(vOut.PacketId);
+      if (FStore <> nil) and ASession.FPersistent then
+        FStore.OutDone(ASession.FClientID, vOut.JournalId);
+      vOut.Free;
+    end;
+    vOut := vNext;
   end;
-  for vInt := ASession.FQueue.Count - 1 downto 0 do
+  // the queue is packed in one pass
+  vKeep := 0;
+  for vInt := 0 to ASession.FQueue.Count - 1 do
   begin
     vOut := TRALMQTTOutMessage(ASession.FQueue[vInt]);
     if UserAllowed(ASession, vOut.Message.FTopic, maRead) then
+    begin
+      ASession.FQueue[vKeep] := vOut;
+      Inc(vKeep);
       Continue;
-    ASession.FQueue.Delete(vInt);
+    end;
     if (FStore <> nil) and ASession.FPersistent then
       FStore.OutDone(ASession.FClientID, vOut.JournalId);
     vOut.Free;
   end;
+  ASession.FQueue.Count := vKeep;
 end;
 
 function TRALMQTTBroker.TakeOver(ASession: TRALMQTTBrokerSession): TRALMQTTBrokerSession;
@@ -3466,8 +3826,11 @@ var
   vObj: TObject;
   vSub: TRALMQTTBrokerSub;
   vGroup: TRALMQTTShareGroup;
-  vIndex: IntegerRAL;
+  vOld: TRALMQTTBrokerMessage;
   vQoS: TRALMQTTQoS;
+  vMark: Cardinal;
+  vLevels: TRALMQTTLevels;
+  vLevelCount: IntegerRAL;
 
   procedure AddTarget(ASub: TRALMQTTBrokerSub);
   var
@@ -3476,25 +3839,29 @@ var
     // [MQTT-3.8.3-3]: No Local
     if ASub.NoLocal and (ASub.Session = APublisher) then
       Exit;
-    if not UserAllowed(ASub.Session, AMessage.FTopic, maRead) then
+    if (vLevelCount > 0) and
+       not UserAllowedLevels(ASub.Session, vLevels, vLevelCount, maRead) then
       Exit;
     vQoS := ASub.QoS;
     if Ord(AMessage.FQoS) < Ord(vQoS) then
       vQoS := AMessage.FQoS; // [MQTT-3.8.4-8]
-    // overlapping subscriptions of one session: one copy, highest QoS, every identifier
-    for vK := 0 to vCount - 1 do
-      if vTargets[vK].Session = ASub.Session then
+    { overlapping subscriptions of one session: one copy, highest QoS, every
+      identifier; the session's mark of this pass finds its target at once }
+    if ASub.Session.FRouteMark = vMark then
+    begin
+      vK := ASub.Session.FRouteIndex;
+      if Ord(vQoS) > Ord(vTargets[vK].QoS) then
+        vTargets[vK].QoS := vQoS;
+      vTargets[vK].Retain := vTargets[vK].Retain or (ASub.RetainAsPublished and AMessage.FRetain);
+      if ASub.SubId > 0 then
       begin
-        if Ord(vQoS) > Ord(vTargets[vK].QoS) then
-          vTargets[vK].QoS := vQoS;
-        vTargets[vK].Retain := vTargets[vK].Retain or (ASub.RetainAsPublished and AMessage.FRetain);
-        if ASub.SubId > 0 then
-        begin
-          SetLength(vTargets[vK].SubIds, Length(vTargets[vK].SubIds) + 1);
-          vTargets[vK].SubIds[High(vTargets[vK].SubIds)] := ASub.SubId;
-        end;
-        Exit;
+        SetLength(vTargets[vK].SubIds, Length(vTargets[vK].SubIds) + 1);
+        vTargets[vK].SubIds[High(vTargets[vK].SubIds)] := ASub.SubId;
       end;
+      Exit;
+    end;
+    ASub.Session.FRouteMark := vMark;
+    ASub.Session.FRouteIndex := vCount;
     if vCount = Length(vTargets) then
       SetLength(vTargets, vCount * 2 + 4);
     vTargets[vCount].Session := ASub.Session;
@@ -3521,27 +3888,37 @@ begin
   // retained: stored, replaced, or removed by an empty one [MQTT-3.3.1-5..7]
   if AMessage.FRetain and FRetainAvailable then
   begin
-    vIndex := FRetained.IndexOf(string(AMessage.FTopic));
-    if vIndex >= 0 then
-    begin
-      TRALMQTTBrokerMessage(FRetained.Objects[vIndex]).Release;
-      FRetained.Delete(vIndex);
-      if FStore <> nil then
-        FStore.RetainedDel(AMessage.FTopic);
-    end;
+    vOld := TRALMQTTBrokerMessage(FRetained.First(AMessage.FTopic));
+    if vOld <> nil then
+      DropRetained(vOld);
     if AMessage.FPayload <> nil then
     begin
       AMessage.AddRef;
-      FRetained.AddObject(string(AMessage.FTopic), AMessage);
+      FRetained.Add(AMessage.FTopic, AMessage);
       if FStore <> nil then
         FStore.RetainedPut(AMessage.FTopic, EncodeMessage(AMessage));
     end;
   end;
 
+  // the topic is split once for the permissions of every subscriber
+  vLevelCount := 0;
+  if FPermissions.Count > 0 then
+    RALMQTTSplitLevels(AMessage.FTopic, vLevels, vLevelCount);
   vMatches := TList.Create;
   try
     FTree.Match(AMessage.FTopic, vMatches);
+    // a new mark: no session targets this message yet (FOnMessage ran before)
+    if FRouteMark = High(Cardinal) then
+    begin
+      // once in 4 billion messages: no old mark may pass for the new ones
+      for vInt := 0 to FSessions.Count - 1 do
+        TRALMQTTBrokerSession(FSessions.Objects[vInt]).FRouteMark := 0;
+      FRouteMark := 0;
+    end;
+    Inc(FRouteMark);
+    vMark := FRouteMark;
     vCount := 0;
+    SetLength(vTargets, vMatches.Count);
     for vInt := 0 to vMatches.Count - 1 do
     begin
       vObj := TObject(vMatches[vInt]);
@@ -3680,7 +4057,7 @@ procedure TRALMQTTBroker.FillFromQueue(ASession: TRALMQTTBrokerSession);
 var
   vOut: TRALMQTTOutMessage;
   vConn: TRALMQTTBrokerConnection;
-  vInt, vLimit, vOnWire: IntegerRAL;
+  vLimit: IntegerRAL;
   vRel: TRALMQTTPubrelPacket;
 begin
   // under FLock: what waits goes while the client takes more [MQTT-4.9.0-2]
@@ -3690,20 +4067,23 @@ begin
   vLimit := vConn.FReceiveMax;
   if (ASession.FWindow > 0) and (ASession.FWindow < vLimit) then
     vLimit := ASession.FWindow;
-  vOnWire := 0;
-  for vInt := 0 to ASession.FInflight.Count - 1 do
-    if not TRALMQTTOutMessage(ASession.FInflight[vInt]).Pending then
-      Inc(vOnWire);
   // what was in flight before goes first, in order: PUBLISH with DUP, or PUBREL
-  for vInt := 0 to ASession.FInflight.Count - 1 do
+  vOut := TRALMQTTOutMessage(ASession.FInflightFirst);
+  if ASession.FOnWire = ASession.FInflightCount then
+    vOut := nil; // nothing waits to go again: the count says so without a walk
+  if (ASession.FInflightCount > 0) and (ASession.FOnWire >= vLimit) then
+    Exit;
+  while vOut <> nil do
   begin
-    if vOnWire >= vLimit then
+    if ASession.FOnWire >= vLimit then
       Exit;
-    vOut := TRALMQTTOutMessage(ASession.FInflight[vInt]);
     if not vOut.Pending then
+    begin
+      vOut := vOut.Next;
       Continue;
+    end;
     vOut.Pending := False;
-    Inc(vOnWire);
+    Inc(ASession.FOnWire);
     if vOut.Released then
     begin
       vRel := TRALMQTTPubrelPacket.Create;
@@ -3737,21 +4117,21 @@ begin
       vOut.Free;
       Continue;
     end;
-    if vOnWire >= vLimit then
+    if ASession.FOnWire >= vLimit then
       Break;
     vOut.PacketId := ASession.FIds.Next;
     if vOut.PacketId = 0 then
       Break;
     ASession.FQueue.Delete(0);
-    ASession.FInflight.Add(vOut);
-    Inc(vOnWire);
+    vOut.Pending := False;
+    InflightAdd(ASession, vOut);
     if (FStore <> nil) and ASession.FPersistent then
       FStore.OutSent(ASession.FClientID, vOut.JournalId, vOut.PacketId);
     if not SendPublish(ASession, vOut.Message, vOut.QoS, vOut.Retain, vOut.SubIds,
          vOut.PacketId, False) then
     begin
       // too large for this client: done with, as if delivered
-      ASession.FInflight.Remove(vOut);
+      InflightRemove(ASession, vOut);
       ASession.FIds.Release(vOut.PacketId);
       if (FStore <> nil) and ASession.FPersistent then
         FStore.OutDone(ASession.FClientID, vOut.JournalId);
@@ -3762,15 +4142,16 @@ end;
 
 procedure TRALMQTTBroker.ResendInflight(ASession: TRALMQTTBrokerSession);
 var
-  vInt: IntegerRAL;
   vOut: TRALMQTTOutMessage;
 begin
   // under FLock: all of it goes again, in order (FillFromQueue sends it)
-  for vInt := 0 to ASession.FInflight.Count - 1 do
+  vOut := TRALMQTTOutMessage(ASession.FInflightFirst);
+  while vOut <> nil do
   begin
-    vOut := TRALMQTTOutMessage(ASession.FInflight[vInt]);
     vOut.Pending := True;
+    vOut := vOut.Next;
   end;
+  ASession.FOnWire := 0;
 end;
 
 procedure TRALMQTTBroker.SendRetained(ASession: TRALMQTTBrokerSession; const AFilter: StringRAL;
@@ -3780,6 +4161,7 @@ var
   vMessage: TRALMQTTBrokerMessage;
   vQoS: TRALMQTTQoS;
   vIds: array of Cardinal;
+  vList: TList;
 begin
   // under FLock
   SetLength(vIds, 0);
@@ -3788,26 +4170,53 @@ begin
     SetLength(vIds, 1);
     vIds[0] := ASubId;
   end;
-  for vInt := FRetained.Count - 1 downto 0 do
-  begin
-    vMessage := TRALMQTTBrokerMessage(FRetained.Objects[vInt]);
-    if vMessage.Expired then
+  // only the branches of the retained tree the filter can match
+  vList := TList.Create;
+  try
+    FRetained.MatchNames(AFilter, vList);
+    for vInt := 0 to vList.Count - 1 do
     begin
-      FRetained.Delete(vInt);
-      if FStore <> nil then
-        FStore.RetainedDel(vMessage.FTopic);
-      vMessage.Release;
-      Continue;
+      vMessage := TRALMQTTBrokerMessage(vList[vInt]);
+      if vMessage.Expired then
+      begin
+        DropRetained(vMessage);
+        Continue;
+      end;
+      if not UserAllowed(ASession, vMessage.FTopic, maRead) then
+        Continue;
+      vQoS := AQoS;
+      if Ord(vMessage.FQoS) < Ord(vQoS) then
+        vQoS := vMessage.FQoS;
+      // a retained message sent for a subscription carries RETAIN 1
+      DeliverTo(ASession, vMessage, vQoS, True, vIds, True);
     end;
-    if not RALMQTTTopicMatches(AFilter, vMessage.FTopic) then
-      Continue;
-    if not UserAllowed(ASession, vMessage.FTopic, maRead) then
-      Continue;
-    vQoS := AQoS;
-    if Ord(vMessage.FQoS) < Ord(vQoS) then
-      vQoS := vMessage.FQoS;
-    // a retained message sent for a subscription carries RETAIN 1
-    DeliverTo(ASession, vMessage, vQoS, True, vIds, True);
+  finally
+    vList.Free;
+  end;
+end;
+
+procedure TRALMQTTBroker.DropRetained(AMessage: TRALMQTTBrokerMessage);
+begin
+  // under FLock
+  FRetained.Remove(AMessage.FTopic, AMessage);
+  if FStore <> nil then
+    FStore.RetainedDel(AMessage.FTopic);
+  AMessage.Release;
+end;
+
+procedure TRALMQTTBroker.ReleaseRetained;
+var
+  vList: TList;
+  vInt: IntegerRAL;
+begin
+  vList := TList.Create;
+  try
+    FRetained.All(vList);
+    for vInt := 0 to vList.Count - 1 do
+      TRALMQTTBrokerMessage(vList[vInt]).Release;
+    FRetained.Clear;
+  finally
+    vList.Free;
   end;
 end;
 
@@ -3999,18 +4408,27 @@ end;
 
 procedure TRALMQTTBroker.ClearRetained(const ATopic: StringRAL);
 var
+  vList: TList;
   vInt: IntegerRAL;
+  vMessage: TRALMQTTBrokerMessage;
 begin
   FLock.Acquire;
   try
-    for vInt := FRetained.Count - 1 downto 0 do
-      if (ATopic = '') or (StringRAL(FRetained[vInt]) = ATopic) then
-      begin
-        if FStore <> nil then
-          FStore.RetainedDel(StringRAL(FRetained[vInt]));
-        TRALMQTTBrokerMessage(FRetained.Objects[vInt]).Release;
-        FRetained.Delete(vInt);
-      end;
+    if ATopic <> '' then
+    begin
+      vMessage := TRALMQTTBrokerMessage(FRetained.First(ATopic));
+      if vMessage <> nil then
+        DropRetained(vMessage);
+      Exit;
+    end;
+    vList := TList.Create;
+    try
+      FRetained.All(vList);
+      for vInt := 0 to vList.Count - 1 do
+        DropRetained(TRALMQTTBrokerMessage(vList[vInt]));
+    finally
+      vList.Free;
+    end;
   finally
     FLock.Release;
   end;
@@ -4018,36 +4436,36 @@ end;
 
 procedure TRALMQTTBroker.Retained(const AFilter: StringRAL; AList: TStrings);
 var
+  vList: TList;
   vInt: IntegerRAL;
   vMessage: TRALMQTTBrokerMessage;
 begin
   AList.Clear;
+  vList := TList.Create;
   FLock.Acquire;
   try
-    for vInt := 0 to FRetained.Count - 1 do
+    FRetained.MatchNames(AFilter, vList);
+    for vInt := 0 to vList.Count - 1 do
     begin
-      vMessage := TRALMQTTBrokerMessage(FRetained.Objects[vInt]);
-      if (not vMessage.Expired) and RALMQTTTopicMatches(AFilter, vMessage.FTopic) then
+      vMessage := TRALMQTTBrokerMessage(vList[vInt]);
+      if not vMessage.Expired then
         AList.Add(string(vMessage.FTopic + '=' + vMessage.AsString));
     end;
   finally
     FLock.Release;
+    vList.Free;
   end;
 end;
 
 function TRALMQTTBroker.RetainedMessage(const ATopic: StringRAL): TRALMQTTBrokerMessage;
 var
-  vIndex: IntegerRAL;
   vSource: TRALMQTTBrokerMessage;
 begin
   Result := nil;
   FLock.Acquire;
   try
-    vIndex := FRetained.IndexOf(string(ATopic));
-    if vIndex < 0 then
-      Exit;
-    vSource := TRALMQTTBrokerMessage(FRetained.Objects[vIndex]);
-    if vSource.Expired then
+    vSource := TRALMQTTBrokerMessage(FRetained.First(ATopic));
+    if (vSource = nil) or vSource.Expired then
       Exit;
     Result := TRALMQTTBrokerMessage.Create;
     Result.FTopic := vSource.FTopic;
@@ -4636,7 +5054,7 @@ begin
       except
         Continue;
       end;
-      FRetained.AddObject(vRetained[vInt], vMessage);
+      FRetained.Add(vMessage.FTopic, vMessage);
     end;
     for vInt := 0 to vSessions.Count - 1 do
     begin
@@ -4684,7 +5102,8 @@ begin
         begin
           // it was in flight: it stays so, and goes again with DUP at the reconnection
           vSession.FIds.Reserve(vOut.PacketId);
-          vSession.FInflight.Add(vOut);
+          vOut.Pending := True;
+          InflightAdd(vSession, vOut);
         end
         else
           vSession.FQueue.Add(vOut);

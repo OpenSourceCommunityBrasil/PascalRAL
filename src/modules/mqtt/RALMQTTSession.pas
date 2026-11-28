@@ -26,8 +26,9 @@ type
     FCount: IntegerRAL;
     /// Last identifier handed out.
     FLast: Word;
-    /// Bitmap of the identifiers in use.
-    FUsed: array[0..8191] of Byte;
+    { Bitmap of the identifiers in use (8 KB), made at the first one: a session
+      that never sends nor receives a QoS 1/2 message keeps none }
+    FUsed: array of Byte;
   public
     /// Forgets every identifier.
     procedure Clear;
@@ -116,13 +117,13 @@ uses
 
 procedure TRALMQTTPacketIds.Clear;
 begin
-  FillChar(FUsed, SizeOf(FUsed), 0);
+  FUsed := nil;
   FCount := 0;
 end;
 
 function TRALMQTTPacketIds.InUse(AId: Word): boolean;
 begin
-  Result := (FUsed[AId shr 3] and (1 shl (AId and 7))) <> 0;
+  Result := (FUsed <> nil) and ((FUsed[AId shr 3] and (1 shl (AId and 7))) <> 0);
 end;
 
 function TRALMQTTPacketIds.Next: Word;
@@ -163,6 +164,8 @@ procedure TRALMQTTPacketIds.Reserve(AId: Word);
 begin
   if (AId <> 0) and not InUse(AId) then
   begin
+    if FUsed = nil then
+      SetLength(FUsed, 8192); // zeroed
     FUsed[AId shr 3] := FUsed[AId shr 3] or Byte(1 shl (AId and 7));
     Inc(FCount);
   end;
