@@ -65,7 +65,9 @@ type
 
     /// Adds a response header (metadata); before the first Send.
     procedure AddHeader(const AName, AValue: StringRAL);
-    /// Adds a trailer (metadata sent with the status).
+    { Adds a trailer (metadata sent with the status). Raises INTERNAL for a name
+      that is not an HTTP token or is grpc-status or grpc-message (set the status
+      with Fail); CR, LF and NUL in AValue become a space. }
     procedure AddTrailer(const AName, AValue: StringRAL);
     /// Whether the deadline the client set (grpc-timeout) passed.
     function Expired: Boolean;
@@ -268,7 +270,10 @@ end;
 
 procedure TRALGrpcServerCall.AddTrailer(const AName, AValue: StringRAL);
 begin
-  FTrailers.Add(string(AName) + '=' + string(AValue));
+  if not RALGrpcTrailerAllowed(AName) then
+    raise ERALGrpcError.CreateStatus(RAL_GRPC_INTERNAL,
+      'trailer name refused: ' + RALSafeHeaderText(AName));
+  FTrailers.Add(string(AName) + '=' + string(RALSafeHeaderText(AValue)));
 end;
 
 procedure TRALGrpcServerCall.ClearFrames;

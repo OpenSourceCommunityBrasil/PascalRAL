@@ -151,9 +151,14 @@ function RALGrpcTimeoutMS(const AValue: StringRAL): Int64;
 /// Milliseconds as a grpc-timeout value.
 function RALGrpcTimeoutText(AMilliseconds: Int64): StringRAL;
 { The gRPC-Web trailer frame: grpc-status, grpc-message and ATrailers
-  ("name: value" lines), each line ended by CR LF. }
+  ("name: value" lines), each line ended by CR LF. A trailer whose name
+  RALGrpcTrailerAllowed refuses is left out, and CR, LF and NUL in a value
+  become a space, so no value adds a line of its own (a forged grpc-status). }
 function RALGrpcTrailerFrame(AStatus: IntegerRAL; const AMessage: StringRAL;
   ATrailers: TStrings): TBytes;
+{ Whether AName may be sent as a trailer of its own: an HTTP token (RFC 9110
+  5.6.2) other than grpc-status and grpc-message, which the call's status writes. }
+function RALGrpcTrailerAllowed(const AName: StringRAL): Boolean;
 /// Reads the lines of a trailer frame into AList as name=value, names in lower case.
 procedure RALGrpcParseTrailers(const AData: TBytes; AList: TStrings);
 { Undoes gzip on a compressed message (the gzip unit must be linked:
@@ -647,10 +652,26 @@ begin
     Result := StringRAL(IntToStr(AMilliseconds div 3600000) + 'H');
 end;
 
+function RALGrpcTrailerAllowed(const AName: StringRAL): Boolean;
+var
+  vInt: IntegerRAL;
+begin
+  Result := (AName <> '') and not RALSameName(AName, 'grpc-status') and
+    not RALSameName(AName, 'grpc-message');
+  if Result then
+    for vInt := 1 to Length(AName) do
+      if not (AName[vInt] in ['0'..'9', 'A'..'Z', 'a'..'z', '!', '#', '$', '%', '&',
+        '''', '*', '+', '-', '.', '^', '_', '`', '|', '~']) then
+      begin
+        Result := False;
+        Exit;
+      end;
+end;
+
 function RALGrpcTrailerFrame(AStatus: IntegerRAL; const AMessage: StringRAL;
   ATrailers: TStrings): TBytes;
 var
-  vText: StringRAL;
+  vText, vName: StringRAL;
   vInt: IntegerRAL;
   vLength: Cardinal;
 begin
@@ -659,8 +680,12 @@ begin
     vText := vText + 'grpc-message:' + RALGrpcEncodeMessage(AMessage) + #13#10;
   if ATrailers <> nil then
     for vInt := 0 to ATrailers.Count - 1 do
-      vText := vText + StringRAL(LowerCase(ATrailers.Names[vInt]) + ':' +
-        ATrailers.ValueFromIndex[vInt] + #13#10);
+    begin
+      vName := StringRAL(LowerCase(ATrailers.Names[vInt]));
+      if RALGrpcTrailerAllowed(vName) then
+        vText := vText + vName + ':' +
+          RALSafeHeaderText(StringRAL(ATrailers.ValueFromIndex[vInt])) + #13#10;
+    end;
   vLength := Length(vText);
   SetLength(Result, 5 + Length(vText));
   Result[0] := cRALGrpcFlagTrailers;
