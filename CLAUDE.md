@@ -1052,7 +1052,10 @@ as a fault through the core hook
   `FileName` (multipart) and, with `ScanBody`, a raw body; `TRALClamAVScanner` speaks
   clamd `zINSTREAM` over `RALSocket` (hence the web package requires `RALNetPackage`).
 - `RALJSONRPC` (`RALModuleJSONRPCPackage`): `TRALJSONRPCDispatcher` answers text with text,
-  any transport; `TRALJSONRPCModule` is one POST route (204 for notifications).
+  any transport; `TRALJSONRPCModule` is one POST route (204 for notifications). A batch
+  holds at most `MaxBatch` (1000) calls: plugins count it as one request.
+  `RALJSONRPCRegisterObject` exposes only what the object's class declares (`AUpTo`
+  adds ancestors), never an override of a method the class above the walk has.
 - MCP (`RALModuleMCPPackage`, skill `ral-mcp`): only revision 2026-07-28 (stateless). The
   core is `TRALMCPServer.Execute(text, channel, status)`; transports give a
   `TRALMCPChannel` (notifications before the answer, cancellation). `requestState` of

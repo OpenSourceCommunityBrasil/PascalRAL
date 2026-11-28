@@ -15,11 +15,16 @@ uses
   Classes, SysUtils, TypInfo, Rtti, SyncObjs,
   RALTypes, RALJson, RALJSONRPC;
 
-{ Declares in ADispatcher one method per public or published method of AObject
-  (APrefix + '.' + name, or the name alone when APrefix is empty). An
-  enumeration parameter takes the name of a value (in any case) or its ordinal. }
+{ Declares in ADispatcher one method per public or published method that the
+  class of AObject declares (APrefix + '.' + name, or the name alone when APrefix
+  is empty). AUpTo adds the methods its ancestors declare, up to and including
+  AUpTo; nil, or a class AObject does not descend from, means its own class only.
+  Never exposed: the methods of TObject, TPersistent, TComponent and
+  TInterfacedObject, and a method whose name a class above the walk has (an
+  override of a framework method, such as AfterConstruction). An enumeration
+  parameter takes the name of a value (in any case) or its ordinal. }
 procedure RALJSONRPCRegisterObject(ADispatcher: TRALJSONRPCDispatcher;
-  AObject: TObject; const APrefix: StringRAL = '');
+  AObject: TObject; const APrefix: StringRAL = ''; AUpTo: TClass = nil);
 /// Removes from ADispatcher the methods RALJSONRPCRegisterObject declared for AObject.
 procedure RALJSONRPCUnregisterObject(ADispatcher: TRALJSONRPCDispatcher;
   AObject: TObject);
@@ -313,10 +318,10 @@ begin
 end;
 
 procedure RALJSONRPCRegisterObject(ADispatcher: TRALJSONRPCDispatcher;
-  AObject: TObject; const APrefix: StringRAL);
+  AObject: TObject; const APrefix: StringRAL; AUpTo: TClass);
 var
   vContext: TRttiContext;
-  vType: TRttiType;
+  vType, vAbove: TRttiType;
   vMethod: TRttiMethod;
   vParam: TRttiParameter;
   vParamType: TRALJSONRPCParamType;
@@ -324,15 +329,22 @@ var
   vItem: TRALJSONRPCMethod;
   vBinding: TRALJSONRPCObjectBinding;
 begin
+  if (AUpTo = nil) or not AObject.InheritsFrom(AUpTo) then
+    AUpTo := AObject.ClassType;
   vContext := TRttiContext.Create;
   try
+    // The class above the walk: a method whose name it knows is the framework's.
+    vAbove := nil;
+    if AUpTo.ClassParent <> nil then
+      vAbove := vContext.GetType(AUpTo.ClassParent);
     vType := vContext.GetType(AObject.ClassType);
     while (vType is TRttiInstanceType) and
           not IsStopClass(TRttiInstanceType(vType).MetaclassType) do
     begin
       for vMethod in vType.GetDeclaredMethods do
       begin
-        if not MethodSupported(vMethod) then
+        if not MethodSupported(vMethod) or
+           ((vAbove <> nil) and (vAbove.GetMethod(vMethod.Name) <> nil)) then
           Continue;
         if APrefix = '' then
           vName := StringRAL(vMethod.Name)
@@ -354,6 +366,8 @@ begin
           gLock.Leave;
         end;
       end;
+      if TRttiInstanceType(vType).MetaclassType = AUpTo then
+        Break;
       vType := TRttiInstanceType(vType).BaseType;
     end;
   finally
