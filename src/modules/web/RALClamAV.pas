@@ -164,6 +164,8 @@ begin
       try
         vChannel.WriteAll(cInStream[1], Length(cInStream), FTimeout);
         SetLength(vBuf, vChunk);
+        { to the stream's end: a Read may give less than asked before it (a pipe,
+          a socket), and only 0 says there is no more }
         repeat
           vRead := AStream.Read(vBuf[1], vChunk);
           if vRead > 0 then
@@ -175,7 +177,7 @@ begin
             vChannel.WriteAll(vLen, 4, FTimeout);
             vChannel.WriteAll(vBuf[1], vRead, FTimeout);
           end;
-        until vRead < vChunk;
+        until vRead <= 0;
         FillChar(vLen, SizeOf(vLen), 0);
         vChannel.WriteAll(vLen, 4, FTimeout);
       except
