@@ -1090,20 +1090,63 @@ begin
   Result := ContentOf(AData);
 end;
 
-/// The contents of an OCTET STRING given whole, primitive or constructed (BER).
+{ The contents of an OCTET STRING given whole (or of an implicitly tagged one),
+  primitive or constructed (BER). A constructed one is its OCTET STRING pieces
+  in order, at any nesting: they are walked over the offsets with a stack of
+  where each open level ends - no recursion, no copy per level - once to size
+  the result and once to fill it. }
 function OctetsOf(const AData: TBytes): TBytes;
 var
-  vList: TRALBytesArray;
-  vInt: IntegerRAL;
+  vRoot, vElem: TRALASN1Element;
+  vEnds: array of IntegerRAL;
+  vDepth, vPos, vTotal, vOut, vPass: IntegerRAL;
 begin
-  if (TagOf(AData) and $20) = 0 then
-    Result := ContentOf(AData)
-  else
+  vRoot := DerRoot(AData);
+  if (vRoot.Tag and $20) = 0 then
   begin
-    SetLength(Result, 0);
-    vList := Items(AData);
-    for vInt := 0 to High(vList) do
-      Result := Cat(Result, OctetsOf(vList[vInt]));
+    Result := DerContent(AData, vRoot);
+    Exit;
+  end;
+  SetLength(vEnds, 8);
+  vTotal := 0;
+  vOut := 0;
+  for vPass := 0 to 1 do
+  begin
+    if vPass = 1 then
+      SetLength(Result, vTotal);
+    vEnds[0] := vRoot.Next;
+    vDepth := 1;
+    vPos := vRoot.ContentStart;
+    while vDepth > 0 do
+    begin
+      if vPos >= vEnds[vDepth - 1] then
+      begin
+        Dec(vDepth);
+        Continue;
+      end;
+      vElem := DerRead(AData, vPos, vEnds[vDepth - 1]);
+      if vElem.Tag = ASN1_OCTET_STRING then
+      begin
+        if vPass = 0 then
+          Inc(vTotal, vElem.ContentLength)
+        else if vElem.ContentLength > 0 then
+        begin
+          Move(AData[vElem.ContentStart], Result[vOut], vElem.ContentLength);
+          Inc(vOut, vElem.ContentLength);
+        end;
+        vPos := vElem.Next;
+      end
+      else if vElem.Tag = ASN1_OCTET_STRING or $20 then
+      begin
+        if vDepth = Length(vEnds) then
+          SetLength(vEnds, vDepth * 2);
+        vEnds[vDepth] := vElem.Next;
+        Inc(vDepth);
+        vPos := vElem.ContentStart;
+      end
+      else
+        raise ERALSMIME.Create(Format(emSMIMEBadCMS, ['OCTET STRING piece']));
+    end;
   end;
 end;
 
@@ -1793,7 +1836,6 @@ var
   vIdx, vKeySize: IntegerRAL;
   vContent, vKey, vIV, vCipher, vTag, vAAD, vJoined: TBytes;
   vAuth, vGCM: Boolean;
-  vInt: IntegerRAL;
   vInfos: TBytes;
   vAuthAttrs: TBytes;
   vHasAttrs: Boolean;
@@ -1832,15 +1874,7 @@ begin
   { encryptedContent [0] IMPLICIT, primitive or constructed }
   if Length(vEci) < 3 then
     raise ERALSMIME.Create(Format(emSMIMEBadCMS, ['no encrypted content']));
-  if (TagOf(vEci[2]) and $20) = 0 then
-    vCipher := ContentOf(vEci[2])
-  else
-  begin
-    SetLength(vCipher, 0);
-    vParams := Items(vEci[2]);
-    for vInt := 0 to High(vParams) do
-      vCipher := Cat(vCipher, OctetsOf(vParams[vInt]));
-  end;
+  vCipher := OctetsOf(vEci[2]);
 
   vKey := UnwrapKey(vInfos, ACert, AKey, vKeySize);
   if vGCM then
