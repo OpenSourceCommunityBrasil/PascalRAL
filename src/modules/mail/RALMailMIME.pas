@@ -267,6 +267,9 @@ uses
   RALErrorCodes;
 
 const
+  { What every boundary the writer makes starts with. '=_' never appears in
+    quoted-printable (an '=' there is =XX or ends a line) nor in base64. }
+  cBoundaryMark = '=_ral';
   /// Header names the message has properties for (not kept in Headers).
   cKnown: array[0..17] of StringRAL = ('from', 'to', 'cc', 'bcc', 'reply-to',
     'subject', 'date', 'message-id', 'in-reply-to', 'references', 'mime-version',
@@ -413,14 +416,23 @@ begin
       Result[vInt] := AnsiChar(Ord(Result[vInt]) + 32);
 end;
 
-/// A random hex text of ALength*2 characters (boundaries, Message-IDs).
+{ ALength cryptographically random bytes as ALength*2 hex characters
+  (boundaries, Message-IDs): Random is a seeded LCG whose next value a
+  reader of one message can tell. }
 function RandomHex(ALength: IntegerRAL): StringRAL;
+const
+  cHex: array[0..15] of AnsiChar = '0123456789abcdef';
 var
+  vBytes: TBytes;
   vInt: IntegerRAL;
 begin
-  Result := '';
-  for vInt := 1 to ALength do
-    Result := Result + StringRAL(LowerCase(IntToHex(Random(256), 2)));
+  vBytes := RandomBytes(ALength);
+  SetLength(Result, ALength * 2);
+  for vInt := 0 to ALength - 1 do
+  begin
+    Result[vInt * 2 + 1] := cHex[vBytes[vInt] shr 4];
+    Result[vInt * 2 + 2] := cHex[vBytes[vInt] and 15];
+  end;
 end;
 
 /// The media type of a file name by its extension.
@@ -1963,6 +1975,10 @@ begin
         vPlain := False;
     end;
   end;
+  { a text that holds the mark of the writer's boundaries goes quoted-printable,
+    which writes every '=' as =3D: no line of it can then be a boundary }
+  if RALMailPos(cBoundaryMark, AText) > 0 then
+    vLong := True;
   v8Bit := (mwo8Bit in AOptions) and not vLong;
   AOut.WriteLine('Content-Type: ' + AType + '; charset=UTF-8');
   if vPlain and not vLong then
@@ -2138,9 +2154,9 @@ begin
       Inc(vInlines)
     else
       Inc(vAttachments);
-  vMixed := 'ralmix_' + RandomHex(12);
-  vRelated := 'ralrel_' + RandomHex(12);
-  vAlt := 'ralalt_' + RandomHex(12);
+  vMixed := cBoundaryMark + 'mix_' + RandomHex(12);
+  vRelated := cBoundaryMark + 'rel_' + RandomHex(12);
+  vAlt := cBoundaryMark + 'alt_' + RandomHex(12);
   vOut := TRALMailOut.Create(AStream);
   try
     if FFrom.Count > 0 then
