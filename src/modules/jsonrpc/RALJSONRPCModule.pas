@@ -47,8 +47,11 @@ type
   published
     /// Puts the message of an exception a method raised in the error data.
     property ErrorDetails: Boolean read GetErrorDetails write SetErrorDetails default False;
-    /// The most calls one batch may hold; more is Invalid Request. 0 = no limit.
-    property MaxBatch: IntegerRAL read GetMaxBatch write SetMaxBatch default 0;
+    { The most calls one batch may hold; more is Invalid Request. Default 1000,
+      0 = no limit. The server's plugins count a batch as one request, whatever
+      it holds (see TRALJSONRPCDispatcher.MaxBatch). }
+    property MaxBatch: IntegerRAL read GetMaxBatch write SetMaxBatch
+      default cRALJSONRPCMaxBatch;
     /// The methods answered.
     property Methods: TRALJSONRPCMethods read GetMethods write SetMethods;
     /// Answers calls to methods not in Methods.

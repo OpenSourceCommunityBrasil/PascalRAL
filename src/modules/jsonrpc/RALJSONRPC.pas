@@ -22,6 +22,8 @@ const
   cRALJSONRPCInvalidParams = -32602;
   /// Internal JSON-RPC error: the method raised.
   cRALJSONRPCInternalError = -32603;
+  /// The default of MaxBatch: 1000 calls in one batch.
+  cRALJSONRPCMaxBatch = 1000;
 
 type
   /// The JSON kind a declared parameter accepts.
@@ -238,8 +240,13 @@ type
   published
     /// Puts the message of an exception a method raised in the error data.
     property ErrorDetails: Boolean read FErrorDetails write FErrorDetails default False;
-    /// The most calls one batch may hold; more is Invalid Request. 0 = no limit.
-    property MaxBatch: IntegerRAL read FMaxBatch write FMaxBatch default 0;
+    { The most calls one batch may hold; more is Invalid Request. Default 1000,
+      0 = no limit. The calls of a batch run one after the other on the thread of
+      its request, and the server's plugins (rate limit, flood, brute force) count
+      that request once, not each call: a method such as a login is tried as many
+      times as the batch holds. }
+    property MaxBatch: IntegerRAL read FMaxBatch write FMaxBatch
+      default cRALJSONRPCMaxBatch;
     /// The methods answered.
     property Methods: TRALJSONRPCMethods read FMethods write SetMethods;
     /// Answers calls to methods not in Methods.
@@ -625,6 +632,7 @@ constructor TRALJSONRPCDispatcher.Create(AOwner: TPersistent);
 begin
   inherited Create;
   FOwner := AOwner;
+  FMaxBatch := cRALJSONRPCMaxBatch;
   FMethods := TRALJSONRPCMethods.Create(Self, TRALJSONRPCMethod);
 end;
 
