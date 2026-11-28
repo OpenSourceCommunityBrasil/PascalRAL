@@ -979,7 +979,8 @@ and an object route answers 500). Traps:
 - A value is converted before its setter runs (`RALJSONToOrdinal`, `RALTextToOrdinal`,
   `RALJSONToFloat`): one that does not fit the type (1.5, 300 in a `Byte`, an unknown
   enumeration name) raises `ERALObjectJSON` naming the member, never -1 or a cut value.
-  A null with `naClear` frees the old object only when nil went straight to a field.
+  A null with `naClear` frees the old object only when nil went straight to a field
+  and it is not a component with an owner. A dataset row that raises is cancelled.
 - Controllers: among routes of equal weight the first wins, so literal paths are
   registered before `{param}` ones; a generic method may not use an implementation-only
   type (E2506), hence `TRALProxyInvoker` in the interface section. A route keeps its

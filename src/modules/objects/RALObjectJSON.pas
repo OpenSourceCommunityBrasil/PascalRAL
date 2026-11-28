@@ -1721,8 +1721,9 @@ end;
   filled in place, writable or not; else a new one is filled, handed to the
   setter and freed when the property did not keep it (a setter that copies
   with Assign). A null with naClear writes nil, and the object it replaced is
-  freed only when nil went straight to a field: a setter decides what becomes
-  of the object it replaces. }
+  freed only when nil went straight to a field and it is not a component with
+  an owner (a reference to someone else's): a setter decides what becomes of
+  the object it replaces. }
 procedure ReadObjectProp(AValue: TRALJSONValue; AObj: TObject; AProp: PPropInfo;
   AOptions: TRALObjectJSONOptions; ADepth: IntegerRAL);
 var
@@ -1734,7 +1735,8 @@ begin
     if (AOptions.NullAs = naClear) and (AProp^.SetProc <> nil) and (vChild <> nil) then
     begin
       SetObjectProp(AObj, AProp, nil);
-      if WritesField(AProp) and (GetObjectProp(AObj, AProp) <> vChild) then
+      if WritesField(AProp) and (GetObjectProp(AObj, AProp) <> vChild) and
+        not ((vChild is TComponent) and (TComponent(vChild).Owner <> nil)) then
         vChild.Free;
     end;
     Exit;
