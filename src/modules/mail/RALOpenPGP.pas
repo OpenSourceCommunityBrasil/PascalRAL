@@ -931,7 +931,7 @@ begin
   vBits := RdBE16(A, APos);
   vLen := (vBits + 7) div 8;
   Inc(APos, 2);
-  if APos + vLen > Length(A) then
+  if vLen > Length(A) - APos then
     FailPacket('truncated integer');
   Result := Slice(A, APos, vLen);
   Inc(APos, vLen);
@@ -1080,7 +1080,8 @@ var
 
   procedure Append(ALength: IntegerRAL);
   begin
-    if (ALength < 0) or (vPos + ALength > Length(AData)) then
+    // compared without a sum: vPos + a length near 2^31 wraps below zero
+    if (ALength < 0) or (ALength > Length(AData) - vPos) then
       FailPacket('truncated');
     if ALength > 0 then
     begin
@@ -1491,7 +1492,7 @@ begin
       vLen := Integer(RdBE32(A, vPos));
       Inc(vPos, 4);
     end;
-    if (vLen < 1) or (vPos + vLen > Length(A)) then
+    if (vLen < 1) or (vLen > Length(A) - vPos) then
       FailPacket('subpacket');
     vType := A[vPos] and $7F;
     vData := Slice(A, vPos + 1, vLen - 1);
