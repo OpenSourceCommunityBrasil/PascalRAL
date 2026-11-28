@@ -313,6 +313,11 @@ type
     procedure Add(AItem: TObject);
     /// Takes the item AIndex out of the list (it is not freed).
     procedure Delete(AIndex: IntegerRAL);
+    /// Takes the first ACount items out of the list (not freed), in O(ACount).
+    procedure DeleteFirst(ACount: IntegerRAL);
+    { Puts ACount nil items in front of the first, in O(ACount): the items keep
+      their order after them }
+    procedure InsertFirst(ACount: IntegerRAL);
 
     { Items held; a larger value adds nil items at the end, a smaller one
       drops the last ones (not freed) }
@@ -1310,9 +1315,35 @@ begin
   Dec(FCount);
 end;
 
+procedure TRALMQTTRing.DeleteFirst(ACount: IntegerRAL);
+var
+  vInt: IntegerRAL;
+begin
+  if ACount > FCount then
+    ACount := FCount;
+  if ACount <= 0 then
+    Exit;
+  // the slots that leave hold nil, and the head moves past them
+  for vInt := 0 to ACount - 1 do
+    FItems[(FHead + vInt) and High(FItems)] := nil;
+  FHead := (FHead + ACount) and High(FItems);
+  Dec(FCount, ACount);
+end;
+
 function TRALMQTTRing.GetItem(AIndex: IntegerRAL): TObject;
 begin
   Result := FItems[(FHead + AIndex) and High(FItems)];
+end;
+
+procedure TRALMQTTRing.InsertFirst(ACount: IntegerRAL);
+begin
+  if ACount <= 0 then
+    Exit;
+  if FCount + ACount > Length(FItems) then
+    Grow(FCount + ACount);
+  // the slots before the head hold nil already: it moves back over them
+  FHead := (FHead - ACount) and High(FItems);
+  Inc(FCount, ACount);
 end;
 
 procedure TRALMQTTRing.Grow(ACapacity: IntegerRAL);
@@ -5052,10 +5083,8 @@ begin
       AList.Add(vDelivery);
       vOut.Free;
     end;
-    // what stays moves to the front in one pass
-    for vInt := vCount to ASession.FQueue.Count - 1 do
-      ASession.FQueue[vInt - vCount] := ASession.FQueue[vInt];
-    ASession.FQueue.Count := ASession.FQueue.Count - vCount;
+    // the head moves past them: what stays does not move
+    ASession.FQueue.DeleteFirst(vCount);
   finally
     FLock.Release;
   end;
@@ -5063,17 +5092,14 @@ end;
 
 procedure TRALMQTTBroker.ReturnQueued(ASession: TRALMQTTBrokerSession; AList: TList);
 var
-  vInt, vCount: IntegerRAL;
+  vInt: IntegerRAL;
   vOut: TRALMQTTOutMessage;
   vDelivery: TRALMQTTBrokerDelivery;
 begin
   FLock.Acquire;
   try
     // the queue makes room at its front once, and the deliveries go there in order
-    vCount := ASession.FQueue.Count;
-    ASession.FQueue.Count := vCount + AList.Count;
-    for vInt := vCount - 1 downto 0 do
-      ASession.FQueue[vInt + AList.Count] := ASession.FQueue[vInt];
+    ASession.FQueue.InsertFirst(AList.Count);
     for vInt := 0 to AList.Count - 1 do
     begin
       vDelivery := TRALMQTTBrokerDelivery(AList[vInt]);
