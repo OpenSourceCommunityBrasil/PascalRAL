@@ -788,6 +788,11 @@ type
 
     /// Registers an extension (the MQTT-SN gateway).
     procedure AddExtension(AExtension: TRALMQTTBrokerExtension);
+    { Whether a client with no session (MQTT-SN QoS -1, the REST bridge),
+      judged as AUser, may access ATopic: an empty AUser is an anonymous client,
+      refused unless the broker takes those (AllowAnonymous and no
+      authenticator), then Permissions decide }
+    function AllowedWithoutSession(const AUser, ATopic: StringRAL; AAccess: TRALMQTTAccess): boolean;
     { For an extension: a client connected some other way (MQTT-SN), as AUser
       (empty: anonymous), takes a session; returns it with ASessionPresent. Under
       the broker's rules: nil when the identifier belongs to another user's
@@ -5124,12 +5129,18 @@ begin
     FStore.Sync(vTicket);
 end;
 
+function TRALMQTTBroker.AllowedWithoutSession(const AUser, ATopic: StringRAL;
+  AAccess: TRALMQTTAccess): boolean;
+begin
+  // nothing proves who sent it: judged as AUser, an anonymous one as a CONNECT would be
+  Result := ((AUser <> '') or (FAllowAnonymous and not HasAuthentication)) and
+    FPermissions.Allowed(AUser, '', ATopic, AAccess);
+end;
+
 function TRALMQTTBroker.PublishAs(const AUser, ATopic: StringRAL; const APayload: TBytes;
   AQoS: TRALMQTTQoS; ARetain: boolean): Byte;
 begin
-  // nothing proves who sent it: judged as AUser, an anonymous one as a CONNECT would be
-  if ((AUser = '') and (HasAuthentication or not FAllowAnonymous)) or
-     not FPermissions.Allowed(AUser, '', ATopic, maWrite) then
+  if not AllowedWithoutSession(AUser, ATopic, maWrite) then
     Result := MQTTRC_NotAuthorized
   else
     Result := PublishFrom(nil, ATopic, APayload, AQoS, ARetain);

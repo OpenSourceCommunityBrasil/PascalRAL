@@ -32,6 +32,9 @@ type
     - GET clients: the identifiers of the connected clients, as JSON;
     - GET stats: the broker's counters, as JSON.
     A topic of several levels is the rest of the path, percent-decoded. A
+    topic is judged by the broker's Permissions for the HTTP user (UserOf);
+    without one the client is anonymous, taken only where the broker takes
+    anonymous clients (AllowAnonymous, no authenticator): 403 otherwise. A
     topic too deep is 400, a retained message past the broker's limits 507 }
   TRALMQTTRestModule = class(TRALModuleRoutes)
   private
@@ -279,7 +282,8 @@ begin
     Fail(AResponse, HTTP_Forbidden, StringRAL(emMQTTRestBrokerTopic));
     Exit;
   end;
-  if not FBroker.CheckPermission(UserOf(ARequest), '', vTopic, maWrite) then
+  // an HTTP client nobody authenticated is an anonymous MQTT client
+  if not FBroker.AllowedWithoutSession(UserOf(ARequest), vTopic, maWrite) then
   begin
     Fail(AResponse, HTTP_Forbidden, StringRAL(emMQTTRestForbidden));
     Exit;
@@ -339,7 +343,7 @@ begin
     Fail(AResponse, HTTP_BadRequest, StringRAL(Format(emMQTTInvalidTopic, [string(vTopic)])));
     Exit;
   end;
-  if not FBroker.CheckPermission(UserOf(ARequest), '', vTopic, maRead) then
+  if not FBroker.AllowedWithoutSession(UserOf(ARequest), vTopic, maRead) then
   begin
     Fail(AResponse, HTTP_Forbidden, StringRAL(emMQTTRestForbidden));
     Exit;
