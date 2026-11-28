@@ -982,7 +982,11 @@ and an object route answers 500). Traps:
   A null with `naClear` frees the old object only when nil went straight to a field.
 - Controllers: among routes of equal weight the first wins, so literal paths are
   registered before `{param}` ones; a generic method may not use an implementation-only
-  type (E2506), hence `TRALProxyInvoker` in the interface section.
+  type (E2506), hence `TRALProxyInvoker` in the interface section. A route keeps its
+  `TRttiMethod` (each overload its own route). The object an action returns is freed
+  after the answer unless it is the request, the response, the controller, a body it
+  was handed, a controller field's value, a component with an owner, or the action has
+  `[KeepResult]`; a procedure answers 204 only when it answered nothing itself.
 
 ### XML and SOAP (`src/modules/xml`, `src/modules/soap`)
 

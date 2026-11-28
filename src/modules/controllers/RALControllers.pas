@@ -17,7 +17,7 @@ uses
   Classes, SysUtils,
   RALTypes, RALServer, RALRoutes
   {$IF Defined(RALHasAttributes) and Defined(RALHasExtRTTI)}
-  , TypInfo, Rtti, RALConsts, RALTools, RALJson, RALRequest, RALResponse,
+  , TypInfo, Rtti, RALConsts, RALTools, RALJson, RALParams, RALRequest, RALResponse,
   RALObjectJSON, RALObjectBinding, RALObjectRTTI
   {$IFEND};
 
@@ -128,20 +128,64 @@ type
   /// The action takes requests without authentication.
   AllowAnonymousAttribute = class(TCustomAttribute);
 
+  { The object the action returns belongs to someone else (a cache, a list
+    that frees its items): it is written and never freed. }
+  KeepResultAttribute = class(TCustomAttribute);
+
+  /// Where a parameter of an action comes from.
+  TRALControllerSource = (
+    /// The TRALRequest itself.
+    csRequest,
+    /// The TRALResponse itself.
+    csResponse,
+    /// The body ([FromBody], or a class, record or array).
+    csBody,
+    /// A header ([FromHeader]).
+    csHeader,
+    /// A path param ([FromPath]).
+    csPath,
+    /// A query param ([FromQuery]).
+    csQuery,
+    /// No attribute: the param of the name.
+    csAny);
+
   { A route that runs one method of a controller: creates the controller,
     fills the parameters, invokes, answers with the result. }
   TRALControllerRoute = class(TRALRoute)
   private
     FController: TClass;
-    FMethodName: string;
+    /// Offsets of the object fields of the controller.
+    FFields: TArray<Integer>;
+    /// The result is someone else's ([KeepResult]).
+    FKeepResult: boolean;
+    FMethod: TRttiMethod;
+    /// Name of each parameter in its source.
+    FNames: array of string;
+    /// Parameters of the method.
+    FParams: TArray<TRttiParameter>;
     /// Media type the method answers in.
     FProduces: string;
+    /// Source of each parameter.
+    FSources: array of TRALControllerSource;
+
+    { Whether the runner frees AResult after the answer: not when it is the
+      request, the response, the controller AInstance, a body object it
+      handed in (AOwned), what an object field of the controller holds, a
+      component with an owner, or the action has [KeepResult]. }
+    function FreesResult(AResult, AInstance: TObject; ARequest: TRALRequest;
+      AResponse: TRALResponse; AOwned: TList): boolean;
+    function GetActionName: string;
+    /// Makes AMethod the action and reads where its parameters come from.
+    procedure SetAction(AMethod: TRttiMethod);
   public
-    /// Runs the action.
+    { Runs the action. An object it returns is written and then freed, except
+      the objects FreesResult names: a new object is the common case. An
+      action without a result answers 204 unless it answered through the
+      TRALResponse parameter. }
     procedure Execute(ARequest: TRALRequest; AResponse: TRALResponse); override;
 
     /// The method of the action.
-    property ActionName: string read FMethodName;
+    property ActionName: string read GetActionName;
     /// The controller class.
     property Controller: TClass read FController;
   end;
@@ -162,7 +206,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// Creates the routes of the actions of AClass; returns how many.
+    /// Creates the routes of the actions of AClass (an overload has its own); returns how many.
     function RegisterController(AClass: TClass): IntegerRAL;
   published
     { Names of controller classes (registered with RALRegisterController) whose
@@ -293,70 +337,147 @@ end;
 
 { conversion of text to a parameter's value }
 
-/// AText converted to a value of AType; raises EConvertError when it is not one.
-function TextToValue(const AText: string; AType: TRttiType): TValue;
+{ AText converted to a value of AType, for the parameter AName; raises
+  ERALObjectJSON, with a message that names it, when the text is not a value of
+  the type (an unknown enumeration name, an integer out of the type's range). }
+function TextToValue(const AText: string; AType: TRttiType; const AName: string): TValue;
 var
   vInfo: PTypeInfo;
   vDate: TDateTime;
+  vFloat: Extended;
   vFmt: TFormatSettings;
 begin
   vInfo := AType.Handle;
   case AType.TypeKind of
     tkInteger:
-      Result := TValue.FromOrdinal(vInfo, StrToInt(AText));
+      Result := TValue.FromOrdinal(vInfo, RALTextToOrdinal(UTF8Encode(AText), vInfo,
+        UTF8Encode(AName)));
     tkInt64:
-      Result := TValue.From<Int64>(StrToInt64(AText)).Cast(vInfo);
+      Result := TValue.From<Int64>(RALTextToOrdinal(UTF8Encode(AText), vInfo,
+        UTF8Encode(AName))).Cast(vInfo);
     tkFloat:
       if (vInfo = TypeInfo(TDateTime)) or (vInfo = TypeInfo(TDate)) then
       begin
         if not RALTryISO8601ToDateTime(UTF8Encode(AText), vDate) then
-          raise EConvertError.CreateFmt('"%s" is not a date', [AText]);
+          raise ERALObjectJSON.CreateFmt(emObjectNotDate, [AName, Copy(AText, 1, 64)]);
         TValue.Make(@vDate, vInfo, Result);
       end
       else
       begin
         vFmt := FormatSettings;
         vFmt.DecimalSeparator := '.';
-        Result := TValue.From<Extended>(StrToFloat(AText, vFmt)).Cast(vInfo);
+        if not TryStrToFloat(AText, vFloat, vFmt) then
+          raise ERALObjectJSON.CreateFmt(emObjectNotNumber, [AName, Copy(AText, 1, 64)]);
+        Result := TValue.From<Extended>(vFloat).Cast(vInfo);
       end;
     tkEnumeration:
       if vInfo = TypeInfo(Boolean) then
         Result := SameText(AText, 'true') or (AText = '1')
       else
-        Result := TValue.FromOrdinal(vInfo, GetEnumValue(vInfo, AText));
+        Result := TValue.FromOrdinal(vInfo, RALTextToOrdinal(UTF8Encode(AText), vInfo,
+          UTF8Encode(AName)));
   else
     Result := TValue.From<string>(AText).Cast(vInfo);
   end;
 end;
 
+/// The text of the parameter AName that ASource reads from ARequest.
+function ParamText(ARequest: TRALRequest; ASource: TRALControllerSource;
+  const AName: string): string;
+begin
+  if ASource = csHeader then
+    Result := string(ARequest.GetHeader(StringRAL(AName)))
+  else
+    Result := UTF8ToString(ARequest.ParamByName(StringRAL(AName)).AsString);
+end;
+
 { TRALControllerRoute }
+
+function TRALControllerRoute.FreesResult(AResult, AInstance: TObject;
+  ARequest: TRALRequest; AResponse: TRALResponse; AOwned: TList): boolean;
+var
+  vInt: Integer;
+begin
+  Result := False;
+  if FKeepResult or (AResult = nil) or (AResult = AInstance) or (AResult = ARequest) or
+     (AResult = AResponse) or (AOwned.IndexOf(AResult) >= 0) then
+    Exit;
+  if (AResult is TComponent) and (TComponent(AResult).Owner <> nil) then
+    Exit;
+  for vInt := 0 to High(FFields) do
+    if PPointer(PByte(AInstance) + FFields[vInt])^ = Pointer(AResult) then
+      Exit;
+  Result := True;
+end;
+
+function TRALControllerRoute.GetActionName: string;
+begin
+  if FMethod = nil then
+    Result := ''
+  else
+    Result := FMethod.Name;
+end;
+
+procedure TRALControllerRoute.SetAction(AMethod: TRttiMethod);
+var
+  vInt: Integer;
+  vAttr, vSource: TCustomAttribute;
+  vClass: TClass;
+begin
+  FMethod := AMethod;
+  FKeepResult := False;
+  for vAttr in AMethod.GetAttributes do
+    if vAttr is KeepResultAttribute then
+      FKeepResult := True;
+  FParams := AMethod.GetParameters;
+  SetLength(FNames, Length(FParams));
+  SetLength(FSources, Length(FParams));
+  for vInt := 0 to High(FParams) do
+  begin
+    vSource := nil;
+    for vAttr in FParams[vInt].GetAttributes do
+      if (vAttr is TRALParamSourceAttribute) or (vAttr is FromBodyAttribute) then
+        vSource := vAttr;
+    FNames[vInt] := FParams[vInt].Name;
+    if (vSource is TRALParamSourceAttribute) and (TRALParamSourceAttribute(vSource).Name <> '') then
+      FNames[vInt] := TRALParamSourceAttribute(vSource).Name;
+    vClass := nil;
+    if FParams[vInt].ParamType.TypeKind = tkClass then
+      vClass := TRttiInstanceType(FParams[vInt].ParamType).MetaclassType;
+    if (vClass <> nil) and vClass.InheritsFrom(TRALRequest) then
+      FSources[vInt] := csRequest
+    else if (vClass <> nil) and vClass.InheritsFrom(TRALResponse) then
+      FSources[vInt] := csResponse
+    { the body: asked for, or a class, record or array without a source }
+    else if (vSource is FromBodyAttribute) or ((vSource = nil) and
+       (FParams[vInt].ParamType.TypeKind in [tkClass, tkRecord, tkDynArray])) then
+      FSources[vInt] := csBody
+    else if vSource is FromHeaderAttribute then
+      FSources[vInt] := csHeader
+    else if vSource is FromPathAttribute then
+      FSources[vInt] := csPath
+    else if vSource is FromQueryAttribute then
+      FSources[vInt] := csQuery
+    else
+      FSources[vInt] := csAny;
+  end;
+end;
 
 procedure TRALControllerRoute.Execute(ARequest: TRALRequest; AResponse: TRALResponse);
 var
-  vType: TRttiType;
-  vMethod, vM: TRttiMethod;
-  vParams: TArray<TRttiParameter>;
   vArgs: array of TValue;
   vInt: Integer;
-  vAttr: TCustomAttribute;
-  vSource: TCustomAttribute;
-  vName, vText: string;
-  vInstance, vBody: TObject;
+  vText: string;
+  vInstance, vBody, vObj: TObject;
   vOwned: TList;
   vResult: TValue;
   vErrors: TStringList;
   vError: StringRAL;
   vStatus: IntegerRAL;
   vJSON: TRALJSONValue;
+  vType: TRttiType;
 begin
-  vType := gContext.GetType(FController);
-  vMethod := nil;
-  for vM in vType.GetMethods(FMethodName) do
-  begin
-    vMethod := vM;
-    Break;
-  end;
-  if vMethod = nil then
+  if FMethod = nil then
   begin
     AResponse.Answer(HTTP_NotFound);
     Exit;
@@ -365,93 +486,93 @@ begin
   vErrors := TStringList.Create;
   vInstance := RALCreateObject(FController);
   try
-    vParams := vMethod.GetParameters;
-    SetLength(vArgs, Length(vParams));
-    for vInt := 0 to High(vParams) do
+    SetLength(vArgs, Length(FParams));
+    for vInt := 0 to High(FParams) do
     begin
-      vSource := nil;
-      for vAttr in vParams[vInt].GetAttributes do
-        if (vAttr is TRALParamSourceAttribute) or (vAttr is FromBodyAttribute) then
-          vSource := vAttr;
-      vName := vParams[vInt].Name;
-      if (vSource is TRALParamSourceAttribute) and (TRALParamSourceAttribute(vSource).Name <> '') then
-        vName := TRALParamSourceAttribute(vSource).Name;
-
-      { the request and the response themselves }
-      if (vParams[vInt].ParamType.TypeKind = tkClass) and
-         (TRttiInstanceType(vParams[vInt].ParamType).MetaclassType.InheritsFrom(TRALRequest)) then
-        vArgs[vInt] := ARequest
-      else if (vParams[vInt].ParamType.TypeKind = tkClass) and
-         (TRttiInstanceType(vParams[vInt].ParamType).MetaclassType.InheritsFrom(TRALResponse)) then
-        vArgs[vInt] := AResponse
-      { the body: asked for, or a class, record or array without a source }
-      else if (vSource is FromBodyAttribute) or ((vSource = nil) and
-         (vParams[vInt].ParamType.TypeKind in [tkClass, tkRecord, tkDynArray])) then
-      begin
-        if vParams[vInt].ParamType.TypeKind = tkClass then
-        begin
-          vBody := RALCreateObject(TRttiInstanceType(vParams[vInt].ParamType).MetaclassType);
-          vOwned.Add(vBody);
-          if not RALReadBody(ARequest, vBody, vError, vStatus) then
+      vType := FParams[vInt].ParamType;
+      case FSources[vInt] of
+        csRequest:
+          vArgs[vInt] := ARequest;
+        csResponse:
+          vArgs[vInt] := AResponse;
+        csBody:
+          if vType.TypeKind = tkClass then
           begin
-            AResponse.AnswerProblem(vStatus, vError);
-            Exit;
-          end;
-          if not RALValidateObject(vBody, ValidationRules, vErrors) then
+            vBody := RALCreateObject(TRttiInstanceType(vType).MetaclassType);
+            vOwned.Add(vBody);
+            if not RALReadBody(ARequest, vBody, vError, vStatus) then
+            begin
+              AResponse.AnswerProblem(vStatus, vError);
+              Exit;
+            end;
+            if not RALValidateObject(vBody, ValidationRules, vErrors) then
+            begin
+              RALAnswerValidation(ARequest, AResponse, RALObjectSettings.ValidationStatus, vErrors);
+              Exit;
+            end;
+            vArgs[vInt] := vBody;
+          end
+          else
           begin
-            RALAnswerValidation(ARequest, AResponse, RALObjectSettings.ValidationStatus, vErrors);
-            Exit;
+            try
+              vJSON := TRALJSON.ParseJSON(ARequest.RequestText);
+            except
+              vJSON := nil;
+            end;
+            if vJSON = nil then
+            begin
+              AResponse.AnswerProblem(RALObjectSettings.UnreadableStatus,
+                StringRAL(Format(emObjectUnreadable, ['not JSON'])));
+              Exit;
+            end;
+            try
+              try
+                vArgs[vInt] := TRALObjectRTTI.ValueFromJSON(vJSON, vType.Handle,
+                  RALObjectSettings.JSON);
+              except
+                on E: ERALObjectJSON do
+                begin
+                  AResponse.AnswerProblem(RALObjectSettings.UnreadableStatus,
+                    StringRAL(Format(emObjectUnreadable, [E.Message])));
+                  Exit;
+                end;
+              end;
+            finally
+              vJSON.Free;
+            end;
           end;
-          vArgs[vInt] := vBody;
-        end
-        else
-        begin
-          try
-            vJSON := TRALJSON.ParseJSON(ARequest.RequestText);
-          except
-            vJSON := nil;
-          end;
-          if vJSON = nil then
-          begin
-            AResponse.AnswerProblem(RALObjectSettings.UnreadableStatus,
-              StringRAL(Format(emObjectUnreadable, ['not JSON'])));
-            Exit;
-          end;
-          try
-            vArgs[vInt] := TRALObjectRTTI.ValueFromJSON(vJSON, vParams[vInt].ParamType.Handle,
-              RALObjectSettings.JSON);
-          finally
-            vJSON.Free;
-          end;
-        end;
-      end
       else
-      begin
-        if vSource is FromHeaderAttribute then
-          vText := string(ARequest.GetHeader(StringRAL(vName)))
-        else
-          vText := UTF8ToString(ARequest.ParamByName(StringRAL(vName)).AsString);
+        vText := ParamText(ARequest, FSources[vInt], FNames[vInt]);
         try
           if vText = '' then
-            TValue.Make(nil, vParams[vInt].ParamType.Handle, vArgs[vInt])
+            TValue.Make(nil, vType.Handle, vArgs[vInt])
           else
-            vArgs[vInt] := TextToValue(vText, vParams[vInt].ParamType);
+            vArgs[vInt] := TextToValue(vText, vType, FNames[vInt]);
         except
           on E: Exception do
           begin
-            AResponse.AnswerProblem(HTTP_BadRequest, StringRAL(vName + ': ' + E.Message));
+            AResponse.AnswerProblem(HTTP_BadRequest, StringRAL(E.Message));
             Exit;
           end;
         end;
       end;
     end;
 
-    vResult := vMethod.Invoke(vInstance, vArgs);
+    vResult := FMethod.Invoke(vInstance, vArgs);
 
-    if vMethod.ReturnType = nil then
+    if FMethod.ReturnType = nil then
     begin
-      if AResponse.StatusCode = HTTP_OK then
+      { 204 only when the action answered nothing through the response }
+      if (AResponse.StatusCode = HTTP_OK) and (not AResponse.Committed) and
+         (AResponse.Upgrade = nil) and (AResponse.Params.Count([rpkBODY, rpkFIELD]) = 0) then
         AResponse.Answer(HTTP_NoContent, '', '');
+    end
+    else if AResponse.Committed then
+    begin
+      { the action streamed its answer: the result has nowhere to go }
+      if vResult.IsObject and FreesResult(vResult.AsObject, vInstance, ARequest, AResponse,
+         vOwned) then
+        vResult.AsObject.Free;
     end
     else if vResult.IsObject then
     begin
@@ -460,7 +581,9 @@ begin
         ARequest.Params.DelParam('Accept', rpkHEADER);
         ARequest.Params.AddParam('Accept', StringRAL(FProduces), rpkHEADER);
       end;
-      RALAnswerObject(ARequest, AResponse, AResponse.StatusCode, vResult.AsObject, True);
+      vObj := vResult.AsObject;
+      RALAnswerObject(ARequest, AResponse, AResponse.StatusCode, vObj,
+        FreesResult(vObj, vInstance, ARequest, AResponse, vOwned));
     end
     else if (vResult.Kind in [tkString, tkLString, tkWString, tkUString]) and
             (FProduces <> '') and (Pos('json', FProduces) = 0) then
@@ -526,9 +649,19 @@ var
   vRoute: TRALControllerRoute;
   vPass: Integer;
   vHasParam: boolean;
+  vField: TRttiField;
+  vFields: TArray<Integer>;
 begin
   Result := 0;
   vType := gContext.GetType(AClass);
+  { what the object fields of a controller hold is the controller's to free }
+  vFields := nil;
+  for vField in vType.GetFields do
+    if (vField.FieldType <> nil) and (vField.FieldType.TypeKind = tkClass) then
+    begin
+      SetLength(vFields, Length(vFields) + 1);
+      vFields[High(vFields)] := vField.Offset;
+    end;
   vBase := '';
   vClassRoles := '';
   vClassAnonymous := False;
@@ -573,7 +706,9 @@ begin
       Continue;
     vRoute := TRALControllerRoute(NewRoute(StringRAL(RALControllerPath(JoinPath(vBase, vSub)))));
     vRoute.FController := AClass;
-    vRoute.FMethodName := vMethod.Name;
+    vRoute.FFields := vFields;
+    { the method itself, not its name: each overload runs its own }
+    vRoute.SetAction(vMethod);
     vRoute.FProduces := vProduces;
     vRoute.Name := StringRAL(AClass.ClassName + '.' + vMethod.Name);
     vRoute.AllowedMethods := vVerbs;
