@@ -720,6 +720,10 @@ type
     procedure HandleUnsubscribe(AConnection: TRALMQTTBrokerConnection; APacket: TRALMQTTUnsubscribePacket);
     /// Timer work: keep alive, expiries, wills, resends, $SYS.
     procedure Housekeeping;
+    { Under FLock: the messages a connection had in flight go back to the front
+      of the queue, in order, for an extension that delivers from there; one
+      whose PUBREC came (only its PUBREL was left) is done with }
+    procedure InflightToQueue(ASession: TRALMQTTBrokerSession);
     { CheckCredentials, then OnConnect: a client the handler accepts that
       nothing proved (no authenticator identity, no Users entry, not an
       enhanced authentication) has the user name it declared as its User }
@@ -5038,6 +5042,8 @@ begin
     // a new connection to the session: a will waiting for its delay is dropped [MQTT-3.1.3-9]
     FreeAndNil(Result.FWill);
     Result.FWillAt := 0;
+    // what a connection had in flight is the extension's to deliver, from the queue
+    InflightToQueue(Result);
   finally
     FLock.Release;
   end;
@@ -5258,6 +5264,39 @@ begin
   finally
     FLock.Release;
   end;
+end;
+
+procedure TRALMQTTBroker.InflightToQueue(ASession: TRALMQTTBrokerSession);
+var
+  vOut, vNext: TRALMQTTOutMessage;
+  vCount: IntegerRAL;
+begin
+  if ASession.FInflightCount = 0 then
+    Exit;
+  // room at the front for all of them, filled in order; the released ones leave it empty
+  ASession.FQueue.InsertFirst(ASession.FInflightCount);
+  vCount := 0;
+  vOut := TRALMQTTOutMessage(ASession.FInflightFirst);
+  while vOut <> nil do
+  begin
+    vNext := vOut.Next;
+    InflightRemove(ASession, vOut);
+    ASession.FIds.Release(vOut.PacketId);
+    if vOut.Released then
+      vOut.Free
+    else
+    begin
+      vOut.PacketId := 0;
+      vOut.Pending := False;
+      ASession.FQueue[vCount] := vOut;
+      Inc(vCount);
+    end;
+    vOut := vNext;
+  end;
+  // the slots the released ones left go
+  while (ASession.FQueue.Count > vCount) and (ASession.FQueue[vCount] = nil) do
+    ASession.FQueue.Delete(vCount);
+  ASession.FOnWire := 0;
 end;
 
 procedure TRALMQTTBroker.SetExternal(ASession: TRALMQTTBrokerSession; AWake: TNotifyEvent);
