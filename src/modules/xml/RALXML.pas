@@ -400,6 +400,80 @@ type
   end;
   /// Steps of a path.
   TRALXMLPathSteps = array of TRALXMLPathStep;
+  /// Slots of a TRALXMLNodeSet.
+  TRALXMLPointers = array of Pointer;
+
+  { The nodes a step already selected, so one reached from two contexts is kept
+    once: open addressing on the node's address (Fibonacci hashing, the high
+    bits of the product), local to one evaluation, so a document read by many
+    threads at once needs no lock. }
+  TRALXMLNodeSet = class
+  private
+    FCount: IntegerRAL;
+    /// Bits of the slot: the table has 2^FBits slots.
+    FBits: IntegerRAL;
+    FSlots: TRALXMLPointers;
+
+    /// Slot where ANode is, or the free one where it would go.
+    function SlotOf(ANode: Pointer): IntegerRAL;
+  public
+    /// True when ANode was not in the set; it is from then on.
+    function Add(ANode: Pointer): boolean;
+    /// Empties the set.
+    procedure Clear;
+  end;
+
+function TRALXMLNodeSet.SlotOf(ANode: Pointer): IntegerRAL;
+var
+  vKey: UInt64RAL;
+  vHash: Cardinal;
+begin
+  {$IFOPT Q+}{$DEFINE RALXMLSET_Q}{$Q-}{$ENDIF}
+  {$IFOPT R+}{$DEFINE RALXMLSET_R}{$R-}{$ENDIF}
+  vKey := UInt64RAL(NativeUInt(ANode));
+  vHash := Cardinal(vKey xor (vKey shr 29));
+  vHash := Cardinal(vHash * Cardinal($9E3779B1));
+  Result := IntegerRAL(vHash shr (32 - FBits));
+  while (FSlots[Result] <> nil) and (FSlots[Result] <> ANode) do
+    Result := (Result + 1) and (Length(FSlots) - 1);
+  {$IFDEF RALXMLSET_Q}{$Q+}{$UNDEF RALXMLSET_Q}{$ENDIF}
+  {$IFDEF RALXMLSET_R}{$R+}{$UNDEF RALXMLSET_R}{$ENDIF}
+end;
+
+function TRALXMLNodeSet.Add(ANode: Pointer): boolean;
+var
+  vOld: TRALXMLPointers;
+  vInt: IntegerRAL;
+begin
+  if (FCount + 1) * 2 > Length(FSlots) then
+  begin
+    // half full at most: the runs of probing stay short
+    vOld := FSlots;
+    if FBits = 0 then
+      FBits := 6
+    else
+      Inc(FBits);
+    FSlots := nil;
+    SetLength(FSlots, 1 shl FBits);
+    for vInt := 0 to High(vOld) do
+      if vOld[vInt] <> nil then
+        FSlots[SlotOf(vOld[vInt])] := vOld[vInt];
+  end;
+  vInt := SlotOf(ANode);
+  Result := FSlots[vInt] = nil;
+  if Result then
+  begin
+    FSlots[vInt] := ANode;
+    Inc(FCount);
+  end;
+end;
+
+procedure TRALXMLNodeSet.Clear;
+begin
+  if FCount > 0 then
+    FillChar(FSlots[0], Length(FSlots) * SizeOf(Pointer), 0);
+  FCount := 0;
+end;
 
 /// APath is in XPath form (has a slash, a bracket or an at sign), not dotted.
 function IsXPath(const APath: StringRAL): boolean;
@@ -582,8 +656,19 @@ begin
   end;
 end;
 
-/// Adds to AOut the nodes AStep selects from AContext
-procedure ApplyStep(AContext: TRALXMLNode; const AStep: TRALXMLPathStep; AOut: TList);
+{ Adds to AOut the nodes AStep selects from AContext; ASeen holds what AOut holds
+  when the step runs from several contexts (a node is added once), nil when it
+  runs from one (the walk reaches each node once). }
+procedure ApplyStep(AContext: TRALXMLNode; const AStep: TRALXMLPathStep; AOut: TList;
+  ASeen: TRALXMLNodeSet);
+
+  procedure Take(ANode: TRALXMLNode);
+  begin
+    if ASeen <> nil then
+      ASeen.Add(ANode);
+    AOut.Add(ANode);
+  end;
+
 var
   vMatched: TList;
   vNode, vStop: TRALXMLNode;
@@ -603,13 +688,13 @@ var
 begin
   if AStep.Test = '.' then
   begin
-    AOut.Add(AContext);
+    Take(AContext);
     Exit;
   end;
   if AStep.Test = '..' then
   begin
     if AContext.Parent <> nil then
-      AOut.Add(AContext.Parent);
+      Take(AContext.Parent);
     Exit;
   end;
 
@@ -649,11 +734,11 @@ begin
     if AStep.PredKind = 1 then
     begin
       if (AStep.PredIndex >= 1) and (AStep.PredIndex <= vMatched.Count) then
-        AOut.Add(vMatched[AStep.PredIndex - 1]);
+        Take(TRALXMLNode(vMatched[AStep.PredIndex - 1]));
     end
     else
       for vInt := 0 to vMatched.Count - 1 do
-        if AOut.IndexOf(vMatched[vInt]) < 0 then
+        if (ASeen = nil) or ASeen.Add(vMatched[vInt]) then
           AOut.Add(vMatched[vInt]);
   finally
     vMatched.Free;
@@ -668,6 +753,7 @@ var
   vSteps: TRALXMLPathSteps;
   vAbsolute: boolean;
   vCurrent, vNext: TList;
+  vSeen, vSet: TRALXMLNodeSet;
   vInt, vNode: IntegerRAL;
   vStart, vRoot: TRALXMLNode;
   vParts: TStringList;
@@ -732,13 +818,24 @@ begin
 
   vCurrent := TList.Create;
   vNext := TList.Create;
+  vSeen := nil;
   try
     vCurrent.Add(vStart);
     for vInt := 0 to High(vSteps) do
     begin
       vNext.Clear;
+      // from several contexts one node may be reached twice: the set keeps it once
+      vSet := nil;
+      if vCurrent.Count > 1 then
+      begin
+        if vSeen = nil then
+          vSeen := TRALXMLNodeSet.Create
+        else
+          vSeen.Clear;
+        vSet := vSeen;
+      end;
       for vNode := 0 to vCurrent.Count - 1 do
-        ApplyStep(TRALXMLNode(vCurrent[vNode]), vSteps[vInt], vNext);
+        ApplyStep(TRALXMLNode(vCurrent[vNode]), vSteps[vInt], vNext, vSet);
       vCurrent.Assign(vNext);
 
       // a relative path from the document may name the root or start below it
@@ -746,7 +843,7 @@ begin
       begin
         vRoot := AContext.Document.Root;
         if vRoot <> nil then
-          ApplyStep(vRoot, vSteps[0], vCurrent);
+          ApplyStep(vRoot, vSteps[0], vCurrent, nil);
       end;
       if vCurrent.Count = 0 then
         Break;
@@ -754,6 +851,7 @@ begin
     for vInt := 0 to vCurrent.Count - 1 do
       AOut.Add(vCurrent[vInt]);
   finally
+    vSeen.Free;
     vCurrent.Free;
     vNext.Free;
   end;
