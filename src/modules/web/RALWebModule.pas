@@ -1705,11 +1705,13 @@ const
   cTypes: array[0..1] of TRALCompressType = (ctBrotli, ctGZip);
 var
   vInt: IntegerRAL;
+  vFollowLinks: boolean;
 begin
   Result := '';
   ASend := '';
   ASize := 0;
   AModified := 0;
+  vFollowLinks := TRALWebSettings(FSettings.Current).FollowLinks;
   for vInt := Low(cCodings) to High(cCodings) do
   begin
     // a CompressType set on the server is the coding, whatever the client says
@@ -1721,7 +1723,12 @@ begin
     else if not AcceptsCoding(ARequest.AcceptEncoding, cCodings[vInt]) then
       Continue;
 
-    if RALFileInfo(AFileName + cSuffixes[vInt], ASize, AModified) then
+    { the copy is judged as the file was in ResolveFile: its size, and a link
+      only with FollowLinks - the folders are the file's, already judged, so
+      only the copy itself is asked }
+    if RALFileInfo(AFileName + cSuffixes[vInt], ASize, AModified) and
+       ((FMaxFileSize <= 0) or (ASize <= FMaxFileSize)) and
+       (vFollowLinks or not RALIsLink(AFileName + cSuffixes[vInt])) then
     begin
       ASend := AFileName + cSuffixes[vInt];
       Result := cCodings[vInt];
