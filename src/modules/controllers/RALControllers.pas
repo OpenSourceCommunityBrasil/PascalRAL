@@ -1,6 +1,7 @@
 { Controllers by attributes: a class whose methods carry [GET], [POST]...
   becomes routes of a TRALControllerModule, its parameters filled from the
-  path, the query, the headers and the body, its result written in the format
+  path, the query, form fields, headers, cookies and the body (a header or a
+  cookie only by [FromHeader]/[FromCookie]), its result written in the format
   Accept asks. Only where the compiler has attributes and extended RTTI
   (Delphi 2010 and later); the unit compiles empty elsewhere. }
 unit RALControllers;
@@ -104,12 +105,15 @@ type
     property Name: string read FName;
   end;
 
-  /// A path param ('{id}').
+  /// A path param ('{id}') only.
   FromPathAttribute = class(TRALParamSourceAttribute);
-  /// A query param.
+  { A query param only. Upgrade: since 2.0 it no longer reads a form field;
+    drop the attribute for a parameter that comes from a form. }
   FromQueryAttribute = class(TRALParamSourceAttribute);
   /// A header.
   FromHeaderAttribute = class(TRALParamSourceAttribute);
+  /// A cookie the request carried.
+  FromCookieAttribute = class(TRALParamSourceAttribute);
   /// The body (the default for a class, record or array parameter).
   FromBodyAttribute = class(TCustomAttribute);
 
@@ -140,13 +144,17 @@ type
     csResponse,
     /// The body ([FromBody], or a class, record or array).
     csBody,
+    /// A cookie ([FromCookie]).
+    csCookie,
     /// A header ([FromHeader]).
     csHeader,
     /// A param of the route's path only ([FromPath]).
     csPath,
     /// The query only ([FromQuery]; a route param of the name replaced it).
     csQuery,
-    /// No attribute: the path or the query, then a form field.
+    { No attribute: the path or the query, then a form field. Upgrade: since
+      2.0 never a header or a cookie of the name; say [FromHeader] or
+      [FromCookie] for those. }
     csAny);
 
   { A route that runs one method of a controller: creates the controller,
@@ -395,7 +403,9 @@ begin
     Result := string(ARequest.GetHeader(StringRAL(AName)));
     Exit;
   end;
-  if ASource = csPath then
+  if ASource = csCookie then
+    vParam := ARequest.Params.GetKind[StringRAL(AName), rpkCOOKIE]
+  else if ASource = csPath then
   begin
     { a route param comes first among the params of its name }
     vParam := ARequest.Params.Get[StringRAL(AName)];
@@ -477,6 +487,8 @@ begin
       FSources[vInt] := csBody
     else if vSource is FromHeaderAttribute then
       FSources[vInt] := csHeader
+    else if vSource is FromCookieAttribute then
+      FSources[vInt] := csCookie
     else if vSource is FromPathAttribute then
       FSources[vInt] := csPath
     else if vSource is FromQueryAttribute then

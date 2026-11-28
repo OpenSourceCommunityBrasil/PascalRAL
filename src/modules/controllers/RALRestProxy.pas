@@ -173,6 +173,8 @@ begin
     end
     else if vSource is FromHeaderAttribute then
       FClient.Request.AddHeader(StringRAL(vName), StringRAL(ValueText(Args[vInt + 1])))
+    else if vSource is FromCookieAttribute then
+      FClient.Request.AddCookie(StringRAL(vName), StringRAL(ValueText(Args[vInt + 1])))
     else if (vSource is FromPathAttribute) or (Pos('{' + vName + '}', vPath) > 0) then
       vPath := StringReplace(vPath, '{' + vName + '}', URLEncode(ValueText(Args[vInt + 1])),
         [rfReplaceAll, rfIgnoreCase])
