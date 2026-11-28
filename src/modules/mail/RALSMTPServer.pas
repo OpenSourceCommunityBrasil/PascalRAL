@@ -407,7 +407,7 @@ type
     /// The implicit TLS port (465), opened when SSL is enabled; 0 closes it.
     property TLSPort: IntegerRAL read FTLSPort write FTLSPort default 465;
     { name=password pairs AUTH checks when no authenticator plugin is linked;
-      SCRAM-SHA-256 uses them too. }
+      SCRAM-SHA-256 uses them too. Names are case-sensitive, as mailboxes are. }
     property Users: TStrings read FUsers write SetUsers;
   end;
 
@@ -1496,6 +1496,9 @@ begin
   FSubmissionPort := 587;
   FTLSPort := 465;
   FUsers := TStringList.Create;
+  { user names are case-sensitive, as the mailboxes of the store and SASL
+    (RFC 4013, no case folding) are }
+  TStringList(FUsers).CaseSensitive := True;
   FLock := TCriticalSection.Create;
   FListeners := TList.Create;
   FRetiredContexts := TList.Create;
@@ -1542,6 +1545,8 @@ end;
 procedure TRALSMTPServer.SetUsers(AValue: TStrings);
 begin
   FUsers.Assign(AValue);
+  // whatever the source's CaseSensitive, user names stay case-sensitive
+  TStringList(FUsers).CaseSensitive := True;
 end;
 
 function TRALSMTPServer.IPv6IsImplemented: boolean;

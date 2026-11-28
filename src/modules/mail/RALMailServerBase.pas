@@ -360,7 +360,7 @@ type
     /// Poll threads; 0 = one per processor.
     property ThreadCount: IntegerRAL read FThreadCount write FThreadCount default 0;
     { name=password pairs the login checks when no authenticator plugin is linked;
-      SCRAM-SHA-256 uses them too. }
+      SCRAM-SHA-256 uses them too. Names are case-sensitive, as mailboxes are. }
     property Users: TStrings read FUsers write SetUsers;
   end;
 
@@ -813,6 +813,9 @@ begin
   FCommandTimeout := 1800000;
   FMaxConnections := 1000;
   FUsers := TStringList.Create;
+  { user names are case-sensitive, as the mailboxes of the store and SASL
+    (RFC 4013, no case folding) are }
+  TStringList(FUsers).CaseSensitive := True;
   FLock := TCriticalSection.Create;
   FListeners := TList.Create;
   FRetiredContexts := TList.Create;
@@ -887,6 +890,8 @@ end;
 procedure TRALMailServer.SetUsers(AValue: TStrings);
 begin
   FUsers.Assign(AValue);
+  // whatever the source's CaseSensitive, user names stay case-sensitive
+  TStringList(FUsers).CaseSensitive := True;
 end;
 
 function TRALMailServer.IPv6IsImplemented: boolean;
