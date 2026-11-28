@@ -677,6 +677,8 @@ type
     function RetainedFits(const ATopic: StringRAL; ASize: IntegerRAL): boolean;
     { ASession belongs to AUser from now on, for MaxSessionsPerUser; under FLock }
     procedure SetSessionUser(ASession: TRALMQTTBrokerSession; const AUser: StringRAL);
+    /// AUser owns MaxSessionsPerUser sessions already; under FLock.
+    function UserFull(const AUser: StringRAL): boolean;
     /// Adds ADelta to the sessions counted for AUser; under FLock.
     procedure UserSessions(const AUser: StringRAL; ADelta: IntegerRAL);
     /// Removes every subscription of ASession.
@@ -3114,6 +3116,14 @@ begin
         StringRAL(emMQTTClientIdOwned));
       Exit;
     end;
+    // a session claimed counts for its user as a new one would (MaxSessionsPerUser)
+    if (vSession <> nil) and vSession.FClaimable and (vSession.FUserName <> vUser) and
+       (not APacket.CleanStart) and UserFull(vUser) then
+    begin
+      RefuseConnect(AConnection, APacket.Version, MQTTRC_QuotaExceeded,
+        StringRAL(emMQTTSessionLimit));
+      Exit;
+    end;
     // the will is a publication of this user: refused now, not dropped when it is due
     if (APacket.Will <> nil) and
        not FPermissions.Allowed(vUser, vClientID, APacket.Will.Topic, maWrite) then
@@ -4135,22 +4145,26 @@ begin
   ASession.FUserName := AUser;
 end;
 
-function TRALMQTTBroker.NewSession(const AClientID, AUser: StringRAL;
-  out ACode: Byte): TRALMQTTBrokerSession;
+function TRALMQTTBroker.UserFull(const AUser: StringRAL): boolean;
 var
   vIndex: IntegerRAL;
 begin
+  Result := False;
+  if FMaxSessionsPerUser <= 0 then
+    Exit;
+  vIndex := FUserSessions.IndexOf(string(AUser));
+  Result := (vIndex >= 0) and
+    (NativeInt(Pointer(FUserSessions.Objects[vIndex])) >= FMaxSessionsPerUser);
+end;
+
+function TRALMQTTBroker.NewSession(const AClientID, AUser: StringRAL;
+  out ACode: Byte): TRALMQTTBrokerSession;
+begin
   Result := nil;
   ACode := MQTTRC_QuotaExceeded;
-  if (FMaxSessions > 0) and (FSessions.Count + FTakenOverCount >= FMaxSessions) then
+  if ((FMaxSessions > 0) and (FSessions.Count + FTakenOverCount >= FMaxSessions)) or
+     UserFull(AUser) then
     Exit;
-  if FMaxSessionsPerUser > 0 then
-  begin
-    vIndex := FUserSessions.IndexOf(string(AUser));
-    if (vIndex >= 0) and
-       (NativeInt(Pointer(FUserSessions.Objects[vIndex])) >= FMaxSessionsPerUser) then
-      Exit;
-  end;
   ACode := MQTTRC_Success;
   Result := TRALMQTTBrokerSession.Create(Self, AClientID);
   Result.FUserName := AUser;
@@ -4969,6 +4983,14 @@ begin
     begin
       Result := nil;
       AReasonCode := MQTTRC_ClientIdNotValid;
+      Exit;
+    end;
+    // a session claimed counts for its user as a new one would (MaxSessionsPerUser)
+    if (Result <> nil) and Result.FClaimable and (Result.FUserName <> AUser) and
+       (not ACleanStart) and UserFull(AUser) then
+    begin
+      Result := nil;
+      AReasonCode := MQTTRC_QuotaExceeded;
       Exit;
     end;
     { a connection on it goes, and so does the hold of another extension's
