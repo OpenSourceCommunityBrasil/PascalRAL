@@ -13,7 +13,13 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALConsts, RALBase64, RALExceptions, RALClient, RALSocket, RALTLS;
+  RALTypes, RALConsts, RALBase64, RALExceptions, RALErrorCodes, RALClient, RALSocket, RALTLS;
+
+const
+  { Default MaxLineLength of the mail clients: the longest line (with the literals
+    an IMAP answer keeps in memory) a server may send, 16 MB - a SEARCH answer
+    of two million UIDs fits. }
+  RALMailMaxLineLength = 16 * 1024 * 1024;
 
 type
   /// The exception class a link raises, so each protocol keeps its own.
@@ -21,19 +27,21 @@ type
 
   { One connection of a mail client: written and read on the caller's thread.
     Lines end in CRLF (a bare LF is accepted); what is read past a line stays
-    buffered for the next read. }
+    buffered for the next read, and a line is taken from where the last one
+    ended (no byte moves per line). }
   TRALMailLink = class
   private
-    /// Bytes received and not yet consumed.
+    /// Bytes received: FBuffer[FStart..FCount - 1] are not consumed yet.
     FBuffer: TBytes;
     /// The channel on top: the socket's, or TLS over it.
     FChannel: TRALChannel;
-    /// How many bytes of FBuffer are filled.
+    /// The end of the bytes received in FBuffer.
     FCount: IntegerRAL;
     /// What a failure raises.
     FErrorClass: ERALMailErrorClass;
     /// The host connected to (for the certificate check).
     FHost: StringRAL;
+    FMaxLineLength: IntegerRAL;
     /// The component that owns the link (sender of the certificate check).
     FOwner: TObject;
     /// Milliseconds a read may wait.
@@ -42,9 +50,13 @@ type
     FSocket: TRALSocket;
     /// The client's TLS settings.
     FSSL: TRALSocketSSL;
+    /// The first byte of FBuffer not consumed yet.
+    FStart: IntegerRAL;
     /// The TLS context of the connection, when TLS is on.
     FTLSContext: TRALTLSContext;
 
+    /// Drops the bytes buffered; a buffer a long line grew goes back to its first size.
+    procedure Clear;
     /// Raises AMessage as the protocol's error.
     procedure Fail(const AMessage: StringRAL);
     /// Reads more bytes into the buffer; raises on a close or a timeout.
@@ -68,18 +80,26 @@ type
       closing the connection when nothing comes (IMAP IDLE waits with it). }
     function Readable(ATimeout: IntegerRAL): Boolean;
     /// Reads ACount bytes into AStream (a literal of IMAP, for example).
-    procedure ReadBytes(AStream: TStream; ACount: Int64);
-    /// Reads one line, without its CRLF.
+    procedure ReadBytes(AStream: TStream; ACount: Int64); overload;
+    /// Reads ACount bytes as they are (a literal kept in memory).
+    function ReadBytes(ACount: IntegerRAL): RawByteString; overload;
+    { Reads one line, without its CRLF; a line longer than MaxLineLength closes the
+      connection and raises ecMailLineTooLong. }
     function ReadLine: RawByteString;
-    /// Starts TLS over the connection and checks the server's certificate.
+    { Starts TLS over the connection and checks the server's certificate; what was
+      buffered in clear is dropped. }
     procedure StartTLS(ATimeout: IntegerRAL);
     /// The TLS version in use ('TLSv1.3'), or empty without TLS.
     function TLSVersion: StringRAL;
+    /// Writes ASize bytes of AData.
+    procedure Write(const AData; ASize: IntegerRAL); overload;
     /// Writes AText as it is.
     procedure Write(const AText: RawByteString); overload;
     /// Writes the rest of AStream.
     procedure Write(AStream: TStream); overload;
 
+    /// The longest line ReadLine takes, in bytes; 0 = no limit.
+    property MaxLineLength: IntegerRAL read FMaxLineLength write FMaxLineLength;
     /// Milliseconds a read waits before it fails.
     property ReadTimeout: IntegerRAL read FReadTimeout write FReadTimeout;
   end;
@@ -110,6 +130,12 @@ begin
     StringRAL(IntToStr(APort)) + #1'auth=Bearer ' + AToken + #1#1);
 end;
 
+const
+  /// The first size of the read buffer, and the one it shrinks back to.
+  cBufferSize = 16384;
+  /// A buffer grown past this goes back to cBufferSize once it is empty.
+  cShrinkAbove = 65536;
+
 { TRALMailLink }
 
 constructor TRALMailLink.Create(AOwner: TObject; ASSL: TRALSocketSSL;
@@ -120,7 +146,16 @@ begin
   FSSL := ASSL;
   FErrorClass := AErrorClass;
   FReadTimeout := 60000;
-  SetLength(FBuffer, 16384);
+  FMaxLineLength := RALMailMaxLineLength;
+  SetLength(FBuffer, cBufferSize);
+end;
+
+procedure TRALMailLink.Clear;
+begin
+  FStart := 0;
+  FCount := 0;
+  if Length(FBuffer) > cShrinkAbove then
+    SetLength(FBuffer, cBufferSize);
 end;
 
 destructor TRALMailLink.Destroy;
@@ -140,7 +175,7 @@ begin
   FreeAndNil(FChannel);
   FreeAndNil(FSocket);
   FreeAndNil(FTLSContext);
-  FCount := 0;
+  Clear;
 end;
 
 procedure TRALMailLink.Connect(const AHost: StringRAL; APort, ATimeout: IntegerRAL);
@@ -164,7 +199,7 @@ end;
 
 function TRALMailLink.ClosedByServer: Boolean;
 begin
-  Result := Connected and (FCount = 0) and not FChannel.HasBuffered and
+  Result := Connected and (FStart = FCount) and not FChannel.HasBuffered and
     ((FSocket.WaitFor(RALPollIn, 0) and RALPollIn) <> 0);
 end;
 
@@ -182,8 +217,9 @@ begin
     FTLSContext.LoadCAFile(FSSL.CAFile);
   if FSSL.CertFile <> '' then
     FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
-  // what was buffered in clear does not count after the handshake (RFC 3207 4.2, 2595 4)
-  FCount := 0;
+  { what was buffered in clear does not count after the handshake (RFC 3207 4.2,
+    2595 4): a reply injected behind the go-ahead is dropped (CVE-2011-0411) }
+  Clear;
   vTLS := TRALTLSChannel.Create(FChannel, FTLSContext);
   FChannel := vTLS;
   vName := FSSL.ServerName;
@@ -210,7 +246,20 @@ begin
   if FChannel = nil then
     Fail(emMailNotConnected);
   if FCount = Length(FBuffer) then
-    SetLength(FBuffer, Length(FBuffer) * 2);
+  begin
+    { the bytes not consumed go to the front only when that frees as much as it
+      moves (each byte moves at most once per line), else the buffer grows }
+    if FStart = FCount then
+      Clear
+    else if FStart >= FCount - FStart then
+    begin
+      Move(FBuffer[FStart], FBuffer[0], FCount - FStart);
+      Dec(FCount, FStart);
+      FStart := 0;
+    end
+    else
+      SetLength(FBuffer, Length(FBuffer) * 2);
+  end;
   vRead := FChannel.ReadWait(FBuffer[FCount], Length(FBuffer) - FCount, FReadTimeout);
   if vRead <= 0 then
   begin
@@ -225,30 +274,39 @@ end;
 
 function TRALMailLink.ReadLine: RawByteString;
 var
-  vInt, vStart: IntegerRAL;
+  vInt, vScanned, vLength: IntegerRAL;
 begin
-  vStart := 0;
+  // bytes after FStart already searched for the line end (Fill may move FStart)
+  vScanned := 0;
   repeat
-    for vInt := vStart to FCount - 1 do
+    for vInt := FStart + vScanned to FCount - 1 do
       if FBuffer[vInt] = 10 then
       begin
-        SetLength(Result, vInt);
-        if vInt > 0 then
-          Move(FBuffer[0], Result[1], vInt);
-        if (Result <> '') and (Result[Length(Result)] = #13) then
-          SetLength(Result, Length(Result) - 1);
-        Move(FBuffer[vInt + 1], FBuffer[0], FCount - vInt - 1);
-        Dec(FCount, vInt + 1);
+        vLength := vInt - FStart;
+        if (vLength > 0) and (FBuffer[vInt - 1] = 13) then
+          Dec(vLength);
+        SetLength(Result, vLength);
+        if vLength > 0 then
+          Move(FBuffer[FStart], Result[1], vLength);
+        FStart := vInt + 1;
+        if FStart = FCount then
+          Clear;
         Exit;
       end;
-    vStart := FCount;
+    vScanned := FCount - FStart;
+    if (FMaxLineLength > 0) and (vScanned > FMaxLineLength) then
+    begin
+      // a server sending bytes without an end holds no more memory than this
+      Close;
+      raise FErrorClass.CreateFmt(ecMailLineTooLong, [FMaxLineLength]);
+    end;
     Fill;
   until False;
 end;
 
 function TRALMailLink.Readable(ATimeout: IntegerRAL): Boolean;
 begin
-  Result := Connected and ((FCount > 0) or FChannel.HasBuffered or
+  Result := Connected and ((FCount > FStart) or FChannel.HasBuffered or
     ((FSocket.WaitFor(RALPollIn, ATimeout) and RALPollIn) <> 0));
 end;
 
@@ -258,25 +316,52 @@ var
 begin
   while ACount > 0 do
   begin
-    if FCount = 0 then
+    if FStart = FCount then
       Fill;
-    vTake := FCount;
+    vTake := FCount - FStart;
     if vTake > ACount then
       vTake := IntegerRAL(ACount);
     if AStream <> nil then
-      AStream.WriteBuffer(FBuffer[0], vTake);
-    Move(FBuffer[vTake], FBuffer[0], FCount - vTake);
-    Dec(FCount, vTake);
+      AStream.WriteBuffer(FBuffer[FStart], vTake);
+    Inc(FStart, vTake);
     Dec(ACount, vTake);
+    if FStart = FCount then
+      Clear;
   end;
+end;
+
+function TRALMailLink.ReadBytes(ACount: IntegerRAL): RawByteString;
+var
+  vDone, vTake: IntegerRAL;
+begin
+  SetLength(Result, ACount);
+  vDone := 0;
+  while vDone < ACount do
+  begin
+    if FStart = FCount then
+      Fill;
+    vTake := FCount - FStart;
+    if vTake > ACount - vDone then
+      vTake := ACount - vDone;
+    Move(FBuffer[FStart], Result[vDone + 1], vTake);
+    Inc(FStart, vTake);
+    Inc(vDone, vTake);
+    if FStart = FCount then
+      Clear;
+  end;
+end;
+
+procedure TRALMailLink.Write(const AData; ASize: IntegerRAL);
+begin
+  if FChannel = nil then
+    Fail(emMailNotConnected);
+  if ASize > 0 then
+    FChannel.WriteAll(AData, ASize, FReadTimeout);
 end;
 
 procedure TRALMailLink.Write(const AText: RawByteString);
 begin
-  if FChannel = nil then
-    Fail(emMailNotConnected);
-  if AText <> '' then
-    FChannel.WriteAll(AText[1], Length(AText), FReadTimeout);
+  Write(Pointer(AText)^, Length(AText));
 end;
 
 procedure TRALMailLink.Write(AStream: TStream);

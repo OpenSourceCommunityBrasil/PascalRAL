@@ -34,6 +34,7 @@ type
     FHost: StringRAL;
     /// The connection with its line reader.
     FLink: TRALMailLink;
+    FMaxLineLength: IntegerRAL;
     FOnGetAccessToken: TRALSMTPTokenEvent;
     FOnLog: TRALPOP3LogEvent;
     FPassword: StringRAL;
@@ -101,6 +102,10 @@ type
     property ConnectTimeout: IntegerRAL read FConnectTimeout write FConnectTimeout default 30000;
     /// Host name or address of the server.
     property Host: StringRAL read FHost write FHost;
+    { The longest line the server may send, in bytes (16 MB): a longer one closes
+      the connection and raises ecMailLineTooLong. 0 = no limit. }
+    property MaxLineLength: IntegerRAL read FMaxLineLength write FMaxLineLength
+      default RALMailMaxLineLength;
     /// Called before a token login, to give a fresh token.
     property OnGetAccessToken: TRALSMTPTokenEvent read FOnGetAccessToken write FOnGetAccessToken;
     /// The conversation, with secrets masked.
@@ -130,6 +135,7 @@ begin
   FCapabilities := TStringList.Create;
   FConnectTimeout := 30000;
   FReadTimeout := 60000;
+  FMaxLineLength := RALMailMaxLineLength;
   FSecurity := msStartTLSIfOffered;
   FAuthMethod := maAuto;
 end;
@@ -262,6 +268,7 @@ begin
   if FLink = nil then
     FLink := TRALMailLink.Create(Self, FSSL, ERALPOP3Error);
   FLink.ReadTimeout := FReadTimeout;
+  FLink.MaxLineLength := FMaxLineLength;
   try
     FLink.Connect(FHost, EffectivePort, FConnectTimeout);
     if FSecurity = msImplicitTLS then

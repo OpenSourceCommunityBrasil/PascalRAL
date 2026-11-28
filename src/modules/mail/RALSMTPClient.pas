@@ -13,7 +13,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALExceptions, RALStream,
-  RALClient, RALSocket, RALTLS, RALSCRAM, RALMailMIME, RALDKIM;
+  RALClient, RALSocket, RALTLS, RALSCRAM, RALMailMIME, RALMailTransport, RALDKIM;
 
 type
   /// How the connection is protected.
@@ -94,21 +94,18 @@ type
     /// True once AUTH succeeded on the open connection.
     FAuthenticated: Boolean;
     FAuthMethod: TRALMailAuthMethod;
-    /// The channel in use: the plain socket or the TLS one.
-    FChannel: TRALChannel;
     FChunking: Boolean;
     FConnectTimeout: IntegerRAL;
     FDKIM: TRALDKIMSigner;
     FExtensions: TStringList;
     FHeloName: StringRAL;
     FHost: StringRAL;
-    /// Bytes read and not yet used.
-    FInBuffer: TBytes;
-    /// Bytes in FInBuffer.
-    FInCount: IntegerRAL;
     FKeepConnection: Boolean;
     /// The recipient results of the last send.
     FLastResults: TList;
+    /// The connection with its line reader (created by the first Connect).
+    FLink: TRALMailLink;
+    FMaxLineLength: IntegerRAL;
     FMaxSize: Int64;
     FOnGetAccessToken: TRALSMTPTokenEvent;
     FOnLog: TRALSMTPLogEvent;
@@ -117,11 +114,7 @@ type
     FPort: IntegerRAL;
     FReadTimeout: IntegerRAL;
     FSecurity: TRALMailSecurity;
-    /// The connection.
-    FSocket: TRALSocket;
     FSSL: TRALSocketSSL;
-    /// The TLS context of the connection.
-    FTLSContext: TRALTLSContext;
     FUserName: StringRAL;
 
     /// Authenticates with the method AuthMethod picks.
@@ -146,8 +139,6 @@ type
     procedure SendLine(const ALine: StringRAL; ASecret: Boolean = False);
     procedure SetDKIM(AValue: TRALDKIMSigner);
     procedure SetSSL(AValue: TRALSocketSSL);
-    /// Wraps the channel in TLS and runs the handshake with Host.
-    procedure StartTLS;
     /// Writes the message from AStream, dot-stuffed, ended by CRLF.CRLF (DATA).
     procedure WriteDotStuffed(AStream: TStream);
     /// Writes ASize bytes to the channel.
@@ -206,6 +197,10 @@ type
     property Host: StringRAL read FHost write FHost;
     /// Keeps the connection between messages (closed by Disconnect or when freed).
     property KeepConnection: Boolean read FKeepConnection write FKeepConnection default True;
+    { The longest reply line the server may send, in bytes (16 MB): a longer one
+      closes the connection and raises ecMailLineTooLong. 0 = no limit. }
+    property MaxLineLength: IntegerRAL read FMaxLineLength write FMaxLineLength
+      default RALMailMaxLineLength;
     /// Asks for a fresh access token before XOAUTH2/OAUTHBEARER.
     property OnGetAccessToken: TRALSMTPTokenEvent read FOnGetAccessToken write FOnGetAccessToken;
     /// Each line sent and received (secrets masked).
@@ -278,8 +273,8 @@ begin
   FKeepConnection := True;
   FConnectTimeout := 30000;
   FReadTimeout := 60000;
+  FMaxLineLength := RALMailMaxLineLength;
   FSecurity := msStartTLSIfOffered;
-  SetLength(FInBuffer, 16384);
 end;
 
 destructor TRALSMTPClient.Destroy;
@@ -290,9 +285,7 @@ begin
     except
       // a dead connection must not stop the destructor
     end;
-  FreeAndNil(FChannel);
-  FreeAndNil(FSocket);
-  FreeAndNil(FTLSContext);
+  FreeAndNil(FLink);
   ClearResults;
   FLastResults.Free;
   FExtensions.Free;
@@ -449,9 +442,8 @@ begin
     vCopy.OnLog := nil;
     try
       vCopy.Connect;
-      if vCopy.FChannel is TRALTLSChannel then
-        vTLS := TRALTLSChannel(vCopy.FChannel).VersionName
-      else
+      vTLS := vCopy.FLink.TLSVersion;
+      if vTLS = '' then
         vTLS := 'no TLS';
       if vCopy.FAuthenticated then
         vTLS := vTLS + ', AUTH ok';
@@ -486,13 +478,14 @@ begin
   if Connected then
     Exit;
   vPort := EffectivePort;
-  FInCount := 0;
-  FSocket := TRALSocket.Create;
+  if FLink = nil then
+    FLink := TRALMailLink.Create(Self, FSSL, ERALSMTPError);
+  FLink.ReadTimeout := FReadTimeout;
+  FLink.MaxLineLength := FMaxLineLength;
   try
-    FSocket.Connect(FHost, vPort, FConnectTimeout);
-    FChannel := TRALSocketChannel.Create(FSocket, False);
+    FLink.Connect(FHost, vPort, FConnectTimeout);
     if FSecurity = msImplicitTLS then
-      StartTLS;
+      FLink.StartTLS(FConnectTimeout);
     Expect(220, vText);
     Hello;
     if FSecurity in [msStartTLS, msStartTLSIfOffered] then
@@ -501,8 +494,8 @@ begin
       begin
         SendLine('STARTTLS');
         Expect(220, vText);
-        StartTLS;
         // what the server said before TLS does not count (RFC 3207 4.2)
+        FLink.StartTLS(FConnectTimeout);
         Hello;
       end
       else if FSecurity = msStartTLS then
@@ -510,16 +503,14 @@ begin
     end;
     Authenticate;
   except
-    FreeAndNil(FChannel);
-    FreeAndNil(FSocket);
-    FreeAndNil(FTLSContext);
+    FLink.Close;
     raise;
   end;
 end;
 
 function TRALSMTPClient.Connected: Boolean;
 begin
-  Result := FChannel <> nil;
+  Result := (FLink <> nil) and FLink.Connected;
 end;
 
 procedure TRALSMTPClient.Disconnect;
@@ -532,9 +523,7 @@ begin
     SendLine('QUIT');
     ReadReply(vText);
   finally
-    FreeAndNil(FChannel);
-    FreeAndNil(FSocket);
-    FreeAndNil(FTLSContext);
+    FLink.Close;
   end;
 end;
 
@@ -623,47 +612,14 @@ end;
 function TRALSMTPClient.ReadReply(out AText: StringRAL): IntegerRAL;
 var
   vLine: StringRAL;
-  vInt, vRead: IntegerRAL;
   vMore: Boolean;
-  vFound: Boolean;
 begin
+  if not Connected then
+    raise ERALSMTPError.CreateReply(0, emMailNotConnected);
   AText := '';
   repeat
-    // one line, from what is buffered or what arrives
-    vFound := False;
-    vLine := '';
-    while not vFound do
-    begin
-      for vInt := 0 to FInCount - 1 do
-        if FInBuffer[vInt] = 10 then
-        begin
-          SetLength(vLine, vInt);
-          if vInt > 0 then
-            Move(FInBuffer[0], Pointer(vLine)^, vInt);
-          if (vLine <> '') and (vLine[Length(vLine)] = #13) then
-            SetLength(vLine, Length(vLine) - 1);
-          Move(FInBuffer[vInt + 1], FInBuffer[0], FInCount - vInt - 1);
-          Dec(FInCount, vInt + 1);
-          vFound := True;
-          Break;
-        end;
-      if vFound then
-        Break;
-      if FInCount = Length(FInBuffer) then
-        SetLength(FInBuffer, Length(FInBuffer) * 2);
-      vRead := FChannel.ReadWait(FInBuffer[FInCount], Length(FInBuffer) - FInCount, FReadTimeout);
-      if vRead <= 0 then
-      begin
-        FreeAndNil(FChannel);
-        FreeAndNil(FSocket);
-        FreeAndNil(FTLSContext);
-        if vRead = 0 then
-          raise ERALSMTPError.CreateReply(0, emMailClosed)
-        else
-          raise ERALSMTPError.CreateReply(0, emMailTimeout);
-      end;
-      Inc(FInCount, vRead);
-    end;
+    // one line, from what is buffered or what arrives (a close or a timeout raises)
+    vLine := StringRAL(FLink.ReadLine);
     if Assigned(FOnLog) then
       FOnLog(Self, vLine, False);
     if Length(vLine) < 3 then
@@ -774,13 +730,8 @@ begin
   end;
   { a kept connection with something to read before any command was closed by
     the server (a 421 on idle, or the end of the stream): open a new one }
-  if Connected and (FInCount = 0) and (FSocket <> nil) and
-     ((FSocket.WaitFor(RALPollIn, 0) and RALPollIn) <> 0) and not FChannel.HasBuffered then
-  begin
-    FreeAndNil(FChannel);
-    FreeAndNil(FSocket);
-    FreeAndNil(FTLSContext);
-  end;
+  if (FLink <> nil) and FLink.ClosedByServer then
+    FLink.Close;
   Connect;
   vSize := AData.Size - AData.Position;
   if (FMaxSize > 0) and (vSize > FMaxSize) then
@@ -883,9 +834,7 @@ begin
           SendLine('RSET');
           ReadReply(vText);
         except
-          FreeAndNil(FChannel);
-          FreeAndNil(FSocket);
-          FreeAndNil(FTLSContext);
+          FLink.Close;
         end;
       end;
       raise;
@@ -919,6 +868,7 @@ begin
   FHeloName := vSource.HeloName;
   FHost := vSource.Host;
   FKeepConnection := vSource.KeepConnection;
+  FMaxLineLength := vSource.MaxLineLength;
   FPassword := vSource.Password;
   FPipelining := vSource.Pipelining;
   FPort := vSource.Port;
@@ -946,34 +896,6 @@ begin
   inherited Notification(AComponent, Operation);
   if (Operation = opRemove) and (AComponent = FDKIM) then
     FDKIM := nil;
-end;
-
-procedure TRALSMTPClient.StartTLS;
-var
-  vTLS: TRALTLSChannel;
-  vCert: TRALCertInfo;
-  vName: StringRAL;
-begin
-  FreeAndNil(FTLSContext);
-  FTLSContext := TRALTLSContext.Create(mtrClient);
-  FTLSContext.SetMinVersion(FSSL.MinVersion);
-  FTLSContext.LoadSystemCAs;
-  if FSSL.CAFile <> '' then
-    FTLSContext.LoadCAFile(FSSL.CAFile);
-  if FSSL.CertFile <> '' then
-    FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
-  { what was buffered in clear does not count after the handshake (RFC 3207 4.2):
-    a reply injected behind the go-ahead is dropped (CVE-2011-0411) }
-  FInCount := 0;
-  vTLS := TRALTLSChannel.Create(FChannel, FTLSContext);
-  FChannel := vTLS;
-  vName := FSSL.ServerName;
-  if vName = '' then
-    vName := FHost;
-  vTLS.Handshake(vName, FConnectTimeout);
-  vCert := vTLS.PeerCertificate;
-  if not RALTLSAcceptCertificate(Self, FSSL, nil, vCert, FHost, FSocket.PeerPort) then
-    raise ERALSMTPError.CreateReply(0, StringRAL(Format(emMailCertRefused, [string(vCert.Error)])));
 end;
 
 procedure TRALSMTPClient.WriteDotStuffed(AStream: TStream);
@@ -1015,9 +937,9 @@ end;
 
 procedure TRALSMTPClient.WriteRaw(const AData; ASize: IntegerRAL);
 begin
-  if FChannel = nil then
+  if not Connected then
     raise ERALSMTPError.CreateReply(0, emMailNotConnected);
-  FChannel.WriteAll(AData, ASize, FReadTimeout);
+  FLink.Write(AData, ASize);
 end;
 
 end.

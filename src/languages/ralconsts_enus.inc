@@ -618,6 +618,7 @@
   emMailCertRefused = 'The SMTP server''s certificate was refused: %s';
   emMailNotConnected = 'The SMTP client is not connected.';
   emMailHeaderTooLarge = 'The header block of the message or of one of its parts is larger than MaxHeaderSize.';
+  emMailLineTooLong = 'The mail server sent a line longer than MaxLineLength (%d bytes).';
   emDKIMNoKey = 'DKIM: no private key.';
   emDKIMNotEd25519 = 'DKIM: not an Ed25519 private key.';
   emDKIMSeedSize = 'DKIM: an Ed25519 seed has 32 bytes.';

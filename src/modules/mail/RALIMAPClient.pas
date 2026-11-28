@@ -13,7 +13,7 @@ interface
 uses
   Classes, SysUtils,
   RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALExceptions, RALStream,
-  RALClient, RALSocket, RALTLS, RALSCRAM, RALMailMIME, RALMailTransport, RALSMTPClient;
+  RALErrorCodes, RALClient, RALSocket, RALTLS, RALSCRAM, RALMailMIME, RALMailTransport, RALSMTPClient;
 
 type
   /// An IMAP failure: a negative or bad-command answer, or the connection.
@@ -67,6 +67,7 @@ type
     FLiterals: TStringList;
     /// Where the next literal is written instead of FLiterals, or nil.
     FLiteralTarget: TStream;
+    FMaxLineLength: IntegerRAL;
     FOnGetAccessToken: TRALSMTPTokenEvent;
     FOnLog: TRALIMAPLogEvent;
     FPassword: StringRAL;
@@ -194,6 +195,12 @@ type
     property ConnectTimeout: IntegerRAL read FConnectTimeout write FConnectTimeout default 30000;
     /// Host name or address of the server.
     property Host: StringRAL read FHost write FHost;
+    { The longest answer the server may send, in bytes (16 MB): a line with the
+      literals kept in memory for it (a body fetched into a stream does not
+      count). A longer one closes the connection and raises ecMailLineTooLong.
+      0 = no limit. }
+    property MaxLineLength: IntegerRAL read FMaxLineLength write FMaxLineLength
+      default RALMailMaxLineLength;
     /// Called before a token login, to give a fresh token.
     property OnGetAccessToken: TRALSMTPTokenEvent read FOnGetAccessToken write FOnGetAccessToken;
     /// The conversation, with secrets masked.
@@ -497,6 +504,7 @@ begin
   FLiterals := TStringList.Create;
   FConnectTimeout := 30000;
   FReadTimeout := 60000;
+  FMaxLineLength := RALMailMaxLineLength;
   FSecurity := msStartTLSIfOffered;
   FAuthMethod := maAuto;
 end;
@@ -569,49 +577,77 @@ end;
 function TRALIMAPClient.ReadResponse: RawByteString;
 var
   vLine: RawByteString;
-  vOpen, vSize: IntegerRAL;
+  vOpen, vSize, vLength: IntegerRAL;
   vSizeText: string;
   vData: TStringStream;
   vToStream: Boolean;
+  vHeld: Int64;
+  vText: RawByteString;
+
+  /// Appends AText to vText, whose first vLength bytes are in use.
+  procedure Append(const AText: RawByteString);
+  begin
+    if vLength + Length(AText) > Length(vText) then
+      SetLength(vText, (vLength + Length(AText)) * 2);
+    if AText <> '' then
+      System.Move(AText[1], vText[vLength + 1], Length(AText));
+    Inc(vLength, Length(AText));
+  end;
+
 begin
-  Result := '';
+  vText := '';
+  vLength := 0;
+  // the bytes of this answer held in memory: its lines and the literals kept
+  vHeld := 0;
   repeat
     vLine := FLink.ReadLine;
     Log(vLine, False);
+    Inc(vHeld, Length(vLine));
     // a literal: {n} (or {n+}) at the end of the line, then n bytes, then the rest
+    vOpen := 0;
+    vSize := -1;
     if (vLine <> '') and (vLine[Length(vLine)] = '}') then
     begin
       vOpen := LastDelimiter('{', string(vLine));
       vSizeText := StringReplace(string(System.Copy(vLine, vOpen + 1, Length(vLine) - vOpen - 1)), '+', '', []);
-      vSize := StrToIntDef(vSizeText, -1);
-      if (vOpen > 0) and (vSize >= 0) then
-      begin
-        Result := Result + System.Copy(vLine, 1, vOpen - 1);
-        // the body of a FETCH goes to the caller's stream when there is one
-        vToStream := (FLiteralTarget <> nil) and
-          (Pos('BODY[', UpperCase(string(System.Copy(vLine, 1, vOpen - 1)))) > 0);
-        if vToStream then
-        begin
-          FLink.ReadBytes(FLiteralTarget, vSize);
-          FLiterals.Add('');
-        end
-        else
-        begin
-          vData := TStringStream.Create('');
-          try
-            FLink.ReadBytes(vData, vSize);
-            FLiterals.Add(vData.DataString);
-          finally
-            vData.Free;
-          end;
-        end;
-        Result := Result + cLiteralMark + RawByteString(IntToStr(FLiterals.Count - 1)) + cLiteralMark;
-        Continue;
+      if vOpen > 0 then
+        vSize := StrToIntDef(vSizeText, -1);
+    end;
+    // the body of a FETCH goes to the caller's stream when there is one
+    vToStream := (vSize >= 0) and (FLiteralTarget <> nil) and
+      (Pos('BODY[', UpperCase(string(System.Copy(vLine, 1, vOpen - 1)))) > 0);
+    if (vSize > 0) and not vToStream then
+      Inc(vHeld, vSize);
+    if (FMaxLineLength > 0) and (vHeld > FMaxLineLength) then
+    begin
+      FLink.Close;
+      raise ERALIMAPError.CreateFmt(ecMailLineTooLong, [FMaxLineLength]);
+    end;
+    if vSize < 0 then
+    begin
+      Append(vLine);
+      Break;
+    end;
+    Append(System.Copy(vLine, 1, vOpen - 1));
+    if vToStream then
+    begin
+      FLink.ReadBytes(FLiteralTarget, vSize);
+      FLiterals.Add('');
+    end
+    else
+    begin
+      vData := TStringStream.Create('');
+      try
+        FLink.ReadBytes(vData, vSize);
+        FLiterals.Add(vData.DataString);
+      finally
+        vData.Free;
       end;
     end;
-    Result := Result + vLine;
-    Break;
+    Append(cLiteralMark + RawByteString(IntToStr(FLiterals.Count - 1)) + cLiteralMark);
   until False;
+  SetLength(vText, vLength);
+  Result := vText;
 end;
 
 procedure TRALIMAPClient.ParseUntagged(const ALine: RawByteString);
@@ -735,6 +771,7 @@ begin
   if FLink = nil then
     FLink := TRALMailLink.Create(Self, FSSL, ERALIMAPError);
   FLink.ReadTimeout := FReadTimeout;
+  FLink.MaxLineLength := FMaxLineLength;
   FCapabilities.Clear;
   FUTF8 := False;
   FSelected := '';

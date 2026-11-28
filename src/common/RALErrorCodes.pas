@@ -641,6 +641,8 @@ const
   ecMailHeaderTooLarge = 6450;
   /// Error identifier for emPGPDecompressLimit.
   ecPGPDecompressLimit = 6451;
+  /// Error identifier for emMailLineTooLong.
+  ecMailLineTooLong = 6452;
 
 /// Returns the localized template; an unknown code includes its number.
 function RALGetErrorMessage(AErrorCode: Integer): string;
@@ -965,6 +967,7 @@ begin
     ecJobDataDamaged: Result := emJobDataDamaged;
     ecMailHeaderTooLarge: Result := emMailHeaderTooLarge;
     ecPGPDecompressLimit: Result := emPGPDecompressLimit;
+    ecMailLineTooLong: Result := emMailLineTooLong;
   else
     Result := Format(emUnknownError, [AErrorCode]);
   end;
