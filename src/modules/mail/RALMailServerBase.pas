@@ -244,6 +244,7 @@ type
     FLock: TCriticalSection;
     /// The socket event loop.
     FLoop: TRALSocketLoop;
+    FMaxAuthFailures: IntegerRAL;
     FMaxConnections: IntegerRAL;
     /// The counter of connection ids.
     FNextId: Int64RAL;
@@ -346,6 +347,9 @@ type
     property CommandTimeout: IntegerRAL read FCommandTimeout write FCommandTimeout default 1800000;
     /// The name in the greeting (its DNS name); empty is 'localhost'.
     property HostName: StringRAL read FHostName write FHostName;
+    { Failed logins after which the connection is closed (POP3 counts unknown
+      commands too); 10 by default, 0 = no limit. }
+    property MaxAuthFailures: IntegerRAL read FMaxAuthFailures write FMaxAuthFailures default 10;
     /// Connections served at once; the next ones are told so and closed.
     property MaxConnections: IntegerRAL read FMaxConnections write FMaxConnections default 1000;
     /// Asks for the SCRAM credential of a user.
@@ -840,6 +844,7 @@ begin
   inherited Create(AOwner);
   FAuthMethods := [msaPlain, msaScramSHA256];
   FCommandTimeout := 1800000;
+  FMaxAuthFailures := 10;
   FMaxConnections := 1000;
   FSendTimeout := 300000;
   FUsers := TStringList.Create;

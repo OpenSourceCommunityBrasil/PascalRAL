@@ -2543,7 +2543,7 @@ begin
   begin
     Inc(FBadLogins);
     Done(ATag, 'NO', '[AUTHENTICATIONFAILED] authentication failed');
-    if FBadLogins >= 10 then
+    if (FServer.MaxAuthFailures > 0) and (FBadLogins >= FServer.MaxAuthFailures) then
       CloseAfterFlush := True;
   end;
 end;
@@ -2630,7 +2630,7 @@ begin
     begin
       Inc(FBadLogins);
       Done(FSASLTag, 'NO', '[AUTHENTICATIONFAILED] authentication failed');
-      if FBadLogins >= 10 then
+      if (FServer.MaxAuthFailures > 0) and (FBadLogins >= FServer.MaxAuthFailures) then
         CloseAfterFlush := True;
     end;
   end;

@@ -131,8 +131,6 @@ implementation
 const
   /// The longest command line, in bytes.
   cMaxLine = 2048;
-  /// Failed logins after which the connection is closed.
-  cMaxBadLogins = 10;
   /// A message is sent while less than this is queued, in bytes.
   cPumpLimit = 131072;
 
@@ -661,7 +659,7 @@ begin
       Send('-ERR [AUTH] authentication failed'#13#10);
     end;
   end;
-  if FBadLogins >= cMaxBadLogins then
+  if (FServer.MaxAuthFailures > 0) and (FBadLogins >= FServer.MaxAuthFailures) then
     CloseAfterFlush := True;
 end;
 

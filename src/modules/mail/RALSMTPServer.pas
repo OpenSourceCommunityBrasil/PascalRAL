@@ -158,6 +158,8 @@ type
   private
     /// True when the next data byte starts a line.
     FAtLineStart: boolean;
+    /// AUTH exchanges refused so far.
+    FAuthFailures: IntegerRAL;
     /// The mechanism of the AUTH in progress.
     FAuthMethod: TRALSMTPServerAuthMethod;
     /// The step of the AUTH in progress.
@@ -281,6 +283,7 @@ type
     FLock: TCriticalSection;
     /// The socket event loop.
     FLoop: TRALSocketLoop;
+    FMaxAuthFailures: IntegerRAL;
     FMaxConnections: IntegerRAL;
     FMaxMessageSize: Int64RAL;
     FMaxRecipients: IntegerRAL;
@@ -379,6 +382,9 @@ type
     property CommandTimeout: IntegerRAL read FCommandTimeout write FCommandTimeout default 300000;
     /// The name in the greeting, EHLO and Received (its DNS name); empty is 'localhost'.
     property HostName: StringRAL read FHostName write FHostName;
+    { Refused AUTH exchanges after which the connection gets 421 and is closed;
+      10 by default, 0 = no limit. }
+    property MaxAuthFailures: IntegerRAL read FMaxAuthFailures write FMaxAuthFailures default 10;
     /// Connections served at once; the next ones get 421.
     property MaxConnections: IntegerRAL read FMaxConnections write FMaxConnections default 1000;
     /// The largest message accepted, in bytes (SIZE); 0 = no limit.
@@ -1395,7 +1401,16 @@ begin
   else if ATempFail then
     Reply('454 4.7.0 temporary authentication failure')
   else
+  begin
     Reply('535 5.7.8 authentication credentials invalid');
+    // passwords are not guessed at the speed of the network on one connection
+    Inc(FAuthFailures);
+    if (FServer.FMaxAuthFailures > 0) and (FAuthFailures >= FServer.FMaxAuthFailures) then
+    begin
+      Reply('421 4.7.0 ' + FServer.FHostName + ' too many authentication failures');
+      CloseAfterFlush := True;
+    end;
+  end;
 end;
 
 procedure TRALSMTPConnection.AuthLine(const ALine: RawByteString);
@@ -1535,6 +1550,7 @@ begin
   SetEngine('SMTP ' + StringRAL(RALVERSION));
   FAuthMethods := [ssaPlain, ssaLogin, ssaScramSHA256];
   FCommandTimeout := 300000;
+  FMaxAuthFailures := 10;
   FMaxConnections := 1000;
   FMaxMessageSize := 26214400;
   FMaxRecipients := 100;
