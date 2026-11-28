@@ -514,6 +514,8 @@ function RALMQTTPacketName(AType: TRALMQTTPacketType): StringRAL;
 function RALMQTTValidUTF8(AData: PByte; ALength: IntegerRAL): boolean;
 /// RALMQTTValidUTF8 over a string.
 function RALMQTTValidString(const AValue: StringRAL): boolean;
+/// RALMQTTValidUTF8 over bytes, in place (a payload of Payload Format 1).
+function RALMQTTValidBytes(const AValue: TBytes): boolean;
 /// Bytes a Variable Byte Integer of AValue takes (1 to 4).
 function RALMQTTVarIntSize(AValue: Cardinal): IntegerRAL;
 /// Kind of the value of the property AId; mpkNone for an unknown identifier.
@@ -709,6 +711,14 @@ begin
     Result := True
   else
     Result := RALMQTTValidUTF8(PByte(Pointer(AValue)), System.Length(AValue));
+end;
+
+function RALMQTTValidBytes(const AValue: TBytes): boolean;
+begin
+  if AValue = nil then
+    Result := True
+  else
+    Result := RALMQTTValidUTF8(@AValue[0], System.Length(AValue));
 end;
 
 function RALMQTTVarIntSize(AValue: Cardinal): IntegerRAL;
@@ -1020,8 +1030,13 @@ var
   vId: Cardinal;
   vValue: Cardinal;
   vName: StringRAL;
+  vSubIds: array of Cardinal;
+  vSubCount: IntegerRAL;
 begin
   Clear;
+  // Subscription Identifiers grow by doubling: a PUBLISH may carry millions
+  vSubIds := nil;
+  vSubCount := 0;
   vReader := TRALMQTTReader(AReader);
   vLength := vReader.ReadVarInt;
   vReader.Need(vLength);
@@ -1067,7 +1082,10 @@ begin
         vValue := vReader.ReadVarInt;
         if vValue = 0 then
           RALMQTTMalformed(Format(emMQTTPropertyValue, [vId]), MQTTRC_ProtocolError);
-        AddSubscriptionId(vValue);
+        if vSubCount = System.Length(vSubIds) then
+          SetLength(vSubIds, vSubCount * 2 + 4);
+        vSubIds[vSubCount] := vValue;
+        Inc(vSubCount);
         FInts[vId] := vValue;
       end;
       mpkString:
@@ -1084,6 +1102,11 @@ begin
   end;
   if vReader.Position <> vEnd then
     RALMQTTMalformed(emMQTTPropertyLength);
+  if vSubCount > 0 then
+  begin
+    SetLength(FSubscriptionIds, vSubCount);
+    Move(vSubIds[0], FSubscriptionIds[0], vSubCount * SizeOf(Cardinal));
+  end;
 end;
 
 function TRALMQTTProperties.EncodedSize: IntegerRAL;

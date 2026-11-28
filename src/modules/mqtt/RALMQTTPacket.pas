@@ -250,7 +250,10 @@ type
   /// SUBSCRIBE: asks for messages of one or more Topic Filters.
   TRALMQTTSubscribePacket = class(TRALMQTTPacket)
   private
-    /// The subscriptions of the packet.
+    /// Subscriptions used of FItems.
+    FCount: IntegerRAL;
+    { The subscriptions of the packet, with room: it grows by doubling, so a
+      SUBSCRIBE of millions of filters decodes in linear time }
     FItems: array of TRALMQTTSubscription;
     FPacketId: Word;
 
@@ -926,8 +929,10 @@ end;
 
 procedure TRALMQTTSubscribePacket.Add(const ASubscription: TRALMQTTSubscription);
 begin
-  SetLength(FItems, System.Length(FItems) + 1);
-  FItems[High(FItems)] := ASubscription;
+  if FCount = System.Length(FItems) then
+    SetLength(FItems, FCount * 2 + 4);
+  FItems[FCount] := ASubscription;
+  Inc(FCount);
 end;
 
 procedure TRALMQTTSubscribePacket.Add(const ATopicFilter: StringRAL; AQoS: TRALMQTTQoS);
@@ -944,7 +949,7 @@ end;
 
 function TRALMQTTSubscribePacket.GetCount: IntegerRAL;
 begin
-  Result := System.Length(FItems);
+  Result := FCount;
 end;
 
 function TRALMQTTSubscribePacket.GetItem(AIndex: IntegerRAL): TRALMQTTSubscription;
@@ -958,12 +963,12 @@ var
   vInt: IntegerRAL;
   vOptions: Byte;
 begin
-  if FItems = nil then
+  if FCount = 0 then
     raise ERALMQTTError.CreateReason(MQTTRC_ProtocolError, emMQTTNoTopicFilter);
   AWriter.WriteWord(FPacketId);
   if AVersion = mv50 then
     Properties.Encode(AWriter);
-  for vInt := 0 to High(FItems) do
+  for vInt := 0 to FCount - 1 do
   begin
     AWriter.WriteString(FItems[vInt].TopicFilter);
     vOptions := Ord(FItems[vInt].QoS);
@@ -986,6 +991,7 @@ var
   vOptions: Byte;
 begin
   FItems := nil;
+  FCount := 0;
   FPacketId := AReader.ReadWord;
   if FPacketId = 0 then
     RALMQTTMalformed(emMQTTPacketIdZero, MQTTRC_ProtocolError);
@@ -1009,7 +1015,7 @@ begin
     vItem.RetainHandling := TRALMQTTRetainHandling((vOptions shr 4) and $03);
     Add(vItem);
   end;
-  if FItems = nil then // [MQTT-3.8.3-2]
+  if FCount = 0 then // [MQTT-3.8.3-2]
     RALMQTTMalformed(emMQTTNoTopicFilter, MQTTRC_ProtocolError);
 end;
 

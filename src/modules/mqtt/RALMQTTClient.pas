@@ -3220,7 +3220,7 @@ begin
     vMessage.FPacketId := APacket.PacketId;
     vMessage.FProperties.Assign(APacket.Properties);
     vMessage.FProperties.Remove(MQTTP_TopicAlias);
-    if (vMessage.FProperties.PayloadFormat = 1) and not RALMQTTValidString(vMessage.AsString) then
+    if (vMessage.FProperties.PayloadFormat = 1) and not RALMQTTValidBytes(vMessage.FPayload) then
       raise ERALMQTTError.CreateReason(MQTTRC_PayloadFormatInvalid, emMQTTPayloadNotUTF8);
   except
     vMessage.Free;

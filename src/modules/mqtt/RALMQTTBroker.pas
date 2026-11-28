@@ -2714,8 +2714,7 @@ begin
     vCode := MQTTRC_Success;
     vDiscard := False;
   end;
-  if (APacket.Properties.PayloadFormat = 1) and
-     not RALMQTTValidString(RALMQTTText(APacket.Payload)) then
+  if (APacket.Properties.PayloadFormat = 1) and not RALMQTTValidBytes(APacket.Payload) then
     vCode := MQTTRC_PayloadFormatInvalid;
 
   Stat(RALMQTTStatReceived);
