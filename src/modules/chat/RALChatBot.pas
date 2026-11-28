@@ -93,31 +93,46 @@ type
   TRALChatCommand = class(TCollectionItem)
   private
     FChannels: string;
+    /// The names of Channels, parsed when it is set; nil when it is empty.
+    FChannelList: TStringList;
     FEnabled: Boolean;
     FMatch: TRALChatCommandMatch;
     FName: string;
     FOnExecute: TRALChatCommandEvent;
     FPattern: StringRAL;
+    /// Pattern compiled, for cmmRegex; nil otherwise or when it does not compile.
+    FRegex: TRALRegex;
+    { What Channels and Pattern replaced, freed with the command: a message may be
+      matching against them on another thread. }
+    FRetired: TList;
+
+    /// Compiles Pattern when Match is cmmRegex.
+    procedure Prepare;
+    procedure SetChannels(const AValue: string);
+    procedure SetMatch(AValue: TRALChatCommandMatch);
+    procedure SetPattern(const AValue: StringRAL);
   protected
     function GetDisplayName: string; override;
   public
     constructor Create(ACollection: TCollection); override;
+    destructor Destroy; override;
 
-    /// Whether AMessage, from the channel called AChannel, is this command's.
+    { Whether AMessage, from the channel called AChannel, is this command's. The
+      expression of cmmRegex is compiled once, when Pattern or Match is set. }
     function Matches(const AChannel: string; AMessage: TRALChatMessage): Boolean;
   published
     /// The channels it listens to, names separated by commas; empty listens to all.
-    property Channels: string read FChannels write FChannels;
+    property Channels: string read FChannels write SetChannels;
     /// Turns the command off without removing it.
     property Enabled: Boolean read FEnabled write FEnabled default True;
     /// How the message is recognized.
-    property Match: TRALChatCommandMatch read FMatch write FMatch default cmmCommand;
+    property Match: TRALChatCommandMatch read FMatch write SetMatch default cmmCommand;
     /// A name to tell the command in the list.
     property Name: string read FName write FName;
     /// Answers the message.
     property OnExecute: TRALChatCommandEvent read FOnExecute write FOnExecute;
     /// What the message must be: a command name, a word, a prefix or an expression.
-    property Pattern: StringRAL read FPattern write FPattern;
+    property Pattern: StringRAL read FPattern write SetPattern;
   end;
 
   /// The commands of a bot.
@@ -436,6 +451,19 @@ constructor TRALChatCommand.Create(ACollection: TCollection);
 begin
   inherited Create(ACollection);
   FEnabled := True;
+  FRetired := TList.Create;
+end;
+
+destructor TRALChatCommand.Destroy;
+var
+  vIdx: Integer;
+begin
+  for vIdx := 0 to FRetired.Count - 1 do
+    TObject(FRetired[vIdx]).Free;
+  FRetired.Free;
+  FRegex.Free;
+  FChannelList.Free;
+  inherited Destroy;
 end;
 
 function TRALChatCommand.GetDisplayName: string;
@@ -457,21 +485,11 @@ begin
   Result := False;
   if not FEnabled then
     Exit;
-  if FChannels <> '' then
-  begin
-    vList := TStringList.Create;
-    try
-      vList.CommaText := StringReplace(FChannels, ' ', '', [rfReplaceAll]);
-      if vList.IndexOf(AChannel) < 0 then
-      begin
-        Result := False;
-        // names are compared without case
-        Exit;
-      end;
-    finally
-      vList.Free;
-    end;
-  end;
+  // a copy of the references: a setter on another thread retires, never frees
+  vList := FChannelList;
+  // names are compared without case
+  if (vList <> nil) and (vList.IndexOf(AChannel) < 0) then
+    Exit;
   vPattern := string(FPattern);
   vText := Trim(string(AMessage.Text));
   case FMatch of
@@ -492,16 +510,74 @@ begin
     cmmRegex:
       if (AMessage.Kind in [ckText, ckCommand]) and (vPattern <> '') then
       begin
-        vRegex := TRALRegex.Create(FPattern);
-        try
-          Result := vRegex.IsMatch(AMessage.Text);
-        finally
-          vRegex.Free;
+        vRegex := FRegex;
+        if vRegex <> nil then
+          Result := vRegex.IsMatch(AMessage.Text)
+        else
+        begin
+          // a pattern that does not compile raises its error, as on each message before
+          vRegex := TRALRegex.Create(FPattern);
+          try
+            Result := vRegex.IsMatch(AMessage.Text);
+          finally
+            vRegex.Free;
+          end;
         end;
       end;
     cmmCallback:
       Result := (AMessage.Kind = ckCallback) and (string(AMessage.CallbackData) = vPattern);
   end;
+end;
+
+procedure TRALChatCommand.Prepare;
+var
+  vRegex: TRALRegex;
+begin
+  vRegex := nil;
+  if (FMatch = cmmRegex) and (FPattern <> '') then
+    try
+      vRegex := TRALRegex.Create(FPattern);
+    except
+      // Matches raises the error on each message, as it did before the cache
+      vRegex := nil;
+    end;
+  if FRegex <> nil then
+    FRetired.Add(FRegex);
+  FRegex := vRegex;
+end;
+
+procedure TRALChatCommand.SetChannels(const AValue: string);
+var
+  vList: TStringList;
+begin
+  if AValue = FChannels then
+    Exit;
+  vList := nil;
+  if AValue <> '' then
+  begin
+    vList := TStringList.Create;
+    vList.CommaText := StringReplace(AValue, ' ', '', [rfReplaceAll]);
+  end;
+  FChannels := AValue;
+  if FChannelList <> nil then
+    FRetired.Add(FChannelList);
+  FChannelList := vList;
+end;
+
+procedure TRALChatCommand.SetMatch(AValue: TRALChatCommandMatch);
+begin
+  if AValue = FMatch then
+    Exit;
+  FMatch := AValue;
+  Prepare;
+end;
+
+procedure TRALChatCommand.SetPattern(const AValue: StringRAL);
+begin
+  if AValue = FPattern then
+    Exit;
+  FPattern := AValue;
+  Prepare;
 end;
 
 { TRALChatCommands }
