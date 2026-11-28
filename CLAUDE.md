@@ -1178,6 +1178,19 @@ socket - free the channel stack only). Delphi has no `Trim`/`UniqueString` for
 (`RALMailPos`), never `Pos` on a `string` conversion. Tests: `.agents/local/testes/mail`
 (local); guide: wiki `email*.md`.
 
+What reads and judges a message works on attacker input: the MIME reader walks parts
+with a stack of open boundaries (sorted, binary search), never recursion; each header
+block is held to `MaxHeaderSize` (1 MB, `ecMailHeaderTooLarge`); a received `FileName`
+is `RALMailSafeFileName` of `RawFileName`; the writer's boundaries start with `=_ral`
+(random, never in QP/base64; a text holding it goes QP). S/MIME `Valid` needs
+`ChainTrusted` (issuers cA/keyCertSign/pathLen, signer emailProtection; a trusted signer
+certificate needs no chain) and `FromMatches`, judged now, not at signingTime; a
+constructed OCTET STRING is walked over offsets. OpenPGP applies a self-signature only
+once verified (no valid binding: the subkey is dropped; a signing subkey needs its 0x19
+back signature), inflates one compressed packet up to `MaxDecompressedSize` (256 MB).
+DMARC reads the header block as the reader does; no single From, or an address without
+a domain, is permerror + reject (`ShouldReject`). Mail error codes: 6450-6499.
+
 ### Performance rules
 
 - The allocator serialises threads (FastMM4 medium blocks, FPC's heap): allocations per
