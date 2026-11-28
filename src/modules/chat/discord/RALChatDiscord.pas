@@ -124,8 +124,13 @@ type
     /// Guards the lazy and shared state.
     FLock: TCriticalSection;
     FMaxDownloadSize: Int64RAL;
-    /// The interactions that can still be answered with their token.
+    { The interactions that can still be answered with their token, in arrival order
+      (so by expiry) in FPendingHead..FPendingTail - 1; the rest is free room. }
     FPending: TRALChatDiscordPendings;
+    /// The first slot of FPending in use.
+    FPendingHead: Integer;
+    /// The slot after the last one of FPending in use.
+    FPendingTail: Integer;
     FPublicKey: StringRAL;
     FReceiveMode: TRALChatReceiveMode;
     /// The thread that restarts the gateway (op 7), made on the first ask, or nil.
@@ -448,35 +453,59 @@ begin
 end;
 
 procedure TRALChatDiscord.AddPending(const AId, AToken, AChatId: StringRAL; ADeferred: Boolean);
+
+  // releases the strings of a slot that leaves use
+  procedure Clear(var APending: TRALChatDiscordPending);
+  begin
+    APending.Id := '';
+    APending.Token := '';
+    APending.ChatId := '';
+  end;
+
 var
-  vIdx, vNow: Integer;
-  vKeep: TRALChatDiscordPendings;
+  vIdx, vNow, vLive: Integer;
 begin
   if (AId = '') or (AToken = '') then
     Exit;
   FLock.Enter;
   try
     vNow := Integer(RALTickMicro div 1000000);
+    // every record lives as long, so the expired ones are at the head
+    while (FPendingHead < FPendingTail) and (FPending[FPendingHead].Expires <= vNow) do
+    begin
+      Clear(FPending[FPendingHead]);
+      Inc(FPendingHead);
+    end;
     // the platform may deliver an interaction twice: the first record stands
-    for vIdx := 0 to High(FPending) do
-      if (FPending[vIdx].Id = AId) and (FPending[vIdx].Expires > vNow) then
+    for vIdx := FPendingHead to FPendingTail - 1 do
+      if FPending[vIdx].Id = AId then
         Exit;
-    SetLength(vKeep, 0);
-    for vIdx := 0 to High(FPending) do
-      if FPending[vIdx].Expires > vNow then
+    if FPendingTail = Length(FPending) then
+    begin
+      vLive := FPendingTail - FPendingHead;
+      // half free: the live ones move to the front; else the room doubles
+      if (vLive * 2 <= Length(FPending)) and (FPendingHead > 0) then
       begin
-        SetLength(vKeep, Length(vKeep) + 1);
-        vKeep[High(vKeep)] := FPending[vIdx];
-      end;
-    SetLength(vKeep, Length(vKeep) + 1);
-    vIdx := High(vKeep);
-    vKeep[vIdx].Id := AId;
-    vKeep[vIdx].Token := AToken;
-    vKeep[vIdx].ChatId := AChatId;
-    vKeep[vIdx].Deferred := ADeferred;
+        for vIdx := 0 to vLive - 1 do
+          FPending[vIdx] := FPending[FPendingHead + vIdx];
+        for vIdx := vLive to FPendingTail - 1 do
+          Clear(FPending[vIdx]);
+        FPendingHead := 0;
+        FPendingTail := vLive;
+      end
+      else if Length(FPending) < 16 then
+        SetLength(FPending, 16)
+      else
+        SetLength(FPending, Length(FPending) * 2);
+    end;
+    vIdx := FPendingTail;
+    Inc(FPendingTail);
+    FPending[vIdx].Id := AId;
+    FPending[vIdx].Token := AToken;
+    FPending[vIdx].ChatId := AChatId;
+    FPending[vIdx].Deferred := ADeferred;
     // the token lives 15 minutes; a minute is kept back
-    vKeep[vIdx].Expires := vNow + 840;
-    FPending := vKeep;
+    FPending[vIdx].Expires := vNow + 840;
   finally
     FLock.Leave;
   end;
@@ -1589,7 +1618,7 @@ begin
   FLock.Enter;
   try
     vNow := Integer(RALTickMicro div 1000000);
-    for vIdx := 0 to High(FPending) do
+    for vIdx := FPendingHead to FPendingTail - 1 do
       if FPending[vIdx].Expires > vNow then
       begin
         if AMessage.HasReplyTo and (AMessage.ReplyTo.Id = FPending[vIdx].Id) then
@@ -1602,7 +1631,7 @@ begin
           Exit;
         end;
       end;
-    for vIdx := 0 to High(FPending) do
+    for vIdx := FPendingHead to FPendingTail - 1 do
       if (FPending[vIdx].Expires > vNow) and FPending[vIdx].Deferred and
          (FPending[vIdx].ChatId = AMessage.Chat.Id) then
       begin
