@@ -84,9 +84,11 @@ type
     property PostmanFile: TFileName read FPostmanFile write SetPostmanFile;
     /// Serves postman.json and links it from the document.
     property PostmanTag: boolean read FPostmanTag write SetPostmanTag;
-    { The Swagger routes ask the server's authentication too; False (the default)
-      makes the route map public even on a server that requires a login. }
-    property RequireAuth: boolean read FRequireAuth write SetRequireAuth default False;
+    { The Swagger routes ask the server's authentication like any route (True, the
+      default): the route map, and the table schemas of DBWare routes, reach only
+      a client that logs in; a server with no authentication asks nobody. False
+      makes them public even on a server that requires a login (1.x). }
+    property RequireAuth: boolean read FRequireAuth write SetRequireAuth default True;
     /// Server URLs of the document, one per line.
     property ServersUrl: TStrings read FServersUrl write SetServersUrl;
     /// Uses the route Name as the summary of each operation.
@@ -147,6 +149,8 @@ end;
 constructor TRALSwaggerModule.Create(AOwner: TComponent);
 begin
   inherited;
+  // before Domain, whose setter creates the routes
+  FRequireAuth := True;
   Domain := '/swagger';
 
   FAllowCORSVerbs := False;
@@ -154,7 +158,6 @@ begin
   FLicense := TRALSwaggerLicense.Create;
   FPostmanFile := '';
   FPostmanTag := False;
-  FRequireAuth := False;
   FServersUrl := TStringList.Create;
   FShowCustomNames := False;
   FSwaggerFile := '';
