@@ -934,7 +934,8 @@ end;
 
 function TRALWAReader.GetBytes(ACount: IntegerRAL): TBytes;
 begin
-  if (ACount < 0) or (FPos + ACount > Length(FData)) then
+  // against what remains: FPos + ACount overflows for a 32-bit length near MaxInt
+  if (ACount < 0) or (ACount > Length(FData) - FPos) then
     raise ERALWhatsAppError.Create(rsWABinaryShort);
   Result := Copy(FData, FPos, ACount);
   Inc(FPos, ACount);
