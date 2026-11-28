@@ -980,26 +980,76 @@ begin
       vStart := vInt + 1;
     end;
 end;
+
+{ Whether the segment of APath at AStart (ALen bytes) names a Windows device,
+  whatever follows its first dot - 'NUL', 'nul.tar.gz', 'COM1 .txt', 'LPT²':
+  the reserved names of "Naming Files, Paths, and Namespaces", which Windows
+  opens as the device in every folder. Blanks before the dot count for nothing }
+function IsDeviceSegment(const APath: StringRAL; AStart, ALen: IntegerRAL): boolean;
+const
+  cNames: array[0..6] of StringRAL = ('CON', 'PRN', 'AUX', 'NUL', 'CONIN$',
+    'CONOUT$', 'CLOCK$');
+var
+  vBase: StringRAL;
+  vInt, vLen: IntegerRAL;
+begin
+  vLen := 0;
+  while (vLen < ALen) and (APath[AStart + vLen] <> '.') do
+    Inc(vLen);
+  while (vLen > 0) and (APath[AStart + vLen - 1] = ' ') do
+    Dec(vLen);
+  Result := False;
+  if (vLen < 3) or (vLen > 7) then
+    Exit;
+  vBase := Copy(APath, AStart - POSINISTR + 1, vLen);
+  Result := True;
+  for vInt := Low(cNames) to High(cNames) do
+    if RALSameName(vBase, cNames[vInt]) then
+      Exit;
+  { COM and LPT with one digit, 0 to 9, or a superscript one, two or three
+    (U+00B9, U+00B2, U+00B3: C2 B9, C2 B2, C2 B3 in UTF-8) }
+  if RALSameName(Copy(vBase, 1, 3), 'COM') or RALSameName(Copy(vBase, 1, 3), 'LPT') then
+  begin
+    if (vLen = 4) and (vBase[POSINISTR + 3] in ['0'..'9']) then
+      Exit;
+    if (vLen = 5) and (vBase[POSINISTR + 3] = #$C2) and
+       (vBase[POSINISTR + 4] in [#$B9, #$B2, #$B3]) then
+      Exit;
+  end;
+  Result := False;
+end;
+
+{ Whether any segment of APath, between '/' or '\', names a Windows device -
+  see IsDeviceSegment }
+function HasDeviceName(const APath: StringRAL): boolean;
+var
+  vInt, vStart, vHigh: IntegerRAL;
+begin
+  Result := False;
+  vHigh := RALHighStr(APath);
+  vStart := POSINISTR;
+  for vInt := POSINISTR to vHigh + 1 do
+    if (vInt > vHigh) or (APath[vInt] = '/') or (APath[vInt] = '\') then
+    begin
+      if (vInt > vStart) and IsDeviceSegment(APath, vStart, vInt - vStart) then
+      begin
+        Result := True;
+        Exit;
+      end;
+      vStart := vInt + 1;
+    end;
+end;
 {$ENDIF}
 
 { Where a request's path leads inside ARoot, or '' when it leads nowhere the
-  module may serve: outside the root, an absolute path, a blocked extension,
-  a Windows device name. String work only - whether the file is there is the
-  disk's question, asked by the caller }
+  module may serve: outside ARoot once resolved (ExpandFileName: '..' and, on
+  Windows, '\' as a separator), an absolute path, a blocked extension, a
+  Windows device name in any segment. String work only - whether the file is
+  there is the disk's question, asked by the caller }
 function ResolvePath(const ARoot: string; const AKey: StringRAL; ABlocked: TStrings): string;
-{$IFDEF RALWindows}
-const
-  { device names: on Windows they resolve inside every folder and are not files }
-  cDevices: array[0..21] of string = ('CON', 'PRN', 'AUX', 'NUL',
-    'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
-    'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9');
-{$ENDIF}
 var
   vFile: string;
   vInt: Integer;
-  {$IFDEF RALWindows}
-  vBase: string;
-  {$ENDIF}
 begin
   Result := '';
   vFile := string(AKey);
@@ -1019,7 +1069,7 @@ begin
     the text, kept the dot, and BlockedExtensions served x.ini there. Refused
     on both compilers, like ':' - a site publishes names, not their aliases }
   {$IFDEF RALWindows}
-  if HasTrimmedAlias(vFile) then
+  if HasTrimmedAlias(vFile) or HasDeviceName(AKey) then
     Exit;
   {$ENDIF}
 
@@ -1046,13 +1096,6 @@ begin
 
   if (ABlocked.Count > 0) and IsBlockedName(vFile, ABlocked) then
     Exit;
-
-  {$IFDEF RALWindows}
-  vBase := ChangeFileExt(ExtractFileName(vFile), '');
-  for vInt := Low(cDevices) to High(cDevices) do
-    if SameText(vBase, cDevices[vInt]) then
-      Exit;
-  {$ENDIF}
 
   Result := vFile;
 end;
