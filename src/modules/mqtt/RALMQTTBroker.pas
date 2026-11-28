@@ -637,9 +637,10 @@ type
     /// Files a subscription (a TRALMQTTBrokerSub) in the tree or its share group.
     procedure AttachSub(ASub: TObject);
     { Runs the plugins and authenticators on the CONNECT of AClient, filling its
-      User; the CONNACK code (0 accepts) and ATrusted, the white list's verdict }
+      User; the CONNACK code (0 accepts) and ATrusted, the white list's verdict.
+      ASourceProven False (plain UDP): no verdict is told to brute force }
     function CheckCredentials(AClient: TRALMQTTBrokerClient; APacket: TRALMQTTConnectPacket;
-      AEnhanced: boolean; out ATrusted: boolean): Byte;
+      AEnhanced, ASourceProven: boolean; out ATrusted: boolean): Byte;
     /// Ends AConnection: session, will, statistics, OnDisconnect.
     procedure ConnectionClosed(AConnection: TRALMQTTBrokerConnection);
     /// Handler of the internal CONNECT route: accepts what passed the plugins.
@@ -818,10 +819,12 @@ type
       AEnhanced: the extension proves the user by an exchange of its own (SCRAM),
       so only the validators and OnConnect run. 0 accepts, with AUser the user
       proved (empty: anonymous); else a reason code (5.0). ATrusted is the white
-      list's verdict, for ReportLogin }
+      list's verdict, for ReportLogin. ASourceProven False: nothing proved the
+      address (a datagram without a handshake, anyone can forge its source), so
+      brute force is told no verdict and blocks no address for it }
     function LoginClient(const AAddress: StringRAL; APort: IntegerRAL;
       const AListener: StringRAL; APacket: TRALMQTTConnectPacket; AEnhanced: boolean;
-      out AUser: StringRAL; out ATrusted: boolean): Byte;
+      out AUser: StringRAL; out ATrusted: boolean; ASourceProven: boolean = True): Byte;
     { For an extension: a SCRAM server exchange of AMethod with the broker's users, or
       nil. }
     function NewSCRAMServer(const AMethod: StringRAL): TRALMQTTSCRAMServer;
@@ -886,6 +889,12 @@ type
       broker asks it of every connection it accepts, an extension of its clients }
     function ValidateAddress(const AAddress: StringRAL; APort: IntegerRAL;
       const AAgent: StringRAL = 'MQTT-SN'): Byte;
+    { The server's address lists only (white and black list) about an address
+      nothing proves, a datagram anyone can forge the source of (MQTT-SN QoS
+      -1): flood, rate limit and brute force are not asked, so a forged source
+      fills no counter of the address it names. 0 when it may go on, else
+      Not authorized }
+    function ValidateListedAddress(const AAddress: StringRAL; APort: IntegerRAL): Byte;
   published
     { Connections without user name and password are accepted. False, the
       default, as in Mosquitto 2: refused unless an authenticator, Users or
@@ -2765,7 +2774,8 @@ end;
 { ---- CONNECT ---- }
 
 function TRALMQTTBroker.CheckCredentials(AClient: TRALMQTTBrokerClient;
-  APacket: TRALMQTTConnectPacket; AEnhanced: boolean; out ATrusted: boolean): Byte;
+  APacket: TRALMQTTConnectPacket; AEnhanced, ASourceProven: boolean;
+  out ATrusted: boolean): Byte;
 var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
@@ -2788,12 +2798,17 @@ begin
       DecodeAuthValue(vRequest, vAuth);
     end;
     ValidateRequest(vRequest, vResponse);
+    ATrusted := vRequest.Trusted;
+    { a datagram whose source nothing proved (plain UDP): what the
+      authenticators say of it counts for nothing, or a forged source would
+      block the address it names (brute force leaves a trusted request alone) }
+    if not ASourceProven then
+      vRequest.Trusted := True;
     { an enhanced authentication (5.0) authenticates by its own exchange: the
       validators above still run (address lists, flood, concurrency), the
       authenticators do not }
     if (vResponse.StatusCode < HTTP_BadRequest) and not AEnhanced then
       ProcessCommands(vRequest, vResponse);
-    ATrusted := vRequest.Trusted;
     case vResponse.StatusCode of
       HTTP_OK..299: Result := MQTTRC_Success;
       HTTP_Unauthorized: Result := MQTTRC_BadUserNameOrPassword;
@@ -2836,8 +2851,8 @@ begin
     else if not FAllowAnonymous then
       Result := MQTTRC_NotAuthorized;
     { Users judged a name and a password: brute force hears the verdict, as it
-      hears an authenticator's }
-    if FUsers.Count > 0 then
+      hears an authenticator's, when the source is proven }
+    if (FUsers.Count > 0) and ASourceProven then
     begin
       if Result = MQTTRC_Success then
         ReportAttempt(vRequest, vResponse, raaPassed)
@@ -2939,7 +2954,8 @@ begin
 
   vCode := CheckCredentials(AConnection.FClient, APacket, (APacket.Version = mv50) and
     APacket.Properties.Has(MQTTP_AuthMethod) and
-    (FAuthMethods.IndexOf(string(APacket.Properties.AuthMethod)) >= 0), AConnection.FTrusted);
+    (FAuthMethods.IndexOf(string(APacket.Properties.AuthMethod)) >= 0), True,
+    AConnection.FTrusted);
   if (vCode = MQTTRC_Success) and Assigned(FOnConnect) then
     FOnConnect(Self, AConnection.FClient, vCode);
   if vCode <> MQTTRC_Success then
@@ -5155,6 +5171,38 @@ begin
   end;
 end;
 
+function TRALMQTTBroker.ValidateListedAddress(const AAddress: StringRAL;
+  APort: IntegerRAL): Byte;
+var
+  vRequest: TRALRequest;
+  vResponse: TRALResponse;
+  vInt: IntegerRAL;
+  vPlugin: TRALServerPlugin;
+begin
+  vRequest := NewLoginRequest(AAddress, APort, 'MQTT-SN');
+  vResponse := CreateResponse;
+  try
+    // in running order: the white list marks the request trusted before the black list asks
+    for vInt := 0 to PluginCount - 1 do
+    begin
+      vPlugin := GetPlugin(vInt);
+      if (vPlugin is TRALIPListPlugin) and vPlugin.AppliesTo(vRequest) then
+      begin
+        vPlugin.ValidateRequest(vRequest, vResponse);
+        if vResponse.StatusCode >= HTTP_BadRequest then
+          Break;
+      end;
+    end;
+    if vResponse.StatusCode >= HTTP_BadRequest then
+      Result := MQTTRC_NotAuthorized
+    else
+      Result := MQTTRC_Success;
+  finally
+    vRequest.Free;
+    vResponse.Free;
+  end;
+end;
+
 function TRALMQTTBroker.NewLoginRequest(const AAddress: StringRAL; APort: IntegerRAL;
   const AAgent: StringRAL): TRALRequest;
 begin
@@ -5189,7 +5237,7 @@ end;
 
 function TRALMQTTBroker.LoginClient(const AAddress: StringRAL; APort: IntegerRAL;
   const AListener: StringRAL; APacket: TRALMQTTConnectPacket; AEnhanced: boolean;
-  out AUser: StringRAL; out ATrusted: boolean): Byte;
+  out AUser: StringRAL; out ATrusted: boolean; ASourceProven: boolean): Byte;
 var
   vClient: TRALMQTTBrokerClient;
 begin
@@ -5204,7 +5252,7 @@ begin
     vClient.FCleanStart := APacket.CleanStart;
     vClient.FKeepAlive := APacket.KeepAlive;
     // the same judgement as HandleConnect's
-    Result := CheckCredentials(vClient, APacket, AEnhanced, ATrusted);
+    Result := CheckCredentials(vClient, APacket, AEnhanced, ASourceProven, ATrusted);
     if (Result = MQTTRC_Success) and Assigned(FOnConnect) then
       FOnConnect(Self, vClient, Result);
     if Result <> MQTTRC_Success then

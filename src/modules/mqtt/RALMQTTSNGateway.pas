@@ -33,7 +33,11 @@ type
     authenticators, Users, AllowAnonymous, OnConnect, Listener 'udp' or 'dtls'):
     1.2 has no credentials, so its clients are anonymous; 2.0 authenticates by
     PLAIN (a user name and password) or by a SCRAM method of AuthMethods. The
-    session belongs to the user proved }
+    session belongs to the user proved. A plain datagram proves no source, so a
+    PLAIN password refused on Port is not counted by brute force (a forged
+    source would block the address it names): serve password logins on
+    DTLSPort (Port 0 to turn plain UDP off) or by SCRAM, which brute force
+    counts }
   TRALMQTTSNGateway = class(TRALMQTTBrokerExtension)
   private
     FAdvertiseInterval: IntegerRAL;
@@ -67,7 +71,8 @@ type
   published
     /// Seconds between ADVERTISE broadcasts; 0 sends none.
     property AdvertiseInterval: IntegerRAL read FAdvertiseInterval write FAdvertiseInterval default 0;
-    /// QoS -1 publications (no connection) are taken.
+    { QoS -1 publications (no connection) are taken: judged by the server's
+      address lists only (anyone can forge their source), as QoSMinusOneUser }
     property AllowQoSMinusOne: boolean read FAllowQoSMinusOne write FAllowQoSMinusOne default True;
     /// The broker it belongs to.
     property Broker: TRALMQTTBroker read FBroker write SetBroker;
@@ -85,7 +90,8 @@ type
       only get by a new id is dropped. Ids are never reused within a session }
     property MaxTopics: IntegerRAL read FMaxTopics write FMaxTopics
       default RALMQTTSNDefaultMaxTopics;
-    /// UDP port; 0 turns it off.
+    { Plain UDP port; 0 turns it off. Nothing proves a source there: brute force
+      does not count its PLAIN passwords (use DTLSPort or SCRAM for those) }
     property Port: IntegerRAL read FPort write FPort default RALMQTTSNPort;
     /// Topics known beforehand, id=name (the same in the clients).
     property PredefinedTopics: TStrings read FPredefinedTopics write SetPredefinedTopics;
@@ -1292,8 +1298,11 @@ begin
       vListener := cListenerDTLS
     else
       vListener := cListenerUDP;
+    { a plain datagram proves no source: a wrong password there tells brute force
+      nothing (a forged source would block the address it names); the DTLS
+      cookie proved the source, and SCRAM is reported by ReportLogin }
     Result := FBroker.LoginClient(RALAddressText(vPeer.Address), RALAddressPort(vPeer.Address),
-      vListener, vConnect, AEnhanced, vPeer.User, vPeer.Trusted);
+      vListener, vConnect, AEnhanced, vPeer.User, vPeer.Trusted, vPeer.Secure);
   finally
     vConnect.Free;
   end;
@@ -1324,6 +1333,10 @@ begin
   end;
   FreeAndNil(vPeer.SCRAM);
   vPeer.State := spsLost;
+  { a refused client keeps no record past the next pass of Timers (its lost
+    records wait 5 s after the last datagram): CONNECTs of forged sources,
+    refused, do not fill the room of new clients (HasRoom) }
+  vPeer.LastReceived := 0;
 end;
 
 procedure TRALMQTTSNGatewayThread.TakenOver(APeer: TObject);
@@ -1416,14 +1429,16 @@ var
   vName: StringRAL;
 begin
   { QoS -1: predefined or two-character topics (2.0 also a name); no answer, so a
-    refusal has nobody to tell. Nothing proves the source: the address lists judge
-    it, the permissions judge QoSMinusOneUser, never the broker's own identity }
+    refusal has nobody to tell. Nothing proves the source: only the address lists
+    judge it (a flood or rate limit would count a forged source against the
+    address it names), the permissions judge QoSMinusOneUser, never the broker's
+    own identity }
   if not FGateway.AllowQoSMinusOne then
     Exit;
   vName := TopicOf(nil, APacket.TopicType, APacket.TopicId, APacket.TopicName);
   if (vName = '') or not RALMQTTValidTopicName(vName) then
     Exit;
-  if FBroker.ValidateAddress(RALAddressText(AFrom), RALAddressPort(AFrom)) <> MQTTRC_Success then
+  if FBroker.ValidateListedAddress(RALAddressText(AFrom), RALAddressPort(AFrom)) <> MQTTRC_Success then
     Exit;
   FBroker.PublishAs(FGateway.QoSMinusOneUser, vName, APacket.Data, mqQoS0, APacket.Retain);
 end;
