@@ -185,8 +185,6 @@ type
     procedure SetSecurity(const AValue: TRALSOAPClientSecurity);
     /// Hands the answer of a finished call thread to its operation, in the main thread.
     procedure ThreadDone(Sender: TObject);
-    /// Waits for the call threads still running; their answers are dropped.
-    procedure WaitCalls;
   protected
     procedure CopyProperties(ADest: TRALClient); override;
     /// Text of ASource, a URL fetched with this client's settings or a file.
@@ -211,6 +209,10 @@ type
     { Fills Operations, Namespace, BaseURL and ServicePath from the WSDL text AWSDL;
       its imports are fetched relative to ALocation, where it was read. }
     procedure LoadWSDL(const AWSDL: StringRAL; const ALocation: StringRAL = '');
+    { Cancels the calls of Execute(ebMultiThread) still running, and the request
+      threads of the client, and waits for them with no deadline; their answers
+      are dropped. Destroy calls it, so no call thread outlives the client. }
+    procedure WaitPendingRequests; override;
   published
     { Content type of the envelopes sent; empty follows the version (text/xml for
       1.1, application/soap+xml for 1.2). }
@@ -787,7 +789,7 @@ end;
 
 destructor TRALSOAPClient.Destroy;
 begin
-  WaitCalls;
+  WaitPendingRequests;
   FreeAndNil(FThreads);
   FreeAndNil(FOperations);
   FreeAndNil(FSecurity);
@@ -1145,41 +1147,54 @@ begin
   end;
 end;
 
-procedure TRALSOAPClient.WaitCalls;
+procedure TRALSOAPClient.WaitPendingRequests;
 var
   vList: TList;
-  vInt, vPending, vRemaining: IntegerRAL;
+  vInt, vPending: IntegerRAL;
   vMainThread: boolean;
 begin
-  if FThreads = nil then
-    Exit;
-  vList := FThreads.LockList;
-  try
-    // a call that ends while the client is freed reports to nobody
-    for vInt := 0 to vList.Count - 1 do
-      TRALSOAPCallThread(vList[vInt]).FReport := False;
-    vPending := vList.Count;
-  finally
-    FThreads.UnlockList;
-  end;
-
-  // OnTerminate is delivered through Synchronize: the main thread pumps it here
-  vMainThread := TThread.CurrentThread.ThreadID = MainThreadID;
-  vRemaining := ConnectTimeout + RequestTimeout + 1000;
-  while (vPending > 0) and (vRemaining > 0) do
+  // nil once Destroy freed the list: the inherited destructor asks again
+  vPending := 0;
+  if FThreads <> nil then
   begin
-    if vMainThread then
-      CheckSynchronize(10)
-    else
-      Sleep(10);
-    Dec(vRemaining, 10);
     vList := FThreads.LockList;
     try
+      // a call that ends while the client waits reports to nobody
+      for vInt := 0 to vList.Count - 1 do
+        TRALSOAPCallThread(vList[vInt]).FReport := False;
       vPending := vList.Count;
     finally
       FThreads.UnlockList;
     end;
   end;
+
+  if vPending > 0 then
+  begin
+    { no deadline: a call thread that outlived the wait would go on in a freed
+      client (Send, then ThreadDone on its list). The calls are cancelled
+      instead - a retry or another BaseURL is not tried - so the wait ends within
+      one attempt; OnTerminate comes through Synchronize, which the main thread
+      pumps here }
+    vMainThread := TThread.CurrentThread.ThreadID = MainThreadID;
+    CancelPending := True;
+    try
+      repeat
+        if vMainThread then
+          CheckSynchronize(10)
+        else
+          Sleep(10);
+        vList := FThreads.LockList;
+        try
+          vPending := vList.Count;
+        finally
+          FThreads.UnlockList;
+        end;
+      until vPending = 0;
+    finally
+      CancelPending := False;
+    end;
+  end;
+  inherited WaitPendingRequests;
 end;
 
 function TRALSOAPClient.FetchText(const ASource: StringRAL): StringRAL;

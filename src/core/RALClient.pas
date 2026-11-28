@@ -674,6 +674,10 @@ type
     /// Default callback of the requests: fires OnResponse.
     procedure OnThreadResponse(Sender: TObject; AResponse: TRALResponse; AException: StringRAL);
 
+    { While True, every request of the client stops at its next piece or attempt
+      (rteCancelled); a descendant that runs calls on threads of its own sets it
+      while it waits for them in WaitPendingRequests. }
+    property CancelPending: boolean read FCancelPending write FCancelPending;
     /// BaseURL entry the next request starts from.
     property IndexUrl: IntegerRAL read GetIndexUrl write SetIndexUrl;
   public
@@ -739,8 +743,9 @@ type
       without calling them back: a streamed answer stops at its next piece, and
       no retry nor other BaseURL is tried (rteCancelled); an attempt under way
       ends by its answer or its timeouts. Destroy calls it, so no thread is left
-      using a freed client. }
-    procedure WaitPendingRequests;
+      using a freed client; a descendant with threads of its own waits for them
+      too. }
+    procedure WaitPendingRequests; virtual;
 
     { Request of the calling thread; another thread's first read copies the
       request of the thread that created the client. }
