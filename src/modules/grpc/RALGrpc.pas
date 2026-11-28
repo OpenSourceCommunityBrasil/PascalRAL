@@ -91,24 +91,29 @@ type
 
   { Reads frames from the bytes of a body as they arrive, in any pieces: the
     5-byte prefix (flags, big-endian length) then the message. For gRPC-Web
-    text the bytes are base64 first, read in groups of 4 so that pieces
-    padded on their own may follow one another. }
+    text the bytes are base64 first, decoded as they come straight into the
+    buffer, group by group of 4, so that pieces padded on their own may follow
+    one another. }
   TRALGrpcFrameReader = class
   private
     /// True for gRPC-Web text (base64).
     FBase64: Boolean;
+    /// The sextets of the base64 group being read.
+    FBits: Cardinal;
     /// The bytes written so far.
     FBuffer: TBytes;
     /// Number of bytes held in the buffer.
     FCount: IntegerRAL;
+    /// Base64 characters of the group being read (0 to 3).
+    FGroup: IntegerRAL;
     FMaxMessage: IntegerRAL;
-    /// Base64 text not yet decoded.
-    FPending: StringRAL;
+    /// The '=' still owed by a padded group ("xx=" waits for one more).
+    FPadLeft: IntegerRAL;
     /// Offset of the first unread byte.
     FStart: IntegerRAL;
 
-    /// Adds decoded bytes to the buffer.
-    procedure Append(const AData; ASize: IntegerRAL);
+    /// Room for ASize more bytes at FCount, dropping what was taken first.
+    procedure Reserve(ASize: IntegerRAL);
   public
     /// A reader of binary frames, or of base64 text when ABase64.
     constructor Create(ABase64: Boolean; AMaxMessage: IntegerRAL = cRALGrpcMaxMessage);
@@ -327,12 +332,10 @@ begin
   FMaxMessage := AMaxMessage;
 end;
 
-procedure TRALGrpcFrameReader.Append(const AData; ASize: IntegerRAL);
+procedure TRALGrpcFrameReader.Reserve(ASize: IntegerRAL);
 var
   vNew: IntegerRAL;
 begin
-  if ASize <= 0 then
-    Exit;
   // drop what was taken before growing
   if FStart > 0 then
   begin
@@ -350,49 +353,94 @@ begin
       vNew := vNew * 2;
     SetLength(FBuffer, vNew);
   end;
-  Move(AData, FBuffer[FCount], ASize);
-  Inc(FCount, ASize);
+end;
+
+/// Raises the error of a gRPC-Web text body that is not base64.
+procedure InvalidBase64;
+begin
+  raise ERALGrpcError.CreateStatus(RAL_GRPC_INTERNAL, 'invalid base64 in the body');
 end;
 
 procedure TRALGrpcFrameReader.Feed(const AData; ASize: IntegerRAL);
 var
-  vText: StringRAL;
-  vInt, vUsed, vGroup: IntegerRAL;
-  vChar: CharRAL;
-  vBytes: TBytes;
-  vQuantum: StringRAL;
+  vIn, vOut, vFirst: PByte;
+  vValue: Integer;
 begin
+  if ASize <= 0 then
+    Exit;
   if not FBase64 then
   begin
-    Append(AData, ASize);
+    Reserve(ASize);
+    Move(AData, FBuffer[FCount], ASize);
+    Inc(FCount, ASize);
     Exit;
   end;
-  SetLength(vText, ASize);
-  if ASize > 0 then
-    Move(AData, vText[1], ASize);
-  vText := FPending + vText;
-  // whole groups of 4 base64 characters (white space dropped) are decoded now
-  vQuantum := '';
-  vUsed := 0;
-  vGroup := 0;
-  for vInt := 1 to Length(vText) do
+  // a group held from the last piece can give up to 3 bytes more than ASize
+  Reserve(ASize + 3);
+  vIn := @AData;
+  vFirst := @FBuffer[FCount];
+  vOut := vFirst;
+  while ASize > 0 do
   begin
-    vChar := vText[vInt];
-    if vChar in [#9, #10, #13, ' '] then
-      Continue;
-    RALProtoAppendByte(vQuantum, Ord(vChar));
-    Inc(vGroup);
-    if vGroup = 4 then
-    begin
-      vBytes := TRALBase64.DecodeAsBytes(vQuantum);
-      if Length(vBytes) > 0 then
-        Append(vBytes[0], Length(vBytes));
-      vQuantum := '';
-      vGroup := 0;
-      vUsed := vInt;
+    case vIn^ of
+      9, 10, 13, 32: ; // white space between the characters
+      Ord('='):
+        if FPadLeft > 0 then
+          Dec(FPadLeft)
+        else
+        begin
+          // the padding ends the group: "xx==" is one byte, "xxx=" two
+          case FGroup of
+            2:
+              begin
+                vOut^ := Byte(FBits shr 4);
+                Inc(vOut);
+                FPadLeft := 1;
+              end;
+            3:
+              begin
+                vOut^ := Byte(FBits shr 10);
+                Inc(vOut);
+                vOut^ := Byte(FBits shr 2);
+                Inc(vOut);
+              end;
+          else
+            InvalidBase64;
+          end;
+          FBits := 0;
+          FGroup := 0;
+        end;
+    else
+      // both alphabets, as TRALBase64 reads them
+      case vIn^ of
+        Ord('A')..Ord('Z'): vValue := vIn^ - Ord('A');
+        Ord('a')..Ord('z'): vValue := vIn^ - Ord('a') + 26;
+        Ord('0')..Ord('9'): vValue := vIn^ - Ord('0') + 52;
+        Ord('+'), Ord('-'): vValue := 62;
+        Ord('/'), Ord('_'): vValue := 63;
+      else
+        vValue := -1;
+      end;
+      if (vValue < 0) or (FPadLeft > 0) then
+        InvalidBase64;
+      FBits := (FBits shl 6) or Cardinal(vValue);
+      Inc(FGroup);
+      if FGroup = 4 then
+      begin
+        vOut^ := Byte(FBits shr 16);
+        Inc(vOut);
+        vOut^ := Byte(FBits shr 8);
+        Inc(vOut);
+        vOut^ := Byte(FBits);
+        Inc(vOut);
+        FBits := 0;
+        FGroup := 0;
+      end;
     end;
+    Inc(vIn);
+    Dec(ASize);
   end;
-  FPending := Copy(vText, vUsed + 1, MaxInt);
+  Inc(FCount, IntegerRAL(NativeUInt(vOut) - NativeUInt(vFirst)));
 end;
 
 function TRALGrpcFrameReader.Next(out AFlags: Byte; out AMessage: TBytes): Boolean;
@@ -421,7 +469,7 @@ end;
 
 function TRALGrpcFrameReader.Pending: Boolean;
 begin
-  Result := (FCount > FStart) or (RALTrim(FPending) <> '');
+  Result := (FCount > FStart) or (FGroup > 0) or (FPadLeft > 0);
 end;
 
 { functions }
