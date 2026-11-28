@@ -449,20 +449,56 @@ var
     vName, vHref: string;
   begin
     Result := TRALJSONObject.Create;
-    if AFormat = hfHAL then
-      Result.Add('self', HrefObject(ASelf))
-    else
-      Result.Add('self', ASelf);
-    for vIdx := 0 to AResource.Links.Count - 1 do
-    begin
-      vName := Trim(AResource.Links.Names[vIdx]);
-      vHref := Trim(AResource.Links.ValueFromIndex[vIdx]);
-      if (vName = '') or (vHref = '') then
-        Continue;
+    try
       if AFormat = hfHAL then
-        Result.Add(StringRAL(vName), HrefObject(ExpandHref(StringRAL(vHref), AParams, AObject)))
+        Result.Add('self', HrefObject(ASelf))
       else
-        Result.Add(StringRAL(vName), ExpandHref(StringRAL(vHref), AParams, AObject));
+        Result.Add('self', ASelf);
+      for vIdx := 0 to AResource.Links.Count - 1 do
+      begin
+        vName := Trim(AResource.Links.Names[vIdx]);
+        vHref := Trim(AResource.Links.ValueFromIndex[vIdx]);
+        if (vName = '') or (vHref = '') then
+          Continue;
+        if AFormat = hfHAL then
+          Result.Add(StringRAL(vName), HrefObject(ExpandHref(StringRAL(vHref), AParams, AObject)))
+        else
+          Result.Add(StringRAL(vName), ExpandHref(StringRAL(vHref), AParams, AObject));
+      end;
+    except
+      // a link named twice in Links: nothing made here is left behind
+      Result.Free;
+      raise;
+    end;
+  end;
+
+  { Puts ALinks, which it takes, as the _links of AObject. A route whose JSON has
+    _links already (HAL from another API) keeps its own, and gets only the
+    relations it lacks: TRALJSONObject.Add refused the second _links and the new
+    object was lost, on every request. }
+  procedure PutLinks(AObject, ALinks: TRALJSONObject);
+  var
+    vOld: TRALJSON;
+    vName: StringRAL;
+  begin
+    vOld := AObject.Find('_links');
+    if vOld = nil then
+    begin
+      AObject.Add('_links', ALinks);
+      Exit;
+    end;
+    try
+      if vOld.Kind = rjkObject then
+        while ALinks.Count > 0 do
+        begin
+          vName := ALinks.Names[0];
+          if TRALJSONObject(vOld).Find(vName) = nil then
+            TRALJSONObject(vOld).Add(vName, ALinks.Extract(vName))
+          else
+            ALinks.Extract(vName).Free;
+        end;
+    finally
+      ALinks.Free;
     end;
   end;
 
@@ -604,7 +640,7 @@ begin
       begin
         if vData.Kind = rjkObject then
         begin
-          TRALJSONObject(vData).Add('_links', LinksOf(TRALJSONObject(vData), vSelf));
+          PutLinks(TRALJSONObject(vData), LinksOf(TRALJSONObject(vData), vSelf));
           Result := vData.ToJSON;
         end
         else if vData.Kind = rjkArray then
@@ -613,8 +649,17 @@ begin
           if AResource.ItemHref <> '' then
             for vIdx := 0 to vList.Count - 1 do
               if vList[vIdx].Kind = rjkObject then
-                TRALJSONObject(vList[vIdx]).Add('_links', TRALJSONObject.Create.Add('self',
-                  HrefObject(ExpandHref(AResource.ItemHref, nil, TRALJSONObject(vList[vIdx])))));
+              begin
+                vItem := TRALJSONObject.Create;
+                try
+                  vItem.Add('self', HrefObject(ExpandHref(AResource.ItemHref, nil,
+                    TRALJSONObject(vList[vIdx]))));
+                except
+                  vItem.Free;
+                  raise;
+                end;
+                PutLinks(TRALJSONObject(vList[vIdx]), vItem);
+              end;
           vOut := TRALJSONObject.Create;
           try
             vOut.Add('_links', LinksOf(nil, vSelf));
