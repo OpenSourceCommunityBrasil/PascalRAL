@@ -137,8 +137,6 @@ type
     second client with the same identifier in the same folder is refused }
   TRALMQTTFileStore = class(TRALMQTTSessionStore)
   private
-    /// A compaction is running: no other one starts.
-    FCompacting: boolean;
     FFileName: string;
     /// The open session file.
     FStream: TFileStream;
@@ -147,7 +145,9 @@ type
 
     /// Writes a record of AKind with AData.
     procedure Append(AKind: Byte; const AData: TBytes);
-    /// Writes the live state into a second file and swaps them.
+    { Writes the live state into a second file, flushed to the disk, and puts
+      it in the place of the first in one step (RALMQTTReplaceFile); a failure
+      anywhere leaves the current file as it was }
     procedure Compact;
     /// Bytes the live state takes in a compacted file.
     function LiveSize: Int64RAL;
@@ -180,6 +180,16 @@ function RALMQTTDataFolder: string;
 function RALMQTTSafeFileName(const AName: StringRAL): string;
 /// CRC-32 (IEEE) of ALength bytes at AData.
 function RALMQTTCRC32(AData: PByte; ALength: IntegerRAL): Cardinal;
+{ Puts the file ASource in the place of ATarget in one step - MoveFileEx with
+  MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH on Windows, rename(2)
+  elsewhere -, so a crash leaves one of the two whole, never neither. False
+  when the system refused: ATarget is then as it was }
+function RALMQTTReplaceFile(const ASource, ATarget: string): boolean;
+/// Flushes AStream to the disk (fsync, FlushFileBuffers).
+procedure RALMQTTSyncFile(AStream: TFileStream);
+{ Writes one record of the journals - length, CRC-32, AKind, ALength bytes at
+  AData - at the end of AStream }
+procedure RALMQTTWriteRecord(AStream: TStream; AKind: Byte; AData: PByte; ALength: IntegerRAL);
 
 implementation
 
@@ -230,14 +240,19 @@ begin
   end;
 end;
 
-function RALMQTTCRC32(AData: PByte; ALength: IntegerRAL): Cardinal;
+/// ACRC (before its final inversion) carried over ALength more bytes at AData.
+function RALMQTTCRC32Update(ACRC: Cardinal; AData: PByte; ALength: IntegerRAL): Cardinal;
 var
   vInt: IntegerRAL;
 begin
-  Result := $FFFFFFFF;
+  Result := ACRC;
   for vInt := 0 to ALength - 1 do
     Result := GCRCTable[(Result xor AData[vInt]) and $FF] xor (Result shr 8);
-  Result := not Result;
+end;
+
+function RALMQTTCRC32(AData: PByte; ALength: IntegerRAL): Cardinal;
+begin
+  Result := not RALMQTTCRC32Update($FFFFFFFF, AData, ALength);
 end;
 
 function RALMQTTSafeFileName(const AName: StringRAL): string;
@@ -294,8 +309,7 @@ begin
   ForceDirectories(Result);
 end;
 
-/// Flushes AStream to the disk (fsync, FlushFileBuffers).
-procedure SyncFile(AStream: TFileStream);
+procedure RALMQTTSyncFile(AStream: TFileStream);
 begin
   {$IFDEF FPC}
   FileFlush(AStream.Handle);
@@ -306,6 +320,47 @@ begin
     fsync(AStream.Handle);
     {$ENDIF}
   {$ENDIF}
+end;
+
+function RALMQTTReplaceFile(const ASource, ATarget: string): boolean;
+{$IFDEF RALWindows}
+const
+  // MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH (FPC's Windows unit lacks the second)
+  cReplaceExisting = $1;
+  cWriteThrough = $8;
+{$ENDIF}
+begin
+  {$IFDEF RALWindows}
+  Result := MoveFileExW(PWideChar(UnicodeString(ASource)), PWideChar(UnicodeString(ATarget)),
+    cReplaceExisting or cWriteThrough);
+  {$ELSE}
+  // rename(2) replaces the target atomically
+  Result := RenameFile(ASource, ATarget);
+  {$ENDIF}
+end;
+
+procedure RALMQTTWriteRecord(AStream: TStream; AKind: Byte; AData: PByte; ALength: IntegerRAL);
+var
+  vHead: array[0..8] of Byte;
+  vLen: IntegerRAL;
+  vCRC: Cardinal;
+begin
+  vLen := 1 + ALength;
+  vHead[8] := AKind;
+  // the CRC covers the kind and the data: the kind first, then the data on top of it
+  vCRC := not RALMQTTCRC32Update(RALMQTTCRC32Update($FFFFFFFF, @vHead[8], 1), AData, ALength);
+  vHead[0] := Byte(vLen shr 24);
+  vHead[1] := Byte(vLen shr 16);
+  vHead[2] := Byte(vLen shr 8);
+  vHead[3] := Byte(vLen);
+  vHead[4] := Byte(vCRC shr 24);
+  vHead[5] := Byte(vCRC shr 16);
+  vHead[6] := Byte(vCRC shr 8);
+  vHead[7] := Byte(vCRC);
+  AStream.Seek(0, soEnd);
+  AStream.WriteBuffer(vHead[0], 9);
+  if ALength > 0 then
+    AStream.WriteBuffer(AData^, ALength);
 end;
 
 /// Writes AValue little-endian into ABuf at APos.
@@ -665,6 +720,9 @@ begin
   FFileName := AFileName;
   FSyncWrites := ASyncWrites;
   ForceDirectories(ExtractFilePath(AFileName));
+  // a compaction that stopped between deleting and renaming (before the swap was one step)
+  if (not FileExists(AFileName)) and FileExists(AFileName + '.new') then
+    RenameFile(AFileName + '.new', AFileName);
   try
     if FileExists(AFileName) then
       FStream := TFileStream.Create(AFileName, fmOpenReadWrite or fmShareExclusive)
@@ -685,31 +743,11 @@ begin
 end;
 
 procedure TRALMQTTFileStore.Append(AKind: Byte; const AData: TBytes);
-var
-  vRecord: TBytes;
-  vLen: IntegerRAL;
-  vCRC: Cardinal;
 begin
-  vLen := 1 + Length(AData);
-  SetLength(vRecord, 8 + vLen);
-  vRecord[0] := Byte(vLen shr 24);
-  vRecord[1] := Byte(vLen shr 16);
-  vRecord[2] := Byte(vLen shr 8);
-  vRecord[3] := Byte(vLen);
-  vRecord[8] := AKind;
-  if AData <> nil then
-    Move(AData[0], vRecord[9], Length(AData));
-  vCRC := RALMQTTCRC32(@vRecord[8], vLen);
-  vRecord[4] := Byte(vCRC shr 24);
-  vRecord[5] := Byte(vCRC shr 16);
-  vRecord[6] := Byte(vCRC shr 8);
-  vRecord[7] := Byte(vCRC);
-  FStream.Seek(0, soEnd);
-  FStream.WriteBuffer(vRecord[0], Length(vRecord));
+  RALMQTTWriteRecord(FStream, AKind, PByte(Pointer(AData)), Length(AData));
   if FSyncWrites then
-    SyncFile(FStream);
-  if (not FCompacting) and (FStream.Size > cCompactAbove) and
-     (FStream.Size > LiveSize * 4) then
+    RALMQTTSyncFile(FStream);
+  if (FStream.Size > cCompactAbove) and (FStream.Size > LiveSize * 4) then
     Compact;
 end;
 
@@ -740,40 +778,52 @@ end;
 procedure TRALMQTTFileStore.Compact;
 var
   vTemp: string;
-  vOld: TFileStream;
+  vNew: TFileStream;
   vInt: IntegerRAL;
-  vSaveSync: boolean;
+  vRecord: TBytes;
+  vId: Word;
 begin
-  { the live state goes into a second file, which then takes the first one's place:
-    a crash in between leaves the current file whole }
+  { the live state goes into a second file, flushed, which then takes the first
+    one's place in one step: a crash or a failure anywhere leaves a whole file }
   vTemp := FFileName + '.new';
-  vOld := FStream;
-  vSaveSync := FSyncWrites;
-  FStream := TFileStream.Create(vTemp, fmCreate or fmShareExclusive);
-  FCompacting := True;
   try
-    FSyncWrites := False;
-    FStream.WriteBuffer(cMagic[0], SizeOf(cMagic));
-    if FClientID <> '' then
-      Append(cKindClientID, RALMQTTBytes(FClientID));
-    for vInt := 0 to FMessages.Count - 1 do
-      Append(cKindPut, MessageRecord(TRALMQTTStoredMessage(FMessages[vInt])));
-    for vInt := 0 to FIncoming.Count - 1 do
-      PersistIncoming(Word(NativeUInt(FIncoming[vInt])), True);
-    SyncFile(FStream);
-  finally
-    FSyncWrites := vSaveSync;
-    FCompacting := False;
+    vNew := TFileStream.Create(vTemp, fmCreate or fmShareExclusive);
+    try
+      vNew.WriteBuffer(cMagic[0], SizeOf(cMagic));
+      if FClientID <> '' then
+      begin
+        vRecord := RALMQTTBytes(FClientID);
+        RALMQTTWriteRecord(vNew, cKindClientID, @vRecord[0], Length(vRecord));
+      end;
+      for vInt := 0 to FMessages.Count - 1 do
+      begin
+        vRecord := MessageRecord(TRALMQTTStoredMessage(FMessages[vInt]));
+        RALMQTTWriteRecord(vNew, cKindPut, @vRecord[0], Length(vRecord));
+      end;
+      SetLength(vRecord, 2);
+      for vInt := 0 to FIncoming.Count - 1 do
+      begin
+        vId := Word(NativeUInt(FIncoming[vInt]));
+        vRecord[0] := Byte(vId shr 8);
+        vRecord[1] := Byte(vId);
+        RALMQTTWriteRecord(vNew, cKindInAdd, @vRecord[0], 2);
+      end;
+      RALMQTTSyncFile(vNew);
+    finally
+      vNew.Free;
+    end;
+  except
+    // the current file stays as it is, and is compacted another time
+    DeleteFile(vTemp);
+    Exit;
   end;
   FreeAndNil(FStream);
-  vOld.Free;
-  if not DeleteFile(FFileName) or not RenameFile(vTemp, FFileName) then
-  begin
-    // could not swap: keep writing to whichever file is there
-    if FileExists(vTemp) and not FileExists(FFileName) then
-      RenameFile(vTemp, FFileName);
+  try
+    if not RALMQTTReplaceFile(vTemp, FFileName) then
+      DeleteFile(vTemp);
+  finally
+    FStream := TFileStream.Create(FFileName, fmOpenReadWrite or fmShareExclusive);
   end;
-  FStream := TFileStream.Create(FFileName, fmOpenReadWrite or fmShareExclusive);
 end;
 
 procedure TRALMQTTFileStore.Load;

@@ -192,6 +192,9 @@ type
   private
     /// Tick it expires at; 0 when it does not.
     FExpiresAt: Int64RAL;
+    { Its journal identifier in the routing pass that runs (DataPut): the
+      sessions of one pass refer to one record; 0 until one needs it }
+    FJournalData: Int64RAL;
     FPayload: TBytes;
     FProperties: TRALMQTTProperties;
     /// Session that published it; nil for the broker's own.
@@ -3063,7 +3066,7 @@ begin
     begin
       if vSession.FPersistent then
       begin
-        FStore.SessionPut(vClientID, vExpiry, APacket.Version);
+        FStore.SessionPut(vClientID, vExpiry, APacket.Version, vUser);
         vSession.FJournaled := True;
       end
       else if vSession.FJournaled then
@@ -3283,7 +3286,12 @@ begin
       end;
     end;
     if (APacket.QoS = mqQoS2) and (not vDuplicate) and (vCode < $80) then
+    begin
       vSession.FIncoming.Add(Pointer(NativeUInt(APacket.PacketId)));
+      // part of the session's state [MQTT-4.1.0-2]: after a restart the DUP is not routed again
+      if (FStore <> nil) and vSession.FPersistent then
+        FStore.InAdd(vSession.FClientID, APacket.PacketId);
+    end;
     // what was stored for absent clients reaches the disk before the answer (D17)
     if FStore <> nil then
       FStore.Flush;
@@ -3337,7 +3345,15 @@ begin
           Exit;
         vInt := vSession.FIncoming.IndexOf(Pointer(NativeUInt(APacket.PacketId)));
         if vInt >= 0 then
-          vSession.FIncoming.Delete(vInt)
+        begin
+          vSession.FIncoming.Delete(vInt);
+          // released on disk before PUBCOMP: the client may reuse the identifier then
+          if (FStore <> nil) and vSession.FPersistent then
+          begin
+            FStore.InDel(vSession.FClientID, APacket.PacketId);
+            FStore.Flush;
+          end;
+        end
         else
           vReply.ReasonCode := MQTTRC_PacketIdNotFound;
       finally
@@ -3731,7 +3747,8 @@ begin
         vSession.FPersistent := vSession.FExpiry > 0;
         // the new expiry is what a restart must see (0: the session goes at the close)
         if (FStore <> nil) and vSession.FJournaled and vSession.FPersistent then
-          FStore.SessionPut(vSession.FClientID, vSession.FExpiry, vSession.FVersion);
+          FStore.SessionPut(vSession.FClientID, vSession.FExpiry, vSession.FVersion,
+          vSession.FUserName);
       end;
     finally
       FLock.Release;
@@ -4146,6 +4163,8 @@ begin
       Stat(RALMQTTStatDropped);
   end;
 
+  // a pass of its own: the sessions it queues for share one record of the journal
+  AMessage.FJournalData := 0;
   // the topic is split once for the permissions of every subscriber
   vLevelCount := 0;
   if FPermissions.Count > 0 then
@@ -4293,8 +4312,13 @@ begin
     Stat(RALMQTTStatDropped);
   end;
   if AStore and (FStore <> nil) and ASession.FPersistent then
-    vOut.JournalId := FStore.OutPut(ASession.FClientID, EncodeMessage(AMessage), Ord(AQoS),
+  begin
+    // the message is written once per pass, every session refers to it
+    if AMessage.FJournalData = 0 then
+      AMessage.FJournalData := FStore.DataPut(EncodeMessage(AMessage));
+    vOut.JournalId := FStore.OutPut(ASession.FClientID, AMessage.FJournalData, Ord(AQoS),
       ARetain);
+  end;
   ASession.FQueue.Add(vOut);
   FillFromQueue(ASession);
 end;
@@ -4456,6 +4480,9 @@ begin
       vQoS := AQoS;
       if Ord(vMessage.FQoS) < Ord(vQoS) then
         vQoS := vMessage.FQoS;
+      { a record of its own in the journal: the one of an earlier pass may be
+        gone in a compaction }
+      vMessage.FJournalData := 0;
       // a retained message sent for a subscription carries RETAIN 1
       DeliverTo(ASession, vMessage, vQoS, True, vIds, True);
     end;
@@ -5330,42 +5357,56 @@ end;
 
 procedure TRALMQTTBroker.LoadStore;
 var
-  vSessions: TList;
-  vInt, vMsg: IntegerRAL;
+  vState: TRALMQTTJournalState;
+  vInt, vMsg, vIndex: IntegerRAL;
   vInfo: TRALMQTTJournalSession;
   vSession: TRALMQTTBrokerSession;
   vSub: TRALMQTTBrokerSub;
   vShare, vFilter: StringRAL;
   vOut: TRALMQTTOutMessage;
-  vRetained: TStringList;
   vMessage: TRALMQTTBrokerMessage;
+  vMessages: array of TRALMQTTBrokerMessage;
 begin
-  vSessions := TList.Create;
-  vRetained := TStringList.Create;
+  vState := FStore.TakeState;
+  if vState = nil then
+    Exit;
+  SetLength(vMessages, 0);
   FLock.Acquire;
   try
-    FStore.Snapshot(vSessions, vRetained);
-    for vInt := 0 to vRetained.Count - 1 do
+    for vInt := 0 to vState.Retained.Count - 1 do
     begin
       try
-        vMessage := DecodeMessage(TRALMQTTJournalBytes(vRetained.Objects[vInt]).Data);
+        vMessage := DecodeMessage(TRALMQTTJournalBytes(vState.Retained.Objects[vInt]).Data);
       except
         Continue;
       end;
       FRetained.Add(vMessage.FTopic, vMessage);
       Inc(FRetainedBytes, Length(vMessage.FTopic) + Length(vMessage.FPayload));
     end;
-    for vInt := 0 to vSessions.Count - 1 do
+    // a message waiting for many sessions is read once, and they share it
+    SetLength(vMessages, vState.Datas.Count);
+    for vInt := 0 to vState.Datas.Count - 1 do
+      try
+        vMessages[vInt] := DecodeMessage(TRALMQTTJournalData(vState.Datas[vInt]).Data);
+      except
+        vMessages[vInt] := nil;
+      end;
+    for vInt := 0 to vState.Sessions.Count - 1 do
     begin
-      vInfo := TRALMQTTJournalSession(vSessions[vInt]);
+      vInfo := TRALMQTTJournalSession(vState.Sessions.Objects[vInt]);
       vSession := TRALMQTTBrokerSession.Create(Self, vInfo.ClientID);
       vSession.FExpiry := vInfo.Expiry;
       vSession.FPersistent := True;
       vSession.FJournaled := True;
       vSession.FVersion := TRALMQTTVersion(vInfo.Version);
-      // the journal does not keep the user: the first user that resumes it owns it
-      vSession.FClaimable := True;
+      { the session stays its user's; a journal written before the user was kept
+        leaves it to the first user that resumes it }
+      vSession.FUserName := vInfo.User;
+      vSession.FClaimable := not vInfo.HasUser;
       vSession.FDisconnectedAt := RALMQTTNow; // the clock of expiry starts again here
+      // QoS 2 received and not released: a PUBLISH sent again is not routed twice
+      for vMsg := 0 to vInfo.Incoming.Count - 1 do
+        vSession.FIncoming.Add(vInfo.Incoming[vMsg]);
       FSessions.AddObject(string(vInfo.ClientID), vSession);
       UserSessions(vSession.FUserName, 1);
       for vMsg := 0 to vInfo.Subs.Count - 1 do
@@ -5386,11 +5427,11 @@ begin
       end;
       for vMsg := 0 to vInfo.Messages.Count - 1 do
       begin
-        try
-          vMessage := DecodeMessage(TRALMQTTJournalMessage(vInfo.Messages[vMsg]).Data);
-        except
+        vIndex := vState.FindData(TRALMQTTJournalMessage(vInfo.Messages[vMsg]).DataId);
+        if (vIndex < 0) or (vMessages[vIndex] = nil) then
           Continue;
-        end;
+        vMessage := vMessages[vIndex];
+        vMessage.AddRef;
         vOut := TRALMQTTOutMessage.Create;
         vOut.Message := vMessage;
         vOut.QoS := TRALMQTTQoS(TRALMQTTJournalMessage(vInfo.Messages[vMsg]).QoS);
@@ -5411,12 +5452,11 @@ begin
     end;
   finally
     FLock.Release;
-    for vInt := 0 to vSessions.Count - 1 do
-      TObject(vSessions[vInt]).Free;
-    vSessions.Free;
-    for vInt := 0 to vRetained.Count - 1 do
-      vRetained.Objects[vInt].Free;
-    vRetained.Free;
+    // the load's own hold on each message goes; the deliveries keep theirs
+    for vInt := 0 to High(vMessages) do
+      if vMessages[vInt] <> nil then
+        vMessages[vInt].Release;
+    vState.Free;
   end;
 end;
 

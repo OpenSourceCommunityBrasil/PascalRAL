@@ -1,8 +1,14 @@
-{ The journal of the MQTT broker: persistent sessions, their subscriptions,
-  the messages waiting for them or in flight, and the retained messages,
-  kept in a file of appended records (each with its CRC) and replayed at
-  start. Writes are grouped: the broker calls Flush before it acknowledges,
-  and with SyncWrites the flush reaches the disk (D17). }
+{ The journal of the MQTT broker: persistent sessions (with their user), their
+  subscriptions, the QoS 2 identifiers they received and did not release, the
+  messages waiting for them or in flight, and the retained messages, kept in a
+  file of appended records (each with its CRC) and replayed at start. A message
+  for many sessions is written once, and each session refers to it. Writes are
+  grouped: the broker calls Flush before it acknowledges, and with SyncWrites
+  the flush reaches the disk (D17). Nothing of the state is kept in memory
+  between the start and the next one: the file grows until a thread of its own
+  replays it into a second file, flushed, which then takes its place in one
+  step (RALMQTTReplaceFile), so the broker's lock never waits for the whole
+  state and a failure anywhere leaves a whole journal. }
 unit RALMQTTBrokerStore;
 
 {$I ..\..\core\PascalRAL.inc}
@@ -17,15 +23,7 @@ unit RALMQTTBrokerStore;
 interface
 
 uses
-  {$IFDEF RALWindows}
-  Windows,
-  {$ENDIF}
-  {$IFNDEF FPC}
-    {$IFDEF POSIX}
-    Posix.Unistd,
-    {$ENDIF}
-  {$ENDIF}
-  Classes, SysUtils,
+  Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALMQTTTypes, RALMQTTStore;
 
 type
@@ -46,12 +44,23 @@ type
     SubId: Cardinal;
   end;
 
-  /// A message of a session in the journal.
-  TRALMQTTJournalMessage = class
+  /// A message kept once for every session it waits for.
+  TRALMQTTJournalData = class
   public
-    /// The message as stored.
+    /// The message as stored (a 5.0 PUBLISH).
     Data: TBytes;
     /// Journal identifier of the message.
+    Id: Int64RAL;
+    /// A delivery refers to it (Purge).
+    Live: boolean;
+  end;
+
+  /// A delivery of a message to a session in the journal.
+  TRALMQTTJournalMessage = class
+  public
+    /// TRALMQTTJournalData.Id of the message.
+    DataId: Int64RAL;
+    /// Journal identifier of the delivery.
     Id: Int64RAL;
     /// Packet identifier it was sent with; 0 when not yet sent.
     PacketId: Word;
@@ -70,66 +79,133 @@ type
     ClientID: StringRAL;
     /// Session Expiry Interval, in seconds.
     Expiry: Cardinal;
+    { The journal says whose the session is (User); a journal written before
+      that keeps none, and the session is then the first user's who claims it }
+    HasUser: boolean;
+    /// QoS 2 packet identifiers received and not released.
+    Incoming: TList;
     /// TRALMQTTJournalMessage, in order.
     Messages: TList;
     /// Filters, with a TRALMQTTJournalSub each.
     Subs: TStringList;
+    /// User that owns the session (when HasUser).
+    User: StringRAL;
     /// Protocol level of the session.
     Version: Byte;
 
     constructor Create;
     destructor Destroy; override;
 
-    /// Position of the message AId, or -1.
+    /// Position of the delivery AId, or -1.
     function FindMessage(AId: Int64RAL): IntegerRAL;
   end;
 
-  { The journal. Its methods record a change; Snapshot gives back the whole
-    state as it would be replayed. Not thread-safe: the broker calls it under
-    its lock }
+  { The state a journal holds, as replaying its records gives it: what the
+    broker reads at start (TRALMQTTBrokerJournal.TakeState) and what a
+    compaction writes again }
+  TRALMQTTJournalState = class
+  private
+    /// Applies a record of AKind with ALength bytes at AData.
+    procedure Apply(AKind: Byte; AData: PByte; ALength: IntegerRAL);
+    /// Drops the messages no delivery refers to.
+    procedure Purge;
+    /// Session AClientID; ACreate makes it when missing.
+    function Session(const AClientID: StringRAL; ACreate: boolean): TRALMQTTJournalSession;
+    /// Writes the state as records at the end of AStream.
+    procedure WriteTo(AStream: TStream);
+  public
+    /// TRALMQTTJournalData, by Id.
+    Datas: TList;
+    /// Identifier after the highest one used.
+    NextId: Int64RAL;
+    /// Retained messages by topic, with a TRALMQTTJournalBytes each.
+    Retained: TStringList;
+    /// TRALMQTTJournalSession by client identifier.
+    Sessions: TStringList;
+
+    constructor Create;
+    destructor Destroy; override;
+
+    /// Position in Datas of the message AId, or -1.
+    function FindData(AId: Int64RAL): IntegerRAL;
+  end;
+
+  { The journal. Its record methods are called under the broker's lock, and
+    write nothing to the file until Flush; a compaction runs on a thread of its
+    own and is swapped in by a later Flush }
   TRALMQTTBrokerJournal = class
   private
     /// Records waiting for Flush to write them.
     FBuffer: TMemoryStream;
-    /// A compaction is running.
-    FCompacting: boolean;
+    /// The journal is being freed: no compaction starts.
+    FClosing: boolean;
+    /// File size from which the next compaction starts.
+    FCompactAt: Int64RAL;
+    /// The compaction running, or done and waiting for its swap; nil when none.
+    FCompactor: TThread;
+    /// Guards FStream between Flush and the compactor, which reads it.
+    FFileLock: TCriticalSection;
     FFileName: string;
-    /// Identifier of the next message.
+    /// Identifier of the next message or delivery.
     FNextId: Int64RAL;
-    /// Retained messages by topic.
-    FRetained: TStringList;
-    /// Sessions by client identifier.
-    FSessions: TStringList;
+    /// What Load read, until TakeState.
+    FState: TRALMQTTJournalState;
     /// The open journal file.
     FStream: TFileStream;
     /// Flush waits for the records to reach the disk.
     FSyncWrites: boolean;
 
-    /// Writes a record of AKind with AData and applies it in memory.
-    procedure Append(AKind: Byte; const AData: TBytes);
-    /// Applies a record of AKind to the state in memory.
-    procedure Apply(AKind: Byte; const AData: TBytes);
-    /// Writes the live state into a second file and swaps them.
-    procedure Compact;
-    /// Bytes the live state takes as records.
-    function LiveSize: Int64RAL;
-    /// Reads the journal into memory, stopping at the first damaged record.
+    /// Adds a record of AKind (with the fields Put* wrote after Start) to FBuffer.
+    procedure Finish(AStart: Int64RAL);
+    /// Swaps a finished compaction in, or starts one; under FFileLock.
+    procedure CompactStep;
+    /// Reads the journal into FState, stopping at the first damaged record.
     procedure Load;
-    /// Writes a message of a session again, with its state (compaction).
-    procedure RecordMessage(const AClientID: StringRAL; AMessage: TRALMQTTJournalMessage);
-    /// Session AClientID; ACreate makes it when missing.
-    function Session(const AClientID: StringRAL; ACreate: boolean): TRALMQTTJournalSession;
+    { Opens the journal file as FStream; raises with emMQTTStoreLocked when
+      another process holds it }
+    procedure OpenFile;
+    /// Appends a string (length and UTF-8) to FBuffer.
+    procedure PutString(const AValue: StringRAL);
+    /// Appends ALength bytes at AData to FBuffer.
+    procedure PutRaw(AData: Pointer; ALength: IntegerRAL);
+    /// Appends a 16, 32 or 64-bit integer, big endian, to FBuffer.
+    procedure PutWord(AValue: Word);
+    procedure PutCardinal(AValue: Cardinal);
+    procedure PutInt64(AValue: Int64RAL);
+    { Reads ACount bytes of the journal file at APosition into ABuffer, under
+      FFileLock; the bytes read }
+    function ReadAt(APosition: Int64RAL; var ABuffer; ACount: IntegerRAL): IntegerRAL;
+    { Replays the records of the file from AFrom to ATo into AState; AGood is
+      where the last whole record ends. False when AThread was told to stop }
+    function Replay(AState: TRALMQTTJournalState; AFrom, ATo: Int64RAL;
+      out AGood: Int64RAL; AThread: TThread): boolean;
+    /// Starts a record of AKind in FBuffer; its position, for Finish.
+    function Start(AKind: Byte): Int64RAL;
+    { Writes AState into the file AFileName + '.new' (flushed) and puts it in the
+      place of the journal, reopened; False when anything failed (the journal
+      is then as it was) }
+    function WriteCompacted(AState: TRALMQTTJournalState): boolean;
   public
-    /// Opens (or creates) AFileName and replays it; locked against a second broker.
+    { Opens (or creates) AFileName and replays it, compacted; locked against a
+      second broker }
     constructor CreateFile(const AFileName: string; ASyncWrites: boolean);
     destructor Destroy; override;
 
-    /// Writes what was recorded since the last flush (to the disk with SyncWrites).
+    /// A message kept once for the sessions it goes to; its journal identifier.
+    function DataPut(const AData: TBytes): Int64RAL;
+    { Writes what was recorded since the last flush (to the disk with
+      SyncWrites), and swaps a compaction in; raises when the file cannot be
+      written (the records wait for the next Flush) }
     procedure Flush;
-    /// Done with it.
+    /// A QoS 2 packet identifier the session received.
+    procedure InAdd(const AClientID: StringRAL; APacketId: Word);
+    /// That identifier released (PUBREL).
+    procedure InDel(const AClientID: StringRAL; APacketId: Word);
+    /// The delivery is done with.
     procedure OutDone(const AClientID: StringRAL; AId: Int64RAL);
-    /// A message queued for a session; its journal identifier.
-    function OutPut(const AClientID: StringRAL; const AData: TBytes; AQoS: Byte;
+    { The message ADataId (DataPut) queued for a session; the identifier of
+      the delivery }
+    function OutPut(const AClientID: StringRAL; ADataId: Int64RAL; AQoS: Byte;
       ARetain: boolean): Int64RAL;
     /// Its PUBREC came.
     procedure OutReleased(const AClientID: StringRAL; AId: Int64RAL);
@@ -141,16 +217,16 @@ type
     procedure RetainedPut(const ATopic: StringRAL; const AData: TBytes);
     /// The session is gone.
     procedure SessionDel(const AClientID: StringRAL);
-    /// A persistent session, created or updated.
-    procedure SessionPut(const AClientID: StringRAL; AExpiry: Cardinal; AVersion: TRALMQTTVersion);
-    { Copies of the state: TRALMQTTJournalSession objects into ASessions, the
-      retained messages (topic, TRALMQTTJournalBytes) into ARetained; the
-      caller frees what it gets }
-    procedure Snapshot(ASessions: TList; ARetained: TStrings);
+    /// A persistent session of AUser, created or updated.
+    procedure SessionPut(const AClientID: StringRAL; AExpiry: Cardinal; AVersion: TRALMQTTVersion;
+      const AUser: StringRAL);
     /// A subscription dropped.
     procedure SubDel(const AClientID, AFilter: StringRAL);
     /// A subscription, added or replaced.
     procedure SubPut(const AClientID, AFilter: StringRAL; AOptions: Byte; ASubId: Cardinal);
+    { What the journal held when it was opened, once: the caller frees it (nil
+      on a second call) }
+    function TakeState: TRALMQTTJournalState;
 
     /// The file.
     property FileName: string read FFileName;
@@ -159,8 +235,10 @@ type
 implementation
 
 const
-  /// First bytes of a journal file.
-  cMagic: array[0..7] of AnsiChar = ('R', 'A', 'L', 'M', 'Q', 'B', '0', '1');
+  /// First bytes of a journal file; '01' is read too (no message records, no users).
+  cMagic: array[0..7] of AnsiChar = ('R', 'A', 'L', 'M', 'Q', 'B', '0', '2');
+  /// Bytes of cMagic.
+  cHeader = 8;
   /// Record: a session created or changed.
   cSessionPut = 1;
   /// Record: a session ended.
@@ -169,7 +247,7 @@ const
   cSubPut = 3;
   /// Record: a subscription removed.
   cSubDel = 4;
-  /// Record: a message queued for a session.
+  /// Record (journals '01'): a message queued for a session, with its bytes.
   cOutPut = 5;
   /// Record: a queued message sent with its packet identifier.
   cOutSent = 6;
@@ -181,187 +259,190 @@ const
   cRetainedPut = 9;
   /// Record: a retained message cleared.
   cRetainedDel = 10;
+  /// Record: a message kept once.
+  cDataPut = 11;
+  /// Record: a message (cDataPut) queued for a session.
+  cOutRef = 12;
+  /// Record: a QoS 2 packet identifier received.
+  cInAdd = 13;
+  /// Record: that identifier released.
+  cInDel = 14;
   /// Journal size from which a compaction is considered.
   cCompactAbove = 4 * 1024 * 1024;
   /// Largest record read; a bigger length is damage.
   cMaxRecord = 300 * 1024 * 1024;
+  /// Bytes read or written at a time by a compaction.
+  cChunk = 1024 * 1024;
+  /// What a compaction copies of what was written meanwhile before its swap.
+  cCatchUp = 64 * 1024;
+  /// Suffix of the file a compaction writes.
+  cNewSuffix = '.new';
 
 type
-  /// A record being built.
-  TRALMQTTRecord = class
-  private
-    /// Bytes written, with room.
-    FData: TBytes;
-    /// Bytes used of FData.
-    FSize: IntegerRAL;
-
-    /// Makes room for ACount more bytes.
-    procedure Need(ACount: IntegerRAL);
-  public
-    /// Appends a byte.
-    procedure AddByte(AValue: Byte);
-    /// Appends the bytes as they are.
-    procedure AddBytes(const AValue: TBytes);
-    /// Appends a 32-bit integer.
-    procedure AddCardinal(AValue: Cardinal);
-    /// Appends a 64-bit integer.
-    procedure AddInt64(AValue: Int64RAL);
-    /// Appends a length and the UTF-8 text.
-    procedure AddString(const AValue: StringRAL);
-    /// Appends a 16-bit integer.
-    procedure AddWord(AValue: Word);
-    /// The record.
-    function Bytes: TBytes;
-  end;
-
-  /// Reading a record back.
-  TRALMQTTRecordReader = class
-  private
-    /// Record being read.
-    FData: TBytes;
+  /// Reading the fields of a record in place.
+  TRALMQTTRecordReader = record
     /// Next byte.
-    FPos: IntegerRAL;
+    Data: PByte;
+    /// Bytes left.
+    Left: IntegerRAL;
+  end;
+
+  { The compaction of a journal: replays the file up to Cut into a state of
+    its own, writes it into the '.new' file, then copies what was written
+    meanwhile; the journal's Flush swaps the files }
+  TRALMQTTJournalCompactor = class(TThread)
+  private
+    /// Bytes of the journal file the '.new' file holds (from cHeader).
+    FCopied: Int64RAL;
+    /// File size it compacts up to.
+    FCut: Int64RAL;
+    /// Done (FFailed tells how); set under the journal's FFileLock.
+    FDone: boolean;
+    /// Something failed: the '.new' file is gone, the journal untouched.
+    FFailed: boolean;
+    FJournal: TRALMQTTBrokerJournal;
+    /// The '.new' file, open until the swap.
+    FNew: TFileStream;
+  protected
+    procedure Execute; override;
   public
-    /// A reader of AData.
-    constructor Create(const AData: TBytes);
-
-    /// Reads a byte.
-    function ReadByte: Byte;
-    /// Reads a 32-bit integer.
-    function ReadCardinal: Cardinal;
-    /// Reads a 64-bit integer.
-    function ReadInt64: Int64RAL;
-    /// The bytes left.
-    function ReadRest: TBytes;
-    /// Reads a length and the text.
-    function ReadString: StringRAL;
-    /// Reads a 16-bit integer.
-    function ReadWord: Word;
+    constructor Create(AJournal: TRALMQTTBrokerJournal; ACut: Int64RAL);
+    destructor Destroy; override;
   end;
 
-/// Flushes AStream to the disk (fsync, FlushFileBuffers).
-procedure SyncFile(AStream: TFileStream);
+{ ---- reading records ---- }
+
+/// Reads a byte; raises at the end.
+function ReadByte(var AReader: TRALMQTTRecordReader): Byte;
 begin
-  {$IFDEF FPC}
-  FileFlush(AStream.Handle);
-  {$ELSE}
-    {$IFDEF RALWindows}
-    FlushFileBuffers(AStream.Handle);
-    {$ELSE}
-    fsync(AStream.Handle);
-    {$ENDIF}
-  {$ENDIF}
-end;
-
-{ TRALMQTTRecord }
-
-procedure TRALMQTTRecord.Need(ACount: IntegerRAL);
-begin
-  if FSize + ACount > Length(FData) then
-    SetLength(FData, (FSize + ACount) * 2 + 32);
-end;
-
-procedure TRALMQTTRecord.AddByte(AValue: Byte);
-begin
-  Need(1);
-  FData[FSize] := AValue;
-  Inc(FSize);
-end;
-
-procedure TRALMQTTRecord.AddWord(AValue: Word);
-begin
-  AddByte(Byte(AValue shr 8));
-  AddByte(Byte(AValue));
-end;
-
-procedure TRALMQTTRecord.AddCardinal(AValue: Cardinal);
-begin
-  AddWord(Word(AValue shr 16));
-  AddWord(Word(AValue));
-end;
-
-procedure TRALMQTTRecord.AddInt64(AValue: Int64RAL);
-begin
-  AddCardinal(Cardinal(AValue shr 32));
-  AddCardinal(Cardinal(AValue and $FFFFFFFF));
-end;
-
-procedure TRALMQTTRecord.AddString(const AValue: StringRAL);
-begin
-  AddWord(Word(Length(AValue)));
-  if AValue <> '' then
-  begin
-    Need(Length(AValue));
-    Move(Pointer(AValue)^, FData[FSize], Length(AValue));
-    Inc(FSize, Length(AValue));
-  end;
-end;
-
-procedure TRALMQTTRecord.AddBytes(const AValue: TBytes);
-begin
-  if AValue = nil then
-    Exit;
-  Need(Length(AValue));
-  Move(AValue[0], FData[FSize], Length(AValue));
-  Inc(FSize, Length(AValue));
-end;
-
-function TRALMQTTRecord.Bytes: TBytes;
-begin
-  Result := Copy(FData, 0, FSize);
-end;
-
-{ TRALMQTTRecordReader }
-
-constructor TRALMQTTRecordReader.Create(const AData: TBytes);
-begin
-  inherited Create;
-  FData := AData;
-end;
-
-function TRALMQTTRecordReader.ReadByte: Byte;
-begin
-  if FPos >= Length(FData) then
+  if AReader.Left < 1 then
     raise EReadError.Create(emMQTTTruncated);
-  Result := FData[FPos];
-  Inc(FPos);
+  Result := AReader.Data^;
+  Inc(AReader.Data);
+  Dec(AReader.Left);
 end;
 
-function TRALMQTTRecordReader.ReadWord: Word;
+function ReadWord(var AReader: TRALMQTTRecordReader): Word;
 begin
-  Result := Word(ReadByte) shl 8;
-  Result := Result or ReadByte;
+  Result := Word(ReadByte(AReader)) shl 8;
+  Result := Result or ReadByte(AReader);
 end;
 
-function TRALMQTTRecordReader.ReadCardinal: Cardinal;
+function ReadCardinal(var AReader: TRALMQTTRecordReader): Cardinal;
 begin
-  Result := Cardinal(ReadWord) shl 16;
-  Result := Result or ReadWord;
+  Result := Cardinal(ReadWord(AReader)) shl 16;
+  Result := Result or ReadWord(AReader);
 end;
 
-function TRALMQTTRecordReader.ReadInt64: Int64RAL;
+function ReadInt64(var AReader: TRALMQTTRecordReader): Int64RAL;
 begin
-  Result := Int64RAL(ReadCardinal) shl 32;
-  Result := Result or ReadCardinal;
+  Result := Int64RAL(ReadCardinal(AReader)) shl 32;
+  Result := Result or ReadCardinal(AReader);
 end;
 
-function TRALMQTTRecordReader.ReadString: StringRAL;
+function ReadString(var AReader: TRALMQTTRecordReader): StringRAL;
 var
   vLen: IntegerRAL;
 begin
-  vLen := ReadWord;
-  if FPos + vLen > Length(FData) then
+  vLen := ReadWord(AReader);
+  if vLen > AReader.Left then
     raise EReadError.Create(emMQTTTruncated);
   SetLength(Result, vLen);
   if vLen > 0 then
-    Move(FData[FPos], Pointer(Result)^, vLen);
-  Inc(FPos, vLen);
+    Move(AReader.Data^, Pointer(Result)^, vLen);
+  Inc(AReader.Data, vLen);
+  Dec(AReader.Left, vLen);
 end;
 
-function TRALMQTTRecordReader.ReadRest: TBytes;
+/// The bytes left, copied.
+function ReadRest(var AReader: TRALMQTTRecordReader): TBytes;
 begin
-  Result := Copy(FData, FPos, Length(FData) - FPos);
-  FPos := Length(FData);
+  SetLength(Result, AReader.Left);
+  if AReader.Left > 0 then
+    Move(AReader.Data^, Result[0], AReader.Left);
+  Inc(AReader.Data, AReader.Left);
+  AReader.Left := 0;
+end;
+
+{ ---- writing records (the state of a compaction) ---- }
+
+/// A record being built in AStream: kind first, length and CRC at Finish.
+function StartRecord(AStream: TMemoryStream; AKind: Byte): Int64RAL;
+var
+  vHead: array[0..8] of Byte;
+begin
+  Result := AStream.Size;
+  FillChar(vHead, SizeOf(vHead), 0);
+  vHead[8] := AKind;
+  AStream.Seek(0, soEnd);
+  AStream.WriteBuffer(vHead[0], 9);
+end;
+
+/// Puts the length and CRC of the record that starts at AStart of AStream.
+procedure FinishRecord(AStream: TMemoryStream; AStart: Int64RAL);
+var
+  vData: PByte;
+  vLen: IntegerRAL;
+  vCRC: Cardinal;
+begin
+  vData := PByte(AStream.Memory);
+  Inc(vData, AStart);
+  vLen := IntegerRAL(AStream.Size - AStart - 8);
+  vCRC := RALMQTTCRC32(PByte(PAnsiChar(vData) + 8), vLen);
+  vData[0] := Byte(vLen shr 24);
+  vData[1] := Byte(vLen shr 16);
+  vData[2] := Byte(vLen shr 8);
+  vData[3] := Byte(vLen);
+  vData[4] := Byte(vCRC shr 24);
+  vData[5] := Byte(vCRC shr 16);
+  vData[6] := Byte(vCRC shr 8);
+  vData[7] := Byte(vCRC);
+end;
+
+procedure WriteWordTo(AStream: TStream; AValue: Word);
+var
+  vBytes: array[0..1] of Byte;
+begin
+  vBytes[0] := Byte(AValue shr 8);
+  vBytes[1] := Byte(AValue);
+  AStream.WriteBuffer(vBytes[0], 2);
+end;
+
+procedure WriteCardinalTo(AStream: TStream; AValue: Cardinal);
+begin
+  WriteWordTo(AStream, Word(AValue shr 16));
+  WriteWordTo(AStream, Word(AValue));
+end;
+
+procedure WriteInt64To(AStream: TStream; AValue: Int64RAL);
+begin
+  WriteCardinalTo(AStream, Cardinal(AValue shr 32));
+  WriteCardinalTo(AStream, Cardinal(AValue and $FFFFFFFF));
+end;
+
+procedure WriteStringTo(AStream: TStream; const AValue: StringRAL);
+begin
+  WriteWordTo(AStream, Word(Length(AValue)));
+  if AValue <> '' then
+    AStream.WriteBuffer(Pointer(AValue)^, Length(AValue));
+end;
+
+procedure WriteBytesTo(AStream: TStream; const AValue: TBytes);
+begin
+  if AValue <> nil then
+    AStream.WriteBuffer(AValue[0], Length(AValue));
+end;
+
+/// A record of AKind with AClientID and AId (the delivery records).
+procedure WriteIdRecord(AStream: TMemoryStream; AKind: Byte; const AClientID: StringRAL;
+  AId: Int64RAL);
+var
+  vStart: Int64RAL;
+begin
+  vStart := StartRecord(AStream, AKind);
+  WriteStringTo(AStream, AClientID);
+  WriteInt64To(AStream, AId);
+  FinishRecord(AStream, vStart);
 end;
 
 { TRALMQTTJournalSession }
@@ -373,6 +454,7 @@ begin
   Subs.CaseSensitive := True;
   Subs.Sorted := True;
   Messages := TList.Create;
+  Incoming := TList.Create;
 end;
 
 destructor TRALMQTTJournalSession.Destroy;
@@ -385,6 +467,7 @@ begin
     TObject(Messages[vInt]).Free;
   FreeAndNil(Subs);
   FreeAndNil(Messages);
+  FreeAndNil(Incoming);
   inherited Destroy;
 end;
 
@@ -411,6 +494,457 @@ begin
   Result := -1;
 end;
 
+{ TRALMQTTJournalState }
+
+constructor TRALMQTTJournalState.Create;
+begin
+  inherited Create;
+  Datas := TList.Create;
+  Sessions := TStringList.Create;
+  Sessions.CaseSensitive := True;
+  Sessions.Sorted := True;
+  Retained := TStringList.Create;
+  Retained.CaseSensitive := True;
+  Retained.Sorted := True;
+  NextId := 1;
+end;
+
+destructor TRALMQTTJournalState.Destroy;
+var
+  vInt: IntegerRAL;
+begin
+  if Datas <> nil then
+    for vInt := 0 to Datas.Count - 1 do
+      TObject(Datas[vInt]).Free;
+  if Sessions <> nil then
+    for vInt := 0 to Sessions.Count - 1 do
+      Sessions.Objects[vInt].Free;
+  if Retained <> nil then
+    for vInt := 0 to Retained.Count - 1 do
+      Retained.Objects[vInt].Free;
+  FreeAndNil(Datas);
+  FreeAndNil(Sessions);
+  FreeAndNil(Retained);
+  inherited Destroy;
+end;
+
+function TRALMQTTJournalState.FindData(AId: Int64RAL): IntegerRAL;
+var
+  vLow, vHigh, vMid: IntegerRAL;
+begin
+  // ids grow, so the list is sorted by them
+  vLow := 0;
+  vHigh := Datas.Count - 1;
+  while vLow <= vHigh do
+  begin
+    vMid := (vLow + vHigh) div 2;
+    if TRALMQTTJournalData(Datas[vMid]).Id = AId then
+    begin
+      Result := vMid;
+      Exit;
+    end;
+    if TRALMQTTJournalData(Datas[vMid]).Id < AId then
+      vLow := vMid + 1
+    else
+      vHigh := vMid - 1;
+  end;
+  Result := -1;
+end;
+
+function TRALMQTTJournalState.Session(const AClientID: StringRAL;
+  ACreate: boolean): TRALMQTTJournalSession;
+var
+  vIndex: IntegerRAL;
+begin
+  vIndex := Sessions.IndexOf(string(AClientID));
+  if vIndex >= 0 then
+    Result := TRALMQTTJournalSession(Sessions.Objects[vIndex])
+  else if ACreate then
+  begin
+    Result := TRALMQTTJournalSession.Create;
+    Result.ClientID := AClientID;
+    Sessions.AddObject(string(AClientID), Result);
+  end
+  else
+    Result := nil;
+end;
+
+procedure TRALMQTTJournalState.Apply(AKind: Byte; AData: PByte; ALength: IntegerRAL);
+var
+  vReader: TRALMQTTRecordReader;
+  vSession: TRALMQTTJournalSession;
+  vSub: TRALMQTTJournalSub;
+  vMessage: TRALMQTTJournalMessage;
+  vData: TRALMQTTJournalData;
+  vIndex: IntegerRAL;
+  vId: Int64RAL;
+  vClientID, vText: StringRAL;
+  vBytes: TRALMQTTJournalBytes;
+  vPacketId: Pointer;
+
+  /// Files AData as a message of the identifier AId (ids grow).
+  procedure AddData(AId: Int64RAL; const ABytes: TBytes);
+  begin
+    vData := TRALMQTTJournalData.Create;
+    vData.Id := AId;
+    vData.Data := ABytes;
+    if (Datas.Count = 0) or (TRALMQTTJournalData(Datas.Last).Id < AId) then
+      Datas.Add(vData)
+    else
+      vData.Free; // a repeated id: the first one stays
+    if AId >= NextId then
+      NextId := AId + 1;
+  end;
+
+begin
+  vReader.Data := AData;
+  vReader.Left := ALength;
+  case AKind of
+    cSessionPut:
+    begin
+      vSession := Session(ReadString(vReader), True);
+      vSession.Expiry := ReadCardinal(vReader);
+      vSession.Version := ReadByte(vReader);
+      // a journal '01' had no user: the session is then whoever claims it first
+      vSession.HasUser := vReader.Left >= 2;
+      if vSession.HasUser then
+        vSession.User := ReadString(vReader)
+      else
+        vSession.User := '';
+    end;
+    cSessionDel:
+    begin
+      vText := ReadString(vReader);
+      vIndex := Sessions.IndexOf(string(vText));
+      if vIndex >= 0 then
+      begin
+        Sessions.Objects[vIndex].Free;
+        Sessions.Delete(vIndex);
+      end;
+    end;
+    cSubPut:
+    begin
+      vSession := Session(ReadString(vReader), True);
+      vText := ReadString(vReader);
+      vIndex := vSession.Subs.IndexOf(string(vText));
+      if vIndex >= 0 then
+        vSub := TRALMQTTJournalSub(vSession.Subs.Objects[vIndex])
+      else
+      begin
+        vSub := TRALMQTTJournalSub.Create;
+        vSession.Subs.AddObject(string(vText), vSub);
+      end;
+      vSub.Options := ReadByte(vReader);
+      vSub.SubId := ReadCardinal(vReader);
+    end;
+    cSubDel:
+    begin
+      vSession := Session(ReadString(vReader), False);
+      vText := ReadString(vReader);
+      if vSession <> nil then
+      begin
+        vIndex := vSession.Subs.IndexOf(string(vText));
+        if vIndex >= 0 then
+        begin
+          vSession.Subs.Objects[vIndex].Free;
+          vSession.Subs.Delete(vIndex);
+        end;
+      end;
+    end;
+    cOutPut, cOutRef:
+    begin
+      vClientID := ReadString(vReader);
+      vMessage := TRALMQTTJournalMessage.Create;
+      try
+        vMessage.Id := ReadInt64(vReader);
+        if AKind = cOutRef then
+          vMessage.DataId := ReadInt64(vReader);
+        vMessage.QoS := ReadByte(vReader);
+        vMessage.Retain := ReadByte(vReader) <> 0;
+        // a journal '01' kept the bytes in the delivery: the message gets its id
+        if AKind = cOutPut then
+        begin
+          vMessage.DataId := vMessage.Id;
+          AddData(vMessage.Id, ReadRest(vReader));
+        end;
+      except
+        vMessage.Free;
+        raise;
+      end;
+      Session(vClientID, True).Messages.Add(vMessage);
+      if vMessage.Id >= NextId then
+        NextId := vMessage.Id + 1;
+    end;
+    cOutSent, cOutReleased, cOutDone:
+    begin
+      vSession := Session(ReadString(vReader), False);
+      vId := ReadInt64(vReader);
+      if vSession = nil then
+        Exit;
+      vIndex := vSession.FindMessage(vId);
+      if vIndex < 0 then
+        Exit;
+      vMessage := TRALMQTTJournalMessage(vSession.Messages[vIndex]);
+      case AKind of
+        cOutSent: vMessage.PacketId := ReadWord(vReader);
+        cOutReleased: vMessage.Released := True;
+      else
+        vMessage.Free;
+        vSession.Messages.Delete(vIndex);
+      end;
+    end;
+    cDataPut:
+    begin
+      vId := ReadInt64(vReader);
+      AddData(vId, ReadRest(vReader));
+    end;
+    cInAdd, cInDel:
+    begin
+      vClientID := ReadString(vReader);
+      vPacketId := Pointer(NativeUInt(ReadWord(vReader)));
+      vSession := Session(vClientID, False);
+      if vSession = nil then
+        Exit;
+      if AKind = cInDel then
+        vSession.Incoming.Remove(vPacketId)
+      else if vSession.Incoming.IndexOf(vPacketId) < 0 then
+        vSession.Incoming.Add(vPacketId);
+    end;
+    cRetainedPut:
+    begin
+      vText := ReadString(vReader);
+      vIndex := Retained.IndexOf(string(vText));
+      if vIndex >= 0 then
+        vBytes := TRALMQTTJournalBytes(Retained.Objects[vIndex])
+      else
+      begin
+        vBytes := TRALMQTTJournalBytes.Create;
+        Retained.AddObject(string(vText), vBytes);
+      end;
+      vBytes.Data := ReadRest(vReader);
+    end;
+    cRetainedDel:
+    begin
+      vText := ReadString(vReader);
+      vIndex := Retained.IndexOf(string(vText));
+      if vIndex >= 0 then
+      begin
+        Retained.Objects[vIndex].Free;
+        Retained.Delete(vIndex);
+      end;
+    end;
+  end;
+end;
+
+procedure TRALMQTTJournalState.Purge;
+var
+  vInt, vMsg, vIndex, vKeep: IntegerRAL;
+  vSession: TRALMQTTJournalSession;
+  vMessage: TRALMQTTJournalMessage;
+begin
+  { a message lives while a delivery refers to it, wherever the record of that
+    delivery came: only the whole replay can tell }
+  for vInt := 0 to Sessions.Count - 1 do
+  begin
+    vSession := TRALMQTTJournalSession(Sessions.Objects[vInt]);
+    for vMsg := vSession.Messages.Count - 1 downto 0 do
+    begin
+      vMessage := TRALMQTTJournalMessage(vSession.Messages[vMsg]);
+      vIndex := FindData(vMessage.DataId);
+      if vIndex >= 0 then
+        TRALMQTTJournalData(Datas[vIndex]).Live := True
+      else
+      begin
+        // its message is gone: the delivery cannot be made
+        vMessage.Free;
+        vSession.Messages.Delete(vMsg);
+      end;
+    end;
+  end;
+  vKeep := 0;
+  for vInt := 0 to Datas.Count - 1 do
+    if TRALMQTTJournalData(Datas[vInt]).Live then
+    begin
+      Datas[vKeep] := Datas[vInt];
+      Inc(vKeep);
+    end
+    else
+      TObject(Datas[vInt]).Free;
+  Datas.Count := vKeep;
+end;
+
+procedure TRALMQTTJournalState.WriteTo(AStream: TStream);
+var
+  vBuffer: TMemoryStream;
+  vInt, vItem: IntegerRAL;
+  vStart: Int64RAL;
+  vSession: TRALMQTTJournalSession;
+  vMessage: TRALMQTTJournalMessage;
+  vData: TRALMQTTJournalData;
+
+  /// What was built goes to the file once it passes cChunk.
+  procedure Spill(AForce: boolean);
+  begin
+    if (vBuffer.Size > 0) and (AForce or (vBuffer.Size >= cChunk)) then
+    begin
+      AStream.WriteBuffer(vBuffer.Memory^, vBuffer.Size);
+      vBuffer.Clear;
+    end;
+  end;
+
+begin
+  vBuffer := TMemoryStream.Create;
+  try
+    for vInt := 0 to Retained.Count - 1 do
+    begin
+      vStart := StartRecord(vBuffer, cRetainedPut);
+      WriteStringTo(vBuffer, StringRAL(Retained[vInt]));
+      WriteBytesTo(vBuffer, TRALMQTTJournalBytes(Retained.Objects[vInt]).Data);
+      FinishRecord(vBuffer, vStart);
+      Spill(False);
+    end;
+    // every message once, with its own identifier, before the deliveries that refer to it
+    for vInt := 0 to Datas.Count - 1 do
+    begin
+      vData := TRALMQTTJournalData(Datas[vInt]);
+      vStart := StartRecord(vBuffer, cDataPut);
+      WriteInt64To(vBuffer, vData.Id);
+      WriteBytesTo(vBuffer, vData.Data);
+      FinishRecord(vBuffer, vStart);
+      Spill(False);
+    end;
+    for vInt := 0 to Sessions.Count - 1 do
+    begin
+      vSession := TRALMQTTJournalSession(Sessions.Objects[vInt]);
+      vStart := StartRecord(vBuffer, cSessionPut);
+      WriteStringTo(vBuffer, vSession.ClientID);
+      WriteCardinalTo(vBuffer, vSession.Expiry);
+      vBuffer.WriteBuffer(vSession.Version, 1);
+      if vSession.HasUser then
+        WriteStringTo(vBuffer, vSession.User);
+      FinishRecord(vBuffer, vStart);
+      for vItem := 0 to vSession.Subs.Count - 1 do
+      begin
+        vStart := StartRecord(vBuffer, cSubPut);
+        WriteStringTo(vBuffer, vSession.ClientID);
+        WriteStringTo(vBuffer, StringRAL(vSession.Subs[vItem]));
+        vBuffer.WriteBuffer(TRALMQTTJournalSub(vSession.Subs.Objects[vItem]).Options, 1);
+        WriteCardinalTo(vBuffer, TRALMQTTJournalSub(vSession.Subs.Objects[vItem]).SubId);
+        FinishRecord(vBuffer, vStart);
+      end;
+      // the same identifiers: the broker holds them
+      for vItem := 0 to vSession.Messages.Count - 1 do
+      begin
+        vMessage := TRALMQTTJournalMessage(vSession.Messages[vItem]);
+        vStart := StartRecord(vBuffer, cOutRef);
+        WriteStringTo(vBuffer, vSession.ClientID);
+        WriteInt64To(vBuffer, vMessage.Id);
+        WriteInt64To(vBuffer, vMessage.DataId);
+        vBuffer.WriteBuffer(vMessage.QoS, 1);
+        vBuffer.WriteBuffer(vMessage.Retain, 1);
+        FinishRecord(vBuffer, vStart);
+        if vMessage.PacketId <> 0 then
+        begin
+          vStart := StartRecord(vBuffer, cOutSent);
+          WriteStringTo(vBuffer, vSession.ClientID);
+          WriteInt64To(vBuffer, vMessage.Id);
+          WriteWordTo(vBuffer, vMessage.PacketId);
+          FinishRecord(vBuffer, vStart);
+        end;
+        if vMessage.Released then
+          WriteIdRecord(vBuffer, cOutReleased, vSession.ClientID, vMessage.Id);
+        Spill(False);
+      end;
+      for vItem := 0 to vSession.Incoming.Count - 1 do
+      begin
+        vStart := StartRecord(vBuffer, cInAdd);
+        WriteStringTo(vBuffer, vSession.ClientID);
+        WriteWordTo(vBuffer, Word(NativeUInt(vSession.Incoming[vItem])));
+        FinishRecord(vBuffer, vStart);
+      end;
+      Spill(False);
+    end;
+    Spill(True);
+  finally
+    vBuffer.Free;
+  end;
+end;
+
+{ TRALMQTTJournalCompactor }
+
+constructor TRALMQTTJournalCompactor.Create(AJournal: TRALMQTTBrokerJournal; ACut: Int64RAL);
+begin
+  FJournal := AJournal;
+  FCut := ACut;
+  inherited Create(False);
+end;
+
+destructor TRALMQTTJournalCompactor.Destroy;
+begin
+  FreeAndNil(FNew);
+  inherited Destroy;
+end;
+
+procedure TRALMQTTJournalCompactor.Execute;
+var
+  vState: TRALMQTTJournalState;
+  vGood, vSize: Int64RAL;
+  vRound: IntegerRAL;
+  vBuffer: TBytes;
+  vRead: IntegerRAL;
+begin
+  vState := TRALMQTTJournalState.Create;
+  try
+    try
+      // the file up to the cut, as Load would read it; written whole by Flush
+      if (not FJournal.Replay(vState, cHeader, FCut, vGood, Self)) or (vGood < FCut) then
+        Abort;
+      vState.Purge;
+      FNew := TFileStream.Create(FJournal.FFileName + cNewSuffix, fmCreate or fmShareExclusive);
+      FNew.WriteBuffer(cMagic[0], SizeOf(cMagic));
+      vState.WriteTo(FNew);
+      FreeAndNil(vState);
+      // what Flush wrote meanwhile goes after it, as it is, a few rounds
+      FCopied := FCut;
+      SetLength(vBuffer, cChunk);
+      for vRound := 1 to 4 do
+      begin
+        FJournal.FFileLock.Acquire;
+        try
+          vSize := FJournal.FStream.Size;
+        finally
+          FJournal.FFileLock.Release;
+        end;
+        if vSize - FCopied < cCatchUp then
+          Break;
+        while (FCopied < vSize) and not Terminated do
+        begin
+          vRead := cChunk;
+          if vSize - FCopied < vRead then
+            vRead := IntegerRAL(vSize - FCopied);
+          vRead := FJournal.ReadAt(FCopied, vBuffer[0], vRead);
+          if vRead <= 0 then
+            Abort;
+          FNew.WriteBuffer(vBuffer[0], vRead);
+          Inc(FCopied, vRead);
+        end;
+      end;
+      if Terminated then
+        Abort;
+      RALMQTTSyncFile(FNew);
+    except
+      FFailed := True;
+      FreeAndNil(FNew);
+      DeleteFile(FJournal.FFileName + cNewSuffix);
+    end;
+  finally
+    vState.Free;
+    FJournal.FFileLock.Acquire;
+    FDone := True;
+    FJournal.FFileLock.Release;
+  end;
+end;
+
 { TRALMQTTBrokerJournal }
 
 constructor TRALMQTTBrokerJournal.CreateFile(const AFileName: string; ASyncWrites: boolean);
@@ -419,582 +953,476 @@ begin
   FFileName := AFileName;
   FSyncWrites := ASyncWrites;
   FBuffer := TMemoryStream.Create;
-  FSessions := TStringList.Create;
-  FSessions.CaseSensitive := True;
-  FSessions.Sorted := True;
-  FRetained := TStringList.Create;
-  FRetained.CaseSensitive := True;
-  FRetained.Sorted := True;
+  FFileLock := TCriticalSection.Create;
   FNextId := 1;
   ForceDirectories(ExtractFilePath(AFileName));
-  try
-    if FileExists(AFileName) then
-      FStream := TFileStream.Create(AFileName, fmOpenReadWrite or fmShareExclusive)
-    else
-      FStream := TFileStream.Create(AFileName, fmCreate or fmShareExclusive);
-  except
-    on e: Exception do
-      raise ERALMQTTError.CreateReason(MQTTRC_ImplementationError,
-        Format(emMQTTStoreLocked, [AFileName, e.Message]));
-  end;
+  // a compaction that stopped between deleting and renaming (before the swap was one step)
+  if (not FileExists(AFileName)) and FileExists(AFileName + cNewSuffix) then
+    RenameFile(AFileName + cNewSuffix, AFileName);
+  OpenFile;
   Load;
 end;
 
 destructor TRALMQTTBrokerJournal.Destroy;
-var
-  vInt: IntegerRAL;
 begin
+  FClosing := True;
+  if FCompactor <> nil then
+  begin
+    // a compaction running is let go: the journal stays as it is
+    FCompactor.Terminate;
+    FCompactor.WaitFor;
+    FreeAndNil(FCompactor);
+    DeleteFile(FFileName + cNewSuffix);
+  end;
   if FStream <> nil then
-    Flush;
+    try
+      Flush;
+    except
+      // what could not be written is lost with the broker that stops
+    end;
   FreeAndNil(FStream);
   FreeAndNil(FBuffer);
-  if FSessions <> nil then
-    for vInt := 0 to FSessions.Count - 1 do
-      FSessions.Objects[vInt].Free;
-  FreeAndNil(FSessions);
-  if FRetained <> nil then
-    for vInt := 0 to FRetained.Count - 1 do
-      FRetained.Objects[vInt].Free;
-  FreeAndNil(FRetained);
+  FreeAndNil(FState);
+  FreeAndNil(FFileLock);
   inherited Destroy;
 end;
 
-function TRALMQTTBrokerJournal.Session(const AClientID: StringRAL;
-  ACreate: boolean): TRALMQTTJournalSession;
-var
-  vIndex: IntegerRAL;
+procedure TRALMQTTBrokerJournal.OpenFile;
 begin
-  vIndex := FSessions.IndexOf(string(AClientID));
-  if vIndex >= 0 then
-    Result := TRALMQTTJournalSession(FSessions.Objects[vIndex])
-  else if ACreate then
-  begin
-    Result := TRALMQTTJournalSession.Create;
-    Result.ClientID := AClientID;
-    FSessions.AddObject(string(AClientID), Result);
-  end
-  else
-    Result := nil;
-end;
-
-procedure TRALMQTTBrokerJournal.Apply(AKind: Byte; const AData: TBytes);
-var
-  vReader: TRALMQTTRecordReader;
-  vId: StringRAL;
-  vSession: TRALMQTTJournalSession;
-  vSub: TRALMQTTJournalSub;
-  vMessage: TRALMQTTJournalMessage;
-  vIndex: IntegerRAL;
-  vMsgId: Int64RAL;
-  vFilter, vTopic: StringRAL;
-  vBytes: TRALMQTTJournalBytes;
-begin
-  vReader := TRALMQTTRecordReader.Create(AData);
   try
-    case AKind of
-      cSessionPut:
-      begin
-        vSession := Session(vReader.ReadString, True);
-        vSession.Expiry := vReader.ReadCardinal;
-        vSession.Version := vReader.ReadByte;
-      end;
-      cSessionDel:
-      begin
-        vId := vReader.ReadString;
-        vIndex := FSessions.IndexOf(string(vId));
-        if vIndex >= 0 then
-        begin
-          FSessions.Objects[vIndex].Free;
-          FSessions.Delete(vIndex);
-        end;
-      end;
-      cSubPut:
-      begin
-        vSession := Session(vReader.ReadString, True);
-        vFilter := vReader.ReadString;
-        vIndex := vSession.Subs.IndexOf(string(vFilter));
-        if vIndex >= 0 then
-          vSub := TRALMQTTJournalSub(vSession.Subs.Objects[vIndex])
-        else
-        begin
-          vSub := TRALMQTTJournalSub.Create;
-          vSession.Subs.AddObject(string(vFilter), vSub);
-        end;
-        vSub.Options := vReader.ReadByte;
-        vSub.SubId := vReader.ReadCardinal;
-      end;
-      cSubDel:
-      begin
-        vSession := Session(vReader.ReadString, False);
-        vFilter := vReader.ReadString;
-        if vSession <> nil then
-        begin
-          vIndex := vSession.Subs.IndexOf(string(vFilter));
-          if vIndex >= 0 then
-          begin
-            vSession.Subs.Objects[vIndex].Free;
-            vSession.Subs.Delete(vIndex);
-          end;
-        end;
-      end;
-      cOutPut:
-      begin
-        vSession := Session(vReader.ReadString, True);
-        vMessage := TRALMQTTJournalMessage.Create;
-        vMessage.Id := vReader.ReadInt64;
-        vMessage.QoS := vReader.ReadByte;
-        vMessage.Retain := vReader.ReadByte <> 0;
-        vMessage.Data := vReader.ReadRest;
-        vSession.Messages.Add(vMessage);
-        if vMessage.Id >= FNextId then
-          FNextId := vMessage.Id + 1;
-      end;
-      cOutSent, cOutReleased, cOutDone:
-      begin
-        vSession := Session(vReader.ReadString, False);
-        vMsgId := vReader.ReadInt64;
-        if vSession = nil then
-          Exit;
-        vIndex := vSession.FindMessage(vMsgId);
-        if vIndex < 0 then
-          Exit;
-        vMessage := TRALMQTTJournalMessage(vSession.Messages[vIndex]);
-        case AKind of
-          cOutSent: vMessage.PacketId := vReader.ReadWord;
-          cOutReleased: vMessage.Released := True;
-        else
-          vMessage.Free;
-          vSession.Messages.Delete(vIndex);
-        end;
-      end;
-      cRetainedPut:
-      begin
-        vTopic := vReader.ReadString;
-        vIndex := FRetained.IndexOf(string(vTopic));
-        if vIndex >= 0 then
-          vBytes := TRALMQTTJournalBytes(FRetained.Objects[vIndex])
-        else
-        begin
-          vBytes := TRALMQTTJournalBytes.Create;
-          FRetained.AddObject(string(vTopic), vBytes);
-        end;
-        vBytes.Data := vReader.ReadRest;
-      end;
-      cRetainedDel:
-      begin
-        vTopic := vReader.ReadString;
-        vIndex := FRetained.IndexOf(string(vTopic));
-        if vIndex >= 0 then
-        begin
-          FRetained.Objects[vIndex].Free;
-          FRetained.Delete(vIndex);
-        end;
-      end;
-    end;
-  finally
-    vReader.Free;
-  end;
-end;
-
-procedure TRALMQTTBrokerJournal.Append(AKind: Byte; const AData: TBytes);
-var
-  vHead: array[0..8] of Byte;
-  vLen: IntegerRAL;
-  vCRC: Cardinal;
-  vAll: TBytes;
-begin
-  // the mirror first, then the record for the file
-  Apply(AKind, AData);
-  vLen := 1 + Length(AData);
-  SetLength(vAll, vLen);
-  vAll[0] := AKind;
-  if AData <> nil then
-    Move(AData[0], vAll[1], Length(AData));
-  vCRC := RALMQTTCRC32(@vAll[0], vLen);
-  vHead[0] := Byte(vLen shr 24);
-  vHead[1] := Byte(vLen shr 16);
-  vHead[2] := Byte(vLen shr 8);
-  vHead[3] := Byte(vLen);
-  vHead[4] := Byte(vCRC shr 24);
-  vHead[5] := Byte(vCRC shr 16);
-  vHead[6] := Byte(vCRC shr 8);
-  vHead[7] := Byte(vCRC);
-  FBuffer.WriteBuffer(vHead[0], 8);
-  FBuffer.WriteBuffer(vAll[0], vLen);
-  if FBuffer.Size > 1024 * 1024 then
-    Flush;
-end;
-
-procedure TRALMQTTBrokerJournal.Flush;
-begin
-  if (FBuffer.Size = 0) or (FStream = nil) then
-    Exit;
-  FStream.Seek(0, soEnd);
-  FStream.WriteBuffer(FBuffer.Memory^, FBuffer.Size);
-  FBuffer.Clear;
-  if FSyncWrites then
-    SyncFile(FStream);
-  if (not FCompacting) and (FStream.Size > cCompactAbove) and (FStream.Size > LiveSize * 4) then
-    Compact;
-end;
-
-function TRALMQTTBrokerJournal.LiveSize: Int64RAL;
-var
-  vInt, vMsg: IntegerRAL;
-  vSession: TRALMQTTJournalSession;
-begin
-  Result := 64;
-  for vInt := 0 to FSessions.Count - 1 do
-  begin
-    vSession := TRALMQTTJournalSession(FSessions.Objects[vInt]);
-    Inc(Result, 32 + Length(vSession.ClientID) * (1 + vSession.Subs.Count + vSession.Messages.Count));
-    for vMsg := 0 to vSession.Subs.Count - 1 do
-      Inc(Result, 16 + Length(vSession.Subs[vMsg]));
-    for vMsg := 0 to vSession.Messages.Count - 1 do
-      Inc(Result, 40 + Length(TRALMQTTJournalMessage(vSession.Messages[vMsg]).Data));
-  end;
-  for vInt := 0 to FRetained.Count - 1 do
-    Inc(Result, 16 + Length(FRetained[vInt]) +
-      Length(TRALMQTTJournalBytes(FRetained.Objects[vInt]).Data));
-end;
-
-procedure TRALMQTTBrokerJournal.Compact;
-var
-  vTemp: string;
-  vOldSessions, vOldRetained: TStringList;
-  vInt, vMsg: IntegerRAL;
-  vSession: TRALMQTTJournalSession;
-  vMessage: TRALMQTTJournalMessage;
-  vSaveSync: boolean;
-begin
-  { the live state goes into a second file, which then takes the first one's place:
-    a crash in between leaves the current file whole }
-  FCompacting := True;
-  vSaveSync := FSyncWrites;
-  vOldSessions := FSessions;
-  vOldRetained := FRetained;
-  FSessions := TStringList.Create;
-  FSessions.CaseSensitive := True;
-  FSessions.Sorted := True;
-  FRetained := TStringList.Create;
-  FRetained.CaseSensitive := True;
-  FRetained.Sorted := True;
-  vTemp := FFileName + '.new';
-  FreeAndNil(FStream);
-  try
-    FStream := TFileStream.Create(vTemp, fmCreate or fmShareExclusive);
-    FStream.WriteBuffer(cMagic[0], SizeOf(cMagic));
-    FSyncWrites := False;
-    FBuffer.Clear;
-    for vInt := 0 to vOldRetained.Count - 1 do
-      RetainedPut(StringRAL(vOldRetained[vInt]), TRALMQTTJournalBytes(vOldRetained.Objects[vInt]).Data);
-    for vInt := 0 to vOldSessions.Count - 1 do
-    begin
-      vSession := TRALMQTTJournalSession(vOldSessions.Objects[vInt]);
-      SessionPut(vSession.ClientID, vSession.Expiry, TRALMQTTVersion(vSession.Version));
-      for vMsg := 0 to vSession.Subs.Count - 1 do
-        SubPut(vSession.ClientID, StringRAL(vSession.Subs[vMsg]),
-          TRALMQTTJournalSub(vSession.Subs.Objects[vMsg]).Options,
-          TRALMQTTJournalSub(vSession.Subs.Objects[vMsg]).SubId);
-      for vMsg := 0 to vSession.Messages.Count - 1 do
-      begin
-        vMessage := TRALMQTTJournalMessage(vSession.Messages[vMsg]);
-        // the same identifiers: the broker holds them
-        RecordMessage(vSession.ClientID, vMessage);
-      end;
-    end;
-    FStream.Seek(0, soEnd);
-    FStream.WriteBuffer(FBuffer.Memory^, FBuffer.Size);
-    FBuffer.Clear;
-    SyncFile(FStream);
-    FreeAndNil(FStream);
     if FileExists(FFileName) then
-      DeleteFile(FFileName);
-    RenameFile(vTemp, FFileName);
+      FStream := TFileStream.Create(FFileName, fmOpenReadWrite or fmShareExclusive)
+    else
+      FStream := TFileStream.Create(FFileName, fmCreate or fmShareExclusive);
+  except
+    on e: Exception do
+      raise ERALMQTTError.CreateReason(MQTTRC_ImplementationError,
+        Format(emMQTTStoreLocked, [FFileName, e.Message]));
+  end;
+end;
+
+function TRALMQTTBrokerJournal.ReadAt(APosition: Int64RAL; var ABuffer;
+  ACount: IntegerRAL): IntegerRAL;
+begin
+  FFileLock.Acquire;
+  try
+    FStream.Position := APosition;
+    Result := FStream.Read(ABuffer, ACount);
   finally
-    FSyncWrites := vSaveSync;
-    FCompacting := False;
-    for vInt := 0 to vOldSessions.Count - 1 do
-      vOldSessions.Objects[vInt].Free;
-    vOldSessions.Free;
-    for vInt := 0 to vOldRetained.Count - 1 do
-      vOldRetained.Objects[vInt].Free;
-    vOldRetained.Free;
-    if FStream = nil then
-      FStream := TFileStream.Create(FFileName, fmOpenReadWrite or fmShareExclusive);
+    FFileLock.Release;
+  end;
+end;
+
+function TRALMQTTBrokerJournal.Replay(AState: TRALMQTTJournalState; AFrom, ATo: Int64RAL;
+  out AGood: Int64RAL; AThread: TThread): boolean;
+var
+  vBuffer: TBytes;
+  vBase: Int64RAL;
+  vHave, vOffset, vRead, vWant: IntegerRAL;
+  vLen, vCRC: Cardinal;
+
+  { at least ANeed bytes from vOffset in vBuffer; False at the end of the range }
+  function Need(ANeed: IntegerRAL): boolean;
+  begin
+    if vOffset > 0 then
+    begin
+      // what was read and not parsed goes to the front
+      if vHave > vOffset then
+        Move(vBuffer[vOffset], vBuffer[0], vHave - vOffset);
+      Inc(vBase, vOffset);
+      Dec(vHave, vOffset);
+      vOffset := 0;
+    end;
+    if ANeed > Length(vBuffer) then
+      SetLength(vBuffer, ANeed);
+    while vHave < ANeed do
+    begin
+      vWant := Length(vBuffer) - vHave;
+      if vBase + vHave + vWant > ATo then
+        vWant := IntegerRAL(ATo - vBase - vHave);
+      if vWant <= 0 then
+        Break;
+      vRead := ReadAt(vBase + vHave, vBuffer[vHave], vWant);
+      if vRead <= 0 then
+        Break;
+      Inc(vHave, vRead);
+    end;
+    Result := vHave >= ANeed;
+  end;
+
+begin
+  Result := True;
+  AGood := AFrom;
+  SetLength(vBuffer, cChunk);
+  vBase := AFrom;
+  vHave := 0;
+  vOffset := 0;
+  while Need(8) do
+  begin
+    if (AThread <> nil) and TRALMQTTJournalCompactor(AThread).Terminated then
+    begin
+      Result := False;
+      Exit;
+    end;
+    vLen := (Cardinal(vBuffer[vOffset]) shl 24) or (Cardinal(vBuffer[vOffset + 1]) shl 16) or
+            (Cardinal(vBuffer[vOffset + 2]) shl 8) or vBuffer[vOffset + 3];
+    vCRC := (Cardinal(vBuffer[vOffset + 4]) shl 24) or (Cardinal(vBuffer[vOffset + 5]) shl 16) or
+            (Cardinal(vBuffer[vOffset + 6]) shl 8) or vBuffer[vOffset + 7];
+    // a length beyond what is left is a record cut short
+    if (vLen = 0) or (vLen > cMaxRecord) or (vBase + vOffset + 8 + vLen > ATo) then
+      Break;
+    if not Need(8 + IntegerRAL(vLen)) then
+      Break;
+    if RALMQTTCRC32(@vBuffer[vOffset + 8], vLen) <> vCRC then
+      Break;
+    try
+      AState.Apply(vBuffer[vOffset + 8], @vBuffer[vOffset + 9], vLen - 1);
+    except
+      // a record that does not read is skipped; the CRC said it was written whole
+    end;
+    Inc(vOffset, 8 + IntegerRAL(vLen));
+    AGood := vBase + vOffset;
   end;
 end;
 
 procedure TRALMQTTBrokerJournal.Load;
 var
   vHeader: array[0..7] of AnsiChar;
-  vHead: array[0..7] of Byte;
-  vLen, vCRC: Cardinal;
-  vData: TBytes;
   vGood: Int64RAL;
 begin
-  if FStream.Size < SizeOf(cMagic) then
+  FState := TRALMQTTJournalState.Create;
+  if FStream.Size < cHeader then
   begin
     FStream.Size := 0;
     FStream.WriteBuffer(cMagic[0], SizeOf(cMagic));
+    FCompactAt := cCompactAbove;
     Exit;
   end;
   FStream.Position := 0;
   FStream.ReadBuffer(vHeader[0], SizeOf(vHeader));
-  if not CompareMem(@vHeader[0], @cMagic[0], SizeOf(cMagic)) then
+  // '01' is read as well: its records are a subset of these
+  if not CompareMem(@vHeader[0], @cMagic[0], 6) or (vHeader[6] <> '0') or
+     not (vHeader[7] in ['1', '2']) then
     raise ERALMQTTError.CreateReason(MQTTRC_ImplementationError,
       Format(emMQTTStoreInvalid, [FFileName]));
-  vGood := FStream.Position;
-  while FStream.Read(vHead[0], 8) = 8 do
-  begin
-    vLen := (Cardinal(vHead[0]) shl 24) or (Cardinal(vHead[1]) shl 16) or
-            (Cardinal(vHead[2]) shl 8) or vHead[3];
-    vCRC := (Cardinal(vHead[4]) shl 24) or (Cardinal(vHead[5]) shl 16) or
-            (Cardinal(vHead[6]) shl 8) or vHead[7];
-    if (vLen = 0) or (vLen > cMaxRecord) or (vLen > FStream.Size - FStream.Position) then
-      Break;
-    SetLength(vData, vLen);
-    FStream.ReadBuffer(vData[0], vLen);
-    if RALMQTTCRC32(@vData[0], vLen) <> vCRC then
-      Break;
-    vGood := FStream.Position;
-    try
-      Apply(vData[0], Copy(vData, 1, vLen - 1));
-    except
-      // a record that does not read is skipped; the CRC said it was written whole
-    end;
-  end;
+  Replay(FState, cHeader, FStream.Size, vGood, nil);
   // a record cut by a crash goes; the rest stays
   if vGood < FStream.Size then
     FStream.Size := vGood;
-  Compact;
+  FState.Purge;
+  FNextId := FState.NextId;
+  // written again, compacted, in this version's format: the broker is not serving yet
+  WriteCompacted(FState);
+  FCompactAt := FStream.Size * 4;
+  if FCompactAt < cCompactAbove then
+    FCompactAt := cCompactAbove;
 end;
 
-procedure TRALMQTTBrokerJournal.RecordMessage(const AClientID: StringRAL;
-  AMessage: TRALMQTTJournalMessage);
+function TRALMQTTBrokerJournal.WriteCompacted(AState: TRALMQTTJournalState): boolean;
 var
-  vRecord: TRALMQTTRecord;
+  vNew: TFileStream;
+  vTemp: string;
 begin
-  vRecord := TRALMQTTRecord.Create;
+  Result := False;
+  vTemp := FFileName + cNewSuffix;
   try
-    vRecord.AddString(AClientID);
-    vRecord.AddInt64(AMessage.Id);
-    vRecord.AddByte(AMessage.QoS);
-    vRecord.AddByte(Ord(AMessage.Retain));
-    vRecord.AddBytes(AMessage.Data);
-    Append(cOutPut, vRecord.Bytes);
-  finally
-    vRecord.Free;
+    vNew := TFileStream.Create(vTemp, fmCreate or fmShareExclusive);
+    try
+      vNew.WriteBuffer(cMagic[0], SizeOf(cMagic));
+      AState.WriteTo(vNew);
+      RALMQTTSyncFile(vNew);
+    finally
+      vNew.Free;
+    end;
+  except
+    DeleteFile(vTemp);
+    Exit;
   end;
-  if AMessage.PacketId <> 0 then
-    OutSent(AClientID, AMessage.Id, AMessage.PacketId);
-  if AMessage.Released then
-    OutReleased(AClientID, AMessage.Id);
+  FreeAndNil(FStream);
+  try
+    Result := RALMQTTReplaceFile(vTemp, FFileName);
+    if not Result then
+      DeleteFile(vTemp);
+  finally
+    OpenFile;
+  end;
+end;
+
+procedure TRALMQTTBrokerJournal.CompactStep;
+var
+  vCompactor: TRALMQTTJournalCompactor;
+  vBuffer: TBytes;
+  vRead: IntegerRAL;
+  vSwapped: boolean;
+begin
+  // under FFileLock, with FStream open
+  vCompactor := TRALMQTTJournalCompactor(FCompactor);
+  if vCompactor = nil then
+  begin
+    if (not FClosing) and (FStream.Size > FCompactAt) then
+      FCompactor := TRALMQTTJournalCompactor.Create(Self, FStream.Size);
+    Exit;
+  end;
+  if not vCompactor.FDone then
+    Exit;
+  vSwapped := False;
+  try
+    if not vCompactor.FFailed then
+    begin
+      // what was written since its last round, then the swap in one step
+      SetLength(vBuffer, cChunk);
+      while vCompactor.FCopied < FStream.Size do
+      begin
+        FStream.Position := vCompactor.FCopied;
+        vRead := FStream.Read(vBuffer[0], cChunk);
+        if vRead <= 0 then
+          Abort;
+        vCompactor.FNew.WriteBuffer(vBuffer[0], vRead);
+        Inc(vCompactor.FCopied, vRead);
+      end;
+      RALMQTTSyncFile(vCompactor.FNew);
+      FreeAndNil(vCompactor.FNew);
+      FreeAndNil(FStream);
+      try
+        vSwapped := RALMQTTReplaceFile(FFileName + cNewSuffix, FFileName);
+      finally
+        OpenFile;
+      end;
+    end;
+  finally
+    vCompactor.WaitFor;
+    FreeAndNil(FCompactor);
+    if not vSwapped then
+      DeleteFile(FFileName + cNewSuffix);
+    // the next one when the file is four times what this one left (twice, after a failure)
+    if vSwapped then
+      FCompactAt := FStream.Size * 4
+    else if FStream <> nil then
+      FCompactAt := FStream.Size * 2;
+    if FCompactAt < cCompactAbove then
+      FCompactAt := cCompactAbove;
+  end;
+end;
+
+procedure TRALMQTTBrokerJournal.Flush;
+var
+  vSize: Int64RAL;
+begin
+  FFileLock.Acquire;
+  try
+    // a reopening that failed (a swap) is tried again: the records wait meanwhile
+    if FStream = nil then
+      OpenFile;
+    if FBuffer.Size > 0 then
+    begin
+      vSize := FStream.Size;
+      try
+        FStream.Seek(0, soEnd);
+        FStream.WriteBuffer(FBuffer.Memory^, FBuffer.Size);
+        if FSyncWrites then
+          RALMQTTSyncFile(FStream);
+      except
+        // no record half written: the file goes back, the records wait
+        try
+          FStream.Size := vSize;
+        except
+          // the next Flush writes over it
+        end;
+        raise;
+      end;
+      FBuffer.Clear;
+    end;
+    CompactStep;
+  finally
+    FFileLock.Release;
+  end;
+end;
+
+function TRALMQTTBrokerJournal.TakeState: TRALMQTTJournalState;
+begin
+  Result := FState;
+  FState := nil;
+end;
+
+{ ---- the records ---- }
+
+function TRALMQTTBrokerJournal.Start(AKind: Byte): Int64RAL;
+begin
+  Result := StartRecord(FBuffer, AKind);
+end;
+
+procedure TRALMQTTBrokerJournal.Finish(AStart: Int64RAL);
+begin
+  FinishRecord(FBuffer, AStart);
+end;
+
+procedure TRALMQTTBrokerJournal.PutRaw(AData: Pointer; ALength: IntegerRAL);
+begin
+  if ALength > 0 then
+    FBuffer.WriteBuffer(AData^, ALength);
+end;
+
+procedure TRALMQTTBrokerJournal.PutString(const AValue: StringRAL);
+begin
+  WriteStringTo(FBuffer, AValue);
+end;
+
+procedure TRALMQTTBrokerJournal.PutWord(AValue: Word);
+begin
+  WriteWordTo(FBuffer, AValue);
+end;
+
+procedure TRALMQTTBrokerJournal.PutCardinal(AValue: Cardinal);
+begin
+  WriteCardinalTo(FBuffer, AValue);
+end;
+
+procedure TRALMQTTBrokerJournal.PutInt64(AValue: Int64RAL);
+begin
+  WriteInt64To(FBuffer, AValue);
 end;
 
 procedure TRALMQTTBrokerJournal.SessionPut(const AClientID: StringRAL; AExpiry: Cardinal;
-  AVersion: TRALMQTTVersion);
+  AVersion: TRALMQTTVersion; const AUser: StringRAL);
 var
-  vRecord: TRALMQTTRecord;
+  vStart: Int64RAL;
+  vVersion: Byte;
 begin
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(AClientID);
-    vRecord.AddCardinal(AExpiry);
-    vRecord.AddByte(Ord(AVersion));
-    Append(cSessionPut, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
+  vStart := Start(cSessionPut);
+  PutString(AClientID);
+  PutCardinal(AExpiry);
+  vVersion := Ord(AVersion);
+  PutRaw(@vVersion, 1);
+  // the user: after a restart the session is still its user's, and nobody else's
+  PutString(AUser);
+  Finish(vStart);
 end;
 
 procedure TRALMQTTBrokerJournal.SessionDel(const AClientID: StringRAL);
 var
-  vRecord: TRALMQTTRecord;
+  vStart: Int64RAL;
 begin
-  if Session(AClientID, False) = nil then
-    Exit;
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(AClientID);
-    Append(cSessionDel, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
+  vStart := Start(cSessionDel);
+  PutString(AClientID);
+  Finish(vStart);
 end;
 
 procedure TRALMQTTBrokerJournal.SubPut(const AClientID, AFilter: StringRAL; AOptions: Byte;
   ASubId: Cardinal);
 var
-  vRecord: TRALMQTTRecord;
+  vStart: Int64RAL;
 begin
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(AClientID);
-    vRecord.AddString(AFilter);
-    vRecord.AddByte(AOptions);
-    vRecord.AddCardinal(ASubId);
-    Append(cSubPut, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
+  vStart := Start(cSubPut);
+  PutString(AClientID);
+  PutString(AFilter);
+  PutRaw(@AOptions, 1);
+  PutCardinal(ASubId);
+  Finish(vStart);
 end;
 
 procedure TRALMQTTBrokerJournal.SubDel(const AClientID, AFilter: StringRAL);
 var
-  vRecord: TRALMQTTRecord;
+  vStart: Int64RAL;
 begin
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(AClientID);
-    vRecord.AddString(AFilter);
-    Append(cSubDel, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
+  vStart := Start(cSubDel);
+  PutString(AClientID);
+  PutString(AFilter);
+  Finish(vStart);
 end;
 
-function TRALMQTTBrokerJournal.OutPut(const AClientID: StringRAL; const AData: TBytes;
-  AQoS: Byte; ARetain: boolean): Int64RAL;
+function TRALMQTTBrokerJournal.DataPut(const AData: TBytes): Int64RAL;
 var
-  vRecord: TRALMQTTRecord;
+  vStart: Int64RAL;
 begin
   Result := FNextId;
   Inc(FNextId);
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(AClientID);
-    vRecord.AddInt64(Result);
-    vRecord.AddByte(AQoS);
-    vRecord.AddByte(Ord(ARetain));
-    vRecord.AddBytes(AData);
-    Append(cOutPut, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
+  vStart := Start(cDataPut);
+  PutInt64(Result);
+  PutRaw(Pointer(AData), Length(AData));
+  Finish(vStart);
+end;
+
+function TRALMQTTBrokerJournal.OutPut(const AClientID: StringRAL; ADataId: Int64RAL;
+  AQoS: Byte; ARetain: boolean): Int64RAL;
+var
+  vStart: Int64RAL;
+  vFlag: Byte;
+begin
+  Result := FNextId;
+  Inc(FNextId);
+  vStart := Start(cOutRef);
+  PutString(AClientID);
+  PutInt64(Result);
+  PutInt64(ADataId);
+  PutRaw(@AQoS, 1);
+  vFlag := Ord(ARetain);
+  PutRaw(@vFlag, 1);
+  Finish(vStart);
 end;
 
 procedure TRALMQTTBrokerJournal.OutSent(const AClientID: StringRAL; AId: Int64RAL;
   APacketId: Word);
 var
-  vRecord: TRALMQTTRecord;
+  vStart: Int64RAL;
 begin
   if AId = 0 then
     Exit;
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(AClientID);
-    vRecord.AddInt64(AId);
-    vRecord.AddWord(APacketId);
-    Append(cOutSent, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
+  vStart := Start(cOutSent);
+  PutString(AClientID);
+  PutInt64(AId);
+  PutWord(APacketId);
+  Finish(vStart);
 end;
 
 procedure TRALMQTTBrokerJournal.OutReleased(const AClientID: StringRAL; AId: Int64RAL);
-var
-  vRecord: TRALMQTTRecord;
 begin
-  if AId = 0 then
-    Exit;
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(AClientID);
-    vRecord.AddInt64(AId);
-    Append(cOutReleased, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
+  if AId <> 0 then
+    WriteIdRecord(FBuffer, cOutReleased, AClientID, AId);
 end;
 
 procedure TRALMQTTBrokerJournal.OutDone(const AClientID: StringRAL; AId: Int64RAL);
-var
-  vRecord: TRALMQTTRecord;
 begin
-  if AId = 0 then
-    Exit;
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(AClientID);
-    vRecord.AddInt64(AId);
-    Append(cOutDone, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
+  if AId <> 0 then
+    WriteIdRecord(FBuffer, cOutDone, AClientID, AId);
+end;
+
+procedure TRALMQTTBrokerJournal.InAdd(const AClientID: StringRAL; APacketId: Word);
+var
+  vStart: Int64RAL;
+begin
+  vStart := Start(cInAdd);
+  PutString(AClientID);
+  PutWord(APacketId);
+  Finish(vStart);
+end;
+
+procedure TRALMQTTBrokerJournal.InDel(const AClientID: StringRAL; APacketId: Word);
+var
+  vStart: Int64RAL;
+begin
+  vStart := Start(cInDel);
+  PutString(AClientID);
+  PutWord(APacketId);
+  Finish(vStart);
 end;
 
 procedure TRALMQTTBrokerJournal.RetainedPut(const ATopic: StringRAL; const AData: TBytes);
 var
-  vRecord: TRALMQTTRecord;
+  vStart: Int64RAL;
 begin
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(ATopic);
-    vRecord.AddBytes(AData);
-    Append(cRetainedPut, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
+  vStart := Start(cRetainedPut);
+  PutString(ATopic);
+  PutRaw(Pointer(AData), Length(AData));
+  Finish(vStart);
 end;
 
 procedure TRALMQTTBrokerJournal.RetainedDel(const ATopic: StringRAL);
 var
-  vRecord: TRALMQTTRecord;
+  vStart: Int64RAL;
 begin
-  if FRetained.IndexOf(string(ATopic)) < 0 then
-    Exit;
-  vRecord := TRALMQTTRecord.Create;
-  try
-    vRecord.AddString(ATopic);
-    Append(cRetainedDel, vRecord.Bytes);
-  finally
-    vRecord.Free;
-  end;
-end;
-
-procedure TRALMQTTBrokerJournal.Snapshot(ASessions: TList; ARetained: TStrings);
-var
-  vInt, vItem: IntegerRAL;
-  vSource, vCopy: TRALMQTTJournalSession;
-  vSub: TRALMQTTJournalSub;
-  vMessage, vMsgCopy: TRALMQTTJournalMessage;
-  vBytes: TRALMQTTJournalBytes;
-begin
-  for vInt := 0 to FRetained.Count - 1 do
-  begin
-    vBytes := TRALMQTTJournalBytes.Create;
-    vBytes.Data := TRALMQTTJournalBytes(FRetained.Objects[vInt]).Data;
-    ARetained.AddObject(FRetained[vInt], vBytes);
-  end;
-  for vInt := 0 to FSessions.Count - 1 do
-  begin
-    vSource := TRALMQTTJournalSession(FSessions.Objects[vInt]);
-    vCopy := TRALMQTTJournalSession.Create;
-    vCopy.ClientID := vSource.ClientID;
-    vCopy.Expiry := vSource.Expiry;
-    vCopy.Version := vSource.Version;
-    for vItem := 0 to vSource.Subs.Count - 1 do
-    begin
-      vSub := TRALMQTTJournalSub.Create;
-      vSub.Options := TRALMQTTJournalSub(vSource.Subs.Objects[vItem]).Options;
-      vSub.SubId := TRALMQTTJournalSub(vSource.Subs.Objects[vItem]).SubId;
-      vCopy.Subs.AddObject(vSource.Subs[vItem], vSub);
-    end;
-    for vItem := 0 to vSource.Messages.Count - 1 do
-    begin
-      vMessage := TRALMQTTJournalMessage(vSource.Messages[vItem]);
-      vMsgCopy := TRALMQTTJournalMessage.Create;
-      vMsgCopy.Id := vMessage.Id;
-      vMsgCopy.Data := vMessage.Data;
-      vMsgCopy.QoS := vMessage.QoS;
-      vMsgCopy.Retain := vMessage.Retain;
-      vMsgCopy.PacketId := vMessage.PacketId;
-      vMsgCopy.Released := vMessage.Released;
-      vCopy.Messages.Add(vMsgCopy);
-    end;
-    ASessions.Add(vCopy);
-  end;
+  vStart := Start(cRetainedDel);
+  PutString(ATopic);
+  Finish(vStart);
 end;
 
 end.
