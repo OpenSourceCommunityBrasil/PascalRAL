@@ -208,8 +208,9 @@ type
     property Host: StringRAL read FHost write FHost;
     /// Keeps the connection between messages (closed by Disconnect or when freed).
     property KeepConnection: Boolean read FKeepConnection write FKeepConnection default True;
-    { The longest reply line the server may send, in bytes (16 MB): a longer one
-      closes the connection and raises ecMailLineTooLong. 0 = no limit. }
+    { The longest reply line the server may send, and the longest reply (its
+      lines together), in bytes (16 MB): a longer one closes the connection and
+      raises ecMailLineTooLong. 0 = no limit. }
     property MaxLineLength: IntegerRAL read FMaxLineLength write FMaxLineLength
       default RALMailMaxLineLength;
     /// Asks for a fresh access token before XOAUTH2/OAUTHBEARER.
@@ -778,10 +779,12 @@ function TRALSMTPClient.ReadReply(out AText: StringRAL): IntegerRAL;
 var
   vLine: StringRAL;
   vMore: Boolean;
+  vCount, vLength, vRoom: IntegerRAL;
 begin
   if not Connected then
     raise ERALSMTPError.CreateReply(0, emMailNotConnected);
   AText := '';
+  vCount := 0;
   repeat
     // one line, from what is buffered or what arrives (a close or a timeout raises)
     vLine := StringRAL(FLink.ReadLine);
@@ -791,10 +794,33 @@ begin
       raise ERALSMTPError.CreateReply(0, StringRAL(Format(emMailMalformedReply, [string(vLine)])));
     Result := StrToIntDef(string(Copy(vLine, 1, 3)), 0);
     vMore := (Length(vLine) > 3) and (vLine[4] = '-');
-    if AText <> '' then
-      AText := AText + #13#10;
-    AText := AText + Copy(vLine, 5, MaxInt);
+    // the text after the code, behind a CR LF from the second line on
+    vLine := Copy(vLine, 5, MaxInt);
+    if vCount > 0 then
+      vLine := #13#10 + vLine;
+    vLength := Length(vLine);
+    { the lines of one reply together are held to MaxLineLength too: a server
+      sending 250- lines without end holds no more memory than that }
+    if (FMaxLineLength > 0) and (vCount + vLength > FMaxLineLength) then
+    begin
+      FLink.Close;
+      raise ERALSMTPError.CreateFmt(ecMailLineTooLong, [FMaxLineLength]);
+    end;
+    if vLength > 0 then
+    begin
+      // the room doubles: a reply of many lines is copied a bounded number of times
+      if vCount + vLength > Length(AText) then
+      begin
+        vRoom := vCount + vLength;
+        if vRoom < MaxInt div 2 then
+          vRoom := vRoom * 2;
+        SetLength(AText, vRoom);
+      end;
+      Move(Pointer(vLine)^, AText[vCount + 1], vLength);
+      Inc(vCount, vLength);
+    end;
   until not vMore;
+  SetLength(AText, vCount);
 end;
 
 procedure TRALSMTPClient.Send(AMessage: TRALMailMessage);
