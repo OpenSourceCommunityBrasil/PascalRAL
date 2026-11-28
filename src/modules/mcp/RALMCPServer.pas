@@ -155,8 +155,10 @@ type
       with method (elicitation/create, sampling/createMessage, roots/list) and
       params. Raises Missing capability when the client did not declare it. }
     procedure RequestInput(const AKey: StringRAL; ARequest: TRALJSONObject);
-    { Keeps AState for the next step of an input request: the server signs it
-      and the client sends it back unchanged. }
+    { Keeps AState for the next step of an input request: the server ciphers
+      and signs it (StateKey) and the client sends it back unchanged; it serves
+      only the same call (method, name or URI, arguments) of the same caller,
+      until StateLife. A retry of that call may bring it again. }
     procedure SetState(const AState: StringRAL);
 
     /// The arguments of a tool or prompt; nil when none came.
@@ -627,16 +629,20 @@ type
       for tasks, ATaskId); the messages go out after FLock is released. }
     procedure Publish(const AFilter, AMethod: StringRAL; AParams: TRALJSONObject;
       const AURI: StringRAL = ''; const ATaskId: StringRAL = '');
-    { The state signed for the client: AState with an expiry, bound to the
-      method and the name or URI of ACall. }
+    { The state for the client: AState with an expiry, bound to the method, the
+      name or URI, the arguments and the caller of ACall, ciphered and signed. }
     function SealState(ACall: TRALMCPCall; const AState: StringRAL): StringRAL;
     procedure SetPrompts(AValue: TRALMCPPrompts);
     procedure SetResources(AValue: TRALMCPResources);
     procedure SetResourceTemplates(AValue: TRALMCPResourceTemplates);
     procedure SetTaskStore(AValue: TRALKeyValueStore);
     procedure SetTools(AValue: TRALMCPTools);
+    /// What binds a state to ACall: its method, name or URI, arguments and caller.
+    function StateBinding(ACall: TRALMCPCall): StringRAL;
+    /// The text key that ciphers request states, derived from StateKey.
+    function StateCipherKey: StringRAL;
     { The state the client sent back to ACall, checked and opened; raises
-      Invalid params when it was changed or expired. }
+      Invalid params when it was changed, expired or made for another call. }
     function UnsealState(ACall: TRALMCPCall; const ASealed: StringRAL): StringRAL;
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -699,10 +705,11 @@ type
     property ServerTitle: StringRAL read FServerTitle write FServerTitle;
     /// The server version sent in serverInfo.
     property ServerVersion: StringRAL read FServerVersion write FServerVersion;
-    { The secret that signs the state of input requests; empty = a random one
-      per process (servers behind a balancer share one). }
+    { The secret that ciphers and signs the state of input requests (AES-256
+      with an HMAC: the client can neither read nor change it); empty = a
+      random one per process (servers behind a balancer share one). }
     property StateKey: StringRAL read FStateKey write FStateKey;
-    /// Seconds a signed state stays valid.
+    /// Seconds a state stays valid.
     property StateLife: IntegerRAL read FStateLife write FStateLife default 600;
     { How long a task waits for the tasks/update that answers its input
       requests, in milliseconds; then it fails. 600000 (10 minutes) by
@@ -713,8 +720,8 @@ type
     property TaskPollInterval: IntegerRAL read FTaskPollInterval write FTaskPollInterval
       default 1000;
     { Where task snapshots are kept besides memory, so that tasks/get works on
-      any server sharing the store; nil = memory only. A store that fails
-      leaves the copy in memory as it is. }
+      any server sharing the store, for the caller that made the task; nil =
+      memory only. A store that fails leaves the copy in memory as it is. }
     property TaskStore: TRALKeyValueStore read FTaskStore write SetTaskStore;
     /// How long a finished task is kept, in milliseconds from when it finished.
     property TaskTTL: IntegerRAL read FTaskTTL write FTaskTTL default 3600000;
@@ -730,6 +737,9 @@ function RALMCPTextContent(const AText: StringRAL): TRALJSONObject;
 function RALMCPNow: StringRAL;
 
 implementation
+
+uses
+  RALConsts, RALHashes;
 
 const
   /// The log levels, from the least to the most severe.
@@ -790,16 +800,22 @@ type
     InputResponses: TRALJSONObject;
     /// When it changed last, ISO 8601.
     LastUpdatedAt: StringRAL;
+    /// Who made it (CallerOf); only the same caller reaches it.
+    Owner: StringRAL;
     /// The result of a completed task, JSON text.
     Result: StringRAL;
     /// The state.
     Status: TRALMCPTaskStatus;
     /// A message of the state.
     StatusMessage: StringRAL;
+    /// Its key in TaskStore.
+    StoreKey: StringRAL;
     /// The task id.
     TaskId: StringRAL;
     /// The thread that runs it, owned; nil while it starts.
     Thread: TThread;
+    /// The tool it runs, whose Roles a caller still needs.
+    ToolName: StringRAL;
     /// Wakes the task when input arrives or it is cancelled.
     Wake: TEvent;
 
@@ -1001,6 +1017,34 @@ begin
   Result := RALTickMicro div 1000;
 end;
 
+/// The first byte AChar of AText from AFrom on, or 0: a byte position, not a UTF-16 one.
+function BytePos(AChar: AnsiChar; const AText: StringRAL; AFrom: IntegerRAL): IntegerRAL;
+begin
+  Result := AFrom;
+  while Result <= Length(AText) do
+  begin
+    if AText[Result] = AChar then
+      Exit;
+    Inc(Result);
+  end;
+  Result := 0;
+end;
+
+{ Who makes ACall: the scheme and name of the identity its request proved on
+  HTTP; '' for an anonymous request and on stdio (one client per process). }
+function CallerOf(ACall: TRALMCPCall): StringRAL;
+var
+  vIdentity: TRALIdentity;
+begin
+  Result := '';
+  if (ACall.Channel = nil) or not (ACall.Channel.Request is TRALRequest) or
+    not TRALRequest(ACall.Channel.Request).HasIdentity then
+    Exit;
+  vIdentity := TRALRequest(ACall.Channel.Request).Identity;
+  if (vIdentity.AuthScheme <> ratNone) or (vIdentity.Name <> '') then
+    Result := StringRAL(IntToStr(Ord(vIdentity.AuthScheme))) + ':' + vIdentity.Name;
+end;
+
 /// The task ATaskId of ATasks (the server's, under its lock); nil when none.
 function TaskOf(ATasks: TList; const ATaskId: StringRAL): TRALMCPTaskItem;
 var
@@ -1013,6 +1057,16 @@ begin
       Exit;
   end;
   Result := nil;
+end;
+
+{ The key of task ATaskId of AOwner in TaskStore: another caller asking for
+  the same id finds nothing. The owner goes in as a digest. }
+function TaskStoreKey(const AOwner, ATaskId: StringRAL): StringRAL;
+begin
+  if AOwner = '' then
+    Result := 'mcp.task:' + ATaskId
+  else
+    Result := 'mcp.task:' + B64Url(HMAC256(AOwner, nil)) + ':' + ATaskId;
 end;
 
 { ERALMCPError }
@@ -2149,7 +2203,7 @@ begin
   try
     vStore := FServer.FTaskStore;
     if vStore <> nil then
-      vStore.Put('mcp.task:' + FTask.TaskId, RawByteString(vSnapshot.ToJSON), FServer.FTaskTTL);
+      vStore.Put(FTask.StoreKey, RawByteString(vSnapshot.ToJSON), FServer.FTaskTTL);
   except
     // the store is a copy: tasks/get on this server answers from memory
   end;
@@ -2502,6 +2556,8 @@ var
   vList: TRALJSON;
   vArray: TRALJSONArray;
   vInt: IntegerRAL;
+  vTask: TRALMCPTaskItem;
+  vOwner: StringRAL;
 begin
   if not ACall.Channel.Streaming then
     Refuse(cRALJSONRPCInternalError, 'subscriptions/listen needs a live stream');
@@ -2547,13 +2603,23 @@ begin
       if not ACall.HasCapability('extensions.' + cRALMCPTasksExtension) then
         Refuse(cRALMCPMissingCapability, 'Missing required client capability',
           '{"requiredCapabilities":{"extensions":{"' + cRALMCPTasksExtension + '":{}}}}', 400);
+      // only the caller's own tasks of this server: their changes come from here
+      vOwner := CallerOf(ACall);
       vArray := TRALJSONArray.Create;
-      for vInt := 0 to TRALJSONArray(vList).Count - 1 do
-      begin
-        vSub.TaskIds.Add(string(TRALJSONArray(vList).Items[vInt].AsString));
-        vArray.Add(TRALJSONArray(vList).Items[vInt].AsString);
-      end;
       vAccepted.Add('taskIds', vArray);
+      FLock.Enter;
+      try
+        for vInt := 0 to TRALJSONArray(vList).Count - 1 do
+        begin
+          vTask := TaskOf(FTasks, TRALJSONArray(vList).Items[vInt].AsString);
+          if (vTask = nil) or (vTask.Owner <> vOwner) then
+            Continue;
+          vSub.TaskIds.Add(string(vTask.TaskId));
+          vArray.Add(vTask.TaskId);
+        end;
+      finally
+        FLock.Leave;
+      end;
     end;
     // The acknowledgement goes first, with the subscription id.
     vMessage := TRALJSONObject.Create;
@@ -2656,8 +2722,9 @@ end;
 
 function TRALMCPServer.DoTask(ACall: TRALMCPCall): TRALJSONObject;
 var
-  vId: StringRAL;
+  vId, vOwner: StringRAL;
   vTask: TRALMCPTaskItem;
+  vTool: TRALMCPTool;
   vResponses: TRALJSON;
   vStored: RawByteString;
 begin
@@ -2665,14 +2732,25 @@ begin
     Refuse(cRALMCPMissingCapability, 'Missing required client capability',
       '{"requiredCapabilities":{"extensions":{"' + cRALMCPTasksExtension + '":{}}}}', 400);
   vId := StrOf(ACall.Params, 'taskId');
+  vOwner := CallerOf(ACall);
   FLock.Enter;
   try
     PruneTasks;
+    { A task belongs to who made it, and still needs the Roles of its tool:
+      another caller is told it does not exist (tasks extension). }
     vTask := TaskOf(FTasks, vId);
+    if (vTask <> nil) and (vTask.Owner <> vOwner) then
+      vTask := nil;
+    if vTask <> nil then
+    begin
+      vTool := FTools.Find(vTask.ToolName);
+      if (vTool <> nil) and not MayUse(ACall, vTool.Roles) then
+        vTask := nil;
+    end;
     if vTask = nil then
     begin
       if (ACall.Method = 'tasks/get') and (FTaskStore <> nil) and
-        FTaskStore.Get('mcp.task:' + vId, vStored) then
+        FTaskStore.Get(TaskStoreKey(vOwner, vId), vStored) then
       begin
         Result := TRALJSONObject(TRALJSON.ParseJSON(StringRAL(vStored)));
         Exit;
@@ -2759,6 +2837,9 @@ begin
       vTask.Status := mtsWorking;
       vTask.CreatedAt := RALMCPNow;
       vTask.LastUpdatedAt := vTask.CreatedAt;
+      vTask.Owner := CallerOf(ACall);
+      vTask.StoreKey := TaskStoreKey(vTask.Owner, vTask.TaskId);
+      vTask.ToolName := vTool.Name;
       FLock.Enter;
       try
         // each task is a thread: past MaxTasks running, the call is refused
@@ -3220,13 +3301,12 @@ begin
 end;
 
 function TRALMCPServer.SealState(ACall: TRALMCPCall; const AState: StringRAL): StringRAL;
-var
-  vPayload: StringRAL;
 begin
-  // payload = expiry|method|name|state; the HMAC covers it and the key.
-  vPayload := StringRAL(IntToStr(DateTimeToUnix(RALDateTimeToGMT(Now)) + FStateLife)) + '|' + ACall.Method +
-    '|' + StrOf(ACall.Params, 'name', StrOf(ACall.Params, 'uri')) + '|' + AState;
-  Result := B64UrlText(vPayload) + '.' + B64Url(HMAC256(vPayload, GetStateKey));
+  { expiry|binding|state, ciphered with AES-256 and an HMAC (the body cipher):
+    the state travels through the client (the protocol is stateless), which
+    can neither read it nor change it, nor hand it to another call or caller. }
+  Result := TRALHashes.Encrypt(StringRAL(IntToStr(DateTimeToUnix(RALDateTimeToGMT(Now)) +
+    FStateLife)) + '|' + StateBinding(ACall) + '|' + AState, StateCipherKey, crAES256);
 end;
 
 procedure TRALMCPServer.SetPrompts(AValue: TRALMCPPrompts);
@@ -3265,37 +3345,50 @@ begin
   FStopping := True;
 end;
 
+function TRALMCPServer.StateBinding(ACall: TRALMCPCall): StringRAL;
+var
+  vArguments: TRALJSON;
+  vText: StringRAL;
+begin
+  vArguments := ACall.Params.Find('arguments');
+  if vArguments <> nil then
+    vText := vArguments.ToJSON
+  else
+    vText := '';
+  Result := B64Url(HMAC256(ACall.Method + #0 + StrOf(ACall.Params, 'name',
+    StrOf(ACall.Params, 'uri')) + #0 + CallerOf(ACall) + #0 + vText, GetStateKey));
+end;
+
+function TRALMCPServer.StateCipherKey: StringRAL;
+begin
+  // a key of its own for the cipher, 43 characters whatever StateKey is
+  Result := B64Url(HMAC256('ral-mcp-state', GetStateKey));
+end;
+
 function TRALMCPServer.UnsealState(ACall: TRALMCPCall; const ASealed: StringRAL): StringRAL;
 var
-  vDot, vBar: IntegerRAL;
-  vPayload, vRest: StringRAL;
-  vExpiry: Int64;
-  vMac: TBytes;
+  vBar, vNext: IntegerRAL;
+  vPayload: StringRAL;
 begin
-  Result := '';
-  vDot := Pos('.', string(ASealed));
-  if vDot = 0 then
+  try
+    vPayload := TRALHashes.Decrypt(ASealed, StateCipherKey, crAES256);
+  except
+    // changed, cut or not ours: the HMAC refuses it before anything is read
+    vPayload := '';
+  end;
+  // expiry|binding|state, by byte positions: the state is any UTF-8
+  vBar := BytePos('|', vPayload, 1);
+  vNext := 0;
+  if vBar > 0 then
+    vNext := BytePos('|', vPayload, vBar + 1);
+  if vNext = 0 then
     Refuse(cRALJSONRPCInvalidParams, 'Invalid requestState');
-  vPayload := UnB64Url(Copy(ASealed, 1, vDot - 1));
-  if vPayload = '' then
-    Refuse(cRALJSONRPCInvalidParams, 'Invalid requestState');
-  vMac := HMAC256(vPayload, GetStateKey);
-  if not RALSameSecret(B64Url(vMac), Copy(ASealed, vDot + 1, Length(ASealed))) then
-    Refuse(cRALJSONRPCInvalidParams, 'Invalid requestState');
-  vBar := Pos('|', string(vPayload));
-  vExpiry := StrToInt64Def(string(Copy(vPayload, 1, vBar - 1)), 0);
-  if vExpiry < DateTimeToUnix(RALDateTimeToGMT(Now)) then
+  if StrToInt64Def(string(Copy(vPayload, 1, vBar - 1)), 0) < DateTimeToUnix(RALDateTimeToGMT(Now)) then
     Refuse(cRALJSONRPCInvalidParams, 'Expired requestState');
-  vRest := Copy(vPayload, vBar + 1, Length(vPayload));
-  // The state belongs to the same method and the same name or URI.
-  vBar := Pos('|', string(vRest));
-  if Copy(vRest, 1, vBar - 1) <> ACall.Method then
+  // the state belongs to the same call: method, name or URI, arguments and caller
+  if not RALSameSecret(Copy(vPayload, vBar + 1, vNext - vBar - 1), StateBinding(ACall)) then
     Refuse(cRALJSONRPCInvalidParams, 'Invalid requestState');
-  vRest := Copy(vRest, vBar + 1, Length(vRest));
-  vBar := Pos('|', string(vRest));
-  if Copy(vRest, 1, vBar - 1) <> StrOf(ACall.Params, 'name', StrOf(ACall.Params, 'uri')) then
-    Refuse(cRALJSONRPCInvalidParams, 'Invalid requestState');
-  Result := Copy(vRest, vBar + 1, Length(vRest));
+  Result := Copy(vPayload, vNext + 1, Length(vPayload));
 end;
 
 initialization

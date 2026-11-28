@@ -1070,8 +1070,15 @@ as a fault through the core hook
 - MCP (`RALModuleMCPPackage`, skill `ral-mcp`): only revision 2026-07-28 (stateless). The
   core is `TRALMCPServer.Execute(text, channel, status)`; transports give a
   `TRALMCPChannel` (notifications before the answer, cancellation). `requestState` of
-  input requests is sealed with HMAC-SHA256 (expiry, method, name). Tasks run in their own
-  thread and wait for `tasks/update` like a retried call.
+  input requests travels through the client ciphered and signed (`TRALHashes`, AES-256 +
+  HMAC) and serves only the same method, name, arguments and caller (`CallerOf`: the
+  request's identity; '' on stdio). Tasks belong to their caller, run on a thread of their
+  own (at most `MaxTasks`), wait for `tasks/update` at most `TaskInputTimeout` like a
+  retried call, and are freed only once their thread set `Done` (FPC sets
+  `TThread.Finished` before `DoTerminate` reads the object). `Publish` sends after
+  `FLock` is released (`TRALMCPSubscription.Busy` keeps the listen alive). Without
+  `AllowedOrigins`, `TRALMCPModule` lets in only pages of this machine and the origin of
+  `ResourceURL`, never the request's Host (DNS rebinding).
 
 ### LiveBindings (`src/client/livebindings`, Delphi only)
 

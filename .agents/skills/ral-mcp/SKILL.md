@@ -21,19 +21,20 @@ gets `UnsupportedProtocolVersion` (-32022) with the list it may use.
 |---|---|
 | a tool | `Server.Tools.AddTool(name, description, OnCall)`; `Params` build the input schema (`Header` = `x-mcp-header`), `OutputSchema` + `AResult.SetStructured` |
 | an answer | `AResult.AddText`, `AddImage`, `AddAudio`, `AddResourceLink`, `AddResourceText`/`Blob`; `Fail` = `isError` (what the model reads and fixes) |
-| ask the user | `ACall.Elicit(key, message, schema)` and `Exit`; the client calls again and `ACall.InputResponse(key)` holds the answer; `SetState`/`State` carry data between rounds, signed with `StateKey` |
+| ask the user | `ACall.Elicit(key, message, schema)` and `Exit`; the client calls again and `ACall.InputResponse(key)` holds the answer; `SetState`/`State` carry data between rounds, ciphered and signed with `StateKey`, for the same call and caller only |
 | progress or logs | `ACall.Progress`, `ACall.Log` (only reach the client on a live stream with its token/level) |
 | cancellation | `ACall.Cancelled` in long loops |
 | resources | `Resources` (fixed URI) and `ResourceTemplates` (URI template) with `OnRead`; a missing one answers -32602 |
 | prompts | `Prompts` with `Arguments` and `OnGet` |
-| long work | `Tool.RunAsTask` (tasks extension, only for clients that declare it) |
+| long work | `Tool.RunAsTask` (tasks extension, only for clients that declare it); a task belongs to its caller; `MaxTasks`, `TaskInputTimeout`, `MaxKeptTasks`, `TaskTTL` (from the end) bound them |
 | who may call | `Tool.Roles` (identity of the request on HTTP) |
 | database tools | `TRALMCPDBTools` (`RALModuleMCPDBPackage`): fixed SQL with declared params over a `TRALDBModule` |
 
 Transports: `TRALMCPStdio.Run` in a console program (stdout holds only MCP; log to
 stderr), or `TRALMCPModule` on a `TRALServer` (POST on `Path`, SSE when the request
 asks for progress/logs or opens `subscriptions/listen`, on engines that stream live;
-`AllowedOrigins`; `AuthorizationServers`/`ResourceURL` serve RFC 9728 metadata, and
+`AllowedOrigins`, empty = pages of this machine and the origin of `ResourceURL`;
+`AuthorizationServers`/`ResourceURL` serve RFC 9728 metadata, and
 `TRALServerOAuth2.ResourceMetadata := Module.ResourceMetadataURL`).
 
 ## Traps
