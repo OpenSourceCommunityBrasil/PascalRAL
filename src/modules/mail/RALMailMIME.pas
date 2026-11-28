@@ -861,90 +861,92 @@ end;
 
 function RALMailHeaderParam(const AValue, AName: StringRAL): StringRAL;
 var
-  vRest, vPart, vKey, vVal: StringRAL;
-  vPos, vInt: IntegerRAL;
-  vQuoted: Boolean;
-  vPieces: TStringList;
-  vExtended: Boolean;
-  vCharset: StringRAL;
+  vPart, vName, vKey, vVal, vCharset, vPieces: StringRAL;
+  vPos, vStart, vLength, vInt, vOut, vCount: IntegerRAL;
+  vQuoted, vExtended: Boolean;
 begin
   Result := '';
-  vPieces := TStringList.Create;
-  try
-    vPieces.Sorted := False;
-    vExtended := False;
-    vCharset := '';
-    // split on ';' outside quotes
-    vRest := AValue;
-    vPos := RALMailPos(';', vRest);
-    if vPos = 0 then
-      Exit;
-    vRest := Copy(vRest, vPos + 1, MaxInt);
-    while vRest <> '' do
+  vPos := RALMailPos(';', AValue);
+  if vPos = 0 then
+    Exit;
+  vName := LowerASCII(AName);
+  vLength := Length(AValue);
+  vExtended := False;
+  vCharset := '';
+  vPieces := '';
+  vCount := 0;
+  Inc(vPos);
+  // one parameter at a time, up to the next ';' outside quotes: each byte is walked once
+  while vPos <= vLength do
+  begin
+    vStart := vPos;
+    vQuoted := False;
+    while vPos <= vLength do
     begin
-      vPart := '';
-      vQuoted := False;
-      vInt := 1;
-      while vInt <= Length(vRest) do
+      if AValue[vPos] = '"' then
+        vQuoted := not vQuoted
+      else if (AValue[vPos] = '\') and vQuoted and (vPos < vLength) then
+        Inc(vPos)
+      else if (AValue[vPos] = ';') and not vQuoted then
+        Break;
+      Inc(vPos);
+    end;
+    vPart := Copy(AValue, vStart, vPos - vStart);
+    Inc(vPos);
+    vInt := RALMailPos('=', vPart);
+    if vInt = 0 then
+      Continue;
+    vKey := LowerASCII(RALTrim(Copy(vPart, 1, vInt - 1)));
+    vVal := RALTrim(Copy(vPart, vInt + 1, MaxInt));
+    if (Length(vVal) >= 2) and (vVal[1] = '"') and (vVal[Length(vVal)] = '"') then
+    begin
+      // the quoted pairs \" and \\ stand for their second byte
+      vOut := 0;
+      vInt := 2;
+      while vInt < Length(vVal) do
       begin
-        if vRest[vInt] = '"' then
-          vQuoted := not vQuoted
-        else if (vRest[vInt] = '\') and vQuoted and (vInt < Length(vRest)) then
-        begin
-          AppendByte(vPart, Ord(vRest[vInt]));
+        if (vVal[vInt] = '\') and (vInt + 1 < Length(vVal)) and (vVal[vInt + 1] in ['"', '\']) then
           Inc(vInt);
-        end
-        else if (vRest[vInt] = ';') and not vQuoted then
-          Break;
-        AppendByte(vPart, Ord(vRest[vInt]));
+        Inc(vOut);
+        vVal[vOut] := vVal[vInt];
         Inc(vInt);
       end;
-      vRest := Copy(vRest, vInt + 1, MaxInt);
-      vPos := RALMailPos('=', vPart);
-      if vPos = 0 then
-        Continue;
-      vKey := LowerASCII(RALTrim(Copy(vPart, 1, vPos - 1)));
-      vVal := RALTrim(Copy(vPart, vPos + 1, MaxInt));
-      if (Length(vVal) >= 2) and (vVal[1] = '"') and (vVal[Length(vVal)] = '"') then
-      begin
-        vVal := Copy(vVal, 2, Length(vVal) - 2);
-        vVal := StringRAL(StringReplace(StringReplace(string(vVal), '\"', '"', [rfReplaceAll]),
-          '\\', '\', [rfReplaceAll]));
-      end;
-      // name, name*, name*0, name*0*, name*1...
-      if vKey = LowerASCII(AName) then
-      begin
-        Result := vVal;
-        Exit;
-      end;
-      if Copy(vKey, 1, Length(AName) + 1) = LowerASCII(AName) + '*' then
-      begin
-        if vKey[Length(vKey)] = '*' then
-        begin
-          vExtended := True;
-          // the first piece carries charset'language'
-          if (vCharset = '') and (RALMailPos('''', vVal) > 0) then
-          begin
-            vCharset := Copy(vVal, 1, RALMailPos('''', vVal) - 1);
-            vVal := Copy(vVal, RALMailPos('''', vVal) + 1, MaxInt);
-            vVal := Copy(vVal, RALMailPos('''', vVal) + 1, MaxInt);
-          end;
-          vVal := StringRAL(StringReplace(string(vVal), '%', '=', [rfReplaceAll]));
-          vVal := RALMailDecodeQP(vVal);
-        end;
-        vPieces.Add(string(vVal));
-      end;
+      SetLength(vVal, vOut);
     end;
-    if vPieces.Count > 0 then
+    // name, name*, name*0, name*0*, name*1...
+    if vKey = vName then
     begin
-      Result := '';
-      for vInt := 0 to vPieces.Count - 1 do
-        Result := Result + StringRAL(vPieces[vInt]);
-      if vExtended then
-        Result := RALMailCharsetToUTF8(Result, vCharset);
+      Result := vVal;
+      Exit;
     end;
-  finally
-    vPieces.Free;
+    if (Length(vKey) > Length(vName)) and (vKey[Length(vName) + 1] = '*') and
+       (Copy(vKey, 1, Length(vName)) = vName) then
+    begin
+      if vKey[Length(vKey)] = '*' then
+      begin
+        vExtended := True;
+        // the first piece carries charset'language'
+        if (vCharset = '') and (RALMailPos('''', vVal) > 0) then
+        begin
+          vCharset := Copy(vVal, 1, RALMailPos('''', vVal) - 1);
+          vVal := Copy(vVal, RALMailPos('''', vVal) + 1, MaxInt);
+          vVal := Copy(vVal, RALMailPos('''', vVal) + 1, MaxInt);
+        end;
+        // %XX is the =XX of quoted-printable
+        for vInt := 1 to Length(vVal) do
+          if vVal[vInt] = '%' then
+            vVal[vInt] := '=';
+        vVal := RALMailDecodeQP(vVal);
+      end;
+      // the pieces are bytes of the charset: kept as they are, never through UTF-16
+      AppendText(vPieces, vCount, vVal);
+    end;
+  end;
+  if vCount > 0 then
+  begin
+    Result := Copy(vPieces, 1, vCount);
+    if vExtended then
+      Result := RALMailCharsetToUTF8(Result, vCharset);
   end;
 end;
 
@@ -1483,25 +1485,46 @@ type
     ContentID: StringRAL;
   end;
 
+  /// A boundary the reader met, in its hash.
+  TRALMailBoundary = record
+    /// How many open multiparts have it.
+    Count: IntegerRAL;
+    /// RALKeyedHash of Name.
+    Hash: Cardinal;
+    Name: StringRAL;
+    /// The next entry of its chain, -1 at the end.
+    Next: IntegerRAL;
+  end;
+
   { The reader of a message: parts by boundaries, decoded into their targets.
     The parts are walked with a stack of the open multiparts, never by
     recursion: a message nests as deep as its sender wants. }
   TRALMailReader = class
   private
-    /// The open multiparts' boundaries: FDepth of them, innermost last.
-    FBoundaries: array of StringRAL;
+    { The first entry of each chain of FEntries, by RALKeyedHash of the name
+      (-1: none); as long as FEntries, a power of two. }
+    FBuckets: array of IntegerRAL;
     /// How many multiparts are open.
     FDepth: IntegerRAL;
+    { Every boundary pushed, once, with how many open multiparts have it: a
+      line is tested against all the open ones by one lookup, and opening or
+      closing a multipart costs the same at any depth. }
+    FEntries: array of TRALMailBoundary;
+    /// How many of FEntries are used.
+    FEntryCount: IntegerRAL;
     /// The buffered input.
     FIn: TRALMailIn;
     /// The message being filled.
     FMessage: TRALMailMessage;
-    { The same FDepth boundaries sorted by their bytes: a line is tested
-      against all of them by a binary search. }
-    FSorted: array of StringRAL;
+    /// The entries of the open multiparts: FDepth of them, innermost last.
+    FOpen: array of IntegerRAL;
 
-    /// Whether AName is in FSorted; AIndex is where it is, or would go.
-    function FindBoundary(const AName: StringRAL; out AIndex: IntegerRAL): Boolean;
+    /// The entry of AName (whose RALKeyedHash is AHash) in FEntries, or -1.
+    function FindBoundary(const AName: StringRAL; AHash: Cardinal): IntegerRAL;
+    /// The boundary of the innermost open multipart.
+    function Innermost: StringRAL;
+    /// Whether a multipart of boundary AName is open.
+    function IsOpen(const AName: StringRAL): Boolean;
     /// Closes the innermost multipart.
     procedure PopBoundary;
     /// Opens a multipart of boundary AName.
@@ -1555,66 +1578,74 @@ begin
   inherited Destroy;
 end;
 
-function TRALMailReader.FindBoundary(const AName: StringRAL; out AIndex: IntegerRAL): Boolean;
-var
-  vLow, vHigh, vMid: IntegerRAL;
+function TRALMailReader.FindBoundary(const AName: StringRAL; AHash: Cardinal): IntegerRAL;
 begin
+  Result := -1;
+  if FEntryCount > 0 then
+    Result := FBuckets[AHash and Cardinal(Length(FBuckets) - 1)];
   // StringRAL compares byte by byte on both compilers (no locale)
-  vLow := 0;
-  vHigh := FDepth - 1;
-  while vLow <= vHigh do
-  begin
-    vMid := (vLow + vHigh) shr 1;
-    if FSorted[vMid] < AName then
-      vLow := vMid + 1
-    else if FSorted[vMid] = AName then
-    begin
-      AIndex := vMid;
-      Result := True;
-      Exit;
-    end
-    else
-      vHigh := vMid - 1;
-  end;
-  AIndex := vLow;
-  Result := False;
+  while (Result >= 0) and ((FEntries[Result].Hash <> AHash) or (FEntries[Result].Name <> AName)) do
+    Result := FEntries[Result].Next;
 end;
 
-procedure TRALMailReader.PopBoundary;
+function TRALMailReader.Innermost: StringRAL;
+begin
+  Result := FEntries[FOpen[FDepth - 1]].Name;
+end;
+
+function TRALMailReader.IsOpen(const AName: StringRAL): Boolean;
 var
   vIdx: IntegerRAL;
 begin
-  FindBoundary(FBoundaries[FDepth - 1], vIdx);
+  vIdx := FindBoundary(AName, RALKeyedHash(AName, False));
+  Result := (vIdx >= 0) and (FEntries[vIdx].Count > 0);
+end;
+
+procedure TRALMailReader.PopBoundary;
+begin
   Dec(FDepth);
-  FBoundaries[FDepth] := '';
-  { the slots after vIdx move down by their pointers, as TStringList.Delete
-    does: the last one then holds a copy that is cleared without a release }
-  FSorted[vIdx] := '';
-  if vIdx < FDepth then
-  begin
-    Move(FSorted[vIdx + 1], FSorted[vIdx], (FDepth - vIdx) * SizeOf(Pointer));
-    PPointer(@FSorted[FDepth])^ := nil;
-  end;
+  Dec(FEntries[FOpen[FDepth]].Count);
 end;
 
 procedure TRALMailReader.PushBoundary(const AName: StringRAL);
 var
-  vIdx: IntegerRAL;
+  vHash: Cardinal;
+  vIdx, vSize, vSlot: IntegerRAL;
 begin
-  if FDepth = Length(FBoundaries) then
+  vHash := RALKeyedHash(AName, False);
+  vIdx := FindBoundary(AName, vHash);
+  if vIdx < 0 then
   begin
-    SetLength(FBoundaries, FDepth * 2 + 8);
-    SetLength(FSorted, FDepth * 2 + 8);
+    if FEntryCount = Length(FEntries) then
+    begin
+      // twice the room, and the chains made again over twice the buckets
+      vSize := FEntryCount * 2;
+      if vSize = 0 then
+        vSize := 8;
+      SetLength(FEntries, vSize);
+      SetLength(FBuckets, vSize);
+      for vSlot := 0 to vSize - 1 do
+        FBuckets[vSlot] := -1;
+      for vIdx := 0 to FEntryCount - 1 do
+      begin
+        vSlot := FEntries[vIdx].Hash and Cardinal(vSize - 1);
+        FEntries[vIdx].Next := FBuckets[vSlot];
+        FBuckets[vSlot] := vIdx;
+      end;
+    end;
+    vIdx := FEntryCount;
+    Inc(FEntryCount);
+    vSlot := vHash and Cardinal(Length(FBuckets) - 1);
+    FEntries[vIdx].Name := AName;
+    FEntries[vIdx].Hash := vHash;
+    FEntries[vIdx].Count := 0;
+    FEntries[vIdx].Next := FBuckets[vSlot];
+    FBuckets[vSlot] := vIdx;
   end;
-  FBoundaries[FDepth] := AName;
-  FindBoundary(AName, vIdx);
-  // the slots from vIdx move up by their pointers; FSorted[FDepth] is empty
-  if vIdx < FDepth then
-  begin
-    Move(FSorted[vIdx], FSorted[vIdx + 1], (FDepth - vIdx) * SizeOf(Pointer));
-    PPointer(@FSorted[vIdx])^ := nil;
-  end;
-  FSorted[vIdx] := AName;
+  Inc(FEntries[vIdx].Count);
+  if FDepth = Length(FOpen) then
+    SetLength(FOpen, FDepth * 2 + 8);
+  FOpen[FDepth] := vIdx;
   Inc(FDepth);
 end;
 
@@ -1636,9 +1667,9 @@ begin
     begin
       vTrim := RALTrimRight(vLine);
       vName := Copy(vTrim, 3, MaxInt);
-      if FindBoundary(vName, vInt) or ((Length(vName) >= 2) and
+      if IsOpen(vName) or ((Length(vName) >= 2) and
          (Copy(vName, Length(vName) - 1, 2) = '--') and
-         FindBoundary(Copy(vName, 1, Length(vName) - 2), vInt)) then
+         IsOpen(Copy(vName, 1, Length(vName) - 2))) then
       begin
         Result := vTrim;
         Exit;
@@ -1866,9 +1897,9 @@ begin
         vEnd := ReadLeaf(vHeaders);
       { vEnd opens the next part of the innermost multipart, or closes it (its
         epilogue is skipped) and is then the parent's to judge }
-      while (FDepth > 0) and (vEnd <> '--' + FBoundaries[FDepth - 1]) do
+      while (FDepth > 0) and (vEnd <> '--' + Innermost) do
       begin
-        if vEnd = '--' + FBoundaries[FDepth - 1] + '--' then
+        if vEnd = '--' + Innermost + '--' then
           vEnd := ReadBody(nil, '7bit-skip');
         PopBoundary;
       end;

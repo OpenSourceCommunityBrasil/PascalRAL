@@ -814,8 +814,15 @@ end;
 
 /// The value of the parameter AName in the parameter text AParams ('a="b"; c=d').
 function ParamOf(const AParams, AName: RawByteString): RawByteString;
+var
+  vText: StringRAL;
 begin
-  Result := RawByteString(RALMailHeaderParam(StringRAL('x; ' + string(AParams)), StringRAL(AName)));
+  // the bytes as they came after a ';' (never through UTF-16: this runs on the poll thread)
+  SetLength(vText, Length(AParams) + 1);
+  vText[1] := ';';
+  if AParams <> '' then
+    Move(Pointer(AParams)^, vText[2], Length(AParams));
+  Result := RawByteString(RALMailHeaderParam(vText, StringRAL(AName)));
 end;
 
 /// Parses the part of AMessage between AStart and AStop (offsets, inclusive).
