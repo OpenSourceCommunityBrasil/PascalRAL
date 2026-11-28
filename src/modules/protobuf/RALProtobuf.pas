@@ -74,6 +74,18 @@ type
   TRALProtoGrowKind = (rpgNone, rpgBool, rpgInt32, rpgInt64, rpgUInt32, rpgUInt64,
     rpgSingle, rpgDouble, rpgString, rpgBytes);
 
+  /// A repeated field a reader grows ahead of its values.
+  TRALProtoGrow = record
+    /// The address of the array field.
+    Field: Pointer;
+    /// The element type of the array.
+    Kind: TRALProtoGrowKind;
+    /// The message the field is in.
+    Owner: TObject;
+    /// The values in the array; its length is the room.
+    Used: IntegerRAL;
+  end;
+
   { Writes the wire format into one growing buffer. A nested message is written
     in place: BeginLength marks where it starts and EndLength inserts its size
     before it, so no temporary buffer is made per message. }
@@ -172,28 +184,26 @@ type
     limit instead of being copied. Created on TBytes it keeps a reference to
     them; created on a pointer the memory must outlive the reader.
 
-    A repeated field read value by value (not packed, or packed runs one after
-    another) grows by doubling: its array holds spare room while it is read,
-    cut to its values when another array starts or the MergeFrom that started
-    it ends. }
+    A repeated field of the message MergeFrom is reading grows by doubling,
+    however its values come (one by one, packed runs, mixed with other fields):
+    its array holds spare room until that MergeFrom ends and cuts it. Any other
+    array (a local, a field of another object) grows to its exact length. }
   TRALProtoReader = class
   private
     /// The message bytes when the reader owns them.
     FBytes: TBytes;
+    /// The message whose MergeFrom is reading; nil outside one.
+    FCurrent: TObject;
     /// Start of the message bytes being read.
     FData: PByte;
     /// The deepest nesting reached so far.
     FDeepest: IntegerRAL;
     /// Current nesting depth of sub-messages.
     FDepth: IntegerRAL;
-    /// The address of the array variable grown ahead of its values; nil for none.
-    FGrowArray: Pointer;
-    /// The values in FGrowArray; its length is the room.
-    FGrowCount: IntegerRAL;
-    /// The depth FGrowArray started at.
-    FGrowDepth: IntegerRAL;
-    /// The element type of FGrowArray.
-    FGrowKind: TRALProtoGrowKind;
+    /// The fields grown ahead of their values, innermost message last.
+    FGrows: array of TRALProtoGrow;
+    /// The entries of FGrows in use.
+    FGrowsUsed: IntegerRAL;
     /// End position of the current message or sub-message.
     FLimit: IntegerRAL;
     FMaxDepth: IntegerRAL;
@@ -202,16 +212,11 @@ type
     FSize: IntegerRAL;
     FTagPosition: IntegerRAL;
 
-    { Cuts FGrowArray to its values and lets it go, when it started at ADepth or
-      deeper (an array of an outer message stays grown). }
-    procedure EndGrow(ADepth: IntegerRAL);
-    /// The length of FGrowArray (its room).
-    function GrowLength: IntegerRAL;
+    /// Cuts every field of AOwner grown ahead to its values (its MergeFrom ended).
+    procedure EndGrow(AOwner: TObject);
     { Room for ACount more values in the array at AArray, of AKind: returns the
-      index of the first, the array grown by doubling. }
+      index of the first. A field of the message being read grows by doubling. }
     function GrowRun(AArray: Pointer; AKind: TRALProtoGrowKind; ACount: IntegerRAL): IntegerRAL;
-    /// Sets the length of FGrowArray.
-    procedure GrowSetLength(ALength: IntegerRAL);
     /// Raises when fewer than ACount bytes are left before the limit.
     procedure Need(ACount: IntegerRAL);
     /// The number of varints in the rest of the current limit (a packed run).
@@ -1650,13 +1655,49 @@ begin
     Create(nil, 0);
 end;
 
-procedure TRALProtoReader.EndGrow(ADepth: IntegerRAL);
+/// The length of the array at AArray, of AKind.
+function ArrayLength(AArray: Pointer; AKind: TRALProtoGrowKind): IntegerRAL;
 begin
-  if (FGrowArray = nil) or (FGrowDepth < ADepth) then
-    Exit;
-  GrowSetLength(FGrowCount);
-  FGrowArray := nil;
-  FGrowKind := rpgNone;
+  case AKind of
+    rpgBool: Result := Length(TRALProtoBoolArray(AArray^));
+    rpgInt32: Result := Length(TRALProtoInt32Array(AArray^));
+    rpgInt64: Result := Length(TRALProtoInt64Array(AArray^));
+    rpgUInt32: Result := Length(TRALProtoUInt32Array(AArray^));
+    rpgUInt64: Result := Length(TRALProtoUInt64Array(AArray^));
+    rpgSingle: Result := Length(TRALProtoSingleArray(AArray^));
+    rpgDouble: Result := Length(TRALProtoDoubleArray(AArray^));
+    rpgString: Result := Length(TRALProtoStringArray(AArray^));
+    rpgBytes: Result := Length(TRALProtoBytesArray(AArray^));
+  else
+    Result := 0;
+  end;
+end;
+
+/// Sets the length of the array at AArray, of AKind.
+procedure ArraySetLength(AArray: Pointer; AKind: TRALProtoGrowKind; ALength: IntegerRAL);
+begin
+  case AKind of
+    rpgBool: SetLength(TRALProtoBoolArray(AArray^), ALength);
+    rpgInt32: SetLength(TRALProtoInt32Array(AArray^), ALength);
+    rpgInt64: SetLength(TRALProtoInt64Array(AArray^), ALength);
+    rpgUInt32: SetLength(TRALProtoUInt32Array(AArray^), ALength);
+    rpgUInt64: SetLength(TRALProtoUInt64Array(AArray^), ALength);
+    rpgSingle: SetLength(TRALProtoSingleArray(AArray^), ALength);
+    rpgDouble: SetLength(TRALProtoDoubleArray(AArray^), ALength);
+    rpgString: SetLength(TRALProtoStringArray(AArray^), ALength);
+    rpgBytes: SetLength(TRALProtoBytesArray(AArray^), ALength);
+  end;
+end;
+
+procedure TRALProtoReader.EndGrow(AOwner: TObject);
+begin
+  // the entries of a message are the last ones: nested messages ended before it
+  while (FGrowsUsed > 0) and (FGrows[FGrowsUsed - 1].Owner = AOwner) do
+  begin
+    Dec(FGrowsUsed);
+    with FGrows[FGrowsUsed] do
+      ArraySetLength(Field, Kind, Used);
+  end;
 end;
 
 function TRALProtoReader.EOF: Boolean;
@@ -1667,63 +1708,44 @@ end;
 function TRALProtoReader.GrowRun(AArray: Pointer; AKind: TRALProtoGrowKind;
   ACount: IntegerRAL): IntegerRAL;
 var
-  vRoom: IntegerRAL;
+  vInt, vRoom: IntegerRAL;
 begin
-  if AArray <> FGrowArray then
+  vInt := FGrowsUsed - 1;
+  while (vInt >= 0) and (FGrows[vInt].Owner = FCurrent) and (FGrows[vInt].Field <> AArray) do
+    Dec(vInt);
+  if (vInt < 0) or (FGrows[vInt].Owner <> FCurrent) then
   begin
-    EndGrow(0);
-    FGrowArray := AArray;
-    FGrowKind := AKind;
-    FGrowDepth := FDepth;
-    FGrowCount := GrowLength;
+    // only a field of the message being read: it lives until its MergeFrom ends
+    Result := ArrayLength(AArray, AKind);
+    if (FCurrent = nil) or (NativeUInt(AArray) < NativeUInt(FCurrent)) or
+       (NativeUInt(AArray) >= NativeUInt(FCurrent) + NativeUInt(FCurrent.InstanceSize)) then
+    begin
+      ArraySetLength(AArray, AKind, Result + ACount);
+      Exit;
+    end;
+    if FGrowsUsed = Length(FGrows) then
+      SetLength(FGrows, FGrowsUsed * 2 + 4);
+    vInt := FGrowsUsed;
+    Inc(FGrowsUsed);
+    FGrows[vInt].Field := AArray;
+    FGrows[vInt].Kind := AKind;
+    FGrows[vInt].Owner := FCurrent;
+    FGrows[vInt].Used := Result;
   end;
-  vRoom := GrowLength;
-  Result := FGrowCount;
-  Inc(FGrowCount, ACount);
-  if FGrowCount > vRoom then
+  Result := FGrows[vInt].Used;
+  Inc(FGrows[vInt].Used, ACount);
+  vRoom := ArrayLength(AArray, AKind);
+  if FGrows[vInt].Used > vRoom then
   begin
-    // doubling: a field read value by value costs one copy per doubling
+    // doubling: one copy per doubling, not one per value
     vRoom := vRoom * 2;
     if vRoom < 16 then
       vRoom := 16;
-    if vRoom < FGrowCount then
-      vRoom := FGrowCount;
-    GrowSetLength(vRoom);
+    if vRoom < FGrows[vInt].Used then
+      vRoom := FGrows[vInt].Used;
+    ArraySetLength(AArray, AKind, vRoom);
   end;
 end;
-
-function TRALProtoReader.GrowLength: IntegerRAL;
-begin
-  case FGrowKind of
-    rpgBool: Result := Length(TRALProtoBoolArray(FGrowArray^));
-    rpgInt32: Result := Length(TRALProtoInt32Array(FGrowArray^));
-    rpgInt64: Result := Length(TRALProtoInt64Array(FGrowArray^));
-    rpgUInt32: Result := Length(TRALProtoUInt32Array(FGrowArray^));
-    rpgUInt64: Result := Length(TRALProtoUInt64Array(FGrowArray^));
-    rpgSingle: Result := Length(TRALProtoSingleArray(FGrowArray^));
-    rpgDouble: Result := Length(TRALProtoDoubleArray(FGrowArray^));
-    rpgString: Result := Length(TRALProtoStringArray(FGrowArray^));
-    rpgBytes: Result := Length(TRALProtoBytesArray(FGrowArray^));
-  else
-    Result := 0;
-  end;
-end;
-
-procedure TRALProtoReader.GrowSetLength(ALength: IntegerRAL);
-begin
-  case FGrowKind of
-    rpgBool: SetLength(TRALProtoBoolArray(FGrowArray^), ALength);
-    rpgInt32: SetLength(TRALProtoInt32Array(FGrowArray^), ALength);
-    rpgInt64: SetLength(TRALProtoInt64Array(FGrowArray^), ALength);
-    rpgUInt32: SetLength(TRALProtoUInt32Array(FGrowArray^), ALength);
-    rpgUInt64: SetLength(TRALProtoUInt64Array(FGrowArray^), ALength);
-    rpgSingle: SetLength(TRALProtoSingleArray(FGrowArray^), ALength);
-    rpgDouble: SetLength(TRALProtoDoubleArray(FGrowArray^), ALength);
-    rpgString: SetLength(TRALProtoStringArray(FGrowArray^), ALength);
-    rpgBytes: SetLength(TRALProtoBytesArray(FGrowArray^), ALength);
-  end;
-end;
-
 procedure TRALProtoReader.Need(ACount: IntegerRAL);
 begin
   if (ACount < 0) or (FPosition + ACount > FLimit) then
@@ -2477,10 +2499,12 @@ end;
 
 procedure TRALProtoMessage.MergeFrom(AReader: TRALProtoReader);
 var
-  vField, vStart, vDepth: IntegerRAL;
+  vField, vStart: IntegerRAL;
   vWire: TRALProtoWireType;
+  vOuter: TObject;
 begin
-  vDepth := AReader.FDepth;
+  vOuter := AReader.FCurrent;
+  AReader.FCurrent := Self;
   try
     while AReader.ReadTag(vField, vWire) do
     begin
@@ -2496,7 +2520,8 @@ begin
     end;
   finally
     // the arrays grown ahead of their values are cut to them
-    AReader.EndGrow(vDepth);
+    AReader.EndGrow(Self);
+    AReader.FCurrent := vOuter;
     if Length(FUnknownFields) > FUnknownSize then
       SetLength(FUnknownFields, FUnknownSize);
   end;
