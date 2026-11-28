@@ -22,7 +22,10 @@ uses
   Never exposed: the methods of TObject, TPersistent, TComponent and
   TInterfacedObject, and a method whose name a class above the walk has (an
   override of a framework method, such as AfterConstruction). An enumeration
-  parameter takes the name of a value (in any case) or its ordinal. }
+  parameter takes the name of a value (in any case) or its ordinal. A TRALJSON
+  parameter is a value of the request, freed with it; a TRALJSON the method
+  returns is the answer's, except a value of the request (a parameter or what
+  is inside one), which is answered as a copy. }
 procedure RALJSONRPCRegisterObject(ADispatcher: TRALJSONRPCDispatcher;
   AObject: TObject; const APrefix: StringRAL = ''; AUpTo: TClass = nil);
 /// Removes from ADispatcher the methods RALJSONRPCRegisterObject declared for AObject.
@@ -50,8 +53,10 @@ type
 
     /// The argument AIndex of the call ARequest, converted to its Pascal type.
     function ArgumentOf(ARequest: TRALJSONRPCRequest; AIndex: Integer): TValue;
-    /// Puts the returned AValue in AResult as JSON.
-    procedure ResultOf(const AValue: TValue; AResult: TRALJSONRPCResult);
+    { Puts the returned AValue in AResult as JSON; a value of the call ARequest
+      goes as a copy (the request frees its own). }
+    procedure ResultOf(const AValue: TValue; ARequest: TRALJSONRPCRequest;
+      AResult: TRALJSONRPCResult);
   public
     /// A binding that calls AMethod of AObject, declared as AName in ADispatcher.
     constructor Create(ADispatcher: TRALJSONRPCDispatcher; AObject: TObject;
@@ -278,11 +283,41 @@ begin
   for vInt := 0 to High(FParams) do
     vArgs[vInt] := ArgumentOf(ARequest, vInt);
   vResult := FMethod.Invoke(FObject, vArgs);
-  ResultOf(vResult, AResult);
+  ResultOf(vResult, ARequest, AResult);
+end;
+
+/// Whether ANode is ATree or a value inside it (walked without recursion).
+function InTree(ATree, ANode: TRALJSON): Boolean;
+var
+  vStack: TList;
+  vNode: TRALJSON;
+  vInt: Integer;
+begin
+  Result := False;
+  if ATree = nil then
+    Exit;
+  vStack := TList.Create;
+  try
+    vStack.Add(ATree);
+    while (vStack.Count > 0) and not Result do
+    begin
+      vNode := TRALJSON(vStack[vStack.Count - 1]);
+      vStack.Delete(vStack.Count - 1);
+      Result := vNode = ANode;
+      if vNode is TRALJSONObject then
+        for vInt := 0 to TRALJSONObject(vNode).Count - 1 do
+          vStack.Add(TRALJSONObject(vNode).Get(vInt))
+      else if vNode is TRALJSONArray then
+        for vInt := 0 to TRALJSONArray(vNode).Count - 1 do
+          vStack.Add(TRALJSONArray(vNode).Get(vInt));
+    end;
+  finally
+    vStack.Free;
+  end;
 end;
 
 procedure TRALJSONRPCObjectBinding.ResultOf(const AValue: TValue;
-  AResult: TRALJSONRPCResult);
+  ARequest: TRALJSONRPCRequest; AResult: TRALJSONRPCResult);
 var
   vObj: TObject;
 begin
@@ -309,6 +344,8 @@ begin
         vObj := AValue.AsObject;
         if vObj = nil then
           AResult.SetNull
+        else if InTree(ARequest.Params, vObj as TRALJSON) then
+          AResult.SetValue(TRALJSON.ParseJSON(TRALJSON(vObj).ToJSON))
         else
           AResult.SetValue(vObj as TRALJSON);
       end;
