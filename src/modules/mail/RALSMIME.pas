@@ -81,9 +81,10 @@ type
     Encrypted: Boolean;
     /// Why the signature or the certificate was refused; empty when nothing is wrong.
     Error: StringRAL;
-    { The From address of the message (every one, when there are several), or
-      its Sender, is an address of the signing certificate (RFC 8550 3); True
-      when the certificate names no address. The headers outside the
+    { The From address of the opened message (every one, when there are
+      several, a From inside the signed entity too), or its Sender, is an
+      address of the signing certificate (RFC 8550 3); True when the
+      certificate names no address. The headers outside the
       signature are not signed: this is what ties them to the signer. Open and
       OpenStream fill it; RALCMSVerify, which sees no headers, leaves it
       False. }
@@ -2814,13 +2815,9 @@ var
   vAnchors: TRALBytesArray;
   vExtra: TRALBytesArray;
   vCI: TRALBytesArray;
-  vTopOuter: TBytes;
 begin
   ResetInfo(AInfo);
   vData := ReadAll(AIn);
-  // the headers the reader of the message sees: they are not signed
-  SplitMessage(vData, vSplit);
-  vTopOuter := vSplit.Outer;
   vAnchors := Anchors;
   SetLength(vExtra, 0);
   vSigned := False;
@@ -2921,8 +2918,11 @@ begin
   end;
   if vSigned then
   begin
+    { the From and Sender the opened message shows: the open headers and those
+      Assemble took from inside, a signed entity's own From included }
+    SplitMessage(vData, vSplit);
     if Length(AInfo.SignerCertificate) > 0 then
-      AInfo.FromMatches := AuthorsMatch(vTopOuter, AInfo.SignerCertificate);
+      AInfo.FromMatches := AuthorsMatch(vSplit.Outer, AInfo.SignerCertificate);
     if not AInfo.FromMatches then
     begin
       AInfo.Valid := False;
