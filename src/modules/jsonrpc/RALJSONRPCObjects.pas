@@ -21,11 +21,13 @@ uses
   AUpTo; nil, or a class AObject does not descend from, means its own class only.
   Never exposed: the methods of TObject, TPersistent, TComponent and
   TInterfacedObject, and a method whose name a class above the walk has (an
-  override of a framework method, such as AfterConstruction). An enumeration
-  parameter takes the name of a value (in any case) or its ordinal. A TRALJSON
-  parameter is a value of the request, freed with it; a TRALJSON the method
-  returns is the answer's, except a value of the request (a parameter or what
-  is inside one), which is answered as a copy. }
+  override of a framework method, such as AfterConstruction; to expose the
+  override of a method of your own base class, pass that base class as
+  AUpTo). An enumeration parameter takes the name of a value (in any case) or
+  its ordinal. A TRALJSON parameter is the method's own copy of the request's
+  value, freed after the call unless the answer holds it (returned, or put
+  inside the result); a TRALJSON the method returns is the answer's, except
+  one inside an argument, which is answered as a copy. }
 procedure RALJSONRPCRegisterObject(ADispatcher: TRALJSONRPCDispatcher;
   AObject: TObject; const APrefix: StringRAL = ''; AUpTo: TClass = nil);
 /// Removes from ADispatcher the methods RALJSONRPCRegisterObject declared for AObject.
@@ -51,11 +53,13 @@ type
     /// The parameters of FMethod, in order.
     FParams: TArray<TRttiParameter>;
 
-    /// The argument AIndex of the call ARequest, converted to its Pascal type.
+    { The argument AIndex of the call ARequest, converted to its Pascal type; a
+      TRALJSON is a copy the caller frees. }
     function ArgumentOf(ARequest: TRALJSONRPCRequest; AIndex: Integer): TValue;
-    { Puts the returned AValue in AResult as JSON; a value of the call ARequest
-      goes as a copy (the request frees its own). }
-    procedure ResultOf(const AValue: TValue; ARequest: TRALJSONRPCRequest;
+    { Puts the returned AValue in AResult as JSON. ACopies are the TRALJSON
+      arguments: one the result holds leaves the list (the answer frees it),
+      and a result inside one goes as a copy. }
+    procedure ResultOf(const AValue: TValue; var ACopies: array of TRALJSON;
       AResult: TRALJSONRPCResult);
   public
     /// A binding that calls AMethod of AObject, declared as AName in ADispatcher.
@@ -147,6 +151,36 @@ begin
   if AMethod.ReturnType <> nil then
   begin
     Result := TypeSupported(AMethod.ReturnType, vType);
+  end;
+end;
+
+/// Whether ANode is ATree or a value inside it (walked without recursion).
+function InTree(ATree, ANode: TRALJSON): Boolean;
+var
+  vStack: TList;
+  vNode: TRALJSON;
+  vInt: Integer;
+begin
+  Result := False;
+  if ATree = nil then
+    Exit;
+  vStack := TList.Create;
+  try
+    vStack.Add(ATree);
+    while (vStack.Count > 0) and not Result do
+    begin
+      vNode := TRALJSON(vStack[vStack.Count - 1]);
+      vStack.Delete(vStack.Count - 1);
+      Result := vNode = ANode;
+      if vNode is TRALJSONObject then
+        for vInt := 0 to TRALJSONObject(vNode).Count - 1 do
+          vStack.Add(TRALJSONObject(vNode).Get(vInt))
+      else if vNode is TRALJSONArray then
+        for vInt := 0 to TRALJSONArray(vNode).Count - 1 do
+          vStack.Add(TRALJSONArray(vNode).Get(vInt));
+    end;
+  finally
+    vStack.Free;
   end;
 end;
 
@@ -266,7 +300,8 @@ begin
         TValue.Make(NativeInt(vInt), vParam.ParamType.Handle, Result);
       end;
     tkClass:
-      Result := TValue.From<TRALJSON>(vJSON);
+      // a copy: whatever tree the method puts it in, nothing is the request's
+      Result := TValue.From<TRALJSON>(RALJSONClone(vJSON));
   else
     InvalidParams;
   end;
@@ -276,50 +311,40 @@ procedure TRALJSONRPCObjectBinding.Execute(Sender: TObject;
   ARequest: TRALJSONRPCRequest; AResult: TRALJSONRPCResult);
 var
   vArgs: array of TValue;
-  vInt: Integer;
+  vCopies: array of TRALJSON;
+  vInt, vOther: Integer;
   vResult: TValue;
 begin
   SetLength(vArgs, Length(FParams));
-  for vInt := 0 to High(FParams) do
-    vArgs[vInt] := ArgumentOf(ARequest, vInt);
-  vResult := FMethod.Invoke(FObject, vArgs);
-  ResultOf(vResult, ARequest, AResult);
-end;
-
-/// Whether ANode is ATree or a value inside it (walked without recursion).
-function InTree(ATree, ANode: TRALJSON): Boolean;
-var
-  vStack: TList;
-  vNode: TRALJSON;
-  vInt: Integer;
-begin
-  Result := False;
-  if ATree = nil then
-    Exit;
-  vStack := TList.Create;
+  SetLength(vCopies, Length(FParams));
   try
-    vStack.Add(ATree);
-    while (vStack.Count > 0) and not Result do
+    for vInt := 0 to High(FParams) do
     begin
-      vNode := TRALJSON(vStack[vStack.Count - 1]);
-      vStack.Delete(vStack.Count - 1);
-      Result := vNode = ANode;
-      if vNode is TRALJSONObject then
-        for vInt := 0 to TRALJSONObject(vNode).Count - 1 do
-          vStack.Add(TRALJSONObject(vNode).Get(vInt))
-      else if vNode is TRALJSONArray then
-        for vInt := 0 to TRALJSONArray(vNode).Count - 1 do
-          vStack.Add(TRALJSONArray(vNode).Get(vInt));
+      vArgs[vInt] := ArgumentOf(ARequest, vInt);
+      if FParams[vInt].ParamType.TypeKind = tkClass then
+        vCopies[vInt] := TRALJSON(vArgs[vInt].AsObject);
     end;
+    vResult := FMethod.Invoke(FObject, vArgs);
+    ResultOf(vResult, vCopies, AResult);
   finally
-    vStack.Free;
+    // a copy the method put inside another is freed with that one
+    for vInt := 0 to High(vCopies) do
+      for vOther := 0 to High(vCopies) do
+        if (vOther <> vInt) and (vCopies[vInt] <> nil) and (vCopies[vOther] <> nil) and
+          InTree(vCopies[vOther], vCopies[vInt]) then
+          vCopies[vInt] := nil;
+    for vInt := 0 to High(vCopies) do
+      vCopies[vInt].Free;
   end;
 end;
 
 procedure TRALJSONRPCObjectBinding.ResultOf(const AValue: TValue;
-  ARequest: TRALJSONRPCRequest; AResult: TRALJSONRPCResult);
+  var ACopies: array of TRALJSON; AResult: TRALJSONRPCResult);
 var
   vObj: TObject;
+  vValue: TRALJSON;
+  vInt: Integer;
+  vOwned: Boolean;
 begin
   if FMethod.ReturnType = nil then
   begin
@@ -343,11 +368,23 @@ begin
       begin
         vObj := AValue.AsObject;
         if vObj = nil then
-          AResult.SetNull
-        else if InTree(ARequest.Params, vObj as TRALJSON) then
-          AResult.SetValue(TRALJSON.ParseJSON(TRALJSON(vObj).ToJSON))
+        begin
+          AResult.SetNull;
+          Exit;
+        end;
+        vValue := vObj as TRALJSON;
+        vOwned := True;
+        for vInt := 0 to High(ACopies) do
+          if ACopies[vInt] = nil then
+            Continue
+          else if InTree(vValue, ACopies[vInt]) then
+            ACopies[vInt] := nil // returned, or put inside the result
+          else if InTree(ACopies[vInt], vValue) then
+            vOwned := False; // a part of an argument, which is freed
+        if vOwned then
+          AResult.SetValue(vValue)
         else
-          AResult.SetValue(vObj as TRALJSON);
+          AResult.SetValue(RALJSONClone(vValue));
       end;
   else
     AResult.SetNull;
