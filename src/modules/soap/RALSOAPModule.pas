@@ -116,12 +116,16 @@ type
     function EffectiveAction: StringRAL;
     /// Namespace of the operation: its own, or the module's.
     function EffectiveNamespace: StringRAL;
+    /// True when a line of Headers names the header block ABlock.
+    function ProcessesHeader(ABlock: TRALXMLNode): boolean;
 
     /// Module of the operation, or nil.
     property Module: TRALSOAPModule read GetModule;
   published
-    { Local names of the header blocks the operation processes; another block marked
-      mustUnderstand fails. }
+    /// The header blocks the operation processes, one per line, case sensitive: the
+    /// namespace between braces and then the local name (Clark notation), or a bare
+    /// name for a block in the operation's namespace (EffectiveNamespace). Another
+    /// block marked mustUnderstand fails.
     property Headers: TStrings read FHeaders write SetHeaders;
     /// Name of the operation; also its path below the module's Domain.
     property Name: StringRAL read GetOperationName write SetOperationName;
@@ -479,6 +483,26 @@ begin
   Result := FNamespace;
   if (Result = '') and (Module <> nil) then
     Result := Module.Namespace;
+end;
+
+function TRALSOAPOperation.ProcessesHeader(ABlock: TRALXMLNode): boolean;
+var
+  vInt: IntegerRAL;
+  vClark, vLine: StringRAL;
+begin
+  // a block is its namespace and local name: a name alone in another namespace is another block
+  vClark := '{' + ABlock.NamespaceURI + '}' + ABlock.LocalName;
+  for vInt := 0 to FHeaders.Count - 1 do
+  begin
+    vLine := StringRAL(FHeaders[vInt]);
+    if (vLine = vClark) or
+       ((vLine = ABlock.LocalName) and (ABlock.NamespaceURI = EffectiveNamespace)) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+  Result := False;
 end;
 
 function TRALSOAPOperation.EffectiveAction: StringRAL;
@@ -1152,8 +1176,7 @@ begin
            ((vRole = '') or (vRole = 'http://www.w3.org/2003/05/soap-envelope/role/next') or
             (vRole = 'http://www.w3.org/2003/05/soap-envelope/role/ultimateReceiver') or
             (vRole = 'http://schemas.xmlsoap.org/soap/actor/next')) and
-           (vOperation.Headers.IndexOf(string(vBlock.LocalName)) < 0) and
-           not vInfo.IsUnderstood(vBlock) then
+           not vOperation.ProcessesHeader(vBlock) and not vInfo.IsUnderstood(vBlock) then
           raise ERALSOAPFault.CreateFault(sfcMustUnderstand,
             StringRAL(Format(emSOAPMustUnderstand, [string(vBlock.NodeName)])));
         vBlock := vBlock.NextElement;

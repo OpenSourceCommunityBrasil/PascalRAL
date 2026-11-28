@@ -982,7 +982,9 @@ defaults in `MaxAttributes`; what a document declares or binds by name is found 
 `TRALXMLNameIndex` (keyed hash), never by a scan. SOAP refuses a DOCTYPE before reading
 it (`TRALSOAPReaderOptions.AllowDocType` False; the client the same). The SOAP module
 picks the operation in `CanAnswerRoute` from the head of the
-envelope, before authentication, and keeps its own routes out of `Operations`; every
+envelope, before authentication, and keeps its own routes out of `Operations`;
+`Operation.Headers` names a header block by namespace and local name (Clark notation;
+a bare name is in the operation's namespace), case sensitive; every
 exception becomes a `Fault`. The charset comes from the `Content-Type` header as it
 arrived. The WSDL has one binding per style (WS-I). `TRALSOAPClient` descends from
 `TRALClient`, sends uncompressed, builds the payload on the caller's thread. FireDAC's
