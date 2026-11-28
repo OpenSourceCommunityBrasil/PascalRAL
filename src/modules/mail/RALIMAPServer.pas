@@ -701,41 +701,77 @@ begin
   end;
 end;
 
-/// The value of the first header AName in AHeader, unfolded and trimmed.
-function HeaderValue(const AHeader: RawByteString; const AName: RawByteString): RawByteString;
+/// Whether AText at APos starts with AKey (lower case), A-Z of AText folded.
+function FieldAt(const AText: RawByteString; APos, AStop: IntegerRAL; const AKey: RawByteString): boolean;
 var
-  vPos, vEnd, vInt: IntegerRAL;
-  vLower, vKey: RawByteString;
+  vInt: IntegerRAL;
+  vChar: AnsiChar;
+begin
+  Result := False;
+  if APos + Length(AKey) - 1 > AStop then
+    Exit;
+  for vInt := 1 to Length(AKey) do
+  begin
+    vChar := AText[APos + vInt - 1];
+    if vChar in ['A'..'Z'] then
+      vChar := AnsiChar(Ord(vChar) + 32);
+    if vChar <> AKey[vInt] then
+      Exit;
+  end;
+  Result := True;
+end;
+
+{ The value of the first header AName in the first AStop bytes of AText (the
+  header block of a message), unfolded and trimmed. One pass over the lines and
+  one over the value: no copy of the header, no Delete per line break. }
+function HeaderValueIn(const AText: RawByteString; AStop: IntegerRAL;
+  const AName: RawByteString): RawByteString;
+var
+  vPos, vEnd, vInt, vLen, vFirst: IntegerRAL;
+  vKey: RawByteString;
 begin
   Result := '';
-  vLower := RALMailLower(AHeader);
+  if AStop > Length(AText) then
+    AStop := Length(AText);
   vKey := RALMailLower(AName) + ':';
   vPos := 1;
-  while vPos <= Length(AHeader) do
+  while vPos <= AStop do
   begin
-    if Copy(vLower, vPos, Length(vKey)) = vKey then
+    if FieldAt(AText, vPos, AStop, vKey) then
     begin
+      // the value runs to the end of its line and of the lines that continue it
       vEnd := vPos;
       repeat
-        while (vEnd <= Length(AHeader)) and (AHeader[vEnd] <> #10) do
+        while (vEnd <= AStop) and (AText[vEnd] <> #10) do
           Inc(vEnd);
         Inc(vEnd);
-      until (vEnd > Length(AHeader)) or not (AHeader[vEnd] in [' ', #9]);
-      Result := Copy(AHeader, vPos + Length(vKey), vEnd - vPos - Length(vKey));
-      // unfold: line breaks go, the blanks around them stay as one
-      vInt := 1;
-      while vInt <= Length(Result) do
-        if Result[vInt] in [#13, #10] then
-          Delete(Result, vInt, 1)
-        else
-          Inc(vInt);
+      until (vEnd > AStop) or not (AText[vEnd] in [' ', #9]);
+      if vEnd > AStop + 1 then
+        vEnd := AStop + 1;
+      // unfold: line breaks go, the blanks around them stay
+      vFirst := vPos + Length(vKey);
+      SetLength(Result, vEnd - vFirst);
+      vLen := 0;
+      for vInt := vFirst to vEnd - 1 do
+        if not (AText[vInt] in [#13, #10]) then
+        begin
+          Inc(vLen);
+          Result[vLen] := AText[vInt];
+        end;
+      SetLength(Result, vLen);
       Result := RALMailTrim(Result);
       Exit;
     end;
-    while (vPos <= Length(AHeader)) and (AHeader[vPos] <> #10) do
+    while (vPos <= AStop) and (AText[vPos] <> #10) do
       Inc(vPos);
     Inc(vPos);
   end;
+end;
+
+/// The value of the first header AName in AHeader, unfolded and trimmed.
+function HeaderValue(const AHeader: RawByteString; const AName: RawByteString): RawByteString;
+begin
+  Result := HeaderValueIn(AHeader, Length(AHeader), AName);
 end;
 
 /// The header lines named in AFields (or all but them when ANot), then an empty line.
@@ -1612,7 +1648,7 @@ function HeaderHas(const AMessage: RawByteString; AHeaderLen: IntegerRAL; const 
 var
   vValue: RawByteString;
 begin
-  vValue := HeaderValue(Copy(AMessage, 1, AHeaderLen), AField);
+  vValue := HeaderValueIn(AMessage, AHeaderLen, AField);
   vValue := RALMailLower(RawByteString(RALMailDecodeWords(StringRAL(vValue))));
   Result := Pos(AText, vValue) > 0;
 end;
@@ -1659,7 +1695,7 @@ begin
       if ANode.DateOp >= 3 then
       begin
         vText := ACtx.MessageText(AInfo.UID);
-        vDate := RALMailParseDate(StringRAL(HeaderValue(Copy(vText, 1, ACtx.HeaderLen), 'Date')));
+        vDate := RALMailParseDate(StringRAL(HeaderValueIn(vText, ACtx.HeaderLen, 'Date')));
         if vDate = 0 then
           vDate := AInfo.Date;
       end
