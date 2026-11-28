@@ -213,7 +213,8 @@ type
 
   { An IMAP server (IMAP4rev1, RFC 3501, and IMAP4rev2, RFC 9051): Port (143) with
     STARTTLS and TLSPort (993) with implicit TLS. The mailboxes are those of Store;
-    login goes through the server's plugins. }
+    login goes through the server's plugins. A SEARCH nests at most 256 levels and
+    holds at most 1000 keys (BAD past them). }
   TRALIMAPServer = class(TRALMailServer)
   private
     FMaxMessageSize: Int64;
@@ -240,6 +241,10 @@ const
   cMaxLiteral = 65536;
   /// A FETCH sends messages while less than this is queued, in bytes.
   cPumpLimit = 262144;
+  /// The deepest a SEARCH key nests (NOT, OR, lists); deeper is BAD.
+  cMaxSearchDepth = 256;
+  /// The most keys one SEARCH holds; more is BAD.
+  cMaxSearchKeys = 1000;
   /// Line break of the wire.
   cCRLF: RawByteString = #13#10;
   /// Month names of IMAP dates.
@@ -1402,11 +1407,14 @@ begin
   Result := CachedText;
 end;
 
-/// A search key from AText at APos; raises Exception when it is not valid.
-function ParseSearchKey(const AText: RawByteString; var APos: IntegerRAL): TSearchNode;
+{ A search key from AText at APos, ADepth levels inside NOT, OR and lists;
+  AKeys counts the keys of the whole SEARCH. Raises Exception when it is not
+  valid, nests past cMaxSearchDepth or makes the keys pass cMaxSearchKeys: the
+  tree is walked by recursion, so its depth is bounded here. }
+function ParseSearchKey(const AText: RawByteString; var APos: IntegerRAL; ADepth: IntegerRAL;
+  var AKeys: IntegerRAL): TSearchNode;
 var
-  vWord, vUpper, vArg, vInner: RawByteString;
-  vInt: IntegerRAL;
+  vWord, vUpper, vArg: RawByteString;
   vRanges: TSetRanges;
 
   procedure Bad;
@@ -1450,20 +1458,27 @@ var
 
 begin
   Result := nil;
+  Inc(AKeys);
+  if (ADepth > cMaxSearchDepth) or (AKeys > cMaxSearchKeys) then
+    Bad;
   SkipBlanks(AText, APos);
   if (APos <= Length(AText)) and (AText[APos] = '(') then
   begin
-    if not ReadList(AText, APos, vInner) then
-      Bad;
+    // read in place up to its ')': a copy per level would cost depth x line
+    Inc(APos);
     Result := TSearchNode.Create(skAnd);
     try
-      vInt := 1;
       while True do
       begin
-        SkipBlanks(vInner, vInt);
-        if vInt > Length(vInner) then
+        SkipBlanks(AText, APos);
+        if APos > Length(AText) then
+          Bad;
+        if AText[APos] = ')' then
+        begin
+          Inc(APos);
           Break;
-        Result.Subs.Add(ParseSearchKey(vInner, vInt));
+        end;
+        Result.Subs.Add(ParseSearchKey(AText, APos, ADepth + 1, AKeys));
       end;
     except
       Result.Free;
@@ -1566,7 +1581,7 @@ begin
   begin
     Result := TSearchNode.Create(skNot);
     try
-      Result.Subs.Add(ParseSearchKey(AText, APos));
+      Result.Subs.Add(ParseSearchKey(AText, APos, ADepth + 1, AKeys));
     except
       Result.Free;
       raise;
@@ -1576,8 +1591,8 @@ begin
   begin
     Result := TSearchNode.Create(skOr);
     try
-      Result.Subs.Add(ParseSearchKey(AText, APos));
-      Result.Subs.Add(ParseSearchKey(AText, APos));
+      Result.Subs.Add(ParseSearchKey(AText, APos, ADepth + 1, AKeys));
+      Result.Subs.Add(ParseSearchKey(AText, APos, ADepth + 1, AKeys));
     except
       Result.Free;
       raise;
@@ -3235,7 +3250,7 @@ var
   vAnd: TSearchNode;
   vCtx: TSearchContext;
   vHits: TRALMailUIDs;
-  vCount: IntegerRAL;
+  vCount, vKeys: IntegerRAL;
   vEsearch: boolean;
   vInner: RawByteString;
   vItemPos: IntegerRAL;
@@ -3268,6 +3283,7 @@ begin
   end;
   vAnd := TSearchNode.Create(skAnd);
   vCtx := TSearchContext.Create;
+  vKeys := 0;
   try
     try
       while True do
@@ -3275,7 +3291,7 @@ begin
         SkipBlanks(vText, vPos);
         if vPos > Length(vText) then
           Break;
-        vAnd.Subs.Add(ParseSearchKey(vText, vPos));
+        vAnd.Subs.Add(ParseSearchKey(vText, vPos, 1, vKeys));
       end;
     except
       Done(ATag, 'BAD', 'invalid search criteria');
