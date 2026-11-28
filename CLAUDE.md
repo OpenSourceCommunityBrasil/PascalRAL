@@ -1232,7 +1232,10 @@ a domain, is permerror + reject (`ShouldReject`). Mail error codes: 6450-6499.
 - Portable types from `RALTypes`: `StringRAL` (`UTF8String`), `CharRAL`, `IntegerRAL`,
   `Int64RAL`, `UInt64RAL`, `PCharRAL`. FPC needs `@` on method pointers:
   `CreateRoute('x', {$IFDEF FPC}@{$ENDIF}Handler)`. Delphi/FPC differences: skill
-  `ral-portability`.
+  `ral-portability`. On 64-bit Delphi 12 a `TMemoryStream` takes `WriteBuffer` through
+  its own `NativeInt` Write: a limit in a descendant's `Write(Longint)` never runs there
+  - override both (`TRALWSCappedStream`) or wrap the memory in a `TStream`
+  (`TRALPGPInflateStream`).
 - A published `default` equals what the constructor sets (one constant in `RALConsts`);
   owned object properties copy what they are given (`RALAssignOwned`); defaults keep the
   old behaviour (limits off).
