@@ -48,6 +48,8 @@ const
   RALMQTTDefaultMaxPendingMessages = 10000;
   /// Default levels a broker takes in a Topic Name or Filter.
   RALMQTTDefaultMaxTopicLevels = 256;
+  /// Default bytes a broker keeps encoded for one connection that does not read: 16 MB.
+  RALMQTTDefaultMaxOutbox = 16 * 1024 * 1024;
   /// Largest Subscription Identifier.
   RALMQTTMaxSubscriptionId = 268435455;
 

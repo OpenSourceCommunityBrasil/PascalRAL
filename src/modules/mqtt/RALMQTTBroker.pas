@@ -419,6 +419,8 @@ type
     FBroker: TRALMQTTBroker;
     /// Information about the client for events and statistics.
     FClient: TRALMQTTBrokerClient;
+    /// Tick a connection told to close after the flush closes anyway; 0 until then.
+    FCloseAt: Int64RAL;
     /// Tick the connection was accepted.
     FConnectedAt: Int64RAL;
     /// Reason code of the DISCONNECT the client sent.
@@ -437,10 +439,16 @@ type
     FMaxPacket: Cardinal;
     /// Encoded packets waiting to be written.
     FOutbox: TRALMQTTWriter;
+    { Messages in flight stopped at MaxOutboxSize: the owning thread sends more
+      once the client read half of it }
+    FOutboxBlocked: boolean;
     /// Bytes of FOutbox already written.
     FOutHead: IntegerRAL;
     /// Guards FOutbox.
     FOutLock: TCriticalSection;
+    { An answer did not fit in MaxOutboxSize: the client sends without reading,
+      and the owning thread closes it with Quota exceeded }
+    FOverflow: boolean;
     /// CONNECT waiting for the enhanced authentication to end.
     FPendingConnect: TRALMQTTConnectPacket;
     { Address it counts under among the connections waiting for their CONNECT
@@ -468,6 +476,10 @@ type
 
     /// Drops from the outbox what went out already; under FOutLock.
     procedure CompactOutbox;
+    /// Bytes of the outbox not written yet.
+    function OutboxPending: IntegerRAL;
+    /// The outbox holds MaxOutboxSize bytes or more.
+    function OutboxFull: boolean;
     { Queues a PUBLISH of AMessage written from its shared parts, with no
       packet object; False when the connection is gone or the packet exceeds
       the client's limit [MQTT-3.1.2-25] }
@@ -535,6 +547,7 @@ type
     FMaxConnections: IntegerRAL;
     FMaxConnectSize: Cardinal;
     FMaximumQoS: TRALMQTTQoS;
+    FMaxOutboxSize: Cardinal;
     FMaxPacketSize: Cardinal;
     FMaxPendingPerAddress: IntegerRAL;
     FMaxQueuedMessages: IntegerRAL;
@@ -675,6 +688,9 @@ type
     procedure PublishWill(ASession: TRALMQTTBrokerSession);
     /// AConnection waits for its CONNECT no more (CountPending); under FLock.
     procedure ReleasePending(AConnection: TRALMQTTBrokerConnection);
+    { The outbox of AConnection drained after it stopped the messages in flight:
+      sends what waits in its session's queue }
+    procedure Refill(AConnection: TRALMQTTBrokerConnection);
     /// Answers a CONNACK with a refusal and closes.
     procedure RefuseConnect(AConnection: TRALMQTTBrokerConnection; AVersion: TRALMQTTVersion;
       AReasonCode: Byte; const AReason: StringRAL = '');
@@ -859,6 +875,15 @@ type
       default RALMQTTDefaultMaxConnect;
     /// Highest QoS taken.
     property MaximumQoS: TRALMQTTQoS read FMaximumQoS write FMaximumQoS default mqQoS2;
+    { Bytes kept encoded for one connection whose client does not read them
+      (its outbox). Past it a QoS 0 copy is dropped and counted (at most once,
+      [MQTT-4.3.1-1]), QoS 1 and 2 messages wait in the session's queue
+      (MaxQueuedMessages) until the client reads half of it, and a client that
+      keeps sending packets whose answers do not fit gets DISCONNECT Quota
+      exceeded (0x97; 3.1.1 just closes) and is closed. 16 MB by default, 0 for
+      no limit. Any packet fits in an empty outbox }
+    property MaxOutboxSize: Cardinal read FMaxOutboxSize write FMaxOutboxSize
+      default RALMQTTDefaultMaxOutbox;
     /// Largest packet taken, announced in the CONNACK.
     property MaxPacketSize: Cardinal read FMaxPacketSize write FMaxPacketSize default RALMQTTDefaultMaxPacket;
     { Connections of one address (an IPv4 address, an IPv6 /64) that may wait for
@@ -978,6 +1003,9 @@ const
   cListenerWSS = 3;
   /// Name of each listener, for the statistics.
   cListenerNames: array[0..3] of string = ('tcp', 'tls', 'ws', 'wss');
+  { Milliseconds a connection told to close after its last words waits for the
+    client to read them; then it closes anyway }
+  cCloseLinger = 10000;
   /// Session Expiry Interval that never expires.
   cSessionForever = $FFFFFFFF;
   /// Internal route each CONNECT runs on, for the plugins and authenticators.
@@ -1747,16 +1775,42 @@ begin
     FOutLock.Acquire;
     try
       CompactOutbox;
-      FOutbox.WriteRaw(vWriter.Buffer[0], vWriter.Size);
+      { an answer past MaxOutboxSize: the client asks without reading, and the
+        connection ends (Serve); its last DISCONNECT always goes in }
+      if (FBroker.FMaxOutboxSize > 0) and (FOutbox.Size > 0) and
+         (Int64RAL(FOutbox.Size) + vWriter.Size > Int64RAL(FBroker.FMaxOutboxSize)) and
+         not (APacket is TRALMQTTDisconnectPacket) then
+        FOverflow := True
+      else
+      begin
+        FOutbox.WriteRaw(vWriter.Buffer[0], vWriter.Size);
+        Result := True;
+      end;
     finally
       FOutLock.Release;
     end;
-    FBroker.Stat(RALMQTTStatBytesOut, vWriter.Size);
-    Result := True;
+    if Result then
+      FBroker.Stat(RALMQTTStatBytesOut, vWriter.Size);
   finally
     vWriter.Free;
   end;
   Wake;
+end;
+
+function TRALMQTTBrokerConnection.OutboxPending: IntegerRAL;
+begin
+  FOutLock.Acquire;
+  try
+    Result := FOutbox.Size - FOutHead;
+  finally
+    FOutLock.Release;
+  end;
+end;
+
+function TRALMQTTBrokerConnection.OutboxFull: boolean;
+begin
+  Result := (FBroker.FMaxOutboxSize > 0) and
+            (Int64RAL(OutboxPending) >= Int64RAL(FBroker.FMaxOutboxSize));
 end;
 
 function TRALMQTTBrokerConnection.QueuePublish(AMessage: TRALMQTTBrokerMessage;
@@ -1799,6 +1853,11 @@ begin
   FOutLock.Acquire;
   try
     CompactOutbox;
+    { a QoS 0 copy past MaxOutboxSize is dropped [MQTT-4.3.1-1]; QoS 1 and 2
+      wait in the queue (FillFromQueue stops at the limit) }
+    if (AQoS = mqQoS0) and (FBroker.FMaxOutboxSize > 0) and (FOutbox.Size > 0) and
+       (Int64RAL(FOutbox.Size) + vSize > Int64RAL(FBroker.FMaxOutboxSize)) then
+      Exit;
     FOutbox.WriteByte(vFlags);
     FOutbox.WriteVarInt(vBody);
     FOutbox.WriteRaw(AMessage.FWireTopic[0], Length(AMessage.FWireTopic));
@@ -1922,6 +1981,30 @@ var
   vDone: boolean;
   vLevel: Byte;
 begin
+  // a client that sends without reading what it is answered: Quota exceeded, the end
+  if FOverflow and not CloseAfterFlush then
+  begin
+    FBroker.SendDisconnect(Self, MQTTRC_QuotaExceeded, StringRAL(emMQTTOutboxFull));
+    CloseAfterFlush := True;
+  end;
+  // last words the client does not read in cCloseLinger do not hold the connection
+  if CloseAfterFlush then
+  begin
+    if FCloseAt = 0 then
+      FCloseAt := ANow + cCloseLinger
+    else if ANow >= FCloseAt then
+    begin
+      Close;
+      Exit;
+    end;
+  end;
+  // the client read half of what waited: the messages in flight go on
+  if FOutboxBlocked and
+     (Int64RAL(OutboxPending) <= Int64RAL(FBroker.FMaxOutboxSize div 2)) then
+  begin
+    FOutboxBlocked := False;
+    FBroker.Refill(Self);
+  end;
   // handshakes that advance a step at a time
   if FPhase = mbpTLS then
   begin
@@ -1942,7 +2025,8 @@ begin
     else if ANow - FConnectedAt > 10000 then
       Close;
   end;
-  if FPhase in [mbpConnect, mbpAuth, mbpConnected] then
+  // a connection closing for its outbox serves nothing more it sends
+  if (FPhase in [mbpConnect, mbpAuth, mbpConnected]) and not FOverflow then
   begin
     // read what is there, then serve every whole packet
     vDone := False;
@@ -1956,7 +2040,7 @@ begin
       else if vRes = 0 then
         vDone := True;
     until vRes <= 0;
-    while (FPhase <> mbpClosed) and FFrames.Next(vData, vLen) do
+    while (FPhase <> mbpClosed) and (not FOverflow) and FFrames.Next(vData, vLen) do
     begin
       FLastReceived := ANow;
       if FPhase = mbpConnect then
@@ -2029,6 +2113,7 @@ begin
   FConnectTimeout := RALMQTTDefaultConnectTimeout;
   FMaxConnections := 10000;
   FMaxConnectSize := RALMQTTDefaultMaxConnect;
+  FMaxOutboxSize := RALMQTTDefaultMaxOutbox;
   FMaxPacketSize := RALMQTTDefaultMaxPacket;
   FMaxPendingPerAddress := RALMQTTDefaultMaxPending;
   FMaxQueuedMessages := 1000;
@@ -4082,6 +4167,12 @@ begin
       vOut := vOut.Next;
       Continue;
     end;
+    // a client that does not read: the rest waits until it read half (Serve)
+    if vConn.OutboxFull then
+    begin
+      vConn.FOutboxBlocked := True;
+      Exit;
+    end;
     vOut.Pending := False;
     Inc(ASession.FOnWire);
     if vOut.Released then
@@ -4110,6 +4201,11 @@ begin
       Stat(RALMQTTStatDropped);
       Continue;
     end;
+    if vConn.OutboxFull then
+    begin
+      vConn.FOutboxBlocked := True;
+      Break;
+    end;
     if vOut.QoS = mqQoS0 then
     begin
       ASession.FQueue.Delete(0);
@@ -4137,6 +4233,18 @@ begin
         FStore.OutDone(ASession.FClientID, vOut.JournalId);
       vOut.Free;
     end;
+  end;
+end;
+
+procedure TRALMQTTBroker.Refill(AConnection: TRALMQTTBrokerConnection);
+begin
+  FLock.Acquire;
+  try
+    // under the lock: a takeover sets it to nil
+    if (AConnection.FSession <> nil) and (AConnection.FSession.FConnection = AConnection) then
+      FillFromQueue(AConnection.FSession);
+  finally
+    FLock.Release;
   end;
 end;
 
