@@ -133,8 +133,8 @@ begin
 
   CreateGUID(vpGUID);
 
+  // no _exporter_id: it held the address of the server object, read by anyone
   Result := TRALJSONObject.Create;
-  Result.Add('_exporter_id', IntToStr(Integer(Pointer(AServer))));
   Result.Add('_postman_id', GUIDToString(vpGUID));
   Result.Add('name', AServer.Name);
   Result.Add('schema', vSchema);
