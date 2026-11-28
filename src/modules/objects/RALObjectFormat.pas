@@ -52,10 +52,12 @@ type
 
   { HTML forms: application/x-www-form-urlencoded and multipart/form-data read
     into the published properties by name; written urlencoded (simple
-    properties only). Every value of a field goes into a list or set property
-    (a TStrings, TCollection, TList or set: tags=a, tags=b); any other property
-    takes the last value of its field, as the urlencoded decoder of the core
-    keeps it (it merges a repeated name; multipart parts arrive one each). }
+    properties only). Every value of a field that reaches it goes into a list
+    or set property (a TStrings, TCollection, TList or set); any other property
+    takes the last value. Multipart parts arrive one each (tags=a, tags=b both
+    reach a list); the urlencoded decoder of the core merges a repeated name
+    into one param holding its last non-empty value (a=1&a= arrives as 1), so
+    a list property read from a urlencoded body gets that one value. }
   TRALFormFormatter = class(TRALObjectFormatter)
   public
     class function Handles(const AMediaType: StringRAL): boolean; override;
@@ -433,7 +435,8 @@ begin
         TRALJSONArray(vValue).Add(vParam.AsString)
       else if vValue <> nil then
       begin
-        { the last value, as the urlencoded decoder keeps it }
+        { the last value: of the parts of a multipart body; a urlencoded one
+          comes merged by the core, its last non-empty value }
         vJSON.Extract(vParam.ParamName).Free;
         vJSON.Add(vParam.ParamName, vParam.AsString);
       end
