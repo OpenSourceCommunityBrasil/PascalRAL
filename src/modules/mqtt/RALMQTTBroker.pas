@@ -178,7 +178,10 @@ type
       the authentication proved (the authenticator's identity, the entry of
       Users, the SCRAM user), empty when nothing proved one (anonymous). An
       OnConnect or OnAuthChallenge handler that authenticates the client itself
-      sets it; the declared UserName never counts on its own }
+      may set it; when an OnConnect handler accepts a client nothing else
+      proved and leaves it empty, the declared UserName becomes it (the
+      application judged that name). Otherwise the declared UserName never
+      counts on its own }
     property User: StringRAL read FUser write FUser;
     /// User name the CONNECT declared.
     property UserName: StringRAL read FUserName;
@@ -708,6 +711,11 @@ type
     procedure HandleUnsubscribe(AConnection: TRALMQTTBrokerConnection; APacket: TRALMQTTUnsubscribePacket);
     /// Timer work: keep alive, expiries, wills, resends, $SYS.
     procedure Housekeeping;
+    { CheckCredentials, then OnConnect: a client the handler accepts that
+      nothing proved (no authenticator identity, no Users entry, not an
+      enhanced authentication) has the user name it declared as its User }
+    function JudgeConnect(AClient: TRALMQTTBrokerClient; APacket: TRALMQTTConnectPacket;
+      AEnhanced, ASourceProven: boolean; out ATrusted: boolean): Byte;
     /// Reads the journal into sessions and retained messages.
     procedure LoadStore;
     /// The loop's timer: Housekeeping every second.
@@ -983,8 +991,10 @@ type
     { Answers a step of a custom enhanced authentication; the handler sets
       AClient.User to the user it proved }
     property OnAuthChallenge: TRALMQTTBrokerAuthEvent read FOnAuthChallenge write FOnAuthChallenge;
-    { Fired when a client is accepted (poll thread); a handler that vouches for
-      the client sets AClient.User }
+    { Fired when a client is accepted (poll thread); a handler may refuse it
+      (AReasonCode) or set AClient.User. A client it accepts that no
+      authenticator, Users entry or enhanced authentication proved gets the
+      declared UserName as its User: the handler vouches for that name }
     property OnConnect: TRALMQTTBrokerConnectEvent read FOnConnect write FOnConnect;
     /// Fired when a client leaves (poll thread).
     property OnDisconnect: TRALMQTTBrokerDisconnectEvent read FOnDisconnect write FOnDisconnect;
@@ -2865,6 +2875,22 @@ begin
   end;
 end;
 
+function TRALMQTTBroker.JudgeConnect(AClient: TRALMQTTBrokerClient;
+  APacket: TRALMQTTConnectPacket; AEnhanced, ASourceProven: boolean;
+  out ATrusted: boolean): Byte;
+begin
+  Result := CheckCredentials(AClient, APacket, AEnhanced, ASourceProven, ATrusted);
+  if (Result <> MQTTRC_Success) or not Assigned(FOnConnect) then
+    Exit;
+  FOnConnect(Self, AClient, Result);
+  { the application judged a client nothing else proved: the name it declared
+    is its user, so per-user rules, %u, the ownership of its client identifier
+    and MaxSessionsPerUser hold for it (an enhanced authentication proves one
+    later, and a handler may set another) }
+  if (Result = MQTTRC_Success) and (AClient.FUser = '') and not AEnhanced then
+    AClient.FUser := AClient.FUserName;
+end;
+
 procedure TRALMQTTBroker.RefuseConnect(AConnection: TRALMQTTBrokerConnection;
   AVersion: TRALMQTTVersion; AReasonCode: Byte; const AReason: StringRAL);
 var
@@ -2952,12 +2978,10 @@ begin
     Exit;
   end;
 
-  vCode := CheckCredentials(AConnection.FClient, APacket, (APacket.Version = mv50) and
+  vCode := JudgeConnect(AConnection.FClient, APacket, (APacket.Version = mv50) and
     APacket.Properties.Has(MQTTP_AuthMethod) and
     (FAuthMethods.IndexOf(string(APacket.Properties.AuthMethod)) >= 0), True,
     AConnection.FTrusted);
-  if (vCode = MQTTRC_Success) and Assigned(FOnConnect) then
-    FOnConnect(Self, AConnection.FClient, vCode);
   if vCode <> MQTTRC_Success then
   begin
     RefuseConnect(AConnection, APacket.Version, vCode);
@@ -5252,9 +5276,7 @@ begin
     vClient.FCleanStart := APacket.CleanStart;
     vClient.FKeepAlive := APacket.KeepAlive;
     // the same judgement as HandleConnect's
-    Result := CheckCredentials(vClient, APacket, AEnhanced, ASourceProven, ATrusted);
-    if (Result = MQTTRC_Success) and Assigned(FOnConnect) then
-      FOnConnect(Self, vClient, Result);
+    Result := JudgeConnect(vClient, APacket, AEnhanced, ASourceProven, ATrusted);
     if Result <> MQTTRC_Success then
       Stat(RALMQTTStatRefused);
     AUser := vClient.FUser;
