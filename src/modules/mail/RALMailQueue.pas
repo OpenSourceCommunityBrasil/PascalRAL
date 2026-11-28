@@ -224,7 +224,7 @@ begin
     if vName = cEnvFrom then
       From := StringRAL(vValue)
     else if vName = cEnvRcpt then
-      Recipients.Add(string(StringRAL(vValue)))
+      Recipients.Add(string(UTF8ToString(vValue)))
     else if vName = cEnvUTF8 then
       UTF8 := vValue = '1'
     else if vName = cEnvCreated then

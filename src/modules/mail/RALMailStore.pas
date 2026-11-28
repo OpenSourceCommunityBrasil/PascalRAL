@@ -1416,7 +1416,9 @@ end;
 procedure TRALMailStore.ListSubscriptions(const AUser: StringRAL; AList: TStrings);
 var
   vFile: string;
-  vText: RawByteString;
+  { UTF-8 by its declared type: string() of a part decodes it as UTF-8 (a cast of a
+    RawByteString would decode it in the ANSI page on Delphi) }
+  vText: StringRAL;
   vStream: TFileStream;
   vStart, vEnd: IntegerRAL;
 begin
@@ -1440,7 +1442,7 @@ begin
     while (vEnd <= Length(vText)) and not (vText[vEnd] in [#10, #13]) do
       Inc(vEnd);
     if vEnd > vStart then
-      AList.Add(string(StringRAL(Copy(vText, vStart, vEnd - vStart))));
+      AList.Add(string(Copy(vText, vStart, vEnd - vStart)));
     vStart := vEnd + 1;
   end;
 end;

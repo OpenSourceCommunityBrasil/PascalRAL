@@ -137,6 +137,8 @@ const
   cBufferSize = 16384;
   /// A buffer grown past this goes back to cBufferSize once it is empty.
   cShrinkAbove = 65536;
+  /// UTF-8's code page (CP_UTF8 is not declared on every compiler of the floor).
+  cUTF8 = 65001;
 
 { TRALMailLink }
 
@@ -294,7 +296,11 @@ begin
           Dec(vLength);
         SetLength(Result, vLength);
         if vLength > 0 then
+        begin
           Move(FBuffer[FStart], Result[1], vLength);
+          // mail text is UTF-8: a string made of it decodes it so, not by the ANSI page
+          SetCodePage(Result, cUTF8, False);
+        end;
         FStart := vInt + 1;
         if FStart = FCount then
           Clear;
@@ -342,6 +348,8 @@ var
   vDone, vTake: IntegerRAL;
 begin
   SetLength(Result, ACount);
+  if ACount > 0 then
+    SetCodePage(Result, cUTF8, False);
   vDone := 0;
   while vDone < ACount do
   begin
