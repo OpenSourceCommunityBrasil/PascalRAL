@@ -40,6 +40,13 @@ asks for progress/logs or opens `subscriptions/listen`, on engines that stream l
 ## Traps
 
 - Batches are refused in MCP; the JSON-RPC module keeps them.
+- A browser page the server itself serves under a public name (`https://app.example.com`
+  calling `/mcp`) gets 403 unless its origin is in `AllowedOrigins` or is the origin of
+  `ResourceURL`: the request's `Host` never lets a page in (DNS rebinding). Apps that
+  relied on it list the origin.
+- A task needs the `Roles` of its tool on every path (`tasks/get`, `update`, `cancel`, the
+  listen, the snapshot in `TaskStore`); a refused one is "Task not found", and a server
+  sharing `TaskStore` answers only for tools it has.
 - `Notify*Changed` only reach clients with an open `subscriptions/listen`.
 - An argument that does not fit the declared params is `isError`, not a protocol error.
 - Engines that buffer the answer (Synopse `smAsync`/`smHttpSys`, MsQuic...) deliver

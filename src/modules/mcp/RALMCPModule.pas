@@ -63,7 +63,10 @@ type
       Empty = only the origin of ResourceURL and pages of this machine (http or
       https on localhost, 127.x.x.x or [::1], any port), never the Host the
       request names, which DNS rebinding controls. A request with another Origin
-      is refused with 403; one without Origin (not a browser) passes. }
+      is refused with 403; one without Origin (not a browser) passes. Upgrade:
+      a page this server serves under a public name (https://app.example.com
+      calling /mcp) is no longer let in by the Host of its request; list that
+      origin here, or set ResourceURL to a URL of it. }
     property AllowedOrigins: TStrings read FAllowedOrigins write SetAllowedOrigins;
     { Authorization servers whose tokens the server takes (their issuer URLs);
       with any, the metadata of RFC 9728 is served. }
@@ -74,7 +77,8 @@ type
     /// The route of the endpoint; empty is taken as /.
     property Path: StringRAL read FPath write SetPath;
     { The canonical URL of this MCP server (the audience of its tokens, RFC
-      8707), such as https://host/mcp. }
+      8707), such as https://host/mcp; with AllowedOrigins empty, pages of its
+      origin may call the server from a browser. }
     property ResourceURL: StringRAL read FResourceURL write FResourceURL;
     /// The scopes listed in the metadata.
     property Scopes: TStrings read FScopes write SetScopes;
