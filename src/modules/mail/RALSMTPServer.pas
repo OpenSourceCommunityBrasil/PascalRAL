@@ -1000,7 +1000,8 @@ begin
     vCount := FBdatLeft;
   if vCount > 0 then
   begin
-    AppendData(FIn[FInPos], vCount);
+    if FData <> nil then
+      AppendData(FIn[FInPos], vCount);
     Inc(FInPos, vCount);
     Dec(FBdatLeft, vCount);
   end;
@@ -1008,9 +1009,12 @@ begin
     Exit;
   Result := True;
   FPhase := sspCommand;
-  if FEnvelope.FRecipients.Count = 0 then
+  if not FMailGiven then
+    // the chunk was read and dropped: no transaction (RFC 3030 2)
+    Reply('503 5.5.1 need MAIL before BDAT')
+  else if FEnvelope.FRecipients.Count = 0 then
   begin
-    // the chunk was read: refused without recipients (RFC 3030 3)
+    // the chunk was read and dropped: refused without recipients (RFC 3030 3)
     Reply('554 5.5.1 no valid recipients');
     ResetTransaction;
   end
@@ -1141,14 +1145,10 @@ begin
         CloseAfterFlush := True;
         Exit;
       end;
-      // the first chunk opens the message; without recipients it is read and dropped
-      if FData = nil then
-      begin
-        if FEnvelope.FRecipients.Count > 0 then
-          BeginData
-        else
-          FData := TRALBodyStream.Create(-1, FServer.FMemoryLimit);
-      end;
+      { the first chunk opens the message; without MAIL or recipients the chunk
+        is read in step with the client and dropped, never kept (RFC 3030 2) }
+      if (FData = nil) and FMailGiven and (FEnvelope.FRecipients.Count > 0) then
+        BeginData;
       FBdatLeft := StrToInt64(vParts[0]);
       FBdatLast := vParts.Count = 2;
       FPhase := sspBdat;
