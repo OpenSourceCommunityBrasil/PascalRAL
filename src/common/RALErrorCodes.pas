@@ -639,6 +639,8 @@ const
   // Mail (RALModuleMailPackage): 6450 to 6499
   /// Error identifier for emMailHeaderTooLarge.
   ecMailHeaderTooLarge = 6450;
+  /// Error identifier for emPGPDecompressLimit.
+  ecPGPDecompressLimit = 6451;
 
 /// Returns the localized template; an unknown code includes its number.
 function RALGetErrorMessage(AErrorCode: Integer): string;
@@ -962,6 +964,7 @@ begin
     ecJobDataBusy: Result := emJobDataBusy;
     ecJobDataDamaged: Result := emJobDataDamaged;
     ecMailHeaderTooLarge: Result := emMailHeaderTooLarge;
+    ecPGPDecompressLimit: Result := emPGPDecompressLimit;
   else
     Result := Format(emUnknownError, [AErrorCode]);
   end;

@@ -22,6 +22,8 @@ const
   PGP_ALGO_ECDH = 18;
   /// The public key algorithm id of EdDSA (GnuPG legacy form), used with Ed25519.
   PGP_ALGO_EDDSA = 22;
+  /// The MaxDecompressedSize a TRALOpenPGP starts with: 256 MB.
+  RALPGPDefaultMaxDecompressedSize = 268435456;
 
 type
   /// Error reading, writing or using OpenPGP data.
@@ -332,6 +334,7 @@ type
     FLoaded: Boolean;
     /// Guards the loading and the unlocking of keys.
     FLock: TCriticalSection;
+    FMaxDecompressedSize: IntegerRAL;
     FPassphrase: StringRAL;
     /// The certificates of the component.
     FRing: TRALPGPKeyRing;
@@ -438,6 +441,13 @@ type
     { Armored public and private key blocks; the private ones are the identity that
       signs and decrypts. }
     property Keys: TStrings read FKeys write SetKeys;
+    { Most bytes the compressed packet of a message may inflate to (a message
+      holds one; one inside another is refused): past it the reading raises
+      ERALOpenPGP (ecPGPDecompressLimit) before holding the rest. Default
+      RALPGPDefaultMaxDecompressedSize (256 MB); 0 leaves only the process-wide
+      RALMaxDecompressedSize, which holds either way. }
+    property MaxDecompressedSize: IntegerRAL read FMaxDecompressedSize
+      write FMaxDecompressedSize default RALPGPDefaultMaxDecompressedSize;
     { The passphrase that unlocks protected secret keys. It stays in memory as text: leave
       it empty and unlock the certificates in code when that matters. }
     property Passphrase: StringRAL read FPassphrase write SetPassphrase;
@@ -464,7 +474,7 @@ function RALPGPWritePacket(ATag: Byte; const ABody: TBytes): TBytes;
 implementation
 
 uses
-  DateUtils;
+  DateUtils, RALErrorCodes;
 
 const
   /// Carriage return.
@@ -591,6 +601,21 @@ type
     Encrypted: Boolean;
     /// The content cipher name.
     Cipher: StringRAL;
+    /// Whether a compressed packet was met: a message holds at most one.
+    Inflated: Boolean;
+  end;
+
+  /// The output of Inflate: a memory stream that refuses to grow past a limit.
+  TRALPGPInflateStream = class(TMemoryStream)
+  private
+    /// Most bytes it takes; 0 = no limit.
+    FLimit: Int64;
+  public
+    /// A stream of at most ALimit bytes (0 = no limit).
+    constructor Create(ALimit: Int64);
+
+    /// Raises ecPGPDecompressLimit when the write would pass the limit.
+    function Write(const Buffer; Count: Longint): Longint; override;
   end;
 
   /// Where a message splits: the open headers, the content headers and the body.
@@ -3182,7 +3207,24 @@ begin
 end;
 
 /// The packets inside a compressed data packet body.
-function Inflate(const ABody: TBytes): TBytes;
+{ TRALPGPInflateStream }
+
+constructor TRALPGPInflateStream.Create(ALimit: Int64);
+begin
+  inherited Create;
+  FLimit := ALimit;
+end;
+
+function TRALPGPInflateStream.Write(const Buffer; Count: Longint): Longint;
+begin
+  if (FLimit > 0) and (Position + Count > FLimit) then
+    raise ERALOpenPGP.CreateFmt(ecPGPDecompressLimit, [FLimit]);
+  Result := inherited Write(Buffer, Count);
+end;
+
+{ The data of a compressed packet, at most ALimit bytes (0 = no limit of its
+  own; RALMaxDecompressedSize holds too). }
+function Inflate(const ABody: TBytes; ALimit: Int64): TBytes;
 var
   vIn, vOut: TMemoryStream;
   vComp: TRALCompressZLib;
@@ -3200,7 +3242,7 @@ begin
     FailUnsupported('compression algorithm ' + StringRAL(IntToStr(ABody[0])));
   end;
   vIn := TMemoryStream.Create;
-  vOut := TMemoryStream.Create;
+  vOut := TRALPGPInflateStream.Create(ALimit);
   vComp := TRALCompressZLib.Create;
   try
     PutBytes(vIn, Slice(ABody, 1, Length(ABody) - 1));
@@ -3212,6 +3254,8 @@ begin
     try
       vComp.DecompressTo(vIn, vOut);
     except
+      on E: ERALOpenPGP do
+        raise;
       on E: Exception do
         raise ERALOpenPGP.Create(Format(emPGPInflateFailed, [E.Message]));
     end;
@@ -3362,7 +3406,15 @@ begin
       CTagSED:
         FailUnsupported('encrypted data without an integrity check');
       CTagCompressed:
-        ProcessPackets(AOwner, Inflate(vPackets[vInt].Body), ADepth + 1, AState);
+        begin
+          { one compressed packet per message: nesting them would multiply the
+            ratio past what MaxDecompressedSize allows for one }
+          if AState.Inflated then
+            FailPacket('more than one compressed packet');
+          AState.Inflated := True;
+          ProcessPackets(AOwner, Inflate(vPackets[vInt].Body, AOwner.MaxDecompressedSize),
+            ADepth + 1, AState);
+        end;
       CTagLiteral:
         if not AState.HasLiteral then
         begin
@@ -3388,6 +3440,7 @@ constructor TRALOpenPGP.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FCipher := pgcAES256;
+  FMaxDecompressedSize := RALPGPDefaultMaxDecompressedSize;
   FLock := TCriticalSection.Create;
   FRing := TRALPGPKeyRing.Create;
   FKeys := TStringList.Create;
@@ -3536,6 +3589,7 @@ begin
   EnsureLoaded;
   vState.HasLiteral := False;
   vState.Encrypted := False;
+  vState.Inflated := False;
   vState.Cipher := '';
   SetLength(vState.Sigs, 0);
   SetLength(vState.Literal, 0);
@@ -3557,6 +3611,7 @@ begin
   vState.HasLiteral := True;
   vState.Literal := AData;
   vState.Encrypted := False;
+  vState.Inflated := False;
   SetLength(vState.Sigs, 0);
   ProcessPackets(Self, UnwrapArmor(ASignature), 0, vState);
   if Length(vState.Sigs) = 0 then
@@ -3632,6 +3687,7 @@ begin
     vOut.Free;
   end;
   vState.Encrypted := False;
+  vState.Inflated := False;
   SetLength(vState.Sigs, 0);
   vPos := vSigAt + 1;
   if not RALPGPDearmor(AText, vPos, vType, vSigData) then
