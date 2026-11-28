@@ -1033,6 +1033,7 @@
   emScanFailed = 'El verificador de subidas no pudo verificar "%s": %s';
   emClamAVAnswer = 'clamd dio una respuesta que RAL no entiende: %s';
   emViewNoEngine = 'El módulo de vistas no tiene un Engine de plantillas enlazado.';
+  emWebSessionLimit = 'El módulo web ya mantiene %d sesiones (MaxSessions): no se abre ninguna nueva.';
   emJobNoHandler = 'No hay handler para el job "%s".';
   emJobAttemptsExhausted = 'El job agotó los intentos (%d): los trabajadores que lo tomaron se detuvieron antes de terminar.';
   emJobQueueActive = 'Detenga la cola de jobs antes de cambiar %s.';

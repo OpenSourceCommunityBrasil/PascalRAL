@@ -1033,6 +1033,7 @@
   emScanFailed = 'O verificador de uploads não conseguiu verificar "%s": %s';
   emClamAVAnswer = 'O clamd deu uma resposta que o RAL não entende: %s';
   emViewNoEngine = 'O módulo de views não tem um Engine de templates ligado.';
+  emWebSessionLimit = 'O módulo web já mantém %d sessões (MaxSessions): nenhuma nova é aberta.';
   emJobNoHandler = 'Não há handler para o job "%s".';
   emJobAttemptsExhausted = 'O job esgotou as tentativas (%d): os trabalhadores que o pegaram pararam antes de terminar.';
   emJobQueueActive = 'Pare a fila de jobs antes de mudar %s.';

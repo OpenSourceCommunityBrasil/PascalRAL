@@ -1033,6 +1033,7 @@
   emScanFailed = 'The upload scanner could not check "%s": %s';
   emClamAVAnswer = 'clamd gave an answer RAL does not understand: %s';
   emViewNoEngine = 'The view module has no template Engine linked.';
+  emWebSessionLimit = 'The web module keeps %d sessions already (MaxSessions): no new one is opened.';
   emJobNoHandler = 'No handler for job "%s".';
   emJobAttemptsExhausted = 'The job ran out of attempts (%d): the workers that took it stopped before it ended.';
   emJobQueueActive = 'Stop the job queue before changing %s.';

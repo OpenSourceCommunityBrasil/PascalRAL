@@ -621,6 +621,8 @@ const
   ecClamAVAnswer = 6436;
   /// Error identifier for emViewNoEngine.
   ecViewNoEngine = 6437;
+  /// Error identifier for emWebSessionLimit.
+  ecWebSessionLimit = 6438;
   /// Error identifier for emJobNoHandler.
   ecJobNoHandler = 6440;
   /// Error identifier for emJobAttemptsExhausted.
@@ -962,6 +964,7 @@ begin
     ecScanFailed: Result := emScanFailed;
     ecClamAVAnswer: Result := emClamAVAnswer;
     ecViewNoEngine: Result := emViewNoEngine;
+    ecWebSessionLimit: Result := emWebSessionLimit;
     ecJobNoHandler: Result := emJobNoHandler;
     ecJobAttemptsExhausted: Result := emJobAttemptsExhausted;
     ecJobQueueActive: Result := emJobQueueActive;

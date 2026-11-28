@@ -20,6 +20,8 @@ const
   cRALSessionCookieMaxSize = 4000;
   /// TRALWebModule.IndexFile when nobody says otherwise.
   cRALIndexFile = 'index.html';
+  /// TRALWebModule.MaxSessions when nobody says otherwise.
+  cRALWebMaxSessions = 100000;
 
 type
   { Where TRALWebModule keeps its sessions: wssMemory in the module itself (the
@@ -153,6 +155,7 @@ type
     /// When the expired sessions were last swept.
     FLastSweep: TDateTime;
     FMaxFileSize: Int64RAL;
+    FMaxSessions: IntegerRAL;
     /// A TRALWebPathCache - see the implementation.
     FPathCache: TObject;
     { the wssStore and wssCookie sessions read by the requests running, by the
@@ -160,6 +163,8 @@ type
     FRequestSessions: TRALStringListSafe;
     FServePrecompressed: boolean;
     FSessionCookieMaxSize: IntegerRAL;
+    /// wssMemory sessions in the lists, ended ones included until swept.
+    FSessionCount: IntegerRAL;
     { the sessions, spread over lists by the first character of their name -
       random hex, so evenly - each list behind its own lock: one list behind
       one lock was where every request using a session queued }
@@ -243,6 +248,9 @@ type
     /// Path of the file the request asks for, inside DocumentRoot.
     function GetFileRoute(ARequest: TRALRequest): StringRAL;
     function GetWebSession(ARequest: TRALRequest): TRALWebSession;
+    /// Answers the MaxSessions refusal (ecWebSessionLimit) 503 with Retry-After.
+    function HandleException(ARequest: TRALRequest; AResponse: TRALResponse;
+      AException: Exception): boolean; override;
     /// A new session name (see the implementation).
     function NewSessionName: StringRAL;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -319,6 +327,15 @@ type
       from the disk as it is sent, so its size only weighs on memory when it
       is compressed or ciphered on the way. }
     property MaxFileSize: Int64RAL read FMaxFileSize write FMaxFileSize default 0;
+    { The most wssMemory sessions kept at once, ended ones included until the
+      sweep frees them (a minute after EndSession). Past it OpenSession raises
+      ERALException (ecWebSessionLimit) for a browser without a session - a
+      route of this module answers it 503 with Retry-After - and no session is
+      dropped to make room: the ones alive keep working. 100000 by default;
+      0 = no limit. wssStore sessions are bounded by their store, and wssCookie
+      ones keep nothing in the server. }
+    property MaxSessions: IntegerRAL read FMaxSessions write FMaxSessions
+      default cRALWebMaxSessions;
     property Routes;
     { Serve 'page.css.br' or 'page.css.gz', when one is beside 'page.css' and
       the client takes that coding, instead of compressing 'page.css' on every
@@ -1392,6 +1409,7 @@ begin
   FSweepLock := TCriticalSection.Create;
   FSessionTimeout := DEFAULTWEBSESSIONTIMEOUT;
   FSessionCookieMaxSize := cRALSessionCookieMaxSize;
+  FMaxSessions := cRALWebMaxSessions;
   FRequestSessions := TRALStringListSafe.Create;
   FRequestSessions.Lock.Sorted := True;
   FRequestSessions.Unlock;
@@ -1962,6 +1980,7 @@ begin
           begin
             vGone.Add(vSession);
             vList.Delete(vInt);
+            RALAtomicDec(FSessionCount);
           end;
         end;
       finally
@@ -2033,6 +2052,22 @@ begin
   end;
 end;
 
+function TRALWebModule.HandleException(ARequest: TRALRequest; AResponse: TRALResponse;
+  AException: Exception): boolean;
+begin
+  { MaxSessions reached is the server's state, not a fault: a 503 the client
+    may try again, as the server's own limits answer }
+  Result := (AException is ERALException) and
+    (ERALException(AException).ErrorCode = ecWebSessionLimit);
+  if Result then
+  begin
+    AResponse.AnswerError(HTTP_ServiceUnavailable);
+    AResponse.AddHeader('Retry-After', '60');
+  end
+  else
+    Result := inherited HandleException(ARequest, AResponse, AException);
+end;
+
 function TRALWebModule.OpenSession(ARequest: TRALRequest; AResponse: TRALResponse): TRALWebSession;
 var
   vList: TStringList;
@@ -2075,6 +2110,14 @@ begin
 
   if Result <> nil then
     Exit;
+
+  { at MaxSessions a new browser gets none: a session kept is never dropped to
+    make room for one, which anybody without a cookie could ask for }
+  if (RALAtomicInc(FSessionCount) > FMaxSessions) and (FMaxSessions > 0) then
+  begin
+    RALAtomicDec(FSessionCount);
+    raise ERALException.CreateFmt(ecWebSessionLimit, [FMaxSessions]);
+  end;
 
   { a name the browser sent and the server does not know is never adopted:
     the session gets a name of its own, so nobody can choose it in advance.
