@@ -409,6 +409,8 @@ type
     function Hide(const AText: StringRAL): StringRAL;
     /// Loads the session from the store; False when there is none (needs pairing).
     function LoadSession: Boolean;
+    /// Records that the message AId from AFrom was decrypted, so a resend gets only its receipt.
+    procedure MarkSeen(const AFrom, AId: StringRAL);
     /// Turns a decrypted Message protobuf into what goes to the bot (or to OnReaction).
     procedure MessageToChat(AMsg: TWAMessage; const AFrom, AChat, AId, APushName: StringRAL;
       ATimestamp: Int64RAL);
@@ -461,8 +463,8 @@ type
     procedure SaveSession;
     /// The seal secret: the Token, or empty when none is set in the property.
     function SealSecret: StringRAL;
-    { Whether the message AId from AFrom was handled lately; marks it when not (a
-      platform resend is dropped). }
+    { Whether the message AId from AFrom was decrypted lately (MarkSeen): a resend of
+      it only gets its receipt again, while one that failed is decrypted again. }
     function Seen(const AFrom, AId: StringRAL): Boolean;
     /// Sends an ack for a received stanza (AError 0 = accepted).
     procedure SendAck(ANode: TRALWhatsAppNode; AError: IntegerRAL);
@@ -953,6 +955,13 @@ end;
 function NonADJid(const AJid: StringRAL): StringRAL;
 begin
   Result := RALWhatsAppJid(JidUser(AJid), 0, JidServer(AJid));
+end;
+
+/// The store key that marks the message AId from AFrom as decrypted on AChannel.
+function SeenKey(const AChannel, AFrom, AId: StringRAL): StringRAL;
+begin
+  Result := 'wa:' + AChannel + ':seen:' + StringRAL(RALWAHex(RALWACopy(
+    RALWASha256(RALWAText(NonADJid(AFrom) + '|' + AId)), 0, 12)));
 end;
 
 /// AId as a chat JID: a bare number gets the user server.
@@ -2650,7 +2659,7 @@ begin
     SendAck(ANode, 487);
     Exit;
   end;
-  // a resend of what was handled already only gets its receipt again
+  // a resend of what was decrypted already only gets its receipt again
   if Seen(vSender, vId) then
   begin
     SendMessageReceipt(ANode, vFromMe);
@@ -2692,6 +2701,8 @@ begin
       try
         vMsg.Decode(vPlain);
       except
+        // it decrypted: a resend would not read better
+        MarkSeen(vSender, vId);
         SendAck(ANode, 491);
         Exit;
       end;
@@ -2722,6 +2733,8 @@ begin
     SendAck(ANode, 488);
     Exit;
   end;
+  // only now: a message that failed asks for a resend, which must not look handled
+  MarkSeen(vSender, vId);
   SendMessageReceipt(ANode, vFromMe);
 end;
 
@@ -3258,6 +3271,15 @@ begin
   finally
     vNode.Free;
   end;
+end;
+
+procedure TRALChatWhatsAppWeb.MarkSeen(const AFrom, AId: StringRAL);
+var
+  vStore: TRALKeyValueStore;
+begin
+  vStore := ActiveStore;
+  if vStore <> nil then
+    vStore.Put(SeenKey(ChannelName, AFrom, AId), '1', cSeenLife);
 end;
 
 procedure TRALChatWhatsAppWeb.MessageToChat(AMsg: TWAMessage; const AFrom, AChat, AId,
@@ -4284,17 +4306,9 @@ function TRALChatWhatsAppWeb.Seen(const AFrom, AId: StringRAL): Boolean;
 var
   vStore: TRALKeyValueStore;
   vRaw: RawByteString;
-  vKey: StringRAL;
 begin
-  Result := False;
   vStore := ActiveStore;
-  if vStore = nil then
-    Exit;
-  vKey := 'wa:' + ChannelName + ':seen:' + StringRAL(RALWAHex(RALWACopy(
-    RALWASha256(RALWAText(NonADJid(AFrom) + '|' + AId)), 0, 12)));
-  Result := vStore.Get(vKey, vRaw);
-  if not Result then
-    vStore.Put(vKey, '1', cSeenLife);
+  Result := (vStore <> nil) and vStore.Get(SeenKey(ChannelName, AFrom, AId), vRaw);
 end;
 
 procedure TRALChatWhatsAppWeb.SendAck(ANode: TRALWhatsAppNode; AError: IntegerRAL);
