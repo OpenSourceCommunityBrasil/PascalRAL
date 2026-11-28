@@ -26,7 +26,7 @@ gets `UnsupportedProtocolVersion` (-32022) with the list it may use.
 | cancellation | `ACall.Cancelled` in long loops |
 | resources | `Resources` (fixed URI) and `ResourceTemplates` (URI template) with `OnRead`; a missing one answers -32602 |
 | prompts | `Prompts` with `Arguments` and `OnGet` |
-| long work | `Tool.RunAsTask` (tasks extension, only for clients that declare it); a task belongs to its caller; `MaxTasks`, `TaskInputTimeout`, `MaxKeptTasks`, `TaskTTL` (from the end) bound them |
+| long work | `Tool.RunAsTask` (tasks extension, only for clients that declare it); a task belongs to its caller; `MaxTasks`, `MaxTasksPerCaller` (identified callers, 32), `TaskInputTimeout`, `MaxKeptTasks`, `TaskTTL` (from the end) bound them |
 | who may call | `Tool.Roles` (identity of the request on HTTP) |
 | database tools | `TRALMCPDBTools` (`RALModuleMCPDBPackage`): fixed SQL with declared params over a `TRALDBModule` |
 

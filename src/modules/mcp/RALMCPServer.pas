@@ -37,6 +37,8 @@ const
   cRALMCPMetaSubscription = 'io.modelcontextprotocol/subscriptionId';
   /// TRALMCPServer.MaxTasks when nobody says otherwise: tasks running at once.
   cRALMCPMaxTasks = 256;
+  /// TRALMCPServer.MaxTasksPerCaller when nobody says otherwise.
+  cRALMCPMaxTasksPerCaller = 32;
   /// TRALMCPServer.MaxKeptTasks when nobody says otherwise: finished tasks kept.
   cRALMCPMaxKeptTasks = 10000;
   /// TRALMCPServer.TaskInputTimeout when nobody says otherwise: 10 minutes.
@@ -574,6 +576,7 @@ type
     FLock: TCriticalSection;
     FMaxKeptTasks: IntegerRAL;
     FMaxTasks: IntegerRAL;
+    FMaxTasksPerCaller: IntegerRAL;
     FOnComplete: TRALMCPCompleteEvent;
     FPageSize: IntegerRAL;
     FPrompts: TRALMCPPrompts;
@@ -623,8 +626,9 @@ type
     /// Whether the request of ACall may use ATool (Roles).
     function MayUse(ACall: TRALMCPCall; const ARoles: StringRAL): Boolean;
     { Under FLock: frees the finished tasks past TaskTTL or past MaxKeptTasks
-      (oldest first) and answers how many still run. }
-    function PruneTasks: IntegerRAL;
+      (oldest first) and answers how many still run; AOwned, how many of them
+      AOwner made. }
+    function PruneTasks(const AOwner: StringRAL; out AOwned: IntegerRAL): IntegerRAL;
     { Sends AParams (owned) as AMethod to the listens subscribed by AFilter (and,
       for tasks, ATaskId); the messages go out after FLock is released. }
     procedure Publish(const AFilter, AMethod: StringRAL; AParams: TRALJSONObject;
@@ -691,6 +695,12 @@ type
       counts); past it a tools/call that would start one answers -32603 Too
       many tasks with HTTP 503. 256 by default; 0 = no limit. }
     property MaxTasks: IntegerRAL read FMaxTasks write FMaxTasks default cRALMCPMaxTasks;
+    { Tasks one identified caller runs at once, so that one user cannot take
+      every MaxTasks place; past it its tools/call that would start one answers
+      -32603 Too many tasks with HTTP 429. Anonymous callers cannot be told
+      apart and only meet MaxTasks. 32 by default; 0 = no limit. }
+    property MaxTasksPerCaller: IntegerRAL read FMaxTasksPerCaller
+      write FMaxTasksPerCaller default cRALMCPMaxTasksPerCaller;
     /// Completes prompt and resource arguments (capability completions).
     property OnComplete: TRALMCPCompleteEvent read FOnComplete write FOnComplete;
     /// Items per page of the lists; 0 = all in one page.
@@ -2310,6 +2320,7 @@ begin
   FTaskPollInterval := 1000;
   FTaskInputTimeout := cRALMCPTaskInputTimeout;
   FMaxTasks := cRALMCPMaxTasks;
+  FMaxTasksPerCaller := cRALMCPMaxTasksPerCaller;
   FMaxKeptTasks := cRALMCPMaxKeptTasks;
 end;
 
@@ -2739,6 +2750,7 @@ const
   cTaskNotFound = 'Failed to retrieve task: Task not found';
 var
   vId: StringRAL;
+  vOwned: IntegerRAL;
   vTask: TRALMCPTaskItem;
   vResponses, vEntry: TRALJSON;
   vStore: TRALKeyValueStore;
@@ -2751,7 +2763,7 @@ begin
   Result := nil;
   FLock.Enter;
   try
-    PruneTasks;
+    PruneTasks('', vOwned);
     vTask := TaskOf(FTasks, vId);
     if vTask <> nil then
     begin
@@ -2817,6 +2829,7 @@ var
   vProblem: StringRAL;
   vTask: TRALMCPTaskItem;
   vThread: TRALMCPTaskThread;
+  vOwned: IntegerRAL;
 begin
   vTool := FTools.Find(StrOf(ACall.Params, 'name'));
   if (vTool = nil) or not MayUse(ACall, vTool.Roles) then
@@ -2865,11 +2878,19 @@ begin
       vTask.ToolName := vTool.Name;
       FLock.Enter;
       try
-        // each task is a thread: past MaxTasks running, the call is refused
-        if (PruneTasks >= FMaxTasks) and (FMaxTasks > 0) then
+        { each task is a thread: past MaxTasks running, or MaxTasksPerCaller of
+          one identified caller, the call is refused }
+        vInt := PruneTasks(vTask.Owner, vOwned);
+        if (FMaxTasks > 0) and (vInt >= FMaxTasks) then
         begin
           vTask.Free;
           Refuse(cRALJSONRPCInternalError, 'Too many tasks', '', 503);
+        end;
+        if (FMaxTasksPerCaller > 0) and (vTask.Owner <> '') and
+          (vOwned >= FMaxTasksPerCaller) then
+        begin
+          vTask.Free;
+          Refuse(cRALJSONRPCInternalError, 'Too many tasks', '', 429);
         end;
         FTasks.Add(vTask);
       finally
@@ -3216,13 +3237,14 @@ begin
   Publish('tools', 'notifications/tools/list_changed', TRALJSONObject.Create);
 end;
 
-function TRALMCPServer.PruneTasks: IntegerRAL;
+function TRALMCPServer.PruneTasks(const AOwner: StringRAL; out AOwned: IntegerRAL): IntegerRAL;
 var
   vInt, vKept: IntegerRAL;
   vTask: TRALMCPTaskItem;
   vNow: Int64;
 begin
   Result := 0;
+  AOwned := 0;
   vKept := 0;
   vNow := Ticks;
   // newest first: past MaxKeptTasks the oldest finished ones go
@@ -3235,6 +3257,8 @@ begin
     if not vTask.Done then
     begin
       Inc(Result);
+      if vTask.Owner = AOwner then
+        Inc(AOwned);
       Continue;
     end;
     if not (vTask.Status in cTaskFinal) then

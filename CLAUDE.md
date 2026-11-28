@@ -1087,7 +1087,8 @@ as a fault through the core hook
   input requests travels through the client ciphered and signed (`TRALHashes`, AES-256 +
   HMAC) and serves only the same method, name, arguments and caller (`CallerOf`: the
   request's identity; '' on stdio). Tasks belong to their caller, run on a thread of their
-  own (at most `MaxTasks`), wait for `tasks/update` at most `TaskInputTimeout` like a
+  own (at most `MaxTasks`, `MaxTasksPerCaller` for one identified caller), wait for
+  `tasks/update` at most `TaskInputTimeout` like a
   retried call, and are freed only once their thread set `Done` (FPC sets
   `TThread.Finished` before `DoTerminate` reads the object). `Publish` sends after
   `FLock` is released (`TRALMCPSubscription.Busy` keeps the listen alive). Without
