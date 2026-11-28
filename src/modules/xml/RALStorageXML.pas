@@ -206,23 +206,43 @@ const
 type
   /// A column of the RAW format, guessed from its values
   TRALXMLColumn = record
+    /// Every value is true or false.
+    AllBool: boolean;
+    /// Every value is a date.
+    AllDate: boolean;
+    /// Every value is a decimal number.
+    AllDec: boolean;
+    /// Every value is an integer.
+    AllInt: boolean;
+    /// A value that is not null was seen.
+    Any: boolean;
+    /// Persistent field of the dataset with the column's name, or nil.
+    Field: TField;
+    /// Value of the record LastRow in this column, to replace when the record repeats it.
+    LastCell: IntegerRAL;
+    /// Last record that wrote the column.
+    LastRow: IntegerRAL;
+    /// Longest value, in bytes.
+    MaxLen: IntegerRAL;
     /// Name of the column.
     Name: StringRAL;
+    /// Digits a decimal column needs, Scale of them after the point.
+    Precision: IntegerRAL;
+    /// Decimals a decimal column needs.
+    Scale: IntegerRAL;
     /// Type named by an xsi:type or a type attribute, or empty.
     TypeHint: StringRAL;
   end;
 
-  /// A value of the RAW format: Present False for a field the record did not write
+  /// A value of the RAW format; a record keeps only the fields it wrote
   TRALXMLRawValue = record
-    /// The record wrote the field.
-    Present: boolean;
+    /// Column of the value.
+    Column: IntegerRAL;
     /// The field is null (xsi:nil).
     IsNull: boolean;
     /// Text of the value.
     Text: StringRAL;
   end;
-  /// Values of a RAW record, by column.
-  TRALXMLRawRow = array of TRALXMLRawValue;
 
 /// Value of the attribute ALocal in the namespace ANamespace of the current element
 function AttrNS(AReader: TRALXMLReader; const ANamespace, ALocal: StringRAL): StringRAL;
@@ -1434,32 +1454,41 @@ end;
 procedure TRALStorageXML.LoadRAW(ADataset: TDataSet; AReader: TRALXMLReader);
 var
   vColumns: array of TRALXMLColumn;
-  vRows: array of TRALXMLRawRow;
-  vRowCount, vColCount, vInt, vRow, vIdx: IntegerRAL;
+  vCells: array of TRALXMLRawValue;
+  vRowStart: array of IntegerRAL;
+  vNames: TRALXMLNameIndex;
+  vRowCount, vColCount, vCellCount, vInt, vRow, vIdx, vCell: IntegerRAL;
   vName, vText, vNil, vHint: StringRAL;
   vType: TFieldType;
-  vSize, vPrecision, vScale, vMaxLen, vP, vS: IntegerRAL;
-  vAllInt, vAllDec, vAllBool, vAllDate, vAny: boolean;
+  vSize, vP, vS: IntegerRAL;
   vDate: TDateTime;
   vFloat: Double;
-  vField: TField;
   vDef: TFieldDef;
 
+  // the column of AName, by the index of names: a new name opens one
   function ColumnOf(const AName: StringRAL): IntegerRAL;
   var
-    vCol: IntegerRAL;
+    vEntry: IntegerRAL;
   begin
-    for vCol := 0 to vColCount - 1 do
-      if vColumns[vCol].Name = AName then
-      begin
-        Result := vCol;
-        Exit;
-      end;
+    vEntry := vNames.Lookup(AName, '', True);
+    Result := vNames.Values[vEntry];
+    if Result >= 0 then
+      Exit;
     if vColCount >= Length(vColumns) then
       SetLength(vColumns, vColCount * 2 + 8);
     vColumns[vColCount].Name := AName;
     vColumns[vColCount].TypeHint := '';
+    vColumns[vColCount].LastRow := -1;
+    vColumns[vColCount].AllBool := True;
+    vColumns[vColCount].AllDate := True;
+    vColumns[vColCount].AllDec := True;
+    vColumns[vColCount].AllInt := True;
+    vColumns[vColCount].Any := False;
+    vColumns[vColCount].MaxLen := 0;
+    vColumns[vColCount].Precision := 0;
+    vColumns[vColCount].Scale := 0;
     Result := vColCount;
+    vNames.Values[vEntry] := Result;
     Inc(vColCount);
   end;
 
@@ -1467,45 +1496,108 @@ begin
   if ADataset.Active then
     ADataset.Close;
 
-  // first pass: every record in memory, so each column's type comes from all its values
-  vRows := nil;
+  { first pass: every record in memory, so each column's type comes from all its
+    values; a record keeps only the values it wrote (column and text), so a
+    first record of many columns does not make every empty one that size }
   vColumns := nil;
+  vCells := nil;
+  vRowStart := nil;
   vRowCount := 0;
   vColCount := 0;
-  while NextTag(AReader) do
-  begin
-    if AReader.Token = xtkEndElement then
-      Break; // the root
-    if vRowCount >= Length(vRows) then
-      SetLength(vRows, vRowCount * 2 + 16);
-    SetLength(vRows[vRowCount], vColCount);
+  vCellCount := 0;
+  vNames := TRALXMLNameIndex.Create;
+  try
     while NextTag(AReader) do
     begin
       if AReader.Token = xtkEndElement then
-        Break; // the record
-      vName := RALXMLDecodeName(AReader.LocalName);
-      vIdx := ColumnOf(vName);
-      if vIdx >= Length(vRows[vRowCount]) then
-        SetLength(vRows[vRowCount], vColCount);
-      vNil := AttrNS(AReader, cNsXSI, 'nil');
-      vHint := AttrNS(AReader, cNsXSI, 'type');
-      if Pos(StringRAL(':'), vHint) > 0 then
-        vHint := 'xs:' + Copy(vHint, Pos(StringRAL(':'), vHint) + 1, MaxInt);
-      if vHint <> '' then
-        vColumns[vIdx].TypeHint := vHint;
-      vRows[vRowCount][vIdx].Present := True;
-      if (vNil = 'true') or (vNil = '1') then
+        Break; // the root
+      if vRowCount >= Length(vRowStart) - 1 then
+        SetLength(vRowStart, vRowCount * 2 + 16);
+      vRowStart[vRowCount] := vCellCount;
+      while NextTag(AReader) do
       begin
-        vRows[vRowCount][vIdx].IsNull := True;
-        AReader.Skip;
-      end
-      else
-        vRows[vRowCount][vIdx].Text := AReader.ReadElementText;
+        if AReader.Token = xtkEndElement then
+          Break; // the record
+        vName := RALXMLDecodeName(AReader.LocalName);
+        vIdx := ColumnOf(vName);
+        vNil := AttrNS(AReader, cNsXSI, 'nil');
+        vHint := AttrNS(AReader, cNsXSI, 'type');
+        if Pos(StringRAL(':'), vHint) > 0 then
+          vHint := 'xs:' + Copy(vHint, Pos(StringRAL(':'), vHint) + 1, MaxInt);
+        if vHint <> '' then
+          vColumns[vIdx].TypeHint := vHint;
+        // a field the record writes twice keeps its last value
+        if vColumns[vIdx].LastRow = vRowCount then
+          vCell := vColumns[vIdx].LastCell
+        else
+        begin
+          if vCellCount >= Length(vCells) then
+            SetLength(vCells, vCellCount * 2 + 16);
+          vCell := vCellCount;
+          Inc(vCellCount);
+          vColumns[vIdx].LastRow := vRowCount;
+          vColumns[vIdx].LastCell := vCell;
+          vCells[vCell].Column := vIdx;
+        end;
+        vCells[vCell].IsNull := (vNil = 'true') or (vNil = '1');
+        if vCells[vCell].IsNull then
+        begin
+          vCells[vCell].Text := '';
+          AReader.Skip;
+        end
+        else
+          vCells[vCell].Text := AReader.ReadElementText;
+      end;
+      Inc(vRowCount);
     end;
-    Inc(vRowCount);
+  finally
+    vNames.Free;
+  end;
+  SetLength(vRowStart, vRowCount + 1);
+  vRowStart[vRowCount] := vCellCount;
+
+  // a persistent field decides its column's type, then xsi:type, then the values
+  for vInt := 0 to vColCount - 1 do
+    vColumns[vInt].Field := ADataset.Fields.FindField(string(vColumns[vInt].Name));
+  for vCell := 0 to vCellCount - 1 do
+  begin
+    vIdx := vCells[vCell].Column;
+    if vCells[vCell].IsNull or (vColumns[vIdx].Field <> nil) or
+       (vColumns[vIdx].TypeHint = 'xs:base64Binary') then
+      Continue;
+    vText := vCells[vCell].Text;
+    vColumns[vIdx].Any := True;
+    if Length(vText) > vColumns[vIdx].MaxLen then
+      vColumns[vIdx].MaxLen := Length(vText);
+    if vColumns[vIdx].AllInt and not IsIntegerText(vText) then
+      vColumns[vIdx].AllInt := False;
+    if vColumns[vIdx].AllDec then
+    begin
+      if IsIntegerText(vText) then
+      begin
+        vP := Length(vText);
+        vS := 0;
+      end
+      else if not IsDecimalText(vText, vP, vS) then
+        vColumns[vIdx].AllDec := False;
+      if vColumns[vIdx].AllDec then
+      begin
+        if vP - vS > vColumns[vIdx].Precision - vColumns[vIdx].Scale then
+          vColumns[vIdx].Precision := vColumns[vIdx].Scale + (vP - vS);
+        if vS > vColumns[vIdx].Scale then
+        begin
+          vColumns[vIdx].Precision := vColumns[vIdx].Precision + (vS - vColumns[vIdx].Scale);
+          vColumns[vIdx].Scale := vS;
+        end;
+      end;
+    end;
+    if vColumns[vIdx].AllBool and (vText <> 'true') and (vText <> 'false') then
+      vColumns[vIdx].AllBool := False;
+    if vColumns[vIdx].AllDate and ((Length(vText) < 8) or not TryParseDate(vText, vDate) or
+       AllDigitsText(vText)) then
+      vColumns[vIdx].AllDate := False;
   end;
 
-  // the type of each column: a persistent field decides, then xsi:type, then the values
   ADataset.FieldDefs.Clear;
   SetLength(FFieldNames, vColCount);
   SetLength(FFieldTypes, vColCount);
@@ -1514,87 +1606,36 @@ begin
   begin
     vName := vColumns[vInt].Name;
     FFieldNames[vInt] := vName;
-    vField := ADataset.Fields.FindField(string(vName));
     vSize := 0;
-    vPrecision := 0;
-    vScale := 0;
-    vHint := vColumns[vInt].TypeHint;
-    if vField <> nil then
+    if vColumns[vInt].Field <> nil then
     begin
-      vType := vField.DataType;
-      vSize := vField.Size;
+      vType := vColumns[vInt].Field.DataType;
+      vSize := vColumns[vInt].Field.Size;
     end
-    else if vHint = 'xs:base64Binary' then
+    else if vColumns[vInt].TypeHint = 'xs:base64Binary' then
       vType := ftBlob
+    else if not vColumns[vInt].Any then
+    begin
+      vType := ftWideString;
+      vSize := 255;
+    end
+    else if vColumns[vInt].AllBool then
+      vType := ftBoolean
+    else if vColumns[vInt].AllInt then
+      vType := ftLargeint
+    else if vColumns[vInt].AllDec then
+    begin
+      vType := ftFMTBcd;
+      vSize := vColumns[vInt].Scale;
+    end
+    else if vColumns[vInt].AllDate then
+      vType := ftDateTime
+    else if vColumns[vInt].MaxLen > 255 then
+      vType := ftWideMemo
     else
     begin
-      vAllInt := True;
-      vAllDec := True;
-      vAllBool := True;
-      vAllDate := True;
-      vAny := False;
-      vMaxLen := 0;
-      for vRow := 0 to vRowCount - 1 do
-      begin
-        if (vInt >= Length(vRows[vRow])) or not vRows[vRow][vInt].Present or
-           vRows[vRow][vInt].IsNull then
-          Continue;
-        vText := vRows[vRow][vInt].Text;
-        vAny := True;
-        if Length(vText) > vMaxLen then
-          vMaxLen := Length(vText);
-        if vAllInt and not IsIntegerText(vText) then
-          vAllInt := False;
-        if vAllDec then
-        begin
-          if IsIntegerText(vText) then
-          begin
-            vP := Length(vText);
-            vS := 0;
-          end
-          else if not IsDecimalText(vText, vP, vS) then
-            vAllDec := False;
-          if vAllDec then
-          begin
-            if vP - vS > vPrecision - vScale then
-              vPrecision := vScale + (vP - vS);
-            if vS > vScale then
-            begin
-              vPrecision := vPrecision + (vS - vScale);
-              vScale := vS;
-            end;
-          end;
-        end;
-        if vAllBool and (vText <> 'true') and (vText <> 'false') then
-          vAllBool := False;
-        if vAllDate and ((Length(vText) < 8) or not TryParseDate(vText, vDate) or
-           AllDigitsText(vText)) then
-          vAllDate := False;
-      end;
-
-      if not vAny then
-      begin
-        vType := ftWideString;
-        vSize := 255;
-      end
-      else if vAllBool then
-        vType := ftBoolean
-      else if vAllInt then
-        vType := ftLargeint
-      else if vAllDec then
-      begin
-        vType := ftFMTBcd;
-        vSize := vScale;
-      end
-      else if vAllDate then
-        vType := ftDateTime
-      else if vMaxLen > 255 then
-        vType := ftWideMemo
-      else
-      begin
-        vType := ftWideString;
-        vSize := 255;
-      end;
+      vType := ftWideString;
+      vSize := 255;
     end;
 
     FFieldTypes[vInt] := TRALDB.FieldTypeToRALFieldType(vType);
@@ -1607,7 +1648,7 @@ begin
     else if vType in [ftBCD, ftFMTBcd] then
     begin
       vDef.Size := vSize;
-      vDef.Precision := RALDecimalPrecision(vPrecision);
+      vDef.Precision := RALDecimalPrecision(vColumns[vInt].Precision);
     end;
   end;
 
@@ -1618,15 +1659,15 @@ begin
     for vRow := 0 to vRowCount - 1 do
     begin
       ADataset.Append;
-      for vInt := 0 to vColCount - 1 do
+      for vCell := vRowStart[vRow] to vRowStart[vRow + 1] - 1 do
       begin
-        if (vInt >= Length(vRows[vRow])) or not vRows[vRow][vInt].Present or
-           vRows[vRow][vInt].IsNull then
+        if vCells[vCell].IsNull then
           Continue;
+        vInt := vCells[vCell].Column;
         // a value the guessed number type cannot hold is a text column
-        if (FFieldTypes[vInt] = sftDouble) and not TextFloat(vRows[vRow][vInt].Text, vFloat) then
+        if (FFieldTypes[vInt] = sftDouble) and not TextFloat(vCells[vCell].Text, vFloat) then
           Continue;
-        SetFieldText(vInt, vRows[vRow][vInt].Text);
+        SetFieldText(vInt, vCells[vCell].Text);
       end;
       ADataset.Post;
       RALStoragePosted(ADataset);
