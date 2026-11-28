@@ -18,13 +18,16 @@ uses
 
 type
   TRALStatefulModule = class;
+  TRALStatefulHolder = class;
 
   /// How long an instance of the resource lives.
   TRALModuleLifetime = (
     /// One instance for every request, made when the server starts.
     mlShared,
     { One instance per user session (a cookie), freed SessionTimeout seconds after
-      the session's last request. }
+      the session's last request. A request without a session runs on an instance
+      of its own, freed when it ends, unless its handler calls StartSession: a
+      visitor who never asks for a session leaves nothing behind. }
     mlPerSession,
     /// A new instance for each request, freed when it ends.
     mlPerRequest
@@ -34,6 +37,8 @@ type
     handlers as methods, keep state in fields. }
   TRALStatefulResource = class(TComponent)
   private
+    /// What the module keeps of this instance; nil for the one DefineRoutes runs on.
+    FHolder: TRALStatefulHolder;
     FModule: TRALStatefulModule;
     FSessionId: StringRAL;
   protected
@@ -45,9 +50,17 @@ type
     procedure Route(const APath: StringRAL; AHandler: TRALOnReply;
       const ADescription: StringRAL = '');
   public
+    { Makes this instance the session of its user (mlPerSession), from one of its
+      handlers: the module keeps it, gives it a SessionId and sends the cookie with
+      this answer - call it before the first Send of a stream. True when the
+      instance is a session, already or now; False at MaxSessions (no session is
+      dropped to make room: the instance lives for this request only), outside a
+      handler and for the other Lifetimes. }
+    function StartSession: Boolean;
+
     /// The module that made it.
     property Module: TRALStatefulModule read FModule;
-    /// The session it belongs to (mlPerSession); '' otherwise.
+    /// The session it belongs to (mlPerSession, once StartSession made it one); '' otherwise.
     property SessionId: StringRAL read FSessionId;
   end;
 
@@ -61,12 +74,16 @@ type
   /// One instance and what the module knows about it.
   TRALStatefulHolder = class
   public
+    /// The module does not keep it - an instance of one request: Release frees it.
+    Dead: Boolean;
     /// When it was last used (ms tick).
     LastUse: Int64;
     /// Serializes the calls to the instance.
     Lock: TCriticalSection;
     /// The instance.
     Resource: TRALStatefulResource;
+    /// The answer of the call running on it, which StartSession sends the cookie with.
+    Response: TRALResponse;
     /// Calls running or waiting on it; it is never freed while above 0.
     Users: Integer;
 
@@ -113,18 +130,26 @@ type
     /// The instance of mlShared.
     FShared: TRALStatefulHolder;
 
-    /// Takes the holder of ARequest (a user counted on it), making it as needed.
-    function Acquire(ARequest: TRALRequest; AResponse: TRALResponse): TRALStatefulHolder;
+    { Takes the holder of ARequest (a user counted on it): its session's, or a
+      new one for this request only (Dead). }
+    function Acquire(ARequest: TRALRequest): TRALStatefulHolder;
     /// Adds a route for the method ACode at APath.
     procedure AddResourceRoute(const APath: StringRAL; ACode: Pointer;
       const ADescription: StringRAL);
     /// Frees AHolder and its instance (OnFreeResource first).
     procedure FreeHolder(AHolder: TRALStatefulHolder);
+    /// Frees every holder of AList (nil: none) and the list, with no lock held.
+    procedure FreeHolders(AList: TList);
+    { Makes the instance of AHolder, running a call that came without a session,
+      a session - see TRALStatefulResource.StartSession. }
+    function KeepHolder(AHolder: TRALStatefulHolder): Boolean;
+    /// A holder of a new instance, kept by nobody (Dead), with its caller counted.
+    function NewHolder: TRALStatefulHolder;
     /// A new instance of ResourceClass.
     function NewResource(const ASessionId: StringRAL): TRALStatefulResource;
     /// A new session id: 32 hex digits from the system's random source.
     function NewSessionId: StringRAL;
-    /// Gives back a holder Acquire took; frees a per-request one.
+    /// Gives back a holder Acquire took; frees it when it is Dead and its last.
     procedure Release(AHolder: TRALStatefulHolder);
     /// Frees the routes made from the resource.
     procedure RemoveResourceRoutes;
@@ -132,8 +157,10 @@ type
     procedure SendCookie(AResponse: TRALResponse; const AId: StringRAL);
     /// Frees the routes, the sessions and the shared instance.
     procedure Shutdown;
-    /// Frees the sessions idle longer than SessionTimeout; under the lock.
-    procedure Sweep(ANow: Int64);
+    { The sessions idle longer than SessionTimeout, taken out of FHolders at most
+      once a second, for the caller to free with FreeHolders once it leaves the
+      lock; nil when none. Under the lock. }
+    function Sweep(ANow: Int64): TList;
   protected
     procedure ServerActivating; override;
     procedure ServerDeactivating; override;
@@ -148,13 +175,16 @@ type
     property CookieName: StringRAL read FCookieName write FCookieName;
     /// How long an instance lives.
     property Lifetime: TRALModuleLifetime read FLifetime write FLifetime default mlPerSession;
-    { Most sessions alive at once; past it the session idle the longest is freed.
+    { Most sessions alive at once (mlPerSession): past it StartSession answers
+      False and the instance lives for its request only. No session is dropped to
+      make room for a new one, so whoever has one keeps it. 10000 by default;
       0 = no limit. }
     property MaxSessions: Integer read FMaxSessions write FMaxSessions default 10000;
     /// An instance was made (and is about to answer its first request).
     property OnCreateResource: TRALStatefulResourceEvent read FOnCreateResource
       write FOnCreateResource;
-    /// An instance is about to be freed (its session expired, or the server stopped).
+    { An instance is about to be freed (its session expired, its request ended
+      without one, or the server stopped). }
     property OnFreeResource: TRALStatefulResourceEvent read FOnFreeResource
       write FOnFreeResource;
     /// The class of the resource, by name (made known with RALRegisterResource).
@@ -224,6 +254,11 @@ begin
   FModule.AddResourceRoute(APath, TMethod(AHandler).Code, ADescription);
 end;
 
+function TRALStatefulResource.StartSession: Boolean;
+begin
+  Result := (FModule <> nil) and (FHolder <> nil) and FModule.KeepHolder(FHolder);
+end;
+
 { TRALStatefulHolder }
 
 constructor TRALStatefulHolder.Create(AResource: TRALStatefulResource);
@@ -231,6 +266,8 @@ begin
   inherited Create;
   Lock := TCriticalSection.Create;
   Resource := AResource;
+  if AResource <> nil then
+    AResource.FHolder := Self;
   LastUse := RALTickMicro div 1000;
 end;
 
@@ -248,14 +285,16 @@ var
   vHolder: TRALStatefulHolder;
   vMethod: TMethod;
 begin
-  vHolder := FModule.Acquire(ARequest, AResponse);
+  vHolder := FModule.Acquire(ARequest);
   try
     vHolder.Lock.Enter;
     try
+      vHolder.Response := AResponse;
       vMethod.Code := FCode;
       vMethod.Data := vHolder.Resource;
       TRALOnReply(vMethod)(ARequest, AResponse);
     finally
+      vHolder.Response := nil;
       vHolder.Lock.Leave;
     end;
   finally
@@ -265,14 +304,14 @@ end;
 
 { TRALStatefulModule }
 
-function TRALStatefulModule.Acquire(ARequest: TRALRequest;
-  AResponse: TRALResponse): TRALStatefulHolder;
+function TRALStatefulModule.Acquire(ARequest: TRALRequest): TRALStatefulHolder;
 var
   vId: StringRAL;
   vIdx: Integer;
   vNow: Int64;
-  vNew: Boolean;
+  vGone: TList;
 begin
+  Result := nil;
   case FLifetime of
     mlShared:
     begin
@@ -285,37 +324,32 @@ begin
       end;
     end;
     mlPerRequest:
-    begin
-      Result := TRALStatefulHolder.Create(NewResource(''));
-      Result.Users := 1;
-    end;
+      Result := NewHolder;
   else
     vId := ARequest.Params.GetKind[FCookieName, rpkCOOKIE].AsString;
     vNow := RALTickMicro div 1000;
-    vNew := False;
     FLock.Enter;
     try
-      Sweep(vNow);
+      vGone := Sweep(vNow);
       vIdx := -1;
       if vId <> '' then
         vIdx := FHolders.IndexOf(string(vId));
       if vIdx >= 0 then
-        Result := TRALStatefulHolder(FHolders.Objects[vIdx])
-      else
       begin
-        // a cookie the module does not know (expired, forged) starts a new session
-        vId := NewSessionId;
-        Result := TRALStatefulHolder.Create(NewResource(vId));
-        FHolders.AddObject(string(vId), Result);
-        vNew := True;
+        Result := TRALStatefulHolder(FHolders.Objects[vIdx]);
+        Inc(Result.Users);
+        Result.LastUse := vNow;
       end;
-      Inc(Result.Users);
-      Result.LastUse := vNow;
     finally
       FLock.Leave;
     end;
-    if vNew then
-      SendCookie(AResponse, vId);
+    FreeHolders(vGone);
+    { no session, or one the module does not know (expired, forged): an instance
+      for this request alone, which becomes a session only if its handler asks
+      (StartSession) - anybody can send requests without a cookie, and none of
+      them may cost a session, nor push out one that is alive }
+    if Result = nil then
+      Result := NewHolder;
   end;
 end;
 
@@ -364,6 +398,58 @@ begin
   AHolder.Free;
 end;
 
+procedure TRALStatefulModule.FreeHolders(AList: TList);
+var
+  vIdx: Integer;
+begin
+  if AList = nil then
+    Exit;
+  try
+    for vIdx := 0 to AList.Count - 1 do
+      FreeHolder(TRALStatefulHolder(AList[vIdx]));
+  finally
+    AList.Free;
+  end;
+end;
+
+function TRALStatefulModule.KeepHolder(AHolder: TRALStatefulHolder): Boolean;
+var
+  vId: StringRAL;
+  vGone: TList;
+begin
+  Result := AHolder.Resource.FSessionId <> '';
+  // a session already, or not one that can become one: no call to answer the cookie with
+  if Result or (FLifetime <> mlPerSession) or (AHolder.Response = nil) then
+    Exit;
+  FLock.Enter;
+  try
+    vGone := Sweep(RALTickMicro div 1000);
+    // at the limit nobody is pushed out for a newcomer
+    Result := (FMaxSessions <= 0) or (FHolders.Count < FMaxSessions);
+    if Result then
+    begin
+      repeat
+        vId := NewSessionId;
+      until FHolders.IndexOf(string(vId)) < 0;
+      AHolder.Resource.FSessionId := vId;
+      AHolder.Dead := False;
+      FHolders.AddObject(string(vId), AHolder);
+    end;
+  finally
+    FLock.Leave;
+  end;
+  FreeHolders(vGone);
+  if Result then
+    SendCookie(AHolder.Response, vId);
+end;
+
+function TRALStatefulModule.NewHolder: TRALStatefulHolder;
+begin
+  Result := TRALStatefulHolder.Create(NewResource(''));
+  Result.Dead := True;
+  Result.Users := 1;
+end;
+
 function TRALStatefulModule.NewResource(const ASessionId: StringRAL): TRALStatefulResource;
 var
   vClass: TRALStatefulResourceClass;
@@ -390,7 +476,10 @@ begin
 end;
 
 procedure TRALStatefulModule.Release(AHolder: TRALStatefulHolder);
+var
+  vFree: Boolean;
 begin
+  // an instance of one request is nobody else's: no lock
   if FLifetime = mlPerRequest then
   begin
     FreeHolder(AHolder);
@@ -400,9 +489,12 @@ begin
   try
     Dec(AHolder.Users);
     AHolder.LastUse := RALTickMicro div 1000;
+    vFree := AHolder.Dead and (AHolder.Users = 0);
   finally
     FLock.Leave;
   end;
+  if vFree then
+    FreeHolder(AHolder);
 end;
 
 procedure TRALStatefulModule.RemoveResourceRoutes;
@@ -493,38 +585,25 @@ begin
   end;
 end;
 
-procedure TRALStatefulModule.Sweep(ANow: Int64);
+function TRALStatefulModule.Sweep(ANow: Int64): TList;
 var
-  vIdx, vOldest: Integer;
+  vIdx: Integer;
   vHolder: TRALStatefulHolder;
 begin
-  if ANow - FLastSweep >= 1000 then
+  Result := nil;
+  if ANow - FLastSweep < 1000 then
+    Exit;
+  FLastSweep := ANow;
+  for vIdx := FHolders.Count - 1 downto 0 do
   begin
-    FLastSweep := ANow;
-    for vIdx := FHolders.Count - 1 downto 0 do
+    vHolder := TRALStatefulHolder(FHolders.Objects[vIdx]);
+    if (vHolder.Users = 0) and (ANow - vHolder.LastUse >= Int64(FSessionTimeout) * 1000) then
     begin
-      vHolder := TRALStatefulHolder(FHolders.Objects[vIdx]);
-      if (vHolder.Users = 0) and (ANow - vHolder.LastUse >= Int64(FSessionTimeout) * 1000) then
-      begin
-        FHolders.Delete(vIdx);
-        FreeHolder(vHolder);
-      end;
+      if Result = nil then
+        Result := TList.Create;
+      Result.Add(vHolder);
+      FHolders.Delete(vIdx);
     end;
-  end;
-  // at the limit, the session idle the longest goes
-  while (FMaxSessions > 0) and (FHolders.Count >= FMaxSessions) do
-  begin
-    vOldest := -1;
-    for vIdx := 0 to FHolders.Count - 1 do
-      if (TRALStatefulHolder(FHolders.Objects[vIdx]).Users = 0) and ((vOldest < 0) or
-         (TRALStatefulHolder(FHolders.Objects[vIdx]).LastUse <
-          TRALStatefulHolder(FHolders.Objects[vOldest]).LastUse)) then
-        vOldest := vIdx;
-    if vOldest < 0 then
-      Break;
-    vHolder := TRALStatefulHolder(FHolders.Objects[vOldest]);
-    FHolders.Delete(vOldest);
-    FreeHolder(vHolder);
   end;
 end;
 
