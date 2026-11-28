@@ -1558,48 +1558,54 @@ begin
       Continue;
     vRow := TRALJSONObject(TRALJSONArray(AValue).Get(vInt));
     ADataSet.Append;
-    for vMember := 0 to vRow.Count - 1 do
-    begin
-      vName := vRow.GetName(vMember);
-      vField := nil;
-      for vStep := 0 to High(vNames) do
+    try
+      for vMember := 0 to vRow.Count - 1 do
       begin
-        vIdx := (vHint + vStep) mod Length(vNames);
-        if (vNames[vIdx] = vName) or RALSameName(vDeclared[vIdx], vName) then
+        vName := vRow.GetName(vMember);
+        vField := nil;
+        for vStep := 0 to High(vNames) do
         begin
-          vField := ADataSet.Fields[vIdx];
-          vHint := vIdx + 1;
-          Break;
+          vIdx := (vHint + vStep) mod Length(vNames);
+          if (vNames[vIdx] = vName) or RALSameName(vDeclared[vIdx], vName) then
+          begin
+            vField := ADataSet.Fields[vIdx];
+            vHint := vIdx + 1;
+            Break;
+          end;
         end;
-      end;
-      if vField = nil then
-        Continue;
-      vItem := vRow.Get(vMember);
-      if vItem.IsNull then
-        vField.Clear
-      else
-        case vField.DataType of
-          ftSmallint:
-            vField.AsInteger := RALJSONToOrdinal(vItem, TypeInfo(SmallInt), vName);
-          ftWord:
-            vField.AsInteger := RALJSONToOrdinal(vItem, TypeInfo(Word), vName);
-          ftInteger, ftAutoInc:
-            vField.AsInteger := RALJSONToOrdinal(vItem, TypeInfo(Integer), vName);
-          ftLargeint:
-            vField.AsLargeInt := RALJSONToOrdinal(vItem, TypeInfo(Int64), vName);
-          ftFloat, ftCurrency, ftBCD, ftFMTBcd:
-            vField.AsFloat := RALJSONToFloat(vItem, vName);
-          ftBoolean:
-            vField.AsBoolean := vItem.AsBoolean;
-          ftDate, ftTime, ftDateTime, ftTimeStamp:
-            vField.AsDateTime := JSONDate(vItem, vName);
-          ftBlob, ftGraphic, ftVarBytes, ftBytes:
-            vField.AsBytes := TRALBase64.DecodeAsBytes(vItem.AsString);
+        if vField = nil then
+          Continue;
+        vItem := vRow.Get(vMember);
+        if vItem.IsNull then
+          vField.Clear
         else
-          vField.AsString := FromUTF8(vItem.AsString);
-        end;
+          case vField.DataType of
+            ftSmallint:
+              vField.AsInteger := RALJSONToOrdinal(vItem, TypeInfo(SmallInt), vName);
+            ftWord:
+              vField.AsInteger := RALJSONToOrdinal(vItem, TypeInfo(Word), vName);
+            ftInteger, ftAutoInc:
+              vField.AsInteger := RALJSONToOrdinal(vItem, TypeInfo(Integer), vName);
+            ftLargeint:
+              vField.AsLargeInt := RALJSONToOrdinal(vItem, TypeInfo(Int64), vName);
+            ftFloat, ftCurrency, ftBCD, ftFMTBcd:
+              vField.AsFloat := RALJSONToFloat(vItem, vName);
+            ftBoolean:
+              vField.AsBoolean := vItem.AsBoolean;
+            ftDate, ftTime, ftDateTime, ftTimeStamp:
+              vField.AsDateTime := JSONDate(vItem, vName);
+            ftBlob, ftGraphic, ftVarBytes, ftBytes:
+              vField.AsBytes := TRALBase64.DecodeAsBytes(vItem.AsString);
+          else
+            vField.AsString := FromUTF8(vItem.AsString);
+          end;
+      end;
+      ADataSet.Post;
+    except
+      // a value refused (or a Post that fails) leaves no half row in insert mode
+      ADataSet.Cancel;
+      raise;
     end;
-    ADataSet.Post;
   end;
 end;
 
