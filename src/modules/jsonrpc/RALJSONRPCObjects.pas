@@ -16,7 +16,8 @@ uses
   RALTypes, RALJson, RALJSONRPC;
 
 { Declares in ADispatcher one method per public or published method of AObject
-  (APrefix + '.' + name, or the name alone when APrefix is empty). }
+  (APrefix + '.' + name, or the name alone when APrefix is empty). An
+  enumeration parameter takes the name of a value (in any case) or its ordinal. }
 procedure RALJSONRPCRegisterObject(ADispatcher: TRALJSONRPCDispatcher;
   AObject: TObject; const APrefix: StringRAL = '');
 /// Removes from ADispatcher the methods RALJSONRPCRegisterObject declared for AObject.
@@ -101,11 +102,10 @@ begin
     tkUString, tkLString, tkWString, tkString:
       AParamType := jptString;
     tkEnumeration:
-      begin
-        AParamType := jptString;
-        if AType.Handle = TypeInfo(Boolean) then
-          AParamType := jptBoolean;
-      end;
+      if AType.Handle = TypeInfo(Boolean) then
+        AParamType := jptBoolean
+      else
+        AParamType := jptAny; // a name or an ordinal, checked by ArgumentOf
     tkClass:
       begin
         AParamType := jptAny;
@@ -233,10 +233,27 @@ begin
         Result := TValue.From<string>(UTF8ToString(vJSON.AsString));
       end;
     tkEnumeration:
+      if vParam.ParamType.Handle = TypeInfo(Boolean) then
       begin
         if vJSON.Kind <> rjkBoolean then
           InvalidParams;
         Result := TValue.From<Boolean>(vJSON.AsBoolean);
+      end
+      else
+      begin
+        vData := GetTypeData(vParam.ParamType.Handle);
+        case vJSON.Kind of
+          rjkString:
+            vInt := GetEnumValue(vParam.ParamType.Handle, UTF8ToString(vJSON.AsString));
+          rjkNumber:
+            if not TryStrToInt64(string(TRALJSONNumber(vJSON).Value), vInt) then
+              vInt := -1;
+        else
+          vInt := -1;
+        end;
+        if (vInt < vData^.MinValue) or (vInt > vData^.MaxValue) then
+          InvalidParams;
+        TValue.Make(NativeInt(vInt), vParam.ParamType.Handle, Result);
       end;
     tkClass:
       Result := TValue.From<TRALJSON>(vJSON);
