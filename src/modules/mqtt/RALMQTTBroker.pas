@@ -2113,8 +2113,9 @@ begin
     else if ANow - FConnectedAt > 10000 then
       Close;
   end;
-  // a connection closing for its outbox serves nothing more it sends
-  if (FPhase in [mbpConnect, mbpAuth, mbpConnected]) and not FOverflow then
+  { a connection closing (its outbox, a refused CONNECT or AUTH [MQTT-3.1.4-6], a
+    DISCONNECT, a takeover) serves nothing more it sends }
+  if (FPhase in [mbpConnect, mbpAuth, mbpConnected]) and not (FOverflow or CloseAfterFlush) then
   begin
     // read what is there, then serve every whole packet
     vDone := False;
@@ -2128,7 +2129,8 @@ begin
       else if vRes = 0 then
         vDone := True;
     until vRes <= 0;
-    while (FPhase <> mbpClosed) and (not FOverflow) and FFrames.Next(vData, vLen) do
+    while (FPhase <> mbpClosed) and not (FOverflow or CloseAfterFlush) and
+          FFrames.Next(vData, vLen) do
     begin
       FLastReceived := ANow;
       if FPhase = mbpConnect then
