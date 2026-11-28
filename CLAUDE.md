@@ -1018,8 +1018,8 @@ as a fault through the core hook
   ANSI page: bytes are appended with `RALProtoAppendByte`. NaN/Infinity come from `Math`,
   never from a division (FPU exception). A map entry is appended as read and the earlier
   ones of a key go in one hashed pass (`DropDuplicateKeys`, from the generated `EndMerge`);
-  the reader grows the array of a repeated field by doubling and cuts it when the
-  `MergeFrom` that started it ends; the string fields of proto3 and editions are read
+  the reader grows by doubling only the repeated fields inside the message `MergeFrom`
+  is reading (its address range: never a local) and cuts them when it ends; the string fields of proto3 and editions are read
   with `ReadVerifiedString` (UTF-8 checked, proto2 not); nested `Any` values share one
   `MaxDepth` (a threadvar of `RALProtobufWKT` and `TRALProtoReader.Depth`). A change to
   what `RALProtoCodeGen` writes means running `ralprotoc` again on `RALWhatsAppProto`
