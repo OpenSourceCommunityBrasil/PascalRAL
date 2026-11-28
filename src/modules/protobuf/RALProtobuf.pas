@@ -205,11 +205,11 @@ type
     { Cuts FGrowArray to its values and lets it go, when it started at ADepth or
       deeper (an array of an outer message stays grown). }
     procedure EndGrow(ADepth: IntegerRAL);
+    /// The length of FGrowArray (its room).
+    function GrowLength: IntegerRAL;
     { Room for ACount more values in the array at AArray, of AKind: returns the
       index of the first, the array grown by doubling. }
     function GrowRun(AArray: Pointer; AKind: TRALProtoGrowKind; ACount: IntegerRAL): IntegerRAL;
-    /// The length of FGrowArray (its room).
-    function GrowLength: IntegerRAL;
     /// Sets the length of FGrowArray.
     procedure GrowSetLength(ALength: IntegerRAL);
     /// Raises when fewer than ACount bytes are left before the limit.
@@ -294,12 +294,12 @@ type
     function ReadUInt32: Cardinal;
     /// Reads a uint64.
     function ReadUInt64: UInt64RAL;
+    /// Reads a varint of up to 10 bytes.
+    function ReadVarint: UInt64RAL;
     { Reads a length and the text, refused when it is not well-formed UTF-8: the
       string fields of proto3 and of editions (ReadString takes the bytes as they
       are, as proto2 does). }
     function ReadVerifiedString: StringRAL;
-    /// Reads a varint of up to 10 bytes.
-    function ReadVarint: UInt64RAL;
     /// Skips the value of a field whose tag was just read.
     procedure SkipField(AField: IntegerRAL; AWire: TRALProtoWireType);
 
