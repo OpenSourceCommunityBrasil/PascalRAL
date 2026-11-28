@@ -74,9 +74,10 @@ type
     property BeforePost;
     /// The client of Execute.
     property Client: TRALClient read FClient write SetClient;
-    { The fields, one a line: "name" (text) or "name:integer", "name:float",
+    { The fields, one a line: "name" (text) or "name:integer" (64 bits), "name:float",
       "name:boolean", "name:string". Empty: every member of the data, its type
-      taken from the values. Set them to have fields at design time }
+      taken from the values (a whole number is an integer of 64 bits). Set them to
+      have fields at design time }
     property FieldDefs: TStrings read FFieldDefs write SetFieldDefs;
     /// Dotted path to the array inside an answer that is an object ("data.items").
     property RootPath: string read FRootPath write FRootPath;
@@ -100,10 +101,10 @@ type
     function GetValue: string; override;
   end;
 
-  /// Reads an integer field.
-  TRALJSONIntegerReader = class(TRALJSONReader<Integer>)
+  /// Reads an integer field, 64 bits (Unix times in milliseconds, ids).
+  TRALJSONIntegerReader = class(TRALJSONReader<Int64>)
   public
-    function GetValue: Integer; override;
+    function GetValue: Int64; override;
   end;
 
   /// Reads a floating point field.
@@ -131,10 +132,10 @@ type
     procedure SetValue(const AValue: string); override;
   end;
 
-  /// Writes an integer field.
-  TRALJSONIntegerWriter = class(TRALJSONWriter<Integer>)
+  /// Writes an integer field, 64 bits.
+  TRALJSONIntegerWriter = class(TRALJSONWriter<Int64>)
   public
-    procedure SetValue(const AValue: Integer); override;
+    procedure SetValue(const AValue: Int64); override;
   end;
 
   /// Writes a floating point field.
@@ -177,7 +178,7 @@ begin
     Result := string(vNode.AsString);
 end;
 
-function TRALJSONIntegerReader.GetValue: Integer;
+function TRALJSONIntegerReader.GetValue: Int64;
 var
   vNode: TRALJSON;
 begin
@@ -185,9 +186,9 @@ begin
   if vNode = nil then
     Result := 0
   else if vNode.Kind = rjkString then
-    Result := StrToIntDef(string(vNode.AsString), 0)
+    Result := StrToInt64Def(string(vNode.AsString), 0)
   else
-    Result := Integer(vNode.AsInteger);
+    Result := vNode.AsInteger;
 end;
 
 function TRALJSONFloatReader.GetValue: Double;
@@ -234,7 +235,7 @@ begin
   Store(TRALJSONString.Create(StringRAL(AValue)));
 end;
 
-procedure TRALJSONIntegerWriter.SetValue(const AValue: Integer);
+procedure TRALJSONIntegerWriter.SetValue(const AValue: Int64);
 begin
   Store(TRALJSONNumber.Create(StringRAL(IntToStr(AValue))));
 end;
@@ -408,8 +409,8 @@ begin
     for vInt := 0 to vNames.Count - 1 do
       case vKinds[vInt] of
         jfInteger:
-          Fields.Add(TBindSourceAdapterReadWriteField<Integer>.Create(Self, vNames[vInt],
-            TBindSourceAdapterFieldType.Create('Integer', tkInteger), vMember,
+          Fields.Add(TBindSourceAdapterReadWriteField<Int64>.Create(Self, vNames[vInt],
+            TBindSourceAdapterFieldType.Create('Int64', tkInt64), vMember,
             TRALJSONIntegerReader.Create, TRALJSONIntegerWriter.Create, mtInteger));
         jfFloat:
           Fields.Add(TBindSourceAdapterReadWriteField<Double>.Create(Self, vNames[vInt],
@@ -433,6 +434,8 @@ end;
 procedure TRALJSONBindSourceAdapter.LoadFromJSON(const AText: string);
 var
   vRoot, vNode: TRALJSON;
+  vParent: TRALJSONObject;
+  vName: StringRAL;
   vParts: TStringList;
   vInt: Integer;
   vRows: TRALJSONArray;
@@ -440,6 +443,8 @@ begin
   vRoot := TRALJSON.ParseJSON(StringRAL(AText));
   try
     vNode := vRoot;
+    vParent := nil;
+    vName := '';
     if (FRootPath <> '') and (vRoot is TRALJSONObject) then
     begin
       vParts := TStringList.Create;
@@ -449,7 +454,11 @@ begin
         vParts.DelimitedText := FRootPath;
         for vInt := 0 to vParts.Count - 1 do
           if vNode is TRALJSONObject then
-            vNode := TRALJSONObject(vNode).Find(StringRAL(vParts[vInt]))
+          begin
+            vParent := TRALJSONObject(vNode);
+            vName := StringRAL(vParts[vInt]);
+            vNode := vParent.Find(vName);
+          end
           else
             vNode := nil;
       finally
@@ -458,14 +467,20 @@ begin
       if vNode = nil then
         raise Exception.Create('RootPath "' + FRootPath + '" is not in the answer.');
     end;
-    // a copy of what was chosen, owned by the adapter
+    // what was chosen leaves the parsed tree for the adapter, with no copy
+    if vNode = vRoot then
+      vRoot := nil
+    else
+      vParent.Extract(vName);
     if vNode is TRALJSONArray then
-      vRows := TRALJSONArray(TRALJSON.ParseJSON(vNode.ToJSON))
+      vRows := TRALJSONArray(vNode)
     else
     begin
       vRows := TRALJSONArray.Create;
       if vNode is TRALJSONObject then
-        vRows.Add(TRALJSON.ParseJSON(vNode.ToJSON));
+        vRows.Add(vNode)
+      else
+        vNode.Free;
     end;
   finally
     vRoot.Free;
@@ -535,42 +550,19 @@ begin
 end;
 
 function TRALJSONBindSourceAdapter.InsertAt(AIndex: Integer): Integer;
-var
-  vNew: TRALJSONArray;
-  vInt: Integer;
 begin
-  // TRALJSONArray appends only: the array is made again with the new record in place
-  vNew := TRALJSONArray.Create;
-  for vInt := 0 to FRows.Count - 1 do
-  begin
-    if vInt = AIndex then
-      vNew.Add(TRALJSONObject.Create);
-    vNew.Add(TRALJSON.ParseJSON(FRows.Get(vInt).ToJSON));
-  end;
-  if (AIndex < 0) or (AIndex >= FRows.Count) then
-  begin
-    vNew.Add(TRALJSONObject.Create);
-    AIndex := vNew.Count - 1;
-  end;
-  FRows.Free;
-  FRows := vNew;
+  // an index outside the records appends
+  if (AIndex < 0) or (AIndex > FRows.Count) then
+    AIndex := FRows.Count;
+  FRows.Insert(AIndex, TRALJSONObject.Create);
   Result := AIndex;
 end;
 
 function TRALJSONBindSourceAdapter.DeleteAt(AIndex: Integer): Boolean;
-var
-  vNew: TRALJSONArray;
-  vInt: Integer;
 begin
   Result := (AIndex >= 0) and (AIndex < FRows.Count);
-  if not Result then
-    Exit;
-  vNew := TRALJSONArray.Create;
-  for vInt := 0 to FRows.Count - 1 do
-    if vInt <> AIndex then
-      vNew.Add(TRALJSON.ParseJSON(FRows.Get(vInt).ToJSON));
-  FRows.Free;
-  FRows := vNew;
+  if Result then
+    FRows.Delete(AIndex);
 end;
 
 end.
