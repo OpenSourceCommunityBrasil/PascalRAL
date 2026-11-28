@@ -843,12 +843,15 @@ type
   /// A message of any type, with the URL of its type.
   TProtoAny = class(TRALProtoMessage)
   private
+    { The MaxDepth of the reader the value came from (cRALProtoMaxDepth for a
+      value packed or read from JSON): the value is read apart, later. }
+    FMaxDepth: IntegerRAL;
     FTypeUrl: StringRAL;
     FValue: TBytes;
 
     { Clears AMessage and reads the value into it, under the Any values this
-      thread is turning into JSON (one MaxDepth for all); returns the deepest
-      level reached. }
+      thread is turning into JSON (one MaxDepth for all, FMaxDepth); returns
+      the deepest level reached. }
     function ReadValueInto(AMessage: TRALProtoMessage): IntegerRAL;
   protected
     function DecodeField(AReader: TRALProtoReader; AField: IntegerRAL;
@@ -2888,7 +2891,10 @@ begin
         Result := False;
     2:
       if AWire = rpwLengthDelimited then
-        FValue := AReader.ReadBytes
+      begin
+        FValue := AReader.ReadBytes;
+        FMaxDepth := AReader.MaxDepth;
+      end
       else
         Result := False;
   else
@@ -2934,6 +2940,7 @@ procedure TProtoAny.ResetFields;
 begin
   FTypeUrl := '';
   FValue := nil;
+  FMaxDepth := cRALProtoMaxDepth;
 end;
 
 procedure TProtoAny.WriteJSONFields(AObject: TRALJSONObject;
@@ -3384,6 +3391,7 @@ begin
   AMessage.Clear;
   vReader := TRALProtoReader.Create(FValue);
   try
+    vReader.MaxDepth := FMaxDepth;
     vReader.Depth := gAnyDepth;
     AMessage.MergeFrom(vReader);
     Result := vReader.Deepest;
