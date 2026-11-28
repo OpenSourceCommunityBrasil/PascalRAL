@@ -300,6 +300,18 @@ begin
   Result := cNames[AField.FieldType];
 end;
 
+/// Whether AMessage has a map field.
+function HasMap(AMessage: TRALProtoMessageDef): Boolean;
+var
+  vInt: IntegerRAL;
+begin
+  Result := True;
+  for vInt := 0 to AMessage.FieldCount - 1 do
+    if AMessage.Fields[vInt].IsMap then
+      Exit;
+  Result := False;
+end;
+
 /// The wire type constant of a singular value.
 function WireConst(AField: TRALProtoFieldDef): string;
 begin
@@ -799,6 +811,8 @@ begin
   Add('    function DecodeField(AReader: TRALProtoReader; AField: IntegerRAL;');
   Add('      AWire: TRALProtoWireType): Boolean; override;');
   Add('    procedure EncodeFields(AWriter: TRALProtoWriter); override;');
+  if HasMap(AMessage) then
+    Add('    procedure EndMerge; override;');
   Add('    function ReadJSONField(const AName: StringRAL; AValue: TRALJSON;');
   Add('      AOptions: TRALProtoJSONOptions): Boolean; override;');
   Add('    procedure ResetFields; override;');
@@ -1081,21 +1095,14 @@ begin
     begin
       if vField.FieldType = rftMessage then
       begin
+        // a map entry is added as it comes: EndMerge drops the earlier ones of a key
         Add('      if AWire = rpwLengthDelimited then');
-        if vField.IsMap then
-        begin
-          Add('      begin');
-          Add('        F%s.ReadItem(AReader);', [vName]);
-          Add('        F%s.DropDuplicateKey;', [vName]);
-          Add('      end');
-        end
-        else
-          Add('        F%s.ReadItem(AReader)', [vName]);
+        Add('        F%s.ReadItem(AReader)', [vName]);
       end
       else if vField.FieldType in [rftString, rftBytes] then
       begin
         Add('      if AWire = rpwLengthDelimited then');
-        Add('        RALProtoAdd%s(F%s, AReader.Read%s)', [RepeatedMethod(vField), vName, WireMethod(vField)]);
+        Add('        AReader.ReadRepeated%s(F%s)', [WireMethod(vField), vName]);
       end
       else
       begin
@@ -1153,6 +1160,16 @@ begin
   Add('  else');
   Add('    Result := False;');
   Add('  end;');
+  Add('end;');
+  Add('');
+  if not HasMap(AMessage) then
+    Exit;
+  // the last entry of a key wins: one pass at the end, not one per entry
+  Add('procedure %s.EndMerge;', [string(RALProtoClassName(AMessage))]);
+  Add('begin');
+  for vInt := 0 to AMessage.FieldCount - 1 do
+    if AMessage.Fields[vInt].IsMap then
+      Add('  F%s.DropDuplicateKeys;', [FieldName(AMessage, AMessage.Fields[vInt])]);
   Add('end;');
   Add('');
 end;
@@ -1609,26 +1626,37 @@ begin
       else
         vKeyRead := 'RALProtoKeyToInt32(vObject.Names[vInt])';
       end;
+      // each member is added; DropDuplicateKeys then keeps the last of a key
       Add('    vObject := RALProtoObjectOf(AValue);');
       Add('    for vInt := 0 to vObject.Count - 1 do');
       if vValue.FieldType = rftMessage then
       begin
         vValueClass := string(RALProtoClassName(vValue.MessageType));
-        Add('    begin');
-        Add('      with F%s.Put(%s) do', [vName, vKeyRead]);
+        Add('      with F%s.Add do', [vName]);
         Add('      begin');
+        Add('        Key := %s;', [vKeyRead]);
         Add('        Value := %s.Create;', [vValueClass]);
         Add('        Value.ReadJSONValue(vObject.Items[vInt], AOptions);');
         Add('      end;');
-        Add('    end;');
       end
       else if vValue.FieldType = rftEnum then
       begin
         Add('      if %sFromJSON(vObject.Items[vInt], AOptions, vEnum) then', [EnumFuncName(vValue.EnumType)]);
-        Add('        F%s.Put(%s).Value := vEnum;', [vName, vKeyRead]);
+        Add('        with F%s.Add do', [vName]);
+        Add('        begin');
+        Add('          Key := %s;', [vKeyRead]);
+        Add('          Value := vEnum;');
+        Add('        end;');
       end
       else
-        Add('      F%s.Put(%s).Value := %s;', [vName, vKeyRead, ReadOf(vValue, 'vObject.Items[vInt]')]);
+      begin
+        Add('      with F%s.Add do', [vName]);
+        Add('      begin');
+        Add('        Key := %s;', [vKeyRead]);
+        Add('        Value := %s;', [ReadOf(vValue, 'vObject.Items[vInt]')]);
+        Add('      end;');
+      end;
+      Add('    F%s.DropDuplicateKeys;', [vName]);
     end
     else if vField.FieldLabel = rflRepeated then
     begin
@@ -1808,6 +1836,11 @@ begin
     Add('  %s = class(TRALProtoMessageList)', [vList]);
     Add('  private');
     Add('    function GetItem(AIndex: IntegerRAL): %s;', [vClass]);
+    if vKey <> nil then
+    begin
+      Add('  protected');
+      Add('    function KeyText(AIndex: IntegerRAL): StringRAL; override;');
+    end;
     Add('  public');
     Add('    /// Creates an empty list.');
     Add('    constructor Create;');
@@ -1853,6 +1886,18 @@ begin
   Add('');
   if vKey = nil then
     Exit;
+  Add('function %s.KeyText(AIndex: IntegerRAL): StringRAL;', [vList]);
+  Add('begin');
+  if vKeyType = 'StringRAL' then
+    Add('  Result := Items[AIndex].Key;')
+  else if vKeyType = 'Boolean' then
+    Add('  Result := StringRAL(IntToStr(Ord(Items[AIndex].Key)));')
+  else if vKeyType = 'UInt64RAL' then
+    Add('  Result := RALProtoUInt64Text(Items[AIndex].Key);')
+  else
+    Add('  Result := StringRAL(IntToStr(Int64(Items[AIndex].Key)));');
+  Add('end;');
+  Add('');
   Add('procedure %s.DropDuplicateKey;', [vList]);
   Add('var');
   Add('  vInt: IntegerRAL;');

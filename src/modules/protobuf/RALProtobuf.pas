@@ -65,6 +65,10 @@ type
   /// Repeated bytes values.
   TRALProtoBytesArray = array of TBytes;
 
+  /// The element type of the repeated field a reader grows ahead of its values.
+  TRALProtoGrowKind = (rpgNone, rpgBool, rpgInt32, rpgInt64, rpgUInt32, rpgUInt64,
+    rpgSingle, rpgDouble, rpgString, rpgBytes);
+
   { Writes the wire format into one growing buffer. A nested message is written
     in place: BeginLength marks where it starts and EndLength inserts its size
     before it, so no temporary buffer is made per message. }
@@ -161,7 +165,12 @@ type
 
   { Reads the wire format straight from memory: a nested message narrows the
     limit instead of being copied. Created on TBytes it keeps a reference to
-    them; created on a pointer the memory must outlive the reader. }
+    them; created on a pointer the memory must outlive the reader.
+
+    A repeated field read value by value (not packed, or packed runs one after
+    another) grows by doubling: its array holds spare room while it is read,
+    cut to its values when another array starts or the MergeFrom that started
+    it ends. }
   TRALProtoReader = class
   private
     /// The message bytes when the reader owns them.
@@ -170,6 +179,14 @@ type
     FData: PByte;
     /// Current nesting depth of sub-messages.
     FDepth: IntegerRAL;
+    /// The address of the array variable grown ahead of its values; nil for none.
+    FGrowArray: Pointer;
+    /// The values in FGrowArray; its length is the room.
+    FGrowCount: IntegerRAL;
+    /// The depth FGrowArray started at.
+    FGrowDepth: IntegerRAL;
+    /// The element type of FGrowArray.
+    FGrowKind: TRALProtoGrowKind;
     /// End position of the current message or sub-message.
     FLimit: IntegerRAL;
     FMaxDepth: IntegerRAL;
@@ -178,8 +195,20 @@ type
     FSize: IntegerRAL;
     FTagPosition: IntegerRAL;
 
+    { Cuts FGrowArray to its values and lets it go, when it started at ADepth or
+      deeper (an array of an outer message stays grown). }
+    procedure EndGrow(ADepth: IntegerRAL);
+    { Room for ACount more values in the array at AArray, of AKind: returns the
+      index of the first, the array grown by doubling. }
+    function GrowRun(AArray: Pointer; AKind: TRALProtoGrowKind; ACount: IntegerRAL): IntegerRAL;
+    /// The length of FGrowArray (its room).
+    function GrowLength: IntegerRAL;
+    /// Sets the length of FGrowArray.
+    procedure GrowSetLength(ALength: IntegerRAL);
     /// Raises when fewer than ACount bytes are left before the limit.
     procedure Need(ACount: IntegerRAL);
+    /// The number of varints in the rest of the current limit (a packed run).
+    function PackedVarints: IntegerRAL;
     /// Skips a group up to the end tag of AField.
     procedure SkipGroup(AField: IntegerRAL);
   public
@@ -218,6 +247,8 @@ type
     procedure ReadMessage(AMessage: TRALProtoMessage);
     /// Reads one bool or a packed run of them into AValues.
     procedure ReadRepeatedBool(AWire: TRALProtoWireType; var AValues: TRALProtoBoolArray);
+    /// Reads one bytes value into AValues.
+    procedure ReadRepeatedBytes(var AValues: TRALProtoBytesArray);
     /// Reads one double or a packed run of them into AValues.
     procedure ReadRepeatedDouble(AWire: TRALProtoWireType; var AValues: TRALProtoDoubleArray);
     /// Reads one int32-sized value or a packed run of them into AValues.
@@ -228,6 +259,8 @@ type
       var AValues: TRALProtoInt64Array);
     /// Reads one float or a packed run of them into AValues.
     procedure ReadRepeatedSingle(AWire: TRALProtoWireType; var AValues: TRALProtoSingleArray);
+    /// Reads one string into AValues, as ReadString.
+    procedure ReadRepeatedString(var AValues: TRALProtoStringArray);
     /// Reads one uint32-sized value or a packed run of them into AValues.
     procedure ReadRepeatedUInt32(AWire: TRALProtoWireType; AKind: TRALProtoScalar;
       var AValues: TRALProtoUInt32Array);
@@ -268,7 +301,16 @@ type
     through a program built on an older .proto unchanged. }
   TRALProtoMessage = class(TPersistent)
   private
+    { The unknown fields; while a message is read it grows by doubling, and
+      only its first FUnknownSize bytes count. }
     FUnknownFields: TBytes;
+    /// The bytes of FUnknownFields in use.
+    FUnknownSize: IntegerRAL;
+
+    /// Adds ASize bytes at AData to the unknown fields.
+    procedure AppendUnknown(AData: Pointer; ASize: IntegerRAL);
+    function GetUnknownFields: TBytes;
+    procedure SetUnknownFields(const AValue: TBytes);
   protected
     /// Keeps a varint field the class read but refuses (an unknown closed-enum number).
     procedure AddUnknownVarint(AField: IntegerRAL; AValue: UInt64RAL);
@@ -277,6 +319,9 @@ type
       AWire: TRALProtoWireType): Boolean; virtual;
     /// Writes the known fields, in field number order.
     procedure EncodeFields(AWriter: TRALProtoWriter); virtual;
+    { Called when MergeFrom read the message to its end: generated classes drop
+      the earlier entries of a map key there (the last one wins). }
+    procedure EndMerge; virtual;
     /// Reads one JSON member; False when the name is not a field.
     function ReadJSONField(const AName: StringRAL; AValue: TRALJSON;
       AOptions: TRALProtoJSONOptions): Boolean; virtual;
@@ -325,7 +370,7 @@ type
     function ToJSONValue(AOptions: TRALProtoJSONOptions = []): TRALJSON; virtual;
 
     /// The fields the class did not know, as they came on the wire.
-    property UnknownFields: TBytes read FUnknownFields write FUnknownFields;
+    property UnknownFields: TBytes read GetUnknownFields write SetUnknownFields;
   end;
 
   /// A repeated message field: owns its items.
@@ -337,6 +382,10 @@ type
 
     function GetCount: IntegerRAL;
     function GetMessage(AIndex: IntegerRAL): TRALProtoMessage;
+  protected
+    { The key of the map entry at AIndex as text, which DropDuplicateKeys
+      compares; the base raises (a list of map entries overrides it). }
+    function KeyText(AIndex: IntegerRAL): StringRAL; virtual;
   public
     /// Creates an empty list of AItemClass messages.
     constructor Create(AItemClass: TRALProtoMessageClass);
@@ -352,6 +401,10 @@ type
     procedure Clear;
     /// Frees the item at AIndex.
     procedure Delete(AIndex: IntegerRAL);
+    { Frees every item whose KeyText a later item has, in one pass (a map read
+      from the wire or from JSON: the last entry of a key wins); the items left
+      keep their order. }
+    procedure DropDuplicateKeys;
     /// Writes every item as the field AField.
     procedure EncodeTo(AWriter: TRALProtoWriter; AField: IntegerRAL);
     /// Removes the item at AIndex from the list without freeing it.
@@ -1524,15 +1577,100 @@ begin
     Create(nil, 0);
 end;
 
+procedure TRALProtoReader.EndGrow(ADepth: IntegerRAL);
+begin
+  if (FGrowArray = nil) or (FGrowDepth < ADepth) then
+    Exit;
+  GrowSetLength(FGrowCount);
+  FGrowArray := nil;
+  FGrowKind := rpgNone;
+end;
+
 function TRALProtoReader.EOF: Boolean;
 begin
   Result := FPosition >= FLimit;
+end;
+
+function TRALProtoReader.GrowRun(AArray: Pointer; AKind: TRALProtoGrowKind;
+  ACount: IntegerRAL): IntegerRAL;
+var
+  vRoom: IntegerRAL;
+begin
+  if AArray <> FGrowArray then
+  begin
+    EndGrow(0);
+    FGrowArray := AArray;
+    FGrowKind := AKind;
+    FGrowDepth := FDepth;
+    FGrowCount := GrowLength;
+  end;
+  vRoom := GrowLength;
+  Result := FGrowCount;
+  Inc(FGrowCount, ACount);
+  if FGrowCount > vRoom then
+  begin
+    // doubling: a field read value by value costs one copy per doubling
+    vRoom := vRoom * 2;
+    if vRoom < 16 then
+      vRoom := 16;
+    if vRoom < FGrowCount then
+      vRoom := FGrowCount;
+    GrowSetLength(vRoom);
+  end;
+end;
+
+function TRALProtoReader.GrowLength: IntegerRAL;
+begin
+  case FGrowKind of
+    rpgBool: Result := Length(TRALProtoBoolArray(FGrowArray^));
+    rpgInt32: Result := Length(TRALProtoInt32Array(FGrowArray^));
+    rpgInt64: Result := Length(TRALProtoInt64Array(FGrowArray^));
+    rpgUInt32: Result := Length(TRALProtoUInt32Array(FGrowArray^));
+    rpgUInt64: Result := Length(TRALProtoUInt64Array(FGrowArray^));
+    rpgSingle: Result := Length(TRALProtoSingleArray(FGrowArray^));
+    rpgDouble: Result := Length(TRALProtoDoubleArray(FGrowArray^));
+    rpgString: Result := Length(TRALProtoStringArray(FGrowArray^));
+    rpgBytes: Result := Length(TRALProtoBytesArray(FGrowArray^));
+  else
+    Result := 0;
+  end;
+end;
+
+procedure TRALProtoReader.GrowSetLength(ALength: IntegerRAL);
+begin
+  case FGrowKind of
+    rpgBool: SetLength(TRALProtoBoolArray(FGrowArray^), ALength);
+    rpgInt32: SetLength(TRALProtoInt32Array(FGrowArray^), ALength);
+    rpgInt64: SetLength(TRALProtoInt64Array(FGrowArray^), ALength);
+    rpgUInt32: SetLength(TRALProtoUInt32Array(FGrowArray^), ALength);
+    rpgUInt64: SetLength(TRALProtoUInt64Array(FGrowArray^), ALength);
+    rpgSingle: SetLength(TRALProtoSingleArray(FGrowArray^), ALength);
+    rpgDouble: SetLength(TRALProtoDoubleArray(FGrowArray^), ALength);
+    rpgString: SetLength(TRALProtoStringArray(FGrowArray^), ALength);
+    rpgBytes: SetLength(TRALProtoBytesArray(FGrowArray^), ALength);
+  end;
 end;
 
 procedure TRALProtoReader.Need(ACount: IntegerRAL);
 begin
   if (ACount < 0) or (FPosition + ACount > FLimit) then
     ProtoError('truncated message');
+end;
+
+function TRALProtoReader.PackedVarints: IntegerRAL;
+var
+  vData, vEnd: PByte;
+begin
+  // a varint ends at a byte without the continuation bit
+  Result := 0;
+  vData := PByte(NativeUInt(FData) + NativeUInt(FPosition));
+  vEnd := PByte(NativeUInt(FData) + NativeUInt(FLimit));
+  while NativeUInt(vData) < NativeUInt(vEnd) do
+  begin
+    if vData^ < $80 then
+      Inc(Result);
+    Inc(vData);
+  end;
 end;
 
 procedure TRALProtoReader.PopLimit(AOldLimit: IntegerRAL);
@@ -1652,44 +1790,68 @@ end;
 procedure TRALProtoReader.ReadRepeatedBool(AWire: TRALProtoWireType;
   var AValues: TRALProtoBoolArray);
 var
-  vOld: IntegerRAL;
+  vOld, vIndex, vCount, vInt: IntegerRAL;
+  vValue: Boolean;
 begin
   if AWire = rpwLengthDelimited then
   begin
     vOld := PushLimit(ReadLength);
-    while not EOF do
-      RALProtoAddBool(AValues, ReadBool);
+    vCount := PackedVarints;
+    vIndex := GrowRun(@AValues, rpgBool, vCount);
+    for vInt := 0 to vCount - 1 do
+      AValues[vIndex + vInt] := ReadBool;
+    if not EOF then
+      ProtoError('packed run with a partial value');
     PopLimit(vOld);
   end
   else
-    RALProtoAddBool(AValues, ReadBool);
+  begin
+    vValue := ReadBool;
+    vIndex := GrowRun(@AValues, rpgBool, 1);
+    AValues[vIndex] := vValue;
+  end;
+end;
+
+procedure TRALProtoReader.ReadRepeatedBytes(var AValues: TRALProtoBytesArray);
+var
+  vValue: TBytes;
+  vIndex: IntegerRAL;
+begin
+  vValue := ReadBytes;
+  vIndex := GrowRun(@AValues, rpgBytes, 1);
+  AValues[vIndex] := vValue;
 end;
 
 procedure TRALProtoReader.ReadRepeatedDouble(AWire: TRALProtoWireType;
   var AValues: TRALProtoDoubleArray);
 var
-  vOld, vCount, vBase, vInt: IntegerRAL;
+  vOld, vIndex, vCount, vInt: IntegerRAL;
+  vValue: Double;
 begin
   if AWire = rpwLengthDelimited then
   begin
     vOld := PushLimit(ReadLength);
     vCount := (FLimit - FPosition) div 8;
-    vBase := Length(AValues);
-    SetLength(AValues, vBase + vCount);
+    vIndex := GrowRun(@AValues, rpgDouble, vCount);
     for vInt := 0 to vCount - 1 do
-      AValues[vBase + vInt] := ReadDouble;
+      AValues[vIndex + vInt] := ReadDouble;
     if not EOF then
       ProtoError('packed double run with a partial value');
     PopLimit(vOld);
   end
   else
-    RALProtoAddDouble(AValues, ReadDouble);
+  begin
+    vValue := ReadDouble;
+    vIndex := GrowRun(@AValues, rpgDouble, 1);
+    AValues[vIndex] := vValue;
+  end;
 end;
 
 procedure TRALProtoReader.ReadRepeatedInt32(AWire: TRALProtoWireType;
   AKind: TRALProtoScalar; var AValues: TRALProtoInt32Array);
 var
-  vOld: IntegerRAL;
+  vOld, vIndex, vCount, vInt: IntegerRAL;
+  vValue: Integer;
 
   function ReadOne: Integer;
   begin
@@ -1705,18 +1867,30 @@ begin
   if AWire = rpwLengthDelimited then
   begin
     vOld := PushLimit(ReadLength);
-    while not EOF do
-      RALProtoAddInt32(AValues, ReadOne);
+    if AKind = rpsSFixed32 then
+      vCount := (FLimit - FPosition) div 4
+    else
+      vCount := PackedVarints;
+    vIndex := GrowRun(@AValues, rpgInt32, vCount);
+    for vInt := 0 to vCount - 1 do
+      AValues[vIndex + vInt] := ReadOne;
+    if not EOF then
+      ProtoError('packed run with a partial value');
     PopLimit(vOld);
   end
   else
-    RALProtoAddInt32(AValues, ReadOne);
+  begin
+    vValue := ReadOne;
+    vIndex := GrowRun(@AValues, rpgInt32, 1);
+    AValues[vIndex] := vValue;
+  end;
 end;
 
 procedure TRALProtoReader.ReadRepeatedInt64(AWire: TRALProtoWireType;
   AKind: TRALProtoScalar; var AValues: TRALProtoInt64Array);
 var
-  vOld: IntegerRAL;
+  vOld, vIndex, vCount, vInt: IntegerRAL;
+  vValue: Int64;
 
   function ReadOne: Int64;
   begin
@@ -1732,75 +1906,132 @@ begin
   if AWire = rpwLengthDelimited then
   begin
     vOld := PushLimit(ReadLength);
-    while not EOF do
-      RALProtoAddInt64(AValues, ReadOne);
+    if AKind = rpsSFixed64 then
+      vCount := (FLimit - FPosition) div 8
+    else
+      vCount := PackedVarints;
+    vIndex := GrowRun(@AValues, rpgInt64, vCount);
+    for vInt := 0 to vCount - 1 do
+      AValues[vIndex + vInt] := ReadOne;
+    if not EOF then
+      ProtoError('packed run with a partial value');
     PopLimit(vOld);
   end
   else
-    RALProtoAddInt64(AValues, ReadOne);
+  begin
+    vValue := ReadOne;
+    vIndex := GrowRun(@AValues, rpgInt64, 1);
+    AValues[vIndex] := vValue;
+  end;
 end;
 
 procedure TRALProtoReader.ReadRepeatedSingle(AWire: TRALProtoWireType;
   var AValues: TRALProtoSingleArray);
 var
-  vOld, vCount, vBase, vInt: IntegerRAL;
+  vOld, vIndex, vCount, vInt: IntegerRAL;
+  vValue: Single;
 begin
   if AWire = rpwLengthDelimited then
   begin
     vOld := PushLimit(ReadLength);
     vCount := (FLimit - FPosition) div 4;
-    vBase := Length(AValues);
-    SetLength(AValues, vBase + vCount);
+    vIndex := GrowRun(@AValues, rpgSingle, vCount);
     for vInt := 0 to vCount - 1 do
-      AValues[vBase + vInt] := ReadFloat;
+      AValues[vIndex + vInt] := ReadFloat;
     if not EOF then
       ProtoError('packed float run with a partial value');
     PopLimit(vOld);
   end
   else
-    RALProtoAddSingle(AValues, ReadFloat);
+  begin
+    vValue := ReadFloat;
+    vIndex := GrowRun(@AValues, rpgSingle, 1);
+    AValues[vIndex] := vValue;
+  end;
+end;
+
+procedure TRALProtoReader.ReadRepeatedString(var AValues: TRALProtoStringArray);
+var
+  vValue: StringRAL;
+  vIndex: IntegerRAL;
+begin
+  vValue := ReadString;
+  vIndex := GrowRun(@AValues, rpgString, 1);
+  AValues[vIndex] := vValue;
 end;
 
 procedure TRALProtoReader.ReadRepeatedUInt32(AWire: TRALProtoWireType;
   AKind: TRALProtoScalar; var AValues: TRALProtoUInt32Array);
 var
-  vOld: IntegerRAL;
+  vOld, vIndex, vCount, vInt: IntegerRAL;
+  vValue: Cardinal;
+
+  function ReadOne: Cardinal;
+  begin
+    if AKind = rpsFixed32 then
+      Result := ReadFixed32
+    else
+      Result := ReadUInt32;
+  end;
+
 begin
   if AWire = rpwLengthDelimited then
   begin
     vOld := PushLimit(ReadLength);
-    while not EOF do
-      if AKind = rpsFixed32 then
-        RALProtoAddUInt32(AValues, ReadFixed32)
-      else
-        RALProtoAddUInt32(AValues, ReadUInt32);
+    if AKind = rpsFixed32 then
+      vCount := (FLimit - FPosition) div 4
+    else
+      vCount := PackedVarints;
+    vIndex := GrowRun(@AValues, rpgUInt32, vCount);
+    for vInt := 0 to vCount - 1 do
+      AValues[vIndex + vInt] := ReadOne;
+    if not EOF then
+      ProtoError('packed run with a partial value');
     PopLimit(vOld);
   end
-  else if AKind = rpsFixed32 then
-    RALProtoAddUInt32(AValues, ReadFixed32)
   else
-    RALProtoAddUInt32(AValues, ReadUInt32);
+  begin
+    vValue := ReadOne;
+    vIndex := GrowRun(@AValues, rpgUInt32, 1);
+    AValues[vIndex] := vValue;
+  end;
 end;
 
 procedure TRALProtoReader.ReadRepeatedUInt64(AWire: TRALProtoWireType;
   AKind: TRALProtoScalar; var AValues: TRALProtoUInt64Array);
 var
-  vOld: IntegerRAL;
+  vOld, vIndex, vCount, vInt: IntegerRAL;
+  vValue: UInt64RAL;
+
+  function ReadOne: UInt64RAL;
+  begin
+    if AKind = rpsFixed64 then
+      Result := ReadFixed64
+    else
+      Result := ReadUInt64;
+  end;
+
 begin
   if AWire = rpwLengthDelimited then
   begin
     vOld := PushLimit(ReadLength);
-    while not EOF do
-      if AKind = rpsFixed64 then
-        RALProtoAddUInt64(AValues, ReadFixed64)
-      else
-        RALProtoAddUInt64(AValues, ReadUInt64);
+    if AKind = rpsFixed64 then
+      vCount := (FLimit - FPosition) div 8
+    else
+      vCount := PackedVarints;
+    vIndex := GrowRun(@AValues, rpgUInt64, vCount);
+    for vInt := 0 to vCount - 1 do
+      AValues[vIndex + vInt] := ReadOne;
+    if not EOF then
+      ProtoError('packed run with a partial value');
     PopLimit(vOld);
   end
-  else if AKind = rpsFixed64 then
-    RALProtoAddUInt64(AValues, ReadFixed64)
   else
-    RALProtoAddUInt64(AValues, ReadUInt64);
+  begin
+    vValue := ReadOne;
+    vIndex := GrowRun(@AValues, rpgUInt64, 1);
+    AValues[vIndex] := vValue;
+  end;
 end;
 
 function TRALProtoReader.ReadSFixed32: Integer;
@@ -1946,17 +2177,49 @@ end;
 
 procedure TRALProtoMessage.AddUnknownVarint(AField: IntegerRAL; AValue: UInt64RAL);
 var
-  vWriter: TRALProtoWriter;
-begin
-  vWriter := TRALProtoWriter.Create;
-  try
-    vWriter.WriteRawBytes(FUnknownFields);
-    vWriter.WriteTag(AField, rpwVarint);
-    vWriter.WriteVarint(AValue);
-    FUnknownFields := vWriter.ToBytes;
-  finally
-    vWriter.Free;
+  vBuffer: array[0..19] of Byte;
+  vSize: IntegerRAL;
+
+  /// Puts AValue as a varint into vBuffer, as TRALProtoWriter.WriteVarint does.
+  procedure Put(AValue: UInt64RAL);
+  begin
+    while (AValue and not UInt64RAL($7F)) <> 0 do
+    begin
+      vBuffer[vSize] := Byte(AValue and $7F) or $80;
+      Inc(vSize);
+      AValue := AValue shr 7;
+    end;
+    vBuffer[vSize] := Byte(AValue);
+    Inc(vSize);
   end;
+
+begin
+  // appended where it is: copying all the unknown fields per value was O(n^2)
+  vSize := 0;
+  Put((UInt64RAL(Cardinal(AField)) shl 3) or UInt64RAL(Ord(rpwVarint)));
+  Put(AValue);
+  AppendUnknown(@vBuffer[0], vSize);
+end;
+
+procedure TRALProtoMessage.AppendUnknown(AData: Pointer; ASize: IntegerRAL);
+var
+  vRoom: IntegerRAL;
+begin
+  if ASize <= 0 then
+    Exit;
+  vRoom := Length(FUnknownFields);
+  if FUnknownSize + ASize > vRoom then
+  begin
+    // doubling: many unknown fields cost one copy per doubling, not one each
+    vRoom := vRoom * 2;
+    if vRoom < 64 then
+      vRoom := 64;
+    if vRoom < FUnknownSize + ASize then
+      vRoom := FUnknownSize + ASize;
+    SetLength(FUnknownFields, vRoom);
+  end;
+  Move(AData^, FUnknownFields[FUnknownSize], ASize);
+  Inc(FUnknownSize, ASize);
 end;
 
 procedure TRALProtoMessage.Assign(ASource: TPersistent);
@@ -1976,6 +2239,7 @@ procedure TRALProtoMessage.Clear;
 begin
   ResetFields;
   FUnknownFields := nil;
+  FUnknownSize := 0;
 end;
 
 function TRALProtoMessage.Clone: TRALProtoMessage;
@@ -2065,7 +2329,13 @@ end;
 procedure TRALProtoMessage.EncodeTo(AWriter: TRALProtoWriter);
 begin
   EncodeFields(AWriter);
-  AWriter.WriteRawBytes(FUnknownFields);
+  if FUnknownSize > 0 then
+    AWriter.WriteRaw(FUnknownFields[0], FUnknownSize);
+end;
+
+procedure TRALProtoMessage.EndMerge;
+begin
+  // a message without map fields has nothing to settle
 end;
 
 procedure TRALProtoMessage.EncodeToStream(AStream: TStream);
@@ -2097,23 +2367,30 @@ end;
 
 procedure TRALProtoMessage.MergeFrom(AReader: TRALProtoReader);
 var
-  vField, vStart, vSize, vOld: IntegerRAL;
+  vField, vStart, vDepth: IntegerRAL;
   vWire: TRALProtoWireType;
 begin
-  while AReader.ReadTag(vField, vWire) do
-  begin
-    vStart := AReader.TagPosition;
-    if vWire = rpwEndGroup then
-      ProtoError('unexpected end-group tag');
-    if not DecodeField(AReader, vField, vWire) then
+  vDepth := AReader.FDepth;
+  try
+    while AReader.ReadTag(vField, vWire) do
     begin
-      AReader.SkipField(vField, vWire);
-      vSize := AReader.Position - vStart;
-      vOld := Length(FUnknownFields);
-      SetLength(FUnknownFields, vOld + vSize);
-      Move(PByte(NativeUInt(AReader.FData) + NativeUInt(vStart))^, FUnknownFields[vOld], vSize);
+      vStart := AReader.TagPosition;
+      if vWire = rpwEndGroup then
+        ProtoError('unexpected end-group tag');
+      if not DecodeField(AReader, vField, vWire) then
+      begin
+        AReader.SkipField(vField, vWire);
+        AppendUnknown(PByte(NativeUInt(AReader.FData) + NativeUInt(vStart)),
+          AReader.Position - vStart);
+      end;
     end;
+  finally
+    // the arrays grown ahead of their values are cut to them
+    AReader.EndGrow(vDepth);
+    if Length(FUnknownFields) > FUnknownSize then
+      SetLength(FUnknownFields, FUnknownSize);
   end;
+  EndMerge;
 end;
 
 procedure TRALProtoMessage.ReadJSON(AObject: TRALJSONObject;
@@ -2145,6 +2422,20 @@ function TRALProtoMessage.ReadJSONField(const AName: StringRAL; AValue: TRALJSON
   AOptions: TRALProtoJSONOptions): Boolean;
 begin
   Result := False;
+end;
+
+function TRALProtoMessage.GetUnknownFields: TBytes;
+begin
+  // AddUnknownVarint called outside MergeFrom may have left room past the bytes
+  if Length(FUnknownFields) > FUnknownSize then
+    SetLength(FUnknownFields, FUnknownSize);
+  Result := FUnknownFields;
+end;
+
+procedure TRALProtoMessage.SetUnknownFields(const AValue: TBytes);
+begin
+  FUnknownFields := AValue;
+  FUnknownSize := Length(AValue);
 end;
 
 procedure TRALProtoMessage.ResetFields;
@@ -2228,6 +2519,65 @@ begin
   FItems.Delete(AIndex);
 end;
 
+procedure TRALProtoMessageList.DropDuplicateKeys;
+var
+  vKeys: array of StringRAL;
+  vSlots: array of IntegerRAL;
+  vKeep: array of Boolean;
+  vMask, vSlot, vInt, vKept, vSize: IntegerRAL;
+  vDrop: Boolean;
+begin
+  if FItems.Count < 2 then
+    Exit;
+  // from the last item back: the first time a key is seen is its last entry
+  SetLength(vKeys, FItems.Count);
+  SetLength(vKeep, FItems.Count);
+  vSize := 16;
+  while vSize < FItems.Count * 2 do
+    vSize := vSize * 2;
+  SetLength(vSlots, vSize); // 0 = empty, else the index of the item + 1
+  vMask := vSize - 1;
+  vDrop := False;
+  for vInt := FItems.Count - 1 downto 0 do
+  begin
+    vKeys[vInt] := KeyText(vInt);
+    // keyed: the keys come from whoever sent the message
+    vSlot := IntegerRAL(RALKeyedHash(vKeys[vInt], False) and Cardinal(vMask));
+    vKeep[vInt] := True;
+    while vSlots[vSlot] <> 0 do
+    begin
+      if vKeys[vSlots[vSlot] - 1] = vKeys[vInt] then
+      begin
+        vKeep[vInt] := False;
+        Break;
+      end;
+      vSlot := (vSlot + 1) and vMask;
+    end;
+    if vKeep[vInt] then
+      vSlots[vSlot] := vInt + 1
+    else
+      vDrop := True;
+  end;
+  if not vDrop then
+    Exit;
+  // the items left keep their order; the dropped ones are freed
+  vKept := 0;
+  FItems.OwnsObjects := False;
+  try
+    for vInt := 0 to FItems.Count - 1 do
+      if vKeep[vInt] then
+      begin
+        FItems[vKept] := FItems[vInt];
+        Inc(vKept);
+      end
+      else
+        FItems[vInt].Free;
+    FItems.Count := vKept;
+  finally
+    FItems.OwnsObjects := True;
+  end;
+end;
+
 procedure TRALProtoMessageList.EncodeTo(AWriter: TRALProtoWriter; AField: IntegerRAL);
 var
   vInt: IntegerRAL;
@@ -2258,6 +2608,12 @@ end;
 function TRALProtoMessageList.GetMessage(AIndex: IntegerRAL): TRALProtoMessage;
 begin
   Result := TRALProtoMessage(FItems[AIndex]);
+end;
+
+function TRALProtoMessageList.KeyText(AIndex: IntegerRAL): StringRAL;
+begin
+  ProtoError('a list of ' + FItemClass.ClassName + ' has no map keys');
+  Result := '';
 end;
 
 procedure TRALProtoMessageList.ReadItem(AReader: TRALProtoReader);

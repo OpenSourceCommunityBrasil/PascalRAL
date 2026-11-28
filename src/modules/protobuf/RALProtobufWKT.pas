@@ -265,6 +265,8 @@ type
   TProtoStruct_FieldsEntryList = class(TRALProtoMessageList)
   private
     function GetItem(AIndex: IntegerRAL): TProtoStruct_FieldsEntry;
+  protected
+    function KeyText(AIndex: IntegerRAL): StringRAL; override;
   public
     /// Creates an empty list.
     constructor Create;
@@ -705,6 +707,7 @@ type
     function DecodeField(AReader: TRALProtoReader; AField: IntegerRAL;
       AWire: TRALProtoWireType): Boolean; override;
     procedure EncodeFields(AWriter: TRALProtoWriter); override;
+    procedure EndMerge; override;
     function ReadJSONField(const AName: StringRAL; AValue: TRALJSON;
       AOptions: TRALProtoJSONOptions): Boolean; override;
     procedure ResetFields; override;
@@ -1408,7 +1411,7 @@ begin
   case AField of
     1:
       if AWire = rpwLengthDelimited then
-        RALProtoAddString(FPaths, AReader.ReadString)
+        AReader.ReadRepeatedString(FPaths)
       else
         Result := False;
   else
@@ -2269,10 +2272,7 @@ begin
   case AField of
     1:
       if AWire = rpwLengthDelimited then
-      begin
-        FFields.ReadItem(AReader);
-        FFields.DropDuplicateKey;
-      end
+        FFields.ReadItem(AReader)
       else
         Result := False;
   else
@@ -2283,6 +2283,11 @@ end;
 procedure TProtoStruct.EncodeFields(AWriter: TRALProtoWriter);
 begin
   FFields.EncodeTo(AWriter, 1);
+end;
+
+procedure TProtoStruct.EndMerge;
+begin
+  FFields.DropDuplicateKeys;
 end;
 
 function TProtoStruct.ReadJSONField(const AName: StringRAL; AValue: TRALJSON;
@@ -2298,13 +2303,13 @@ begin
       Exit;
     vObject := RALProtoObjectOf(AValue);
     for vInt := 0 to vObject.Count - 1 do
-    begin
-      with FFields.Put(vObject.Names[vInt]) do
+      with FFields.Add do
       begin
+        Key := vObject.Names[vInt];
         Value := TProtoValue.Create;
         Value.ReadJSONValue(vObject.Items[vInt], AOptions);
       end;
-    end;
+    FFields.DropDuplicateKeys;
   end
   else
     Result := False;
@@ -2348,6 +2353,11 @@ end;
 function TProtoStruct_FieldsEntryList.GetItem(AIndex: IntegerRAL): TProtoStruct_FieldsEntry;
 begin
   Result := TProtoStruct_FieldsEntry(Messages[AIndex]);
+end;
+
+function TProtoStruct_FieldsEntryList.KeyText(AIndex: IntegerRAL): StringRAL;
+begin
+  Result := Items[AIndex].Key;
 end;
 
 procedure TProtoStruct_FieldsEntryList.DropDuplicateKey;
@@ -3208,10 +3218,13 @@ begin
   vObject := RALProtoObjectOf(AValue);
   for vInt := 0 to vObject.Count - 1 do
   begin
-    vEntry := FFields.Put(vObject.Names[vInt]);
+    // each member is added; DropDuplicateKeys then keeps the last of a key
+    vEntry := FFields.Add;
+    vEntry.Key := vObject.Names[vInt];
     vEntry.Value := TProtoValue.Create;
     vEntry.Value.ReadJSONValue(vObject.Items[vInt], AOptions);
   end;
+  FFields.DropDuplicateKeys;
 end;
 
 function TProtoStruct.ToJSONValue(AOptions: TRALProtoJSONOptions): TRALJSON;

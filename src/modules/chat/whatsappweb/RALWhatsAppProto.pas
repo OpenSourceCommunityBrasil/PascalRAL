@@ -7298,7 +7298,7 @@ begin
         Result := False;
     15:
       if AWire = rpwLengthDelimited then
-        RALProtoAddString(FMentionedJid, AReader.ReadString)
+        AReader.ReadRepeatedString(FMentionedJid)
       else
         Result := False;
   else
