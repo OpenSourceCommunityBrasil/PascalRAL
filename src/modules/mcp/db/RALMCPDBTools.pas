@@ -257,6 +257,7 @@ var
   vValue: TRALJSON;
   vInt, vCount: IntegerRAL;
   vAffected, vLastId: Int64RAL;
+  vNames: array of StringRAL;
 begin
   vTool := nil;
   if ACall.Params.Find('name') <> nil then
@@ -307,13 +308,19 @@ begin
           try
             vRows := TRALJSONArray.Create;
             vAnswer.Add('rows', vRows);
+            // The names of the columns are read once. A dataset holds a field
+            // name once (drivers name a repeated column id_1, ID_2...).
+            SetLength(vNames, vQuery.FieldCount);
+            for vInt := 0 to vQuery.FieldCount - 1 do
+              vNames[vInt] := ToRAL(vQuery.Fields[vInt].FieldName);
             vCount := 0;
             while not vQuery.EOF and ((vTool.MaxRows <= 0) or (vCount < vTool.MaxRows)) do
             begin
+              // in the answer first: a value that fails to read leaks nothing
               vRow := TRALJSONObject.Create;
-              for vInt := 0 to vQuery.FieldCount - 1 do
-                vRow.Add(ToRAL(vQuery.Fields[vInt].FieldName), FieldJSON(vQuery.Fields[vInt]));
               vRows.Add(vRow);
+              for vInt := 0 to vQuery.FieldCount - 1 do
+                vRow.Add(vNames[vInt], FieldJSON(vQuery.Fields[vInt]));
               Inc(vCount);
               vQuery.Next;
             end;
