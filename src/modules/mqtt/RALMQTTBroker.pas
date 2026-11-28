@@ -747,7 +747,8 @@ type
     /// Answers a CONNACK with a refusal and closes.
     procedure RefuseConnect(AConnection: TRALMQTTBrokerConnection; AVersion: TRALMQTTVersion;
       AReasonCode: Byte; const AReason: StringRAL = '');
-    /// Removes ASession and its subscriptions.
+    { Removes ASession and its subscriptions: the session ends, and a will that
+      waits for its delay is published [MQTT-3.1.2-8] }
     procedure RemoveSession(ASession: TRALMQTTBrokerSession);
     /// Sends again, in order, what ASession had in flight.
     procedure ResendInflight(ASession: TRALMQTTBrokerSession);
@@ -787,6 +788,10 @@ type
     /// UserAllowed for a topic already split (RALMQTTSplitLevels).
     function UserAllowedLevels(ASession: TRALMQTTBrokerSession; const ALevels: TRALMQTTLevels;
       ACount: IntegerRAL; AAccess: TRALMQTTAccess): boolean;
+    { The connection of ASession went: its will is published now, or waits for
+      its Will Delay Interval (5.0, a session that outlives the connection), so
+      a new connection to the session in that time drops it [MQTT-3.1.3-9] }
+    procedure WillLost(ASession: TRALMQTTBrokerSession);
   protected
     function CreateRALSSL: TRALSSL; override;
     function IPv6IsImplemented: boolean; override;
@@ -3928,15 +3933,7 @@ begin
       vSession.FShortLived := vSession.FDisconnectedAt - AConnection.FConnectedAt < 5000;
       if AConnection.FWillDiscard then
         FreeAndNil(vSession.FWill);
-      if vSession.FWill <> nil then
-      begin
-        // the will waits for its delay, unless the session ends first [MQTT-3.1.3-9]
-        if (vSession.FVersion = mv50) and (vSession.FWill.Properties.WillDelay > 0) and
-           (vSession.FExpiry > 0) then
-          vSession.FWillAt := RALMQTTNow + Int64RAL(vSession.FWill.Properties.WillDelay) * 1000
-        else
-          PublishWill(vSession);
-      end;
+      WillLost(vSession);
       // a session without expiry ends with its connection [MQTT-3.1.2-23]
       if vSession.FExpiry = 0 then
         RemoveSession(vSession);
@@ -4079,9 +4076,10 @@ begin
     // its handlers find no session: what it still sends is not served
     vOld.FSession := nil;
     vOld.FWillDiscard := False;
-    // the will of the one taken over is published, as for any connection lost
-    if ASession.FWill <> nil then
-      PublishWill(ASession);
+    { the will of the one taken over goes as for any connection lost: one with
+      a delay waits, so the new connection to the session drops it, and a
+      Clean Start that ends the session publishes it (RemoveSession) }
+    WillLost(ASession);
     ASession.FConnection := nil;
     vOld.Wake;
   end
@@ -4195,6 +4193,9 @@ var
 begin
   // under FLock
   DropSubscriptions(ASession);
+  // the session ends: a will that waited for its delay goes now [MQTT-3.1.2-8]
+  if ASession.FWill <> nil then
+    PublishWill(ASession);
   if ASession.FTakenOver then
     Dec(FTakenOverCount) // out of the tables since the takeover
   else
@@ -4669,6 +4670,18 @@ begin
   end;
 end;
 
+procedure TRALMQTTBroker.WillLost(ASession: TRALMQTTBrokerSession);
+begin
+  // under FLock
+  if ASession.FWill = nil then
+    Exit;
+  if (ASession.FVersion = mv50) and (ASession.FWill.Properties.WillDelay > 0) and
+     (ASession.FExpiry > 0) then
+    ASession.FWillAt := RALMQTTNow + Int64RAL(ASession.FWill.Properties.WillDelay) * 1000
+  else
+    PublishWill(ASession);
+end;
+
 procedure TRALMQTTBroker.PublishWill(ASession: TRALMQTTBrokerSession);
 var
   vMessage: TRALMQTTBrokerMessage;
@@ -4729,14 +4742,10 @@ begin
       vExpiry := vSession.FExpiry;
       if (FMaxSessionExpiry > 0) and (vExpiry > FMaxSessionExpiry) then
         vExpiry := FMaxSessionExpiry;
-      // the session expired [MQTT-4.1.0-2]; its will goes with it [MQTT-3.1.2-8]
+      // the session expired [MQTT-4.1.0-2]; its will goes with it (RemoveSession)
       if (vExpiry <> cSessionForever) and (vSession.FDisconnectedAt > 0) and
          (vNow - vSession.FDisconnectedAt >= Int64RAL(vExpiry) * 1000) then
-      begin
-        if vSession.FWill <> nil then
-          PublishWill(vSession);
         RemoveSession(vSession);
-      end;
     end;
     if FStore <> nil then
       FStore.Flush;
@@ -5026,6 +5035,9 @@ begin
       FStore.SessionDel(AClientID);
     Result.FJournaled := False;
     Result.FDisconnectedAt := 0;
+    // a new connection to the session: a will waiting for its delay is dropped [MQTT-3.1.3-9]
+    FreeAndNil(Result.FWill);
+    Result.FWillAt := 0;
   finally
     FLock.Release;
   end;
