@@ -1931,7 +1931,8 @@ begin
     mekBadName, mekProtected:
       Done(ATag, 'NO', RawByteString(AError.Message));
   else
-    Done(ATag, 'NO', '[SERVERBUG] ' + RawByteString(AError.Message));
+    // a failure of the store itself: its text by the server's rule (HideErrorDetails)
+    Done(ATag, 'NO', '[SERVERBUG] ' + RawByteString(RALSafeHeaderText(FServer.ErrorText(AError))));
   end;
 end;
 

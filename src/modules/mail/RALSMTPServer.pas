@@ -89,7 +89,8 @@ type
   public
     /// Whether AUTH succeeded.
     property Authenticated: boolean read FAuthenticated;
-    /// The name the client gave in EHLO or HELO.
+    { The name the client gave in EHLO or HELO: its first word, with only the
+      bytes RFC 5321 allows in a domain or an address literal. }
     property Helo: StringRAL read FHelo;
     /// A unique identifier of the connection, also in the Received header.
     property Id: StringRAL read FId;
@@ -464,6 +465,28 @@ begin
   inherited Destroy;
 end;
 
+{ The EHLO argument with only what RFC 5321 lets a Domain or an address-literal
+  hold (letters, digits, '-', '.', '[', ']', ':'): its first word, the other
+  bytes dropped. It goes into the Received header, so a CR or NUL never does. }
+function HeloName(const AArgs: RawByteString): RawByteString;
+var
+  vInt, vLen: IntegerRAL;
+begin
+  SetLength(Result, Length(AArgs));
+  vLen := 0;
+  for vInt := 1 to Length(AArgs) do
+  begin
+    if AArgs[vInt] in [' ', #9] then
+      Break;
+    if AArgs[vInt] in ['A'..'Z', 'a'..'z', '0'..'9', '-', '.', '[', ']', ':'] then
+    begin
+      Inc(vLen);
+      Result[vLen] := AArgs[vInt];
+    end;
+  end;
+  SetLength(Result, vLen);
+end;
+
 /// AText with a-z turned into A-Z.
 function UpperAscii(const AText: RawByteString): RawByteString;
 var
@@ -732,8 +755,10 @@ begin
   else
   begin
     // a broken handshake or an event that raised: the client hears it, then the end
+    // the text by the server's rule (HideErrorDetails), on one line
     if FPhase <> sspTLS then
-      Reply('421 4.3.0 ' + FServer.FHostName + ' error: ' + StringRAL(AError.Message));
+      Reply('421 4.3.0 ' + FServer.FHostName + ' error: ' +
+        RALSafeHeaderText(FServer.ErrorText(AError)));
     CloseAfterFlush := True;
   end;
 end;
@@ -1052,8 +1077,9 @@ begin
     except
       on E: Exception do
       begin
+        // the text by the server's rule (HideErrorDetails), on one line
         vCode := 451;
-        vReply := '4.3.0 ' + StringRAL(E.Message);
+        vReply := '4.3.0 ' + RALSafeHeaderText(FServer.ErrorText(E));
       end;
     end;
   end;
@@ -1179,20 +1205,22 @@ procedure TRALSMTPConnection.DoEhlo(const AName: RawByteString; AExtended: boole
 var
   vAuth: StringRAL;
   vMethods: TRALSMTPServerAuthMethods;
+  vName: RawByteString;
 begin
-  if AName = '' then
+  vName := HeloName(AName);
+  if vName = '' then
   begin
     Reply('501 5.5.4 a domain or address is needed');
     Exit;
   end;
-  FSession.FHelo := StringRAL(AName);
+  FSession.FHelo := StringRAL(vName);
   ResetTransaction;
   if not AExtended then
   begin
     Reply('250 ' + FServer.FHostName);
     Exit;
   end;
-  Reply('250-' + FServer.FHostName + ' hello ' + StringRAL(AName));
+  Reply('250-' + FServer.FHostName + ' hello ' + StringRAL(vName));
   Reply('250-PIPELINING');
   if FServer.FMaxMessageSize > 0 then
     Reply('250-SIZE ' + StringRAL(IntToStr(FServer.FMaxMessageSize)))
