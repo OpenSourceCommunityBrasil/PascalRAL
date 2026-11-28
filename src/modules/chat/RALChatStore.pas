@@ -22,7 +22,8 @@ uses
   RALTypes, RALConsts, RALTools, RALKeyValueStore, RALChatMessage;
 
 type
-  { A memory store (every operation atomic under one lock) that can keep a journal:
+  { A memory store (every operation atomic under one lock; keys compared exactly, case
+    included) that can keep a journal:
     set PersistFile and what was stored comes back after a restart, with the time to
     live that was left. A change is written under the lock into a buffer and reaches
     the disk outside it, one write and one flush for every thread waiting (group
@@ -197,7 +198,8 @@ constructor TRALChatStore.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FCompactEvery := 2000;
-  FEntries := TStringList.Create;
+  // the keys carry the platforms' ids, which differ by case: compared exactly
+  FEntries := TRALChatKeyList.Create;
   FEntries.Sorted := True;
   FEntries.Duplicates := dupError;
   FLock := TCriticalSection.Create;
