@@ -8,11 +8,13 @@ interface
 uses
   Classes, SysUtils, TypInfo, SyncObjs, Contnrs,
   RALTypes, RALConsts, RALTools, RALMIMETypes, RALJson, RALResponse, RALExceptions,
-  RALErrorCodes, RALHtml;
+  RALErrorCodes, RALHtml, RALThreadSafe;
 
 const
   /// TRALTemplateEngine.Extension when nobody says otherwise.
   cRALTemplateExtension = '.html';
+  /// TRALTemplateEngine.WatchInterval when nobody says otherwise, in milliseconds.
+  cRALTemplateWatchInterval = 2000;
   /// How deep partials and parents may nest before rendering stops.
   cRALTemplateMaxDepth = 100;
 
@@ -160,21 +162,31 @@ type
   TRALTemplateEngine = class(TComponent)
   private
     FAllowFilters: Boolean;
-    /// Compiled templates by name and indentation; objects are cache entries.
-    FCache: TStringList;
+    { Every compiled template made, owned: the tables only point at them, and a
+      render on another thread may still walk one a newer table left out. }
+    FEntries: TObjectList;
     FExtension: StringRAL;
     FLayout: StringRAL;
-    /// Guards FCache, FRetired and FSources.
+    /// Guards FEntries, FSources and the publishing of FTable.
     FLock: TCriticalSection;
     FOnFilter: TRALTemplateFilterEvent;
     FOnLoadTemplate: TRALTemplateLoadEvent;
-    /// Compiled templates replaced while a render may still use them.
-    FRetired: TObjectList;
     /// Sources given by AddTemplate, by name; objects are owned source holders.
     FSources: TStringList;
     FStreamed: Boolean;
+    { The compiled templates by name and indentation as the lookups read them, with
+      no lock: a TRALTemplateTable, published whole on every change. }
+    FTable: TRALSnapshots;
     FTemplateRoot: StringRAL;
     FWatchFiles: Boolean;
+    FWatchInterval: IntegerRAL;
+
+    { Publishes the table of the templates compiled now with AEntry in its place;
+      the caller holds the lock. }
+    procedure Insert(AEntry: TObject);
+    { Whether the compiled AEntry is still its source: always, but for a file
+      under WatchFiles, whose date is asked at most once per WatchInterval. }
+    function IsCurrent(AEntry: TObject): Boolean;
   protected
     /// Compiles ASource, called AName in error messages; the engine owns the result.
     function Compile(const AName, ASource: StringRAL): TObject; virtual; abstract;
@@ -198,7 +210,8 @@ type
     /// AValue after the filter AFilter (built-in or OnFilter); unknown ones keep it.
     function ApplyFilter(const AFilter, AArgument, AValue: StringRAL): StringRAL; virtual;
     { The compiled template AName with AIndent put before each of its lines, or
-      nil when there is no such template. Safe from any thread. }
+      nil when there is no such template. Safe from any thread; one compiled
+      already is found with no lock. }
     function Find(const AName: StringRAL; const AIndent: StringRAL = ''): TObject;
     /// Drops every compiled template, so sources are read again on the next render.
     procedure Reload;
@@ -231,8 +244,13 @@ type
     { The folder template files are read from; relative to the executable when
       not absolute. Empty = no files, only AddTemplate and OnLoadTemplate. }
     property TemplateRoot: StringRAL read FTemplateRoot write FTemplateRoot;
-    /// Reads a template file again when its date changes; off spares a check per render.
+    /// Reads a template file again when its date changes; off spares the checks.
     property WatchFiles: Boolean read FWatchFiles write FWatchFiles default True;
+    { Milliseconds a template file's date is trusted before WatchFiles asks the
+      disk again: a file changed is seen up to that much later. 2000 by default;
+      0 asks on every lookup - once per partial of every item of a list. }
+    property WatchInterval: IntegerRAL read FWatchInterval write FWatchInterval
+      default cRALTemplateWatchInterval;
   end;
 
   { Mustache (mustache.github.io): escaped and raw variables, sections,
@@ -278,14 +296,35 @@ type
   /// A compiled template kept by the engine.
   TRALTemplateEntry = class
   public
+    { When the date of FileName was last found unchanged: a millisecond clock
+      that wraps, read only as a difference (see TemplateElapsed). Written by any
+      thread, a 32-bit value: a stale read costs one more look at the disk. }
+    Checked: Cardinal;
     /// The compiled template, owned.
     Compiled: TObject;
     /// The date of FileName when it was read.
     FileDate: TDateTime;
     /// The file the source came from; empty for other sources.
     FileName: StringRAL;
+    /// The indentation put before each line.
+    Indent: StringRAL;
+    /// The template's name.
+    Name: StringRAL;
 
     destructor Destroy; override;
+  end;
+
+  { One version of the compiled templates, sorted by name and then indentation,
+    read by the lookups with no lock. A change publishes a new one (see
+    TRALSnapshots), so a table never changes once published. }
+  TRALTemplateTable = class
+  public
+    /// The entries, sorted; owned by the engine.
+    Entries: array of TRALTemplateEntry;
+
+    { The position of AName with AIndent - AFound - or where it would go. Bytes
+      compared as they are: no conversion, no locale. }
+    function Search(const AName, AIndent: StringRAL; out AFound: Boolean): IntegerRAL;
   end;
 
   { A view bound inside a map (a TRALTemplateMap or TRALTemplateValue built in
@@ -1037,6 +1076,59 @@ begin
   Compiled.Free;
   inherited Destroy;
 end;
+
+{ TRALTemplateTable }
+
+function TRALTemplateTable.Search(const AName, AIndent: StringRAL;
+  out AFound: Boolean): IntegerRAL;
+var
+  vLow, vHigh, vCompare: IntegerRAL;
+  vEntry: TRALTemplateEntry;
+begin
+  AFound := False;
+  vLow := 0;
+  vHigh := Length(Entries) - 1;
+  while vLow <= vHigh do
+  begin
+    Result := (vLow + vHigh) shr 1;
+    vEntry := Entries[Result];
+    if AName < vEntry.Name then
+      vCompare := -1
+    else if AName > vEntry.Name then
+      vCompare := 1
+    else if AIndent < vEntry.Indent then
+      vCompare := -1
+    else if AIndent > vEntry.Indent then
+      vCompare := 1
+    else
+    begin
+      AFound := True;
+      Exit;
+    end;
+    if vCompare < 0 then
+      vHigh := Result - 1
+    else
+      vLow := Result + 1;
+  end;
+  Result := vLow;
+end;
+
+{ the 32-bit clock arithmetic below wraps: overflow and range checks off }
+{$IFOPT Q+}{$DEFINE RALTPL_Q}{$Q-}{$ENDIF}
+{$IFOPT R+}{$DEFINE RALTPL_R}{$R-}{$ENDIF}
+/// A monotonic millisecond clock that wraps every 49 days; read only as a difference.
+function TemplateTick: Cardinal;
+begin
+  Result := Cardinal(RALTickMicro div 1000);
+end;
+
+/// Milliseconds since ASince, a TemplateTick, across a wrap too.
+function TemplateElapsed(ASince: Cardinal): Cardinal;
+begin
+  Result := TemplateTick - ASince;
+end;
+{$IFDEF RALTPL_Q}{$Q+}{$UNDEF RALTPL_Q}{$ENDIF}
+{$IFDEF RALTPL_R}{$R+}{$UNDEF RALTPL_R}{$ENDIF}
 
 { TRALTemplateIndexIterator }
 
@@ -1982,28 +2074,26 @@ constructor TRALTemplateEngine.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FLock := TCriticalSection.Create;
-  FCache := TStringList.Create;
-  FCache.Sorted := True;
-  FCache.CaseSensitive := True;
+  FTable := TRALSnapshots.Create;
+  FTable.Publish(TRALTemplateTable.Create);
   FSources := TStringList.Create;
   FSources.Sorted := True;
   FSources.CaseSensitive := True;
-  FRetired := TObjectList.Create(True);
+  FEntries := TObjectList.Create(True);
   FExtension := cRALTemplateExtension;
   FWatchFiles := True;
+  FWatchInterval := cRALTemplateWatchInterval;
 end;
 
 destructor TRALTemplateEngine.Destroy;
 var
   vInt: IntegerRAL;
 begin
-  for vInt := 0 to FCache.Count - 1 do
-    FCache.Objects[vInt].Free;
-  FCache.Free;
+  FTable.Free;
   for vInt := 0 to FSources.Count - 1 do
     FSources.Objects[vInt].Free;
   FSources.Free;
-  FRetired.Free;
+  FEntries.Free;
   FLock.Free;
   inherited Destroy;
 end;
@@ -2118,24 +2208,33 @@ end;
 
 function TRALTemplateEngine.Find(const AName: StringRAL; const AIndent: StringRAL): TObject;
 var
-  vKey: string;
+  vTable: TRALTemplateTable;
   vIndex: IntegerRAL;
+  vFound: Boolean;
   vEntry: TRALTemplateEntry;
-  vDate: TDateTime;
   vSource, vFile: StringRAL;
 begin
+  { what every render asks, once per partial of every item of a list: the
+    table published last, read with no lock and no string made }
+  vTable := TRALTemplateTable(FTable.Current);
+  vIndex := vTable.Search(AName, AIndent, vFound);
+  if vFound and IsCurrent(vTable.Entries[vIndex]) then
+  begin
+    Result := vTable.Entries[vIndex].Compiled;
+    Exit;
+  end;
+
   Result := nil;
-  vKey := FromRAL(AName) + #1 + FromRAL(AIndent);
   FLock.Enter;
   try
-    vIndex := FCache.IndexOf(vKey);
-    if vIndex >= 0 then
+    // another thread may have compiled it, or read the file again, meanwhile
+    vTable := TRALTemplateTable(FTable.Current);
+    vIndex := vTable.Search(AName, AIndent, vFound);
+    if vFound then
     begin
-      vEntry := TRALTemplateEntry(FCache.Objects[vIndex]);
-      if (not FWatchFiles) or (vEntry.FileName = '') or
-        (FileAge(FromRAL(vEntry.FileName), vDate) and (vDate = vEntry.FileDate)) then
+      if IsCurrent(vTable.Entries[vIndex]) then
       begin
-        Result := vEntry.Compiled;
+        Result := vTable.Entries[vIndex].Compiled;
         Exit;
       end;
       Forget(AName);
@@ -2144,15 +2243,19 @@ begin
       Exit;
     vEntry := TRALTemplateEntry.Create;
     try
+      vEntry.Name := AName;
+      vEntry.Indent := AIndent;
       vEntry.FileName := vFile;
       if vFile <> '' then
         FileAge(FromRAL(vFile), vEntry.FileDate);
+      vEntry.Checked := TemplateTick;
       vEntry.Compiled := Compile(AName, IndentSource(vSource, AIndent));
     except
       vEntry.Free;
       raise;
     end;
-    FCache.AddObject(vKey, vEntry);
+    FEntries.Add(vEntry);
+    Insert(vEntry);
     Result := vEntry.Compiled;
   finally
     FLock.Leave;
@@ -2161,19 +2264,64 @@ end;
 
 procedure TRALTemplateEngine.Forget(const AName: StringRAL);
 var
-  vInt: IntegerRAL;
-  vPrefix: string;
+  vOld, vNew: TRALTemplateTable;
+  vInt, vCount: IntegerRAL;
+begin
+  { a table without the variants of AName; the entries stay in FEntries, since
+    a render on another thread may still walk their nodes }
+  vOld := TRALTemplateTable(FTable.Current);
+  vNew := TRALTemplateTable.Create;
+  SetLength(vNew.Entries, Length(vOld.Entries));
+  vCount := 0;
+  for vInt := 0 to High(vOld.Entries) do
+    if vOld.Entries[vInt].Name <> AName then
+    begin
+      vNew.Entries[vCount] := vOld.Entries[vInt];
+      Inc(vCount);
+    end;
+  if vCount = Length(vOld.Entries) then
+  begin
+    vNew.Free;
+    Exit;
+  end;
+  SetLength(vNew.Entries, vCount);
+  FTable.Publish(vNew);
+end;
+
+procedure TRALTemplateEngine.Insert(AEntry: TObject);
+var
+  vOld, vNew: TRALTemplateTable;
+  vIndex: IntegerRAL;
+  vFound: Boolean;
   vEntry: TRALTemplateEntry;
 begin
-  vPrefix := FromRAL(AName) + #1;
-  for vInt := FCache.Count - 1 downto 0 do
-    if Copy(FCache[vInt], 1, Length(vPrefix)) = vPrefix then
-    begin
-      // A render on another thread may still walk the old nodes.
-      vEntry := TRALTemplateEntry(FCache.Objects[vInt]);
-      FRetired.Add(vEntry);
-      FCache.Delete(vInt);
-    end;
+  vEntry := TRALTemplateEntry(AEntry);
+  vOld := TRALTemplateTable(FTable.Current);
+  vIndex := vOld.Search(vEntry.Name, vEntry.Indent, vFound);
+  vNew := TRALTemplateTable.Create;
+  SetLength(vNew.Entries, Length(vOld.Entries) + 1);
+  if vIndex > 0 then
+    Move(vOld.Entries[0], vNew.Entries[0], vIndex * SizeOf(TRALTemplateEntry));
+  vNew.Entries[vIndex] := vEntry;
+  if vIndex < Length(vOld.Entries) then
+    Move(vOld.Entries[vIndex], vNew.Entries[vIndex + 1],
+      (Length(vOld.Entries) - vIndex) * SizeOf(TRALTemplateEntry));
+  FTable.Publish(vNew);
+end;
+
+function TRALTemplateEngine.IsCurrent(AEntry: TObject): Boolean;
+var
+  vEntry: TRALTemplateEntry;
+  vDate: TDateTime;
+begin
+  vEntry := TRALTemplateEntry(AEntry);
+  Result := (not FWatchFiles) or (vEntry.FileName = '') or
+    ((FWatchInterval > 0) and (TemplateElapsed(vEntry.Checked) < Cardinal(FWatchInterval)));
+  if Result then
+    Exit;
+  Result := FileAge(FromRAL(vEntry.FileName), vDate) and (vDate = vEntry.FileDate);
+  if Result then
+    vEntry.Checked := TemplateTick;
 end;
 
 function TRALTemplateEngine.LoadSource(const AName: StringRAL;
@@ -2219,16 +2367,12 @@ begin
 end;
 
 procedure TRALTemplateEngine.Reload;
-var
-  vInt: IntegerRAL;
 begin
   FLock.Enter;
   try
-    for vInt := FCache.Count - 1 downto 0 do
-    begin
-      FRetired.Add(FCache.Objects[vInt]);
-      FCache.Delete(vInt);
-    end;
+    // an empty table: the entries stay in FEntries, a render may be walking one
+    if Length(TRALTemplateTable(FTable.Current).Entries) > 0 then
+      FTable.Publish(TRALTemplateTable.Create);
   finally
     FLock.Leave;
   end;
