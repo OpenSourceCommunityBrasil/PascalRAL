@@ -428,6 +428,9 @@ type
     FConnectedAt: Int64RAL;
     /// Reason code of the DISCONNECT the client sent.
     FDisconnectReason: Byte;
+    { End in FOutbox of the last message the broker wrote of its own accord (a
+      PUBLISH, a PUBREL sent again): what follows it answers the client }
+    FFillEnd: IntegerRAL;
     /// Splits the bytes received into packets.
     FFrames: TRALMQTTFrameReader;
     /// QoS 1/2 publishes the client may still send (Receive Maximum).
@@ -442,15 +445,15 @@ type
     FMaxPacket: Cardinal;
     /// Encoded packets waiting to be written.
     FOutbox: TRALMQTTWriter;
-    { Messages in flight stopped at MaxOutboxSize: the owning thread sends more
-      once the client read half of it }
+    { Messages in flight stopped at half of MaxOutboxSize: the owning thread
+      sends more once the client read down to a quarter }
     FOutboxBlocked: boolean;
     /// Bytes of FOutbox already written.
     FOutHead: IntegerRAL;
     /// Guards FOutbox.
     FOutLock: TCriticalSection;
-    { An answer did not fit in MaxOutboxSize: the client sends without reading,
-      and the owning thread closes it with Quota exceeded }
+    { The answers waiting outgrew their half of MaxOutboxSize: the client sends
+      without reading, and the owning thread closes it with Quota exceeded }
     FOverflow: boolean;
     /// CONNECT waiting for the enhanced authentication to end.
     FPendingConnect: TRALMQTTConnectPacket;
@@ -481,8 +484,12 @@ type
     procedure CompactOutbox;
     /// Bytes of the outbox not written yet.
     function OutboxPending: IntegerRAL;
-    /// The outbox holds MaxOutboxSize bytes or more.
+    { The outbox holds half of MaxOutboxSize or more: the broker writes no more
+      messages of its own (the other half is the room of the answers) }
     function OutboxFull: boolean;
+    { Queues APacket; AFill: the broker's own (a PUBREL sent again), which the
+      room of the answers does not limit }
+    function QueuePacket(APacket: TRALMQTTPacket; AFill: boolean): boolean;
     { Queues a PUBLISH of AMessage written from its shared parts, with no
       packet object; False when the connection is gone or the packet exceeds
       the client's limit [MQTT-3.1.2-25] }
@@ -904,12 +911,14 @@ type
     /// Highest QoS taken.
     property MaximumQoS: TRALMQTTQoS read FMaximumQoS write FMaximumQoS default mqQoS2;
     { Bytes kept encoded for one connection whose client does not read them
-      (its outbox). Past it a QoS 0 copy is dropped and counted (at most once,
-      [MQTT-4.3.1-1]), QoS 1 and 2 messages wait in the session's queue
-      (MaxQueuedMessages) until the client reads half of it, and a client that
-      keeps sending packets whose answers do not fit gets DISCONNECT Quota
-      exceeded (0x97; 3.1.1 just closes) and is closed. 16 MB by default, 0 for
-      no limit. Any packet fits in an empty outbox }
+      (its outbox). The broker's own messages take at most half of it: past
+      that a QoS 0 copy is dropped and counted (at most once, [MQTT-4.3.1-1])
+      and QoS 1 and 2 messages wait in the session's queue (MaxQueuedMessages)
+      until the client reads down to a quarter. The other half is the room of
+      the answers (acknowledgements, PINGRESP): a client that keeps sending
+      packets whose answers outgrow it gets DISCONNECT Quota exceeded (0x97;
+      3.1.1 just closes) and is closed. 16 MB by default, 0 for no limit. Any
+      message fits in an empty outbox, any answer when no other waits }
     property MaxOutboxSize: Cardinal read FMaxOutboxSize write FMaxOutboxSize
       default RALMQTTDefaultMaxOutbox;
     /// Largest packet taken, announced in the CONNACK.
@@ -1814,8 +1823,14 @@ begin
 end;
 
 function TRALMQTTBrokerConnection.Queue(APacket: TRALMQTTPacket): boolean;
+begin
+  Result := QueuePacket(APacket, False);
+end;
+
+function TRALMQTTBrokerConnection.QueuePacket(APacket: TRALMQTTPacket; AFill: boolean): boolean;
 var
   vWriter: TRALMQTTWriter;
+  vAnswers: IntegerRAL;
 begin
   Result := False;
   if FPhase = mbpClosed then
@@ -1829,15 +1844,21 @@ begin
     FOutLock.Acquire;
     try
       CompactOutbox;
-      { an answer past MaxOutboxSize: the client asks without reading, and the
-        connection ends (Serve); its last DISCONNECT always goes in }
-      if (FBroker.FMaxOutboxSize > 0) and (FOutbox.Size > 0) and
-         (Int64RAL(FOutbox.Size) + vWriter.Size > Int64RAL(FBroker.FMaxOutboxSize)) and
+      { the answers waiting are what follows the broker's last message: past
+        their half of MaxOutboxSize the client asks without reading, and the
+        connection ends (Serve). One answer alone always fits, and so does the
+        last DISCONNECT }
+      vAnswers := FOutbox.Size - FFillEnd;
+      if (not AFill) and (FBroker.FMaxOutboxSize > 0) and (vAnswers > 0) and
+         (Int64RAL(vAnswers) + vWriter.Size >
+          Int64RAL(FBroker.FMaxOutboxSize - FBroker.FMaxOutboxSize div 2)) and
          not (APacket is TRALMQTTDisconnectPacket) then
         FOverflow := True
       else
       begin
         FOutbox.WriteRaw(vWriter.Buffer[0], vWriter.Size);
+        if AFill then
+          FFillEnd := FOutbox.Size;
         Result := True;
       end;
     finally
@@ -1862,9 +1883,16 @@ begin
 end;
 
 function TRALMQTTBrokerConnection.OutboxFull: boolean;
+var
+  vPending: IntegerRAL;
 begin
-  Result := (FBroker.FMaxOutboxSize > 0) and
-            (Int64RAL(OutboxPending) >= Int64RAL(FBroker.FMaxOutboxSize));
+  // any message fits an empty outbox
+  Result := FBroker.FMaxOutboxSize > 0;
+  if Result then
+  begin
+    vPending := OutboxPending;
+    Result := (vPending > 0) and (Cardinal(vPending) >= FBroker.FMaxOutboxSize div 2);
+  end;
 end;
 
 function TRALMQTTBrokerConnection.QueuePublish(AMessage: TRALMQTTBrokerMessage;
@@ -1907,10 +1935,11 @@ begin
   FOutLock.Acquire;
   try
     CompactOutbox;
-    { a QoS 0 copy past MaxOutboxSize is dropped [MQTT-4.3.1-1]; QoS 1 and 2
-      wait in the queue (FillFromQueue stops at the limit) }
+    { a QoS 0 copy past half of MaxOutboxSize is dropped [MQTT-4.3.1-1], the
+      other half is the room of the answers; QoS 1 and 2 wait in the queue
+      (FillFromQueue stops there too) }
     if (AQoS = mqQoS0) and (FBroker.FMaxOutboxSize > 0) and (FOutbox.Size > 0) and
-       (Int64RAL(FOutbox.Size) + vSize > Int64RAL(FBroker.FMaxOutboxSize)) then
+       (Int64RAL(FOutbox.Size) + vSize > Int64RAL(FBroker.FMaxOutboxSize div 2)) then
       Exit;
     FOutbox.WriteByte(vFlags);
     FOutbox.WriteVarInt(vBody);
@@ -1935,6 +1964,7 @@ begin
     end;
     if AMessage.FPayload <> nil then
       FOutbox.WriteRaw(AMessage.FPayload[0], Length(AMessage.FPayload));
+    FFillEnd := FOutbox.Size;
   finally
     FOutLock.Release;
   end;
@@ -1949,6 +1979,9 @@ begin
   if FOutHead > 0 then
   begin
     FOutbox.Consume(FOutHead);
+    Dec(FFillEnd, FOutHead);
+    if FFillEnd < 0 then
+      FFillEnd := 0;
     FOutHead := 0;
   end;
 end;
@@ -1979,6 +2012,7 @@ begin
     begin
       FOutbox.Clear;
       FOutHead := 0;
+      FFillEnd := 0;
     end;
     FChannel.Flush;
   except
@@ -2052,9 +2086,9 @@ begin
       Exit;
     end;
   end;
-  // the client read half of what waited: the messages in flight go on
+  // the client read down to a quarter: the messages in flight go on
   if FOutboxBlocked and
-     (Int64RAL(OutboxPending) <= Int64RAL(FBroker.FMaxOutboxSize div 2)) then
+     (Int64RAL(OutboxPending) <= Int64RAL(FBroker.FMaxOutboxSize div 4)) then
   begin
     FOutboxBlocked := False;
     FBroker.Refill(Self);
@@ -4352,7 +4386,8 @@ begin
       vOut := vOut.Next;
       Continue;
     end;
-    // a client that does not read: the rest waits until it read half (Serve)
+    { a client that does not read: the rest waits until it read down to a
+      quarter (Serve), and half of the outbox stays for the answers }
     if vConn.OutboxFull then
     begin
       vConn.FOutboxBlocked := True;
@@ -4365,7 +4400,7 @@ begin
       vRel := TRALMQTTPubrelPacket.Create;
       try
         vRel.PacketId := vOut.PacketId;
-        vConn.Queue(vRel);
+        vConn.QueuePacket(vRel, True);
       finally
         vRel.Free;
       end;
