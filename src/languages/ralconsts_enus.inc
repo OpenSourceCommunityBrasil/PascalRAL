@@ -764,6 +764,7 @@
   emChatTmApi = 'Teams refused %s: %s';
   emChatTmNoService = 'The conversation %s has no serviceUrl: no activity of it was received.';
   emChatTmBadService = 'The serviceUrl of the conversation is not an https address.';
+  emChatTmServiceHost = 'The serviceUrl host %s is not one of ServiceHosts: the bot''s token does not go there.';
   emChatTmToken = 'The token endpoint refused the credentials: %s';
   emChatTmKeys = 'The signing keys could not be loaded: %s';
   emChatTmButtonId = 'A button needs an id of 1 to 100 characters, or a link.';

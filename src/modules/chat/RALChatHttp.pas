@@ -101,6 +101,10 @@ function RALChatSecondsToMs(const AText: StringRAL): Int64RAL;
   credentials (user:password@@host) or a backslash, which hide the real host from a
   check by name. }
 function RALChatUrlHost(const AUrl: StringRAL): string;
+{ Whether AHost (lower case, as RALChatUrlHost gives it) is one of AHosts, separated
+  by commas, or a subdomain of one on a label boundary: "slack.com" and ".slack.com"
+  both take files.slack.com, never evilslack.com. }
+function RALChatHostIn(const AHost: string; const AHosts: StringRAL): Boolean;
 { Gets AUrl on AClient - a client nothing else uses at the same time, whose
   MaxRedirects and MaxResponseSize are set here - and returns a copy of the body,
   which the caller frees. The answer stops at AMaxSize bytes as it arrives (0 = the
@@ -632,6 +636,34 @@ begin
   vPos := Pos(':', Result);
   if vPos > 0 then
     Result := Copy(Result, 1, vPos - 1);
+end;
+
+function RALChatHostIn(const AHost: string; const AHosts: StringRAL): Boolean;
+var
+  vList: TStringList;
+  vIdx: Integer;
+  vEntry: string;
+begin
+  Result := False;
+  if AHost = '' then
+    Exit;
+  vList := TStringList.Create;
+  try
+    vList.CommaText := string(AHosts);
+    for vIdx := 0 to vList.Count - 1 do
+    begin
+      vEntry := LowerCase(Trim(vList[vIdx]));
+      if (vEntry <> '') and (vEntry[1] = '.') then
+        Delete(vEntry, 1, 1);
+      Result := (vEntry <> '') and ((AHost = vEntry) or
+        ((Length(AHost) > Length(vEntry)) and
+         (Copy(AHost, Length(AHost) - Length(vEntry), MaxInt) = '.' + vEntry)));
+      if Result then
+        Exit;
+    end;
+  finally
+    vList.Free;
+  end;
 end;
 
 end.

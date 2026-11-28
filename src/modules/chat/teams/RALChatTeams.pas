@@ -23,6 +23,12 @@ const
   cRALChatTeamsScope = 'https://api.botframework.com/.default';
   /// Where the token of a tenant is asked; the tenant goes in place of the braces.
   cRALChatTeamsTokenUrl = 'https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token';
+  { The hosts of the Bot Framework's connectors (Teams, its government clouds, Web Chat
+    and the other channels), the only ones the bot's token goes to by default. }
+  cRALChatTeamsServiceHosts = 'smba.trafficmanager.net,.botframework.com,' +
+    '.teams.microsoft.com,.teams.microsoft.us';
+  /// The hosts an attachment may come from besides the connectors, by default.
+  cRALChatTeamsMediaHosts = '.microsoft.com,.sharepoint.com,.skype.com,.office.com';
 
 type
   /// A signing key of the Bot Framework: the RSA key and the channels it vouches for.
@@ -85,6 +91,7 @@ type
     FRequireHttps: Boolean;
     /// Key lists replaced by a refresh, kept until the channel is freed.
     FRetired: TObjectList;
+    FServiceHosts: StringRAL;
     /// The serviceUrl of each conversation, as id=url lines.
     FServiceUrls: TStringList;
     FTenantId: StringRAL;
@@ -117,8 +124,11 @@ type
     function Hide(const AText: StringRAL): StringRAL;
     /// Downloads a received attachment, from the platform's hosts only.
     function LoadMedia(AMedia: TRALChatMedia): TStream;
-    /// Whether AUrl is a host an attachment may come from.
+    /// Whether AUrl is a host an attachment may come from: MediaHosts or ServiceHosts.
     function MediaHostOk(const AUrl: StringRAL): Boolean;
+    { Whether AUrl is on a host of ServiceHosts (and https unless RequireHttps is off):
+      the only addresses the bot's token goes to. }
+    function ServiceHostOk(const AUrl: StringRAL): Boolean;
     /// The serviceUrl of a conversation.
     function ServiceUrlOf(const AConversation: StringRAL): StringRAL;
     procedure SetBot(AValue: TRALChatBot);
@@ -166,8 +176,9 @@ type
     /// The largest attachment taken from Teams, in bytes.
     property MaxDownloadSize: Int64RAL read FMaxDownloadSize write FMaxDownloadSize
       default 26214400;
-    { The host suffixes an attachment may be downloaded from, separated by commas; the
-      host of the serviceUrl of the activity is always allowed. }
+    { The hosts an attachment may be downloaded from (and redirected to), separated by
+      commas, each with its subdomains; the ServiceHosts are always allowed. Default
+      cRALChatTeamsMediaHosts. The bot's token goes only to the ServiceHosts. }
     property MediaHosts: StringRAL read FMediaHosts write FMediaHosts;
     { The address of the OpenID metadata of the Bot Framework (it names the key set);
       another points the channel at a test server. }
@@ -175,6 +186,12 @@ type
     { Refuses a serviceUrl, a key address or a download that is not https; turn it off
       only against a test server. }
     property RequireHttps: Boolean read FRequireHttps write FRequireHttps default True;
+    { The hosts of the connectors a serviceUrl may name, separated by commas, each with
+      its subdomains: the bot's token goes to no other address, so a reply to a
+      serviceUrl elsewhere fails and an attachment elsewhere is fetched without it.
+      Default cRALChatTeamsServiceHosts (the Bot Framework's); the Emulator or a test
+      server needs its own host here. }
+    property ServiceHosts: StringRAL read FServiceHosts write FServiceHosts;
     { The directory (tenant) of a single-tenant app, which the token endpoint needs;
       "botframework.com" for a multi-tenant app. }
     property TenantId: StringRAL read FTenantId write FTenantId;
@@ -296,7 +313,8 @@ begin
   FRequireHttps := True;
   FTokenScope := cRALChatTeamsScope;
   FValidIssuers := cRALChatTeamsIssuer;
-  FMediaHosts := '.trafficmanager.net,.microsoft.com,.sharepoint.com,.skype.com,.office.com';
+  FMediaHosts := cRALChatTeamsMediaHosts;
+  FServiceHosts := cRALChatTeamsServiceHosts;
   ChannelName := 'teams';
   Capabilities.Supported := [ccButtons, ccEdit, ccDelete, ccTyping, ccMedia];
   // a card holds about six actions
@@ -576,7 +594,10 @@ begin
       raise ERALChatTeamsFinal.CreateFmt(emChatTmNoService, [string(AMessage.Chat.Id)]);
     if FRequireHttps and (Copy(LowerCase(string(vService)), 1, 8) <> 'https://') then
       raise ERALChatTeamsFinal.Create(emChatTmBadService);
-    vUrl := TrimSlash(vService) + '/v3/conversations/' + RALChatUrlEncode(AMessage.Chat.Id) + '/activities';
+    // the call carries the bot's token: only to a connector of ServiceHosts
+    if not ServiceHostOk(vService) then
+      raise ERALChatTeamsFinal.CreateFmt(emChatTmServiceHost, [RALChatUrlHost(vService)]);
+    vUrl :=TrimSlash(vService) + '/v3/conversations/' + RALChatUrlEncode(AMessage.Chat.Id) + '/activities';
     vBody := nil;
     case AKind of
       okDelete:
@@ -842,7 +863,7 @@ begin
   vHeaders := TStringList.Create;
   try
     // the connector's attachment store wants the bot's token; the others must not get it
-    if Pos('.trafficmanager.net', LowerCase(string(AMedia.Url))) > 0 then
+    if ServiceHostOk(AMedia.Url) then
       vHeaders.Add('Authorization=Bearer ' + string(AccessToken));
     Result := FHttp.Download(AMedia.Url, vHeaders, FMaxDownloadSize, MediaHostOk);
   finally
@@ -852,30 +873,13 @@ end;
 
 function TRALChatTeams.MediaHostOk(const AUrl: StringRAL): Boolean;
 var
-  vText, vHost: string;
-  vIdx: Integer;
-  vSuffixes: TStringList;
+  vHost: string;
 begin
   Result := False;
-  vText := string(AUrl);
-  if FRequireHttps and (Copy(LowerCase(vText), 1, 8) <> 'https://') then
+  if FRequireHttps and (Copy(LowerCase(string(AUrl)), 1, 8) <> 'https://') then
     Exit;
   vHost := RALChatUrlHost(AUrl);
-  if (vHost = '') or (Pos('@', vHost) > 0) then
-    Exit;
-  vSuffixes := TStringList.Create;
-  try
-    vSuffixes.CommaText := string(FMediaHosts);
-    for vIdx := 0 to vSuffixes.Count - 1 do
-      if (vSuffixes[vIdx] <> '') and (Length(vHost) >= Length(vSuffixes[vIdx])) and
-         (Copy(vHost, Length(vHost) - Length(vSuffixes[vIdx]) + 1, MaxInt) = LowerCase(vSuffixes[vIdx])) then
-      begin
-        Result := True;
-        Exit;
-      end;
-  finally
-    vSuffixes.Free;
-  end;
+  Result := RALChatHostIn(vHost, FMediaHosts) or RALChatHostIn(vHost, FServiceHosts);
 end;
 
 procedure TRALChatTeams.Notification(AComponent: TComponent; Operation: TOperation);
@@ -1006,6 +1010,12 @@ begin
   finally
     FLock.Leave;
   end;
+end;
+
+function TRALChatTeams.ServiceHostOk(const AUrl: StringRAL): Boolean;
+begin
+  Result := ((not FRequireHttps) or (Copy(LowerCase(string(AUrl)), 1, 8) = 'https://')) and
+    RALChatHostIn(RALChatUrlHost(AUrl), FServiceHosts);
 end;
 
 function TRALChatTeams.ServiceUrlOf(const AConversation: StringRAL): StringRAL;
