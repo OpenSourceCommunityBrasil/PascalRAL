@@ -12,8 +12,8 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs,
-  RALTypes, RALConsts, RALTools, RALCustomObjects, RALExceptions, RALStream, RALMailMIME, RALSMTPClient,
-  RALJobStore, RALJobQueue;
+  RALTypes, RALConsts, RALTools, RALCustomObjects, RALExceptions, RALErrorCodes, RALStream,
+  RALMailMIME, RALSMTPClient, RALJobStore, RALJobQueue;
 
 const
   /// The name of the queue's jobs in a TRALJobQueue.
@@ -81,7 +81,8 @@ type
     function Enqueue(AMessage: TRALMailMessage; ADelay: Int64RAL = 0): StringRAL;
     { Queues the bytes of AData (a whole message, CRLF lines, read from its
       position) from AFrom to ARecipients; AUTF8 when an address or a header is
-      UTF-8 (SMTPUTF8). The job's Id. }
+      UTF-8 (SMTPUTF8). The job's Id. An address RALMailValidAddress refuses
+      raises ecMailBadAddress and queues nothing. }
     function EnqueueRaw(const AFrom: StringRAL; ARecipients: TStrings; AData: TStream;
       AUTF8: Boolean = False; ADelay: Int64RAL = 0): StringRAL;
     /// Messages waiting or being sent.
@@ -489,9 +490,17 @@ function TRALMailQueue.EnqueueRaw(const AFrom: StringRAL; ARecipients: TStrings;
 var
   vEnvelope: TRALMailEnvelope;
   vData: RawByteString;
+  vInt: IntegerRAL;
 begin
   if ARecipients.Count = 0 then
     raise ERALException.Create(emMailNoRecipient);
+  // the envelope is lines of text: an address that could break one never goes in
+  if not RALMailValidAddress(AFrom, False) then
+    raise ERALException.CreateFmt(ecMailBadAddress, [string(RALSafeHeaderText(AFrom))]);
+  for vInt := 0 to ARecipients.Count - 1 do
+    if not RALMailValidAddress(StringRAL(ARecipients[vInt]), True) then
+      raise ERALException.CreateFmt(ecMailBadAddress,
+        [string(RALSafeHeaderText(StringRAL(ARecipients[vInt])))]);
   vEnvelope := TRALMailEnvelope.Create;
   try
     vEnvelope.From := AFrom;

@@ -620,6 +620,7 @@
   emMailHeaderTooLarge = 'El bloque de cabeceras del mensaje o de una de sus partes supera MaxHeaderSize.';
   emMailLineTooLong = 'El servidor de correo envió una línea mayor que MaxLineLength (%d bytes).';
   emMailAuthNeedsTLS = 'La conexión no tiene TLS: la contraseña o el token irían en claro (AllowPlainAuthWithoutTLS los envía igualmente).';
+  emMailBadAddress = 'No es un buzón que un sobre SMTP pueda llevar (RFC 5321): %s';
   emDKIMNoKey = 'DKIM: sin clave privada.';
   emDKIMNotEd25519 = 'DKIM: no es una clave privada Ed25519.';
   emDKIMSeedSize = 'DKIM: una semilla Ed25519 tiene 32 bytes.';

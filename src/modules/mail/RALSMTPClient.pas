@@ -165,7 +165,8 @@ type
       server refuses the message; the result of each recipient is in Results. }
     procedure Send(AMessage: TRALMailMessage);
     { Sends the bytes of AData (a whole message, CRLF lines) from AFrom to
-      ARecipients: what a queue or a relay sends. }
+      ARecipients: what a queue or a relay sends. An address RALMailValidAddress
+      refuses raises ecMailBadAddress before any command is written. }
     procedure SendRaw(const AFrom: StringRAL; ARecipients: TStrings; AData: TStream;
       AUTF8: Boolean = False);
     { Connects a copy of the settings (security and AUTH included), then
@@ -231,7 +232,120 @@ type
     property UserName: StringRAL read FUserName write FUserName;
   end;
 
+{ Whether AAddress is a mailbox an SMTP envelope may carry as it is (RFC 5321
+  4.1.2, with the UTF-8 of RFC 6531): a dot-string or quoted local part, '@', and
+  a domain or an address literal; never a control byte, '<' or '>'. Empty is the
+  null reverse path, valid only when not ARecipient; a recipient may be
+  'Postmaster' alone. }
+function RALMailValidAddress(const AAddress: StringRAL; ARecipient: Boolean): Boolean;
+
 implementation
+
+function RALMailValidAddress(const AAddress: StringRAL; ARecipient: Boolean): Boolean;
+const
+  cAtom = ['A'..'Z', 'a'..'z', '0'..'9', '!', '#', '$', '%', '&', '''', '*', '+', '-',
+    '/', '=', '?', '^', '_', '`', '{', '|', '}', '~'];
+var
+  vLen, vPos, vInt, vLabel: IntegerRAL;
+  vChar: AnsiChar;
+  vDot, vHyphen: Boolean;
+begin
+  Result := False;
+  vLen := Length(AAddress);
+  if vLen = 0 then
+  begin
+    Result := not ARecipient;
+    Exit;
+  end;
+  // what could end the command or the path, wherever it stands
+  for vInt := 1 to vLen do
+    if (AAddress[vInt] < ' ') or (AAddress[vInt] in [#127, '<', '>']) then
+      Exit;
+  if ARecipient and SameText(string(AAddress), 'Postmaster') then
+  begin
+    Result := True;
+    Exit;
+  end;
+  vPos := 1;
+  if AAddress[1] = '"' then
+  begin
+    // a quoted string: printable text, a backslash quotes the next character
+    vPos := 2;
+    while (vPos <= vLen) and (AAddress[vPos] <> '"') do
+    begin
+      if AAddress[vPos] = '\' then
+        Inc(vPos);
+      Inc(vPos);
+    end;
+    if vPos > vLen then
+      Exit;
+    Inc(vPos);
+  end
+  else
+  begin
+    // a dot-string: atoms (UTF-8 allowed) joined by single dots
+    vDot := True;
+    while (vPos <= vLen) and (AAddress[vPos] <> '@') do
+    begin
+      vChar := AAddress[vPos];
+      if vChar = '.' then
+      begin
+        if vDot then
+          Exit;
+        vDot := True;
+      end
+      else if (vChar in cAtom) or (Ord(vChar) >= 128) then
+        vDot := False
+      else
+        Exit;
+      Inc(vPos);
+    end;
+    if vDot then
+      Exit;
+  end;
+  if (vPos >= vLen) or (AAddress[vPos] <> '@') then
+    Exit;
+  Inc(vPos);
+  if AAddress[vPos] = '[' then
+  begin
+    // an address literal: printable text but brackets and backslash
+    if (AAddress[vLen] <> ']') or (vLen - vPos < 2) then
+      Exit;
+    for vInt := vPos + 1 to vLen - 1 do
+      if AAddress[vInt] in [' ', '[', '\', ']'] then
+        Exit;
+    Result := True;
+    Exit;
+  end;
+  // a domain: labels of letters, digits and inner hyphens (UTF-8 for U-labels)
+  vLabel := 0;
+  vHyphen := False;
+  for vInt := vPos to vLen do
+  begin
+    vChar := AAddress[vInt];
+    if vChar = '.' then
+    begin
+      if (vLabel = 0) or vHyphen then
+        Exit;
+      vLabel := 0;
+    end
+    else if vChar = '-' then
+    begin
+      if vLabel = 0 then
+        Exit;
+      Inc(vLabel);
+      vHyphen := True;
+    end
+    else if (vChar in ['A'..'Z', 'a'..'z', '0'..'9']) or (Ord(vChar) >= 128) then
+    begin
+      Inc(vLabel);
+      vHyphen := False;
+    end
+    else
+      Exit;
+  end;
+  Result := (vLabel > 0) and not vHyphen;
+end;
 
 /// Whether AText is 7-bit.
 function IsASCII(const AText: StringRAL): Boolean;
@@ -725,6 +839,13 @@ begin
   ClearResults;
   if ARecipients.Count = 0 then
     raise ERALSMTPError.CreateReply(0, emMailNoRecipient);
+  // the paths go into the commands as they are: one that could end them goes nowhere
+  if not RALMailValidAddress(AFrom, False) then
+    raise ERALSMTPError.CreateFmt(ecMailBadAddress, [string(RALSafeHeaderText(AFrom))]);
+  for vInt := 0 to ARecipients.Count - 1 do
+    if not RALMailValidAddress(StringRAL(ARecipients[vInt]), True) then
+      raise ERALSMTPError.CreateFmt(ecMailBadAddress,
+        [string(RALSafeHeaderText(StringRAL(ARecipients[vInt])))]);
   if FDKIM <> nil then
   begin
     // the signature goes before the message: a signed copy is what is sent

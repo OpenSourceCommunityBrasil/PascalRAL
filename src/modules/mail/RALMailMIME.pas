@@ -1907,14 +1907,16 @@ begin
   end;
 end;
 
-/// Writes a header field folded at commas and spaces near 78 columns.
+{ Writes a header field folded at commas and spaces near 78 columns; a CR, LF or
+  NUL in the name or the value becomes a space, so no value starts a field (or
+  the body) of its own. }
 procedure WriteHeader(AOut: TRALMailOut; const AName, AValue: StringRAL);
 var
   vLine, vRest: StringRAL;
   vCut, vInt: IntegerRAL;
 begin
-  vLine := AName + ': ';
-  vRest := AValue;
+  vLine := RALSafeHeaderText(AName) + ': ';
+  vRest := RALSafeHeaderText(AValue);
   while Length(vLine) + Length(vRest) > 78 do
   begin
     // the last space before column 78 (and after the name) folds the line
@@ -2035,10 +2037,11 @@ var
   vEncoded: StringRAL;
   vChunk: TBytes;
 begin
-  vName := AAttach.FileName;
+  // the application's text goes into header fields: no line break gets there
+  vName := RALSafeHeaderText(AAttach.FileName);
   if (vName = '') and (AAttach.Path <> '') then
     vName := StringRAL(ExtractFileName(AAttach.Path));
-  vType := AAttach.ContentType;
+  vType := RALSafeHeaderText(AAttach.ContentType);
   if vType = '' then
     vType := TypeOfFile(string(vName));
   if vName <> '' then
@@ -2056,7 +2059,7 @@ begin
   else
     AOut.WriteLine('Content-Disposition: attachment; ' + ParamText('filename', vName));
   if AAttach.ContentID <> '' then
-    AOut.WriteLine('Content-ID: <' + AAttach.ContentID + '>');
+    AOut.WriteLine('Content-ID: <' + RALSafeHeaderText(AAttach.ContentID) + '>');
   AOut.WriteLine('');
   if AAttach.Data <> nil then
   begin

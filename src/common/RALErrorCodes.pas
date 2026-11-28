@@ -645,6 +645,8 @@ const
   ecMailLineTooLong = 6452;
   /// Error identifier for emMailAuthNeedsTLS.
   ecMailAuthNeedsTLS = 6453;
+  /// Error identifier for emMailBadAddress.
+  ecMailBadAddress = 6454;
 
 /// Returns the localized template; an unknown code includes its number.
 function RALGetErrorMessage(AErrorCode: Integer): string;
@@ -971,6 +973,7 @@ begin
     ecPGPDecompressLimit: Result := emPGPDecompressLimit;
     ecMailLineTooLong: Result := emMailLineTooLong;
     ecMailAuthNeedsTLS: Result := emMailAuthNeedsTLS;
+    ecMailBadAddress: Result := emMailBadAddress;
   else
     Result := Format(emUnknownError, [AErrorCode]);
   end;
