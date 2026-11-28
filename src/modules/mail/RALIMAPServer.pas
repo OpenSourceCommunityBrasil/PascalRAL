@@ -200,7 +200,6 @@ type
     function Greeting: RawByteString; override;
     procedure ProcessInput; override;
     function RefusedReply(ATooMany: boolean): RawByteString; override;
-    function Resting: boolean; override;
     function StopReply: RawByteString; override;
     procedure Tick(ANow: Int64RAL); override;
     procedure TLSStarted; override;
@@ -1750,11 +1749,6 @@ function TRALIMAPConnection.HasOutput: boolean;
 begin
   // a FETCH in progress keeps the poll awake for the next messages
   Result := inherited HasOutput or FJobActive;
-end;
-
-function TRALIMAPConnection.Resting: boolean;
-begin
-  Result := (FInput = iiIdle) or FJobActive or (PendingOutput > 0);
 end;
 
 function TRALIMAPConnection.CapabilityText: RawByteString;

@@ -151,10 +151,12 @@ type
     FGreeted: boolean;
     /// The TLS handshake is not over.
     FHandshaking: boolean;
-    /// When the connection last moved (RALSocketNow).
+    /// When a byte was last read or sent (RALSocketNow).
     FLastActive: Int64RAL;
     /// The replies not yet sent.
     FOut: RawByteString;
+    /// When the replies queued last moved, or began to wait (RALSocketNow).
+    FOutMoved: Int64RAL;
     /// The next byte of FOut to send.
     FOutPos: IntegerRAL;
     /// The socket channel under TLS.
@@ -191,8 +193,6 @@ type
     { The text of a connection the access rules refused; the connection closes
       after it. }
     function RefusedReply(ATooMany: boolean): RawByteString; virtual;
-    /// Whether the protocol waits for the client, so silence is no timeout (IMAP IDLE).
-    function Resting: boolean; virtual;
     /// Queues bytes for sending.
     procedure Send(const AText: RawByteString);
     /// Marks the session as logged in as AUser.
@@ -254,6 +254,7 @@ type
     FRetiredContexts: TList;
     /// True while the server listens.
     FRunning: boolean;
+    FSendTimeout: IntegerRAL;
     /// When the server started (RALSocketNow).
     FStarted: Int64RAL;
     FStore: TRALMailStore;
@@ -339,8 +340,9 @@ type
       default [msaPlain, msaScramSHA256];
     /// Text after the protocol name in the greeting.
     property Banner: StringRAL read FBanner write FBanner;
-    { Milliseconds a connection may stay silent (IMAP IDLE excepted); the RFCs ask
-      for at least 10 minutes (POP3) and 30 minutes (IMAP). }
+    { Milliseconds a connection may pass with no byte read or sent, an IMAP IDLE
+      too (RFC 2177 lets the server end it after 30 minutes; clients renew it every
+      29); the RFCs ask for at least 10 minutes (POP3) and 30 minutes (IMAP). }
     property CommandTimeout: IntegerRAL read FCommandTimeout write FCommandTimeout default 1800000;
     /// The name in the greeting (its DNS name); empty is 'localhost'.
     property HostName: StringRAL read FHostName write FHostName;
@@ -353,6 +355,10 @@ type
     property PasswordIsToken: boolean read FPasswordIsToken write FPasswordIsToken default False;
     /// A login needs TLS (STARTTLS or STLS) on every port.
     property RequireTLS: boolean read FRequireTLS write FRequireTLS default False;
+    { Milliseconds the queued replies may wait with no byte going out (a client
+      that stopped reading) before the connection is closed; 300000 (5 minutes)
+      by default, 0 = no limit. Past 1 MB queued the connection stops reading. }
+    property SendTimeout: IntegerRAL read FSendTimeout write FSendTimeout default 300000;
     /// TLS of the TLS port and STARTTLS or STLS.
     property SSL: TRALMailServerSSL read GetSSL write SetSSL;
     /// The mailboxes the server serves.
@@ -380,6 +386,8 @@ const
   cMaxInput = 262144;
   /// The queued output after which the connection stops reading, in bytes.
   cMaxOutput = 1048576;
+  /// The most bytes handed to the channel in one write: one TLS record.
+  cWriteChunk = 16384;
 
 type
   /// One open port.
@@ -600,11 +608,6 @@ begin
   Result := '';
 end;
 
-function TRALMailConnection.Resting: boolean;
-begin
-  Result := False;
-end;
-
 function TRALMailConnection.StopReply: RawByteString;
 begin
   Result := '';
@@ -628,6 +631,9 @@ end;
 
 procedure TRALMailConnection.Send(const AText: RawByteString);
 begin
+  // the stall clock of SendTimeout starts when the replies begin to wait
+  if FOutPos > Length(FOut) then
+    FOutMoved := RALSocketNow;
   FOut := FOut + AText;
 end;
 
@@ -648,16 +654,28 @@ end;
 
 function TRALMailConnection.FlushOutput: boolean;
 var
-  vSent: IntegerRAL;
+  vSent, vCount, vFrom: IntegerRAL;
 begin
   Result := True;
+  vFrom := FOutPos;
   try
     while FOutPos <= Length(FOut) do
     begin
-      vSent := FChannel.Write(FOut[FOutPos], Length(FOut) - FOutPos + 1);
+      { a TLS record at a time: SSL_write tells nothing until all it was given
+        went out, and SendTimeout must see a slow reader move }
+      vCount := Length(FOut) - FOutPos + 1;
+      if vCount > cWriteChunk then
+        vCount := cWriteChunk;
+      vSent := FChannel.Write(FOut[FOutPos], vCount);
       if vSent <= 0 then
         Break;
       Inc(FOutPos, vSent);
+    end;
+    if FOutPos > vFrom then
+    begin
+      // bytes went out: the client reads
+      FOutMoved := RALSocketNow;
+      FLastActive := FOutMoved;
     end;
     if FOutPos > Length(FOut) then
     begin
@@ -729,7 +747,17 @@ var
   vStatus: IntegerRAL;
   vText: RawByteString;
 begin
-  if IsClosed or CloseAfterFlush then
+  if IsClosed then
+    Exit;
+  { replies that do not move for SendTimeout: the client stopped reading, and
+    a last reply it never takes would keep the connection forever }
+  if (FServer.FSendTimeout > 0) and (FOutPos <= Length(FOut)) and
+     (ANow - FOutMoved > FServer.FSendTimeout) then
+  begin
+    Close;
+    Exit;
+  end;
+  if CloseAfterFlush then
     Exit;
   if FStartTLS then
   begin
@@ -799,7 +827,8 @@ begin
   else
   begin
     Tick(ANow);
-    if (not Resting) and (ANow - FLastActive > FServer.FCommandTimeout) then
+    // no byte either way for CommandTimeout (an IMAP IDLE too)
+    if ANow - FLastActive > FServer.FCommandTimeout then
       Close;
   end;
 end;
@@ -812,6 +841,7 @@ begin
   FAuthMethods := [msaPlain, msaScramSHA256];
   FCommandTimeout := 1800000;
   FMaxConnections := 1000;
+  FSendTimeout := 300000;
   FUsers := TStringList.Create;
   { user names are case-sensitive, as the mailboxes of the store and SASL
     (RFC 4013, no case folding) are }

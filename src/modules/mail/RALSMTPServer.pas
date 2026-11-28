@@ -180,7 +180,7 @@ type
     FIn: RawByteString;
     /// The next byte of FIn to process.
     FInPos: IntegerRAL;
-    /// When the connection last moved (RALSocketNow).
+    /// When a byte was last read or sent (RALSocketNow).
     FLastActive: Int64RAL;
     /// True when the last data byte was a CR.
     FLastCR: boolean;
@@ -188,6 +188,8 @@ type
     FMailGiven: boolean;
     /// The replies not yet sent.
     FOut: RawByteString;
+    /// When the replies queued last moved, or began to wait (RALSocketNow).
+    FOutMoved: Int64RAL;
     /// The next byte of FOut to send.
     FOutPos: IntegerRAL;
     /// Where the connection is in the dialog.
@@ -231,6 +233,8 @@ type
     procedure DoRcpt(const AArgs: RawByteString);
     /// Sends the 220 greeting.
     procedure Greet;
+    /// Bytes queued and not yet sent.
+    function PendingOutput: IntegerRAL;
     /// Takes the BDAT chunk from the input; False when more bytes are needed.
     function ProcessBdat: boolean;
     /// Takes the DATA text from the input; False when more bytes are needed.
@@ -295,6 +299,7 @@ type
     FRetiredContexts: TList;
     /// True while the server listens.
     FRunning: boolean;
+    FSendTimeout: IntegerRAL;
     /// When the server started (RALSocketNow).
     FStarted: Int64RAL;
     FSubmissionPort: IntegerRAL;
@@ -369,7 +374,8 @@ type
       default [ssaPlain, ssaLogin, ssaScramSHA256];
     /// Text after the host name in the greeting.
     property Banner: StringRAL read FBanner write FBanner;
-    /// Milliseconds a connection may stay silent (RFC 5321 4.5.3.2: at least 5 minutes).
+    { Milliseconds a connection may pass with no byte read or sent (RFC 5321
+      4.5.3.2: at least 5 minutes); twice that inside DATA and BDAT. }
     property CommandTimeout: IntegerRAL read FCommandTimeout write FCommandTimeout default 300000;
     /// The name in the greeting, EHLO and Received (its DNS name); empty is 'localhost'.
     property HostName: StringRAL read FHostName write FHostName;
@@ -398,6 +404,10 @@ type
     property RequireAuth: boolean read FRequireAuth write FRequireAuth default False;
     /// MAIL and AUTH need TLS (STARTTLS) on every port.
     property RequireTLS: boolean read FRequireTLS write FRequireTLS default False;
+    { Milliseconds the queued replies may wait with no byte going out (a client
+      that stopped reading) before the connection is closed; 300000 (5 minutes)
+      by default, 0 = no limit. Past 1 MB queued the connection stops reading. }
+    property SendTimeout: IntegerRAL read FSendTimeout write FSendTimeout default 300000;
     /// TLS of TLSPort and STARTTLS.
     property SSL: TRALSMTPServerSSL read GetSSL write SetSSL;
     /// The submission port (587); 0 closes it.
@@ -420,6 +430,10 @@ const
   cMaxLine = 16384;
   /// Bad commands after which the connection is closed.
   cMaxBadCommands = 10;
+  /// The queued replies after which the connection stops reading, in bytes.
+  cMaxOutput = 1048576;
+  /// The most bytes handed to the channel in one write: one TLS record.
+  cWriteChunk = 16384;
 
 type
   /// One open port.
@@ -642,6 +656,9 @@ end;
 
 procedure TRALSMTPConnection.Reply(const AText: StringRAL);
 begin
+  // the stall clock of SendTimeout starts when the replies begin to wait
+  if FOutPos > Length(FOut) then
+    FOutMoved := RALSocketNow;
   FOut := FOut + RawByteString(AText) + #13#10;
 end;
 
@@ -650,18 +667,35 @@ begin
   Result := FOutPos <= Length(FOut);
 end;
 
+function TRALSMTPConnection.PendingOutput: IntegerRAL;
+begin
+  Result := Length(FOut) - FOutPos + 1;
+end;
+
 function TRALSMTPConnection.FlushOutput: boolean;
 var
-  vSent: IntegerRAL;
+  vSent, vCount, vFrom: IntegerRAL;
 begin
   Result := True;
+  vFrom := FOutPos;
   try
     while FOutPos <= Length(FOut) do
     begin
-      vSent := FChannel.Write(FOut[FOutPos], Length(FOut) - FOutPos + 1);
+      { a TLS record at a time: SSL_write tells nothing until all it was given
+        went out, and SendTimeout must see a slow reader move }
+      vCount := Length(FOut) - FOutPos + 1;
+      if vCount > cWriteChunk then
+        vCount := cWriteChunk;
+      vSent := FChannel.Write(FOut[FOutPos], vCount);
       if vSent <= 0 then
         Break;
       Inc(FOutPos, vSent);
+    end;
+    if FOutPos > vFrom then
+    begin
+      // bytes went out: the client reads
+      FOutMoved := RALSocketNow;
+      FLastActive := FOutMoved;
     end;
     if FOutPos > Length(FOut) then
     begin
@@ -677,8 +711,9 @@ end;
 function TRALSMTPConnection.PollEvents: Word;
 begin
   Result := inherited PollEvents;
-  // a STARTTLS waits for its 220 to leave in clear before reading again
-  if FStartTLS then
+  { a STARTTLS waits for its 220 to leave in clear before reading again; a
+    client that does not read its replies is not read either }
+  if FStartTLS or (PendingOutput > cMaxOutput) then
     Result := Result and not RALPollIn;
 end;
 
@@ -735,7 +770,16 @@ var
   vRes: IntegerRAL;
   vDone: boolean;
 begin
-  if FPhase = sspClosed then
+  if IsClosed then
+    Exit;
+  { replies that do not move for SendTimeout: the client stopped reading, and
+    a last reply it never takes would keep the connection forever }
+  if (FServer.FSendTimeout > 0) and HasOutput and (ANow - FOutMoved > FServer.FSendTimeout) then
+  begin
+    Close;
+    Exit;
+  end;
+  if (FPhase = sspClosed) or CloseAfterFlush then
     Exit;
   if FStartTLS then
   begin
@@ -765,9 +809,11 @@ begin
   end;
 
   { a block at a time, served before the next is read: the input buffer stays
-    small whatever the client sends (a 100 MB message passes through 16 KB) }
+    small whatever the client sends (a 100 MB message passes through 16 KB),
+    and nothing is read while 1 MB of replies waits }
   vDone := False;
-  while not (FStartTLS or (FPhase = sspClosed) or CloseAfterFlush) do
+  while not (FStartTLS or (FPhase = sspClosed) or CloseAfterFlush or
+    (PendingOutput > cMaxOutput)) do
   begin
     vRes := FChannel.Read(vBuffer, SizeOf(vBuffer));
     if vRes <= 0 then
@@ -1493,6 +1539,7 @@ begin
   FMaxMessageSize := 26214400;
   FMaxRecipients := 100;
   FMemoryLimit := 4194304;
+  FSendTimeout := 300000;
   FSubmissionPort := 587;
   FTLSPort := 465;
   FUsers := TStringList.Create;
