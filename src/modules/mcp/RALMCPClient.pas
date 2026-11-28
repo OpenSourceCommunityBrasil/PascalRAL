@@ -134,6 +134,8 @@ type
   private
     /// Bytes read from the child that do not make a line yet.
     FBuffer: StringRAL;
+    /// How many bytes at the start of FBuffer hold no line feed.
+    FScanned: Integer;
     {$IFDEF FPC}
     /// The child process.
     FProcess: TProcess;
@@ -147,6 +149,10 @@ type
     FProcess: THandle;
     {$ENDIF}
     {$ENDIF}
+
+    { Takes the first line of FBuffer into ALine, without its CR LF; False when
+      no whole line came yet. }
+    function TakeLine(out ALine: StringRAL): Boolean;
   public
     destructor Destroy; override;
 
@@ -161,6 +167,28 @@ type
     /// Writes ALine and a line feed to the stdin of the child.
     procedure WriteLine(const ALine: StringRAL);
   end;
+
+function TStdioProcess.TakeLine(out ALine: StringRAL): Boolean;
+var
+  vPos: Integer;
+begin
+  { The line feed is looked for in the bytes, past those already searched: a
+    position in a UTF-16 copy is off by one per character outside ASCII. }
+  vPos := FScanned + 1;
+  while (vPos <= Length(FBuffer)) and (FBuffer[vPos] <> #10) do
+    Inc(vPos);
+  Result := vPos <= Length(FBuffer);
+  if not Result then
+  begin
+    FScanned := Length(FBuffer);
+    Exit;
+  end;
+  ALine := Copy(FBuffer, 1, vPos - 1);
+  Delete(FBuffer, 1, vPos);
+  FScanned := 0;
+  if (ALine <> '') and (ALine[Length(ALine)] = #13) then
+    SetLength(ALine, Length(ALine) - 1);
+end;
 
 {$IFDEF FPC}
 
@@ -177,7 +205,7 @@ end;
 
 function TStdioProcess.ReadLine(out ALine: StringRAL): Boolean;
 var
-  vPos, vCount: Integer;
+  vCount: Integer;
   vBytes: array[0..4095] of Byte;
   vRead: Integer;
   vOld: Integer;
@@ -185,13 +213,8 @@ begin
   Result := False;
   ALine := '';
   repeat
-    vPos := Pos(#10, string(FBuffer));
-    if vPos > 0 then
+    if TakeLine(ALine) then
     begin
-      ALine := Copy(FBuffer, 1, vPos - 1);
-      Delete(FBuffer, 1, vPos);
-      if (ALine <> '') and (ALine[Length(ALine)] = #13) then
-        SetLength(ALine, Length(ALine) - 1);
       Result := True;
       Exit;
     end;
@@ -283,7 +306,6 @@ end;
 
 function TStdioProcess.ReadLine(out ALine: StringRAL): Boolean;
 var
-  vPos: Integer;
   vBytes: array[0..4095] of Byte;
   vRead: DWORD;
   vOld: Integer;
@@ -291,13 +313,8 @@ begin
   Result := False;
   ALine := '';
   repeat
-    vPos := Pos(#10, string(FBuffer));
-    if vPos > 0 then
+    if TakeLine(ALine) then
     begin
-      ALine := Copy(FBuffer, 1, vPos - 1);
-      Delete(FBuffer, 1, vPos);
-      if (ALine <> '') and (ALine[Length(ALine)] = #13) then
-        SetLength(ALine, Length(ALine) - 1);
       Result := True;
       Exit;
     end;
@@ -423,7 +440,7 @@ end;
 function TStdioProcess.ReadLine(out ALine: StringRAL): Boolean;
 begin
   ALine := '';
-  Result := False;
+  Result := TakeLine(ALine);
 end;
 
 procedure TStdioProcess.Start(const ACommand: StringRAL; AArguments: TStrings);

@@ -199,7 +199,7 @@ end;
 procedure TRALMCPStdio.Run(AInput, AOutput: TStream);
 var
   vBuffer: array[0..8191] of Byte;
-  vRead, vInt, vStart: IntegerRAL;
+  vRead, vInt, vStart, vFrom: IntegerRAL;
   vPending, vLine: StringRAL;
   vAll: Boolean;
 begin
@@ -214,18 +214,22 @@ begin
     vStart := Length(vPending) + 1;
     SetLength(vPending, Length(vPending) + vRead);
     Move(vBuffer[0], vPending[vStart], vRead);
-    // Each complete line is one message (MCP stdio: newline delimited).
-    repeat
-      vInt := Pos(#10, string(vPending));
-      if vInt = 0 then
-        Break;
-      vLine := Copy(vPending, 1, vInt - 1);
-      Delete(vPending, 1, vInt);
-      if (vLine <> '') and (vLine[Length(vLine)] = #13) then
-        Delete(vLine, Length(vLine), 1);
-      if vLine <> '' then
-        DispatchLine(vLine);
-    until False;
+    { Each complete line is one message (MCP stdio: newline delimited). The
+      line feed is looked for in the bytes, and only in those that just came:
+      a position in a UTF-16 copy is off by one per character outside ASCII. }
+    vFrom := 1;
+    for vInt := vStart to Length(vPending) do
+      if vPending[vInt] = #10 then
+      begin
+        vLine := Copy(vPending, vFrom, vInt - vFrom);
+        vFrom := vInt + 1;
+        if (vLine <> '') and (vLine[Length(vLine)] = #13) then
+          SetLength(vLine, Length(vLine) - 1);
+        if vLine <> '' then
+          DispatchLine(vLine);
+      end;
+    if vFrom > 1 then
+      Delete(vPending, 1, vFrom - 1);
   until False;
   if vPending <> '' then
     DispatchLine(vPending);
