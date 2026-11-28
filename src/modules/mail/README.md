@@ -23,13 +23,13 @@ queue its store, workers and retries.
 | `RALSMTPClient` | `TRALSMTPClient`: security modes, SASL, PIPELINING, CHUNKING, SIZE, 8BITMIME, SMTPUTF8 | RFC 5321, 3207, 4954, 2920, 3030, 1870, 6152, 6531, 7677, 7628 |
 | `RALDKIM` | `TRALDKIMSigner`, `TRALDKIMVerifier`, canonicalization | RFC 6376, 8463 |
 | `RALMailQueue` | `TRALMailQueue` on a `TRALJobQueue` | RFC 5321 4.5.4 (retry) |
-| `RALMailTransport` | `TRALMailLink`: the connection, TLS, lines and counted bytes the mailbox clients share; SASL initial responses | RFC 4616, 7628 |
+| `RALMailTransport` | `TRALMailLink`: the connection, TLS, lines (at most `MaxLineLength`) and counted bytes the three clients share; SASL initial responses | RFC 4616, 7628 |
 | `RALIMAPClient` | `TRALIMAPClient`, modified UTF-7 names | RFC 9051, 3501, 2177, 4315, 6851, 7888, 4959 |
 | `RALPOP3Client` | `TRALPOP3Client` | RFC 1939, 2449, 2595, 5034 |
 | `RALDNS` | `TRALDNSResolver`: UDP with TCP fallback, cache by TTL, the system's servers | RFC 1035 |
 | `RALMailVerifier` | `TRALSPFChecker`, DMARC, `TRALMailVerifier` and `Authentication-Results` | RFC 7208, 7489, 8601 |
 | `RALSMTPServer` | `TRALSMTPServer` on `TRALSocketLoop`, the connection state machine | RFC 5321, 3207, 4954, 2920, 3030, 1870, 2034, 3848 |
-| `RALMailStore` | `TRALMailStore`: mailboxes per user on disk (a file per message, an index with UIDs and flags written to a temporary name and renamed) | RFC 9051 2.3 (UIDs) |
+| `RALMailStore` | `TRALMailStore`: mailboxes per user on disk (a file per message, an index with UIDs and flags written to a temporary name and renamed, the changes since in a journal `index.log`) | RFC 9051 2.3 (UIDs) |
 | `RALMailServerBase` | `TRALMailServer`/`TRALMailConnection`: what the POP3 and IMAP servers share (ports, TLS, login through the internal route, the connection loop) | |
 | `RALPOP3Server` | `TRALPOP3Server` | RFC 1939, 2449, 2595, 5034 |
 | `RALIMAPServer` | `TRALIMAPServer` | RFC 9051, 3501, 2177, 4315, 6851, 5161 |
@@ -61,7 +61,17 @@ queue its store, workers and retries.
 - **The end of DATA** is only `CRLF.CRLF`: a line starts only after CRLF, so a bare LF
   followed by a dot is content (SMTP smuggling).
 - **STARTTLS.** Plain text the client sent after the command is dropped before the
-  handshake (CVE-2011-0411), and the session starts over (no EHLO, no AUTH).
+  handshake (CVE-2011-0411), and the session starts over (no EHLO, no AUTH). The clients
+  drop what came in clear behind the server's go-ahead the same way, and send no
+  password or token without TLS unless `AllowPlainAuthWithoutTLS` (SCRAM goes, and the
+  login fails unless the server's `v=` comes in a continuation).
+- **Envelope paths go into commands as they are**: `SendRaw` and `EnqueueRaw` refuse what
+  `RALMailValidAddress` does not accept (CR, LF, `<`, `>`, RFC 5321 syntax).
+- **The store's journal.** A delivery, a flag change or an expunge appends lines to
+  `index.log` (headed by the index's generation, so an old journal is never replayed
+  over a newer index); the index is written whole when the journal is as long as the
+  mailbox or the mailbox is opened. Do not go back to writing the index per change: a
+  FETCH of a large INBOX was quadratic.
 - **Ownership.** `TRALSocketChannel` frees its socket and `TRALTLSChannel` its inner
   channel: a connection frees only the top of the stack.
 - **IMAP literals.** An answer line ending in `{n}` is followed by n bytes, then the rest of
@@ -79,8 +89,9 @@ queue its store, workers and retries.
   `X-*` and `List-*`, and a CR, LF or NUL in any field that becomes a header is a 400
   (header injection). Protect the route with an authentication plugin like any other.
 - **One SMTP client per thread.** The REST module takes an idle copy of `Client` per
-  request (`Assign`, kept up to eight with their connections), and `TRALSendMail` keeps
-  one per thread; a copy whose send failed outside an SMTP reply is dropped.
+  request (`Assign`, kept up to eight with their connections), and `TRALSendMail` and the
+  queue take one from a `TRALSMTPClientPool` (eight idle at most; the queue one per
+  worker): never a copy per system thread id, which outlives its thread.
 - **Events run on the server's poll threads.** A slow `OnMessage` holds every
   connection of its thread.
 

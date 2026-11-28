@@ -1162,7 +1162,7 @@ write; BDAT LAST when CHUNKING; kept connection checked for a pending close befo
 `DKIM` signs inside `SendRaw` on a copy), `TRALDKIMSigner`/`TRALDKIMVerifier` (RFC 6376,
 RSA-SHA256 and Ed25519-SHA256 of RFC 8463 - Ed25519 signs the SHA-256 of the data; checked
 against the RFC 8463 appendix), `TRALIMAPClient`/`TRALPOP3Client` (over `TRALMailLink` of
-`RALMailTransport`; IMAP literals are read into a list and marked in the line, a FETCH body
+`RALMailTransport`, as the SMTP client; IMAP literals are read into a byte list and marked in the line, a FETCH body
 goes to the caller's stream; `WaitForChanges` is IDLE), `TRALDNSResolver` (`Query` is
 virtual: tests serve a fake zone) and `TRALMailVerifier` (SPF RFC 7208, DMARC, DKIM,
 `Authentication-Results`), `TRALMailStore` + `TRALPOP3Server`/`TRALIMAPServer` (over
@@ -1175,7 +1175,7 @@ at-least-once: a kill between the final 250 and the store's update sends again),
 `TRALMailRestModule` (`POST <Domain>/send`, JSON or form; authors limited to
 `DefaultFrom`/`AllowedFrom`, request headers to `X-*`/`List-*`; a copy of `Client` per
 request, or `Queue` and 202) and the action `TRALSendMail` (a copy of `Message` per send,
-a `Client` copy per thread), `TRALSMTPServer` (a `TRALServer` on `TRALSocketLoop` like the MQTT broker: AUTH and each
+`Client` copies from a `TRALSMTPClientPool`, at most 8 idle, as the queue's), `TRALSMTPServer` (a `TRALServer` on `TRALSocketLoop` like the MQTT broker: AUTH and each
 new connection go through the internal route `smtp/auth`, so the auth, address-list,
 brute-force and flood plugins apply; the input is served a 16 KB block at a time, so a
 message never sits whole in the buffer; data only ends at CRLF.CRLF (SMTP smuggling);
@@ -1210,6 +1210,20 @@ connection; a line is searched for its end once (`TakeLine`); IMAP LIST matches 
 rows after collapsing wildcard runs, SEARCH nests 256 and holds 1000 keys, header
 fields unfold in one pass; BDAT outside a transaction is read and dropped (503); the
 EHLO name keeps only RFC 5321 bytes; errors to clients go through `ErrorText`.
+
+The three clients face servers that break the rules. `TRALMailLink` takes a line from an
+offset (bytes move only when that frees as much), holds it to `MaxLineLength` (16 MB, an
+IMAP answer with its in-memory literals too; `ecMailLineTooLong`), labels what it reads
+UTF-8 and drops what came in clear with a STARTTLS go-ahead. No PLAIN, LOGIN, USER/PASS
+or token without TLS unless `AllowPlainAuthWithoutTLS` (`ecMailAuthNeedsTLS`; SCRAM goes,
+and must end with the server's `v=` in a continuation). `SendRaw` and `EnqueueRaw` take
+only paths `RALMailValidAddress` accepts (`ecMailBadAddress`); header values lose CR/LF.
+The store appends changes to `index.log` (`A`/`F`/`D` lines after `G <generation of the
+index>`; a torn last line is ignored) and writes the index whole when the journal holds
+as many records as the mailbox, or on open; an IMAP FETCH hands its `\Seen` to the store
+once per pump pass. Trap: a cast between AnsiString types keeps the source's code-page
+label, so `string(StringRAL(raw))` decodes by the ANSI page on Delphi; copy the bytes into
+a `StringRAL` or use `UTF8ToString`.
 
 ### Performance rules
 
