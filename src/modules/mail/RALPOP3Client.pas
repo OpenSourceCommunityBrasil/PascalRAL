@@ -366,14 +366,15 @@ begin
           vLine := Command('AUTH SCRAM-SHA-1 ' + RawByteString(TRALBase64.Encode(vScram.ClientFirst)), True);
         FLink.Write(RawByteString(TRALBase64.Encode(vScram.ClientFinal(
           TRALBase64.Decode(StringRAL(Trim(string(Copy(vLine, 2, MaxInt)))))))) + #13#10);
+        { the server-final message (v=) comes in a continuation: a +OK without it
+          is a server that never proved it knows the password (RFC 5802 5) }
         vLine := ReadStatus;
-        if Copy(vLine, 1, 3) <> '+OK' then
-        begin
-          if not vScram.CheckServerFinal(TRALBase64.Decode(StringRAL(Trim(string(Copy(vLine, 2, MaxInt)))))) then
-            raise ERALPOP3Error.Create(string(emMailServerProof));
-          FLink.Write(#13#10);
-          ReadStatus;
-        end;
+        if Copy(vLine, 1, 3) = '+OK' then
+          raise ERALPOP3Error.Create(string(emMailServerProof));
+        if not vScram.CheckServerFinal(TRALBase64.Decode(StringRAL(Trim(string(Copy(vLine, 2, MaxInt)))))) then
+          raise ERALPOP3Error.Create(string(emMailServerProof));
+        FLink.Write(#13#10);
+        ReadStatus;
       finally
         vScram.Free;
       end;

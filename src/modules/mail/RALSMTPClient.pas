@@ -404,16 +404,18 @@ begin
           SendLine(TRALBase64.Encode(vScram.ClientFirst), True);
           Expect(334, vText);
           SendLine(TRALBase64.Encode(vScram.ClientFinal(TRALBase64.Decode(RALTrim(vText)))), True);
+          { the server-final message (v=) comes in a 334 (RFC 4954 has no data with
+            success): a 235 without it is a server that never proved it knows the
+            password (RFC 5802 5) }
           vCode := ReadReply(vText);
-          if vCode = 334 then
-          begin
-            if not vScram.CheckServerFinal(TRALBase64.Decode(RALTrim(vText))) then
-              raise ERALSMTPError.CreateReply(0, emMailServerProof);
-            SendLine('');
-            vCode := ReadReply(vText);
-          end;
-          if vCode <> 235 then
+          if vCode = 235 then
+            raise ERALSMTPError.CreateReply(0, emMailServerProof);
+          if vCode <> 334 then
             raise ERALSMTPError.CreateReply(vCode, vText);
+          if not vScram.CheckServerFinal(TRALBase64.Decode(RALTrim(vText))) then
+            raise ERALSMTPError.CreateReply(0, emMailServerProof);
+          SendLine('');
+          Expect(235, vText);
         finally
           vScram.Free;
         end;

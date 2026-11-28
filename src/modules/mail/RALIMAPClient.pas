@@ -934,15 +934,20 @@ begin
           raise ERALIMAPError.CreateStatus('NO', StringRAL(vLine));
         FLink.Write(RawByteString(TRALBase64.Encode(vScram.ClientFinal(
           TRALBase64.Decode(StringRAL(Trim(string(System.Copy(vLine, 2, MaxInt)))))))) + #13#10);
-        vLine := ReadResponse;
-        if System.Copy(vLine, 1, 1) = '+' then
+        { the server-final message (v=) comes in a continuation: a tagged OK
+          without it is a server that never proved it knows the password
+          (RFC 5802 5) }
+        vLine := SkipUntagged(ReadResponse);
+        if System.Copy(vLine, 1, 1) <> '+' then
         begin
-          if not vScram.CheckServerFinal(TRALBase64.Decode(StringRAL(Trim(string(System.Copy(vLine, 2, MaxInt)))))) then
+          if System.Copy(vLine, 1, Length(vTag) + 4) = vTag + ' OK ' then
             raise ERALIMAPError.CreateStatus('NO', emMailServerProof);
-          FLink.Write(#13#10);
-          vLine := ReadResponse;
+          raise ERALIMAPError.CreateStatus('NO', StringRAL(vLine));
         end;
-        vLine := SkipUntagged(vLine);
+        if not vScram.CheckServerFinal(TRALBase64.Decode(StringRAL(Trim(string(System.Copy(vLine, 2, MaxInt)))))) then
+          raise ERALIMAPError.CreateStatus('NO', emMailServerProof);
+        FLink.Write(#13#10);
+        vLine := SkipUntagged(ReadResponse);
         if System.Copy(vLine, 1, Length(vTag) + 4) <> vTag + ' OK ' then
           raise ERALIMAPError.CreateStatus('NO', StringRAL(vLine));
         ParseUntagged('* ' + System.Copy(vLine, Length(vTag) + 2, MaxInt));
