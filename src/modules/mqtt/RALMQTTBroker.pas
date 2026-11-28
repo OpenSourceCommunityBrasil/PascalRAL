@@ -334,6 +334,9 @@ type
     connections until its expiry }
   TRALMQTTBrokerSession = class
   private
+    { An extension holds the session, from AttachSession to DetachSession: a
+      takeover leaves it to the extension, which frees it }
+    FAttached: boolean;
     /// Broker of the session.
     FBroker: TRALMQTTBroker;
     { Restored from a journal that did not keep its user: the first user that
@@ -378,8 +381,9 @@ type
     FShortLived: boolean;
     /// Subscriptions by filter.
     FSubscriptions: TStringList;
-    { An extension's session a connection took over: out of the broker's
-      tables, it takes no publication nor subscription, and DetachSession frees it }
+    { An extension's session a connection took over while the extension held
+      it: out of the broker's tables (it still counts in MaxSessions), it takes
+      no publication nor subscription, and DetachSession frees it }
     FTakenOver: boolean;
     { User that owns the session (TRALMQTTBrokerClient.User of the connection
       that opened it): the permissions judge it, and nobody else resumes,
@@ -619,6 +623,9 @@ type
     FSyncWrites: boolean;
     FSysInterval: IntegerRAL;
     FSysTopics: boolean;
+    { Sessions out of FSessions that an extension still holds (FTakenOver): they
+      count in MaxSessions until DetachSession frees them }
+    FTakenOverCount: IntegerRAL;
     FThreadCount: IntegerRAL;
     /// TLS context of the TLS listeners.
     FTLSContext: TRALTLSContext;
@@ -4070,9 +4077,16 @@ begin
   end
   else if ASession.FExternal then
   begin
-    { an extension's client (MQTT-SN): the extension still holds the session,
-      so it is not freed nor reused here - it leaves the tables, and a new one
-      is made }
+    Result := nil;
+    // an extension's client that is away (DetachSession): nobody else holds it
+    if not ASession.FAttached then
+    begin
+      RemoveSession(ASession);
+      Exit;
+    end;
+    { the extension still holds it (MQTT-SN), so it is not freed nor reused
+      here: it leaves the tables, counted in MaxSessions until DetachSession
+      frees it, and a new one is made }
     DropSubscriptions(ASession);
     vIndex := FSessions.IndexOf(string(ASession.FClientID));
     if (vIndex >= 0) and (FSessions.Objects[vIndex] = ASession) then
@@ -4081,10 +4095,10 @@ begin
       UserSessions(ASession.FUserName, -1);
     end;
     ASession.FTakenOver := True;
+    Inc(FTakenOverCount);
     // the extension tells its client the session is gone
     if Assigned(ASession.FWake) then
       ASession.FWake(ASession);
-    Result := nil;
   end;
 end;
 
@@ -4128,7 +4142,7 @@ var
 begin
   Result := nil;
   ACode := MQTTRC_QuotaExceeded;
-  if (FMaxSessions > 0) and (FSessions.Count >= FMaxSessions) then
+  if (FMaxSessions > 0) and (FSessions.Count + FTakenOverCount >= FMaxSessions) then
     Exit;
   if FMaxSessionsPerUser > 0 then
   begin
@@ -4167,11 +4181,16 @@ var
 begin
   // under FLock
   DropSubscriptions(ASession);
-  vIndex := FSessions.IndexOf(string(ASession.FClientID));
-  if (vIndex >= 0) and (FSessions.Objects[vIndex] = ASession) then
+  if ASession.FTakenOver then
+    Dec(FTakenOverCount) // out of the tables since the takeover
+  else
   begin
-    FSessions.Delete(vIndex);
-    UserSessions(ASession.FUserName, -1);
+    vIndex := FSessions.IndexOf(string(ASession.FClientID));
+    if (vIndex >= 0) and (FSessions.Objects[vIndex] = ASession) then
+    begin
+      FSessions.Delete(vIndex);
+      UserSessions(ASession.FUserName, -1);
+    end;
   end;
   if (FStore <> nil) and ASession.FJournaled then
     FStore.SessionDel(ASession.FClientID);
@@ -4952,9 +4971,10 @@ begin
       AReasonCode := MQTTRC_ClientIdNotValid;
       Exit;
     end;
-    // a connection on it goes; the extension's own session is resumed as it is
-    if (Result <> nil) and (Result.FConnection <> nil) then
-      TakeOver(Result);
+    { a connection on it goes, and so does the hold of another extension's
+      client (a second gateway); a session nobody holds is resumed as it is }
+    if (Result <> nil) and ((Result.FConnection <> nil) or Result.FAttached) then
+      Result := TakeOver(Result);
     if (Result <> nil) and ACleanStart then
     begin
       RemoveSession(Result);
@@ -4978,6 +4998,7 @@ begin
     if (FMaxSessionExpiry > 0) and (AExpiry > FMaxSessionExpiry) then
       AExpiry := FMaxSessionExpiry;
     Result.FExpiry := AExpiry;
+    Result.FAttached := True;
     Result.FPersistent := False; // an SN client's session lives in memory
     if (FStore <> nil) and Result.FJournaled then
       FStore.SessionDel(AClientID);
@@ -4998,8 +5019,10 @@ begin
     else
     begin
       ASession.FDisconnectedAt := RALMQTTNow;
-      { nobody to wake until the client attaches again (SetExternal): what comes
-        waits in the queue, and an extension that stopped may be freed }
+      { nobody holds it nor is woken until the client attaches again: what comes
+        waits in the queue, an extension that stopped may be freed, and a
+        connection that takes the identifier over frees it }
+      ASession.FAttached := False;
       ASession.FWake := nil;
     end;
   finally
