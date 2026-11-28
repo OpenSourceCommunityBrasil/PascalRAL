@@ -151,6 +151,8 @@ type
     FGreeted: boolean;
     /// The TLS handshake is not over.
     FHandshaking: boolean;
+    /// Bytes of FIn from FInPos on already searched for a line end.
+    FInScanned: IntegerRAL;
     /// When a byte was last read or sent (RALSocketNow).
     FLastActive: Int64RAL;
     /// The replies not yet sent.
@@ -199,6 +201,10 @@ type
     procedure SetLoggedIn(const AUser: StringRAL);
     /// The text sent when the server stops; empty sends nothing.
     function StopReply: RawByteString; virtual;
+    { Takes the next line of FIn (without its CR LF) into ALine and moves FInPos
+      past it; False when its end has not arrived. Each byte is searched for the
+      line end once, however the line arrives. }
+    function TakeLine(out ALine: RawByteString): boolean;
     { Called on every pass of the poll thread, after the input: the protocol's
       own deadlines and notifications. }
     procedure Tick(ANow: Int64RAL); virtual;
@@ -622,6 +628,28 @@ begin
   // nothing by default
 end;
 
+function TRALMailConnection.TakeLine(out ALine: RawByteString): boolean;
+var
+  vEnd: IntegerRAL;
+begin
+  vEnd := FInPos + FInScanned;
+  while (vEnd <= Length(FIn)) and (FIn[vEnd] <> #10) do
+    Inc(vEnd);
+  Result := vEnd <= Length(FIn);
+  if not Result then
+  begin
+    // the next read goes on from here, not from the start of the line
+    FInScanned := vEnd - FInPos;
+    ALine := '';
+    Exit;
+  end;
+  ALine := Copy(FIn, FInPos, vEnd - FInPos);
+  if (ALine <> '') and (ALine[Length(ALine)] = #13) then
+    SetLength(ALine, Length(ALine) - 1);
+  FInPos := vEnd + 1;
+  FInScanned := 0;
+end;
+
 procedure TRALMailConnection.Tick(ANow: Int64RAL);
 begin
   // nothing by default
@@ -737,6 +765,7 @@ begin
   // what the client sent after the command in clear is dropped (CVE-2011-0411)
   FIn := '';
   FInPos := 1;
+  FInScanned := 0;
   FTLS := TRALTLSChannel.Create(FPlain, FServer.FTLSContext);
   FChannel := FTLS;
   FHandshaking := True;

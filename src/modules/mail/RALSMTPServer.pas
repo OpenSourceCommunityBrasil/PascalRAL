@@ -182,6 +182,8 @@ type
     FIn: RawByteString;
     /// The next byte of FIn to process.
     FInPos: IntegerRAL;
+    /// Bytes of FIn from FInPos on already searched for a line end.
+    FInScanned: IntegerRAL;
     /// When a byte was last read or sent (RALSocketNow).
     FLastActive: Int64RAL;
     /// True when the last data byte was a CR.
@@ -750,6 +752,7 @@ begin
   // what the client sent after STARTTLS in clear is dropped (RFC 3207 5, CVE-2011-0411)
   FIn := '';
   FInPos := 1;
+  FInScanned := 0;
   FTLS := TRALTLSChannel.Create(FPlain, FServer.FTLSContext);
   FChannel := FTLS;
   FPhase := sspTLS;
@@ -862,16 +865,19 @@ begin
         vProgress := ProcessBdat;
       sspCommand, sspAuth:
       begin
+        // the search goes on where the last read left it, not from the line start
         vStart := FInPos;
-        vEnd := vStart;
+        vEnd := vStart + FInScanned;
         while (vEnd <= Length(FIn)) and (FIn[vEnd] <> #10) do
           Inc(vEnd);
+        FInScanned := vEnd - vStart;
         if vEnd <= Length(FIn) then
         begin
           vLine := Copy(FIn, vStart, vEnd - vStart);
           if (vLine <> '') and (vLine[Length(vLine)] = #13) then
             SetLength(vLine, Length(vLine) - 1);
           FInPos := vEnd + 1;
+          FInScanned := 0;
           vProgress := True;
           if FPhase = sspAuth then
             AuthLine(vLine)

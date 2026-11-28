@@ -2172,7 +2172,7 @@ end;
 
 procedure TRALIMAPConnection.ProcessInput;
 var
-  vEnd, vAvail, vTake: IntegerRAL;
+  vAvail, vTake: IntegerRAL;
   vLine: RawByteString;
 begin
   FInProcess := True;
@@ -2213,10 +2213,7 @@ begin
         FInput := iiCommand;
         Continue;
       end;
-      vEnd := FInPos;
-      while (vEnd <= Length(FIn)) and (FIn[vEnd] <> #10) do
-        Inc(vEnd);
-      if vEnd > Length(FIn) then
+      if not TakeLine(vLine) then
       begin
         if Length(FIn) - FInPos + 1 > cMaxCommand then
         begin
@@ -2225,10 +2222,6 @@ begin
         end;
         Break;
       end;
-      vLine := Copy(FIn, FInPos, vEnd - FInPos);
-      if (vLine <> '') and (vLine[Length(vLine)] = #13) then
-        SetLength(vLine, Length(vLine) - 1);
-      FInPos := vEnd + 1;
       case FInput of
         iiIdle:
           IdleLine(vLine);

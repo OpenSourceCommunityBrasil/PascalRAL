@@ -212,17 +212,13 @@ end;
 
 procedure TRALPOP3Connection.ProcessInput;
 var
-  vEnd: IntegerRAL;
   vLine: RawByteString;
 begin
   FInProcess := True;
   try
     while (not IsClosed) and (not CloseAfterFlush) and (FStream = nil) and not TLSPending do
     begin
-      vEnd := FInPos;
-      while (vEnd <= Length(FIn)) and (FIn[vEnd] <> #10) do
-        Inc(vEnd);
-      if vEnd > Length(FIn) then
+      if not TakeLine(vLine) then
       begin
         if Length(FIn) - FInPos + 1 > cMaxLine then
         begin
@@ -231,10 +227,6 @@ begin
         end;
         Break;
       end;
-      vLine := Copy(FIn, FInPos, vEnd - FInPos);
-      if (vLine <> '') and (vLine[Length(vLine)] = #13) then
-        SetLength(vLine, Length(vLine) - 1);
-      FInPos := vEnd + 1;
       if FPhase = p3SASL then
         SASLLine(vLine)
       else
