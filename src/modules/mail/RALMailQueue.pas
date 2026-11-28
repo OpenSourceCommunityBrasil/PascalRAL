@@ -184,9 +184,10 @@ function TRALMailEnvelope.Build(const AData: RawByteString): RawByteString;
 var
   vInt: IntegerRAL;
 begin
-  Result := cEnvFrom + ': ' + UTF8Encode(From) + #13#10;
+  // the addresses as UTF-8 bytes, straight from StringRAL
+  Result := cEnvFrom + ': ' + RawByteString(From) + #13#10;
   for vInt := 0 to Recipients.Count - 1 do
-    Result := Result + cEnvRcpt + ': ' + UTF8Encode(StringRAL(Recipients[vInt])) + #13#10;
+    Result := Result + cEnvRcpt + ': ' + RawByteString(StringRAL(Recipients[vInt])) + #13#10;
   if UTF8 then
     Result := Result + cEnvUTF8 + ': 1'#13#10;
   Result := Result + cEnvCreated + ': ' + RawByteString(IntToStr(Created)) + #13#10 +
@@ -221,9 +222,9 @@ begin
     vName := Copy(APayload, vStart, vColon - vStart);
     vValue := Copy(APayload, vColon + 2, vEnd - vColon - 2);
     if vName = cEnvFrom then
-      From := UTF8ToString(vValue)
+      From := StringRAL(vValue)
     else if vName = cEnvRcpt then
-      Recipients.Add(string(UTF8ToString(vValue)))
+      Recipients.Add(string(StringRAL(vValue)))
     else if vName = cEnvUTF8 then
       UTF8 := vValue = '1'
     else if vName = cEnvCreated then

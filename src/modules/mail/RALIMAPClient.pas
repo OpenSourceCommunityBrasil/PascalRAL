@@ -48,6 +48,25 @@ type
   /// A line of the conversation: AOutgoing for what the client sent (secrets masked).
   TRALIMAPLogEvent = procedure(Sender: TObject; const ALine: StringRAL; AOutgoing: Boolean) of object;
 
+  { Lines and literals of IMAP answers, kept as the bytes that came (a TStringList
+    would take them through the ANSI page on Delphi). }
+  TRALIMAPRawList = class
+  private
+    FCount: IntegerRAL;
+    FItems: array of RawByteString;
+    function GetItem(AIndex: IntegerRAL): RawByteString;
+  public
+    /// Adds AText; its index.
+    function Add(const AText: RawByteString): IntegerRAL;
+    /// Empties the list.
+    procedure Clear;
+
+    /// The number of items.
+    property Count: IntegerRAL read FCount;
+    /// The items, from 0.
+    property Items[AIndex: IntegerRAL]: RawByteString read GetItem; default;
+  end;
+
   { Reads a mailbox over IMAP on the calling thread. Every message is addressed by
     its UID in the selected mailbox (stable across sessions while UIDValidity holds).
     One client per thread. }
@@ -65,7 +84,7 @@ type
     /// The connection with its line reader.
     FLink: TRALMailLink;
     /// The literals of the answer being read.
-    FLiterals: TStringList;
+    FLiterals: TRALIMAPRawList;
     /// Where the next literal is written instead of FLiterals, or nil.
     FLiteralTarget: TStream;
     FMaxLineLength: IntegerRAL;
@@ -76,7 +95,7 @@ type
     FReadTimeout: IntegerRAL;
     FRecent: IntegerRAL;
     /// The untagged lines received since the last tagged answer.
-    FReplies: TStringList;
+    FReplies: TRALIMAPRawList;
     FSecurity: TRALMailSecurity;
     FSelected: StringRAL;
     FSSL: TRALSocketSSL;
@@ -249,12 +268,12 @@ type
     /// The line being scanned.
     FLine: RawByteString;
     /// The literals the line refers to.
-    FLiterals: TStringList;
+    FLiterals: TRALIMAPRawList;
     /// The next character to read.
     FPos: IntegerRAL;
   public
     /// Starts scanning ALine; ALiterals holds its literals.
-    constructor Create(const ALine: RawByteString; ALiterals: TStringList);
+    constructor Create(const ALine: RawByteString; ALiterals: TRALIMAPRawList);
 
     /// The next token, its text in AText.
     function Next(out AText: RawByteString): TRALIMAPToken;
@@ -262,7 +281,33 @@ type
     procedure SkipList;
   end;
 
-constructor TRALIMAPScanner.Create(const ALine: RawByteString; ALiterals: TStringList);
+{ TRALIMAPRawList }
+
+function TRALIMAPRawList.Add(const AText: RawByteString): IntegerRAL;
+begin
+  if FCount = Length(FItems) then
+    SetLength(FItems, FCount * 2 + 8);
+  FItems[FCount] := AText;
+  Result := FCount;
+  Inc(FCount);
+end;
+
+procedure TRALIMAPRawList.Clear;
+begin
+  FItems := nil;
+  FCount := 0;
+end;
+
+function TRALIMAPRawList.GetItem(AIndex: IntegerRAL): RawByteString;
+begin
+  if (AIndex < 0) or (AIndex >= FCount) then
+    raise EListError.CreateFmt('List index out of bounds (%d)', [AIndex]);
+  Result := FItems[AIndex];
+end;
+
+{ TRALIMAPScanner }
+
+constructor TRALIMAPScanner.Create(const ALine: RawByteString; ALiterals: TRALIMAPRawList);
 begin
   inherited Create;
   FLine := ALine;
@@ -312,7 +357,7 @@ begin
       FPos := vStart;
       while (FPos <= Length(FLine)) and (FLine[FPos] <> cLiteralMark) do
         Inc(FPos);
-      AText := RawByteString(FLiterals[StrToIntDef(string(Copy(FLine, vStart, FPos - vStart)), 0)]);
+      AText := FLiterals[StrToIntDef(string(Copy(FLine, vStart, FPos - vStart)), 0)];
       Inc(FPos);
       Result := itString;
     end;
@@ -508,8 +553,8 @@ begin
   inherited Create(AOwner);
   FSSL := TRALSocketSSL.Create;
   FCapabilities := TStringList.Create;
-  FReplies := TStringList.Create;
-  FLiterals := TStringList.Create;
+  FReplies := TRALIMAPRawList.Create;
+  FLiterals := TRALIMAPRawList.Create;
   FConnectTimeout := 30000;
   FReadTimeout := 60000;
   FMaxLineLength := RALMailMaxLineLength;
@@ -538,7 +583,7 @@ begin
   Result := ALine;
   while System.Copy(Result, 1, 2) = '* ' do
   begin
-    FReplies.Add(string(Result));
+    FReplies.Add(Result);
     ParseUntagged(Result);
     Result := ReadResponse;
   end;
@@ -587,7 +632,6 @@ var
   vLine: RawByteString;
   vOpen, vSize, vLength: IntegerRAL;
   vSizeText: string;
-  vData: TStringStream;
   vToStream: Boolean;
   vHeld: Int64;
   vText: RawByteString;
@@ -643,15 +687,7 @@ begin
       FLiterals.Add('');
     end
     else
-    begin
-      vData := TStringStream.Create('');
-      try
-        FLink.ReadBytes(vData, vSize);
-        FLiterals.Add(vData.DataString);
-      finally
-        vData.Free;
-      end;
-    end;
+      FLiterals.Add(FLink.ReadBytes(vSize));
     Append(cLiteralMark + RawByteString(IntToStr(FLiterals.Count - 1)) + cLiteralMark);
   until False;
   SetLength(vText, vLength);
@@ -717,7 +753,7 @@ begin
     vLine := ReadResponse;
     if System.Copy(vLine, 1, 2) = '* ' then
     begin
-      FReplies.Add(string(vLine));
+      FReplies.Add(vLine);
       ParseUntagged(vLine);
       Continue;
     end;
@@ -739,7 +775,7 @@ begin
       Exit;
     end;
     // a continuation (+) out of place, or another tag: kept for the caller
-    FReplies.Add(string(vLine));
+    FReplies.Add(vLine);
   until False;
 end;
 
@@ -995,9 +1031,9 @@ begin
     FDelimiter := '';
     Command('LIST "" ""');
     for vInt := 0 to FReplies.Count - 1 do
-      if UpperCase(System.Copy(FReplies[vInt], 1, 7)) = '* LIST ' then
+      if UpperCase(string(System.Copy(FReplies[vInt], 1, 7))) = '* LIST ' then
       begin
-        vScan := TRALIMAPScanner.Create(RawByteString(FReplies[vInt]), FLiterals);
+        vScan := TRALIMAPScanner.Create(FReplies[vInt], FLiterals);
         try
           vScan.Next(vText);
           vScan.Next(vText);
@@ -1029,9 +1065,9 @@ begin
   Command('LIST "" ' + Quote(RawByteString(APattern)));
   for vInt := 0 to FReplies.Count - 1 do
   begin
-    if UpperCase(System.Copy(FReplies[vInt], 1, 7)) <> '* LIST ' then
+    if UpperCase(string(System.Copy(FReplies[vInt], 1, 7))) <> '* LIST ' then
       Continue;
-    vScan := TRALIMAPScanner.Create(RawByteString(FReplies[vInt]), FLiterals);
+    vScan := TRALIMAPScanner.Create(FReplies[vInt], FLiterals);
     try
       vScan.Next(vText);
       vScan.Next(vText);
@@ -1078,9 +1114,9 @@ begin
   Command('STATUS ' + MailboxArg(AMailbox) + ' (MESSAGES UNSEEN)');
   for vInt := 0 to FReplies.Count - 1 do
   begin
-    if UpperCase(System.Copy(FReplies[vInt], 1, 9)) <> '* STATUS ' then
+    if UpperCase(string(System.Copy(FReplies[vInt], 1, 9))) <> '* STATUS ' then
       Continue;
-    vScan := TRALIMAPScanner.Create(RawByteString(FReplies[vInt]), FLiterals);
+    vScan := TRALIMAPScanner.Create(FReplies[vInt], FLiterals);
     try
       vScan.Next(vText);
       vScan.Next(vText);
@@ -1116,7 +1152,8 @@ begin
   try
     for vInt := 0 to FReplies.Count - 1 do
     begin
-      vLine := FReplies[vInt];
+      // numbers and atoms only: ASCII
+      vLine := string(FReplies[vInt]);
       // * SEARCH 1 2 3 (rev1), or * ESEARCH (TAG "A1") UID with a set 1:3,5 (rev2)
       if UpperCase(System.Copy(vLine, 1, 9)) = '* SEARCH ' then
       begin
@@ -1201,16 +1238,16 @@ var
   vToken: TRALIMAPToken;
   vSummary: TRALIMAPSummary;
   vHeader: TRALMailMessage;
-  vStream: TStringStream;
+  vStream: TMemoryStream;
 begin
   Command('UID FETCH ' + UIDList(AUIDs) +
     ' (UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])');
   for vInt := 0 to FReplies.Count - 1 do
   begin
-    if Pos(' FETCH (', UpperCase(FReplies[vInt])) = 0 then
+    if RALMailPos(' FETCH (', RawByteString(UpperCase(string(FReplies[vInt])))) = 0 then
       Continue;
     vSummary := TRALIMAPSummary.Create;
-    vScan := TRALIMAPScanner.Create(RawByteString(FReplies[vInt]), FLiterals);
+    vScan := TRALIMAPScanner.Create(FReplies[vInt], FLiterals);
     try
       vScan.Next(vText);
       vScan.Next(vText);
@@ -1247,8 +1284,12 @@ begin
           vScan.Next(vText);
           // the header fields, read as a message without body
           vHeader := TRALMailMessage.Create;
-          vStream := TStringStream.Create(string(vText) + #13#10);
+          vStream := TMemoryStream.Create;
           try
+            // the bytes as they came (UTF-8 or 8-bit), never through a string
+            vText := vText + #13#10;
+            vStream.WriteBuffer(Pointer(vText)^, Length(vText));
+            vStream.Position := 0;
             vHeader.LoadFromStream(vStream);
             vSummary.Subject := vHeader.Subject;
             if vHeader.From.Count > 0 then
@@ -1426,7 +1467,7 @@ begin
     if System.Copy(vLine, 1, 2) = '* ' then
     begin
       ParseUntagged(vLine);
-      FReplies.Add(string(vLine));
+      FReplies.Add(vLine);
       vWord := UpperCase(string(vLine));
       // a keep-alive "* OK Still here" changes nothing
       if (Pos(' EXISTS', vWord) > 0) or (Pos(' EXPUNGE', vWord) > 0) or

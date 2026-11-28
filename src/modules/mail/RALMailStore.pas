@@ -438,6 +438,29 @@ begin
   Inc(ALength, Length(AText));
 end;
 
+{ Writes the names of AList to AFile, one per line in UTF-8 whatever the ANSI page
+  (a TStringList would save them in it on Delphi), through a temporary file. }
+procedure WriteNames(const AFile: string; AList: TStrings);
+var
+  vText: RawByteString;
+  vLength, vInt: IntegerRAL;
+  vStream: TFileStream;
+begin
+  vText := '';
+  vLength := 0;
+  for vInt := 0 to AList.Count - 1 do
+    AppendRaw(vText, vLength, RawByteString(StringRAL(AList[vInt])) + #10);
+  vStream := TFileStream.Create(AFile + '.tmp', fmCreate);
+  try
+    if vLength > 0 then
+      vStream.WriteBuffer(Pointer(vText)^, vLength);
+  finally
+    vStream.Free;
+  end;
+  if not ReplaceFile(AFile + '.tmp', AFile) then
+    raise StoreError(mekIO, emMailStoreWrite, [AFile]);
+end;
+
 /// The flags of an index or journal line: comma separated, '-' for none (AList is scratch).
 function FlagsField(const AFlags: StringRAL; AList: TStringList): RawByteString;
 begin
@@ -1346,7 +1369,6 @@ end;
 procedure TRALMailStore.Subscribe(const AUser, AMailbox: StringRAL);
 var
   vList: TStringList;
-  vFile: string;
 begin
   FLock.Acquire;
   try
@@ -1356,10 +1378,8 @@ begin
       if vList.IndexOf(string(AMailbox)) < 0 then
       begin
         vList.Add(string(AMailbox));
-        vFile := UserDir(AUser) + 'subscriptions';
         ForceDirectories(UserDir(AUser));
-        vList.SaveToFile(vFile + '.tmp');
-        ReplaceFile(vFile + '.tmp', vFile);
+        WriteNames(UserDir(AUser) + 'subscriptions', vList);
       end;
     finally
       vList.Free;
@@ -1373,7 +1393,6 @@ procedure TRALMailStore.Unsubscribe(const AUser, AMailbox: StringRAL);
 var
   vList: TStringList;
   vIndex: IntegerRAL;
-  vFile: string;
 begin
   FLock.Acquire;
   try
@@ -1384,9 +1403,7 @@ begin
       if vIndex >= 0 then
       begin
         vList.Delete(vIndex);
-        vFile := UserDir(AUser) + 'subscriptions';
-        vList.SaveToFile(vFile + '.tmp');
-        ReplaceFile(vFile + '.tmp', vFile);
+        WriteNames(UserDir(AUser) + 'subscriptions', vList);
       end;
     finally
       vList.Free;
@@ -1399,11 +1416,33 @@ end;
 procedure TRALMailStore.ListSubscriptions(const AUser: StringRAL; AList: TStrings);
 var
   vFile: string;
+  vText: RawByteString;
+  vStream: TFileStream;
+  vStart, vEnd: IntegerRAL;
 begin
   AList.Clear;
   vFile := UserDir(AUser) + 'subscriptions';
-  if FileExists(vFile) then
-    AList.LoadFromFile(vFile);
+  if not FileExists(vFile) then
+    Exit;
+  vStream := TFileStream.Create(vFile, fmOpenRead or fmShareDenyNone);
+  try
+    SetLength(vText, vStream.Size);
+    if Length(vText) > 0 then
+      vStream.ReadBuffer(Pointer(vText)^, Length(vText));
+  finally
+    vStream.Free;
+  end;
+  // one UTF-8 name per line, whatever the ANSI page of the machine
+  vStart := 1;
+  while vStart <= Length(vText) do
+  begin
+    vEnd := vStart;
+    while (vEnd <= Length(vText)) and not (vText[vEnd] in [#10, #13]) do
+      Inc(vEnd);
+    if vEnd > vStart then
+      AList.Add(string(StringRAL(Copy(vText, vStart, vEnd - vStart))));
+    vStart := vEnd + 1;
+  end;
 end;
 
 function TRALMailStore.ListMessages(const AUser, AMailbox: StringRAL; out AUIDValidity,
