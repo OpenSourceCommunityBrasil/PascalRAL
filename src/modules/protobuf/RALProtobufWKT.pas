@@ -845,6 +845,11 @@ type
   private
     FTypeUrl: StringRAL;
     FValue: TBytes;
+
+    { Clears AMessage and reads the value into it, under the Any values this
+      thread is turning into JSON (one MaxDepth for all); returns the deepest
+      level reached. }
+    function ReadValueInto(AMessage: TRALProtoMessage): IntegerRAL;
   protected
     function DecodeField(AReader: TRALProtoReader; AField: IntegerRAL;
       AWire: TRALProtoWireType): Boolean; override;
@@ -866,7 +871,8 @@ type
     procedure ReadJSONValue(AValue: TRALJSON; AOptions: TRALProtoJSONOptions = []); override;
     /// The JSON form of the type.
     function ToJSONValue(AOptions: TRALProtoJSONOptions = []): TRALJSON; override;
-    /// A new message of the packed type (registered by its unit); the caller frees it.
+    { A new message of the packed type (registered by its unit); the caller frees
+      it. nil for a type URL without a '/' before the name, as protobuf reads it. }
     function Unpack: TRALProtoMessage;
     /// Reads the packed message into AMessage; False when the type is another.
     function UnpackTo(AMessage: TRALProtoMessage): Boolean;
@@ -906,6 +912,12 @@ const
   cMaxDuration = Int64(315576000000);
   /// Seconds between 0001-01-01 and the Unix epoch.
   cUnixEpochDays = 25569;
+
+threadvar
+  { The levels above the Any value this thread is reading or turning into JSON:
+    the value of an Any is read apart, so each level counts here and nested Any
+    values share one cRALProtoMaxDepth instead of starting again at 0. }
+  gAnyDepth: IntegerRAL;
 
 /// Raises a JSON form error of a well-known type.
 procedure WKTError(const AText: string);
@@ -3309,7 +3321,8 @@ begin
   FValue := AMessage.Encode;
 end;
 
-/// The full name of the type of a type URL (what follows the last slash).
+{ The full name of the type of a type URL (what follows the last slash); empty
+  when there is no slash, or nothing after it, as protobuf's own parsers refuse. }
 function TypeNameOf(const AUrl: StringRAL): StringRAL;
 var
   vPos: IntegerRAL;
@@ -3317,7 +3330,10 @@ begin
   vPos := Length(AUrl);
   while (vPos > 0) and (AUrl[vPos] <> '/') do
     Dec(vPos);
-  Result := Copy(AUrl, vPos + 1, MaxInt);
+  if vPos = 0 then
+    Result := ''
+  else
+    Result := Copy(AUrl, vPos + 1, MaxInt);
 end;
 
 procedure TProtoAny.ReadJSONValue(AValue: TRALJSON; AOptions: TRALProtoJSONOptions);
@@ -3340,6 +3356,10 @@ begin
   vClass := RALProtoFindMessage(TypeNameOf(FTypeUrl));
   if vClass = nil then
     WKTError('Any of an unregistered type: ' + string(FTypeUrl));
+  // each Any inside another is one level more of the same budget
+  if gAnyDepth >= cRALProtoMaxDepth then
+    WKTError('Any values nested too deep');
+  Inc(gAnyDepth);
   vMessage := vClass.Create;
   try
     if HasOwnJSON(vClass) then
@@ -3353,25 +3373,47 @@ begin
     FValue := vMessage.Encode;
   finally
     vMessage.Free;
+    Dec(gAnyDepth);
+  end;
+end;
+
+function TProtoAny.ReadValueInto(AMessage: TRALProtoMessage): IntegerRAL;
+var
+  vReader: TRALProtoReader;
+begin
+  AMessage.Clear;
+  vReader := TRALProtoReader.Create(FValue);
+  try
+    vReader.Depth := gAnyDepth;
+    AMessage.MergeFrom(vReader);
+    Result := vReader.Deepest;
+  finally
+    vReader.Free;
   end;
 end;
 
 function TProtoAny.ToJSONValue(AOptions: TRALProtoJSONOptions): TRALJSON;
 var
+  vClass: TRALProtoMessageClass;
   vMessage: TRALProtoMessage;
   vInner: TRALJSON;
   vObject: TRALJSONObject;
   vName: StringRAL;
+  vOld: IntegerRAL;
 begin
   if FTypeUrl = '' then
   begin
     Result := TRALJSONObject.Create;
     Exit;
   end;
-  vMessage := Unpack;
-  if vMessage = nil then
+  vClass := RALProtoFindMessage(TypeNameOf(FTypeUrl));
+  if vClass = nil then
     WKTError('Any of an unregistered type: ' + string(FTypeUrl));
+  vOld := gAnyDepth;
+  vMessage := vClass.Create;
   try
+    // an Any inside the value is read under every level of this one
+    gAnyDepth := ReadValueInto(vMessage) + 1;
     vObject := TRALJSONObject.Create;
     try
       vObject.Add('@type', FTypeUrl);
@@ -3395,6 +3437,7 @@ begin
       raise;
     end;
   finally
+    gAnyDepth := vOld;
     vMessage.Free;
   end;
   Result := vObject;
@@ -3410,7 +3453,7 @@ begin
     Exit;
   Result := vClass.Create;
   try
-    Result.Decode(FValue);
+    ReadValueInto(Result);
   except
     FreeAndNil(Result);
     raise;
@@ -3419,9 +3462,9 @@ end;
 
 function TProtoAny.UnpackTo(AMessage: TRALProtoMessage): Boolean;
 begin
-  Result := TypeNameOf(FTypeUrl) = AMessage.ProtoName;
+  Result := (TypeNameOf(FTypeUrl) <> '') and (TypeNameOf(FTypeUrl) = AMessage.ProtoName);
   if Result then
-    AMessage.Decode(FValue);
+    ReadValueInto(AMessage);
 end;
 
 initialization

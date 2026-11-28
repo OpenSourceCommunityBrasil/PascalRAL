@@ -16,6 +16,11 @@ uses
   Classes, SysUtils, Contnrs, Math,
   RALTypes, RALExceptions, RALJson, RALBase64, RALTools;
 
+const
+  { The nesting a reader accepts by default: 100 levels of messages and groups,
+    as protobuf's own parsers; the values of nested Any values share it. }
+  cRALProtoMaxDepth = 100;
+
 type
   TRALProtoMessage = class;
 
@@ -177,6 +182,8 @@ type
     FBytes: TBytes;
     /// Start of the message bytes being read.
     FData: PByte;
+    /// The deepest nesting reached so far.
+    FDeepest: IntegerRAL;
     /// Current nesting depth of sub-messages.
     FDepth: IntegerRAL;
     /// The address of the array variable grown ahead of its values; nil for none.
@@ -209,6 +216,8 @@ type
     procedure Need(ACount: IntegerRAL);
     /// The number of varints in the rest of the current limit (a packed run).
     function PackedVarints: IntegerRAL;
+    /// Sets the depth the reader is at; raises past MaxDepth.
+    procedure SetDepth(AValue: IntegerRAL);
     /// Skips a group up to the end tag of AField.
     procedure SkipGroup(AField: IntegerRAL);
   public
@@ -288,6 +297,12 @@ type
     /// Skips the value of a field whose tag was just read.
     procedure SkipField(AField: IntegerRAL; AWire: TRALProtoWireType);
 
+    /// The deepest nesting reached so far (at least Depth as it started).
+    property Deepest: IntegerRAL read FDeepest;
+    { The nesting depth of the message being read: 0 at the start, unless the
+      message sits inside others read apart (the value of an Any), whose levels
+      then count against MaxDepth too. }
+    property Depth: IntegerRAL read FDepth write SetDepth;
     /// The deepest nesting of messages and groups accepted (100 by default).
     property MaxDepth: IntegerRAL read FMaxDepth write FMaxDepth;
     /// The offset of the next byte.
@@ -520,10 +535,6 @@ function RALProtoUInt64Text(AValue: UInt64RAL): StringRAL;
 function RALProtoSingleBits(AValue: Single): Cardinal;
 
 implementation
-
-const
-  /// The default nesting limit of a reader.
-  cDefaultMaxDepth = 100;
 
 var
   /// Registered classes by full name; filled by initialization sections, read after.
@@ -1565,7 +1576,7 @@ begin
   FData := AData;
   FSize := ASize;
   FLimit := ASize;
-  FMaxDepth := cDefaultMaxDepth;
+  FMaxDepth := cRALProtoMaxDepth;
 end;
 
 constructor TRALProtoReader.Create(const ABytes: TBytes);
@@ -1780,6 +1791,8 @@ begin
   try
     if FDepth > FMaxDepth then
       ProtoError('messages nested too deep');
+    if FDepth > FDeepest then
+      FDeepest := FDepth;
     AMessage.MergeFrom(Self);
   finally
     Dec(FDepth);
@@ -2121,6 +2134,15 @@ begin
   until (vByte and $80) = 0;
 end;
 
+procedure TRALProtoReader.SetDepth(AValue: IntegerRAL);
+begin
+  if AValue > FMaxDepth then
+    ProtoError('messages nested too deep');
+  FDepth := AValue;
+  if FDepth > FDeepest then
+    FDeepest := FDepth;
+end;
+
 procedure TRALProtoReader.SkipField(AField: IntegerRAL; AWire: TRALProtoWireType);
 begin
   case AWire of
@@ -2151,6 +2173,8 @@ begin
   try
     if FDepth > FMaxDepth then
       ProtoError('groups nested too deep');
+    if FDepth > FDeepest then
+      FDeepest := FDepth;
     while True do
     begin
       if not ReadTag(vField, vWire) then
