@@ -549,9 +549,7 @@ begin
   FLock := TCriticalSection.Create;
   FPeers := TStringList.Create;
   FPeers.Sorted := True;
-  FByClient := TStringList.Create;
-  FByClient.CaseSensitive := True;
-  FByClient.Sorted := True;
+  FByClient := TRALMQTTStringList.Create;
   for vVersion := Low(TRALMQTTSNVersion) to High(TRALMQTTSNVersion) do
     FCodecs[vVersion] := RALMQTTSNNewCodec(vVersion);
   FWaker := TRALSocket.Create;

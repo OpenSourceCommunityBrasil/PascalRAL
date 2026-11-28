@@ -281,6 +281,20 @@ type
   /// A packet broke the protocol: Malformed Packet (0x81) or Protocol Error (0x82).
   ERALMQTTProtocolError = class(ERALMQTTError);
 
+  { A sorted, case-sensitive string list that compares its strings by their
+    code units, as MQTT compares client identifiers, user names and topics.
+    Delphi's TStringList compares by the locale, which takes two spellings of
+    one accented letter (precomposed, and a letter with a combining mark) for
+    the same string }
+  TRALMQTTStringList = class(TStringList)
+  {$IFNDEF FPC}
+  protected
+    function CompareStrings(const S1, S2: string): Integer; override;
+  {$ENDIF}
+  public
+    constructor Create;
+  end;
+
   { User properties of a packet: name and value pairs, both UTF-8, kept in the
     order they came, with repeated names allowed (MQTT 5.0, 3.3.2.3.7) }
   TRALMQTTUserProperties = class(TPersistent)
@@ -855,6 +869,25 @@ begin
   inherited Create(AMessage);
   FReasonCode := AReasonCode;
 end;
+
+{ TRALMQTTStringList }
+
+constructor TRALMQTTStringList.Create;
+begin
+  inherited Create;
+  {$IFDEF FPC}
+  UseLocale := False;
+  {$ENDIF}
+  CaseSensitive := True;
+  Sorted := True;
+end;
+
+{$IFNDEF FPC}
+function TRALMQTTStringList.CompareStrings(const S1, S2: string): Integer;
+begin
+  Result := CompareStr(S1, S2);
+end;
+{$ENDIF}
 
 { TRALMQTTUserProperties }
 

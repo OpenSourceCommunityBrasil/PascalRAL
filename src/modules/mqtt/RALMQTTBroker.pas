@@ -1727,9 +1727,7 @@ begin
   FIds := TRALMQTTPacketIds.Create;
   FIncoming := TList.Create;
   FQueue := TRALMQTTRing.Create;
-  FSubscriptions := TStringList.Create;
-  FSubscriptions.CaseSensitive := True;
-  FSubscriptions.Sorted := True;
+  FSubscriptions := TRALMQTTStringList.Create;
 end;
 
 destructor TRALMQTTBrokerSession.Destroy;
@@ -2234,19 +2232,11 @@ begin
   FListeners := TList.Create;
   FExtensions := TList.Create;
   FRetiredContexts := TList.Create;
-  FSessions := TStringList.Create;
-  FSessions.CaseSensitive := True;
-  FSessions.Sorted := True;
+  FSessions := TRALMQTTStringList.Create;
   FRetained := TRALMQTTTopicTree.Create;
-  FUserSessions := TStringList.Create;
-  FUserSessions.CaseSensitive := True;
-  FUserSessions.Sorted := True;
-  FShares := TStringList.Create;
-  FShares.CaseSensitive := True;
-  FShares.Sorted := True;
-  FPending := TStringList.Create;
-  FPending.CaseSensitive := True;
-  FPending.Sorted := True;
+  FUserSessions := TRALMQTTStringList.Create;
+  FShares := TRALMQTTStringList.Create;
+  FPending := TRALMQTTStringList.Create;
   FTree := TRALMQTTTopicTree.Create;
   { the internal route every CONNECT goes through: the plugins and the
     authenticators of the server see it as a request (D13) }

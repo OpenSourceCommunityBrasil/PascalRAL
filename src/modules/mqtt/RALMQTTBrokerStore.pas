@@ -450,9 +450,7 @@ end;
 constructor TRALMQTTJournalSession.Create;
 begin
   inherited Create;
-  Subs := TStringList.Create;
-  Subs.CaseSensitive := True;
-  Subs.Sorted := True;
+  Subs := TRALMQTTStringList.Create;
   Messages := TList.Create;
   Incoming := TList.Create;
 end;
@@ -500,12 +498,8 @@ constructor TRALMQTTJournalState.Create;
 begin
   inherited Create;
   Datas := TList.Create;
-  Sessions := TStringList.Create;
-  Sessions.CaseSensitive := True;
-  Sessions.Sorted := True;
-  Retained := TStringList.Create;
-  Retained.CaseSensitive := True;
-  Retained.Sorted := True;
+  Sessions := TRALMQTTStringList.Create;
+  Retained := TRALMQTTStringList.Create;
   NextId := 1;
 end;
 
