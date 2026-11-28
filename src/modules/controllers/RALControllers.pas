@@ -133,7 +133,11 @@ type
   AllowAnonymousAttribute = class(TCustomAttribute);
 
   { The object the action returns belongs to someone else (a cache, a list
-    that frees its items): it is written and never freed. }
+    that frees its items): it is written and never freed. The runner knows by
+    itself only the request, the response, the controller, the body it handed
+    in, a controller field's own value and a component with an owner; an item
+    of a list the controller holds (Result := FItems[0]) or a child of the
+    body needs this attribute. }
   KeepResultAttribute = class(TCustomAttribute);
 
   /// Where a parameter of an action comes from.
