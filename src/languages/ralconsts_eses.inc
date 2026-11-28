@@ -587,6 +587,7 @@
   emSMIMEBadSignature = 'S/MIME: la firma no coincide.';
   emSMIMECertExpired = 'S/MIME: el certificado del firmante está fuera de su validez.';
   emSMIMEDecryptFailed = 'S/MIME: error al descifrar (clave incorrecta o datos dañados).';
+  emSMIMEFromMismatch = 'S/MIME: el From del mensaje no es una dirección del certificado del firmante.';
   emSMIMEKeyMismatch = 'S/MIME: la clave privada no pertenece al certificado.';
   emSMIMEMessageTooLong = 'S/MIME: los datos son demasiado largos para la clave RSA.';
   emSMIMENoCertificate = 'S/MIME: sin certificado.';

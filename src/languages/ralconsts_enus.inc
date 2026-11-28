@@ -587,6 +587,7 @@
   emSMIMEBadSignature = 'S/MIME: the signature does not match.';
   emSMIMECertExpired = 'S/MIME: the signing certificate is outside its validity period.';
   emSMIMEDecryptFailed = 'S/MIME: decryption failed (wrong key or corrupt data).';
+  emSMIMEFromMismatch = 'S/MIME: the From of the message is not an address of the signing certificate.';
   emSMIMEKeyMismatch = 'S/MIME: the private key does not belong to the certificate.';
   emSMIMEMessageTooLong = 'S/MIME: the data is too long for the RSA key.';
   emSMIMENoCertificate = 'S/MIME: no certificate.';

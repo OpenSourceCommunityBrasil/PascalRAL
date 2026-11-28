@@ -62,9 +62,11 @@ type
   );
 
   { What Open found: signed and encrypted layers, the verdict on the signature and
-    who signed. }
+    who signed. Only Valid says the message may be believed; the other flags
+    say which check failed. }
   TRALSMIMEInfo = record
-    /// The signing certificate is valid at the signing time (or now).
+    { The signing certificate is valid now (the signingTime attribute is the
+      signer's own claim and is not used to judge it). }
     CertificateValid: Boolean;
     { The signing certificate is one of the trusted certificates, or it may sign
       mail (keyUsage digitalSignature or nonRepudiation, extKeyUsage
@@ -79,6 +81,13 @@ type
     Encrypted: Boolean;
     /// Why the signature or the certificate was refused; empty when nothing is wrong.
     Error: StringRAL;
+    { The From address of the message (every one, when there are several), or
+      its Sender, is an address of the signing certificate (RFC 8550 3); True
+      when the certificate names no address. The headers outside the
+      signature are not signed: this is what ties them to the signer. Open and
+      OpenStream fill it; RALCMSVerify, which sees no headers, leaves it
+      False. }
+    FromMatches: Boolean;
     /// The message was signed.
     Signed: Boolean;
     { The signature and the message digest check. Only says the content is
@@ -92,8 +101,10 @@ type
     SignerSubject: StringRAL;
     /// The signingTime attribute in UTC; 0 when absent.
     SigningTime: TDateTime;
-    { The message is signed, the signature checks, the certificate is valid and,
-      when trusted certificates were given, it leads to one of them. }
+    { The message is signed, the signature checks (SignatureValid), the
+      certificate is valid now (CertificateValid) and trusted (ChainTrusted:
+      never without trusted certificates), and, from Open and OpenStream, the
+      From matches it (FromMatches). }
     Valid: Boolean;
   end;
 
@@ -257,8 +268,8 @@ type
     property PrivateKey: TStrings read FPrivateKey write SetPrivateKey;
     /// A file with the private key, used when PrivateKey is empty.
     property PrivateKeyFile: string read FPrivateKeyFile write SetPrivateKeyFile;
-    { Certificates in PEM that signers must lead to (a CA, or the signer itself); empty
-      means the chain is not checked. }
+    { Certificates in PEM that signers must lead to (a CA, or the signer itself);
+      empty, no signer is trusted and TRALSMIMEInfo.Valid stays False. }
     property TrustedCertificates: TStrings read FTrusted write SetTrusted;
   end;
 
@@ -1229,13 +1240,12 @@ begin
 end;
 
 /// The e-mail address of a certificate: subjectAltName or the subject's emailAddress.
-function CertEmail(const ACert: TBytes): StringRAL;
+procedure CertEmails(const ACert: TBytes; AList: TStrings);
 var
   vParts, vTBS, vExts, vExt, vNames, vRdns, vRdn, vAttr: TRALBytesArray;
   vInt, vJ, vK, vIdx: IntegerRAL;
   vNameDER, vSerial, vIssuer, vSubject: TBytes;
 begin
-  Result := '';
   vParts := Items(ACert);
   vTBS := Items(Item(vParts, 0));
   vIdx := 0;
@@ -1253,10 +1263,7 @@ begin
           vNames := Items(OctetsOf(vExt[High(vExt)]));
           for vK := 0 to High(vNames) do
             if TagOf(vNames[vK]) = $81 then
-            begin
-              Result := RALBytesToString(ContentOf(vNames[vK]));
-              Exit;
-            end;
+              AList.Add(string(RALBytesToString(ContentOf(vNames[vK]))));
         end;
       end;
     end;
@@ -1271,10 +1278,68 @@ begin
       if (Length(vAttr) = 2) and (OIDOf(vAttr[0]) = OID_EMAIL) then
       begin
         vNameDER := vAttr[1];
-        Result := DerAsString(vNameDER, DerRoot(vNameDER));
-        Exit;
+        AList.Add(string(DerAsString(vNameDER, DerRoot(vNameDER))));
       end;
     end;
+  end;
+end;
+
+/// The first e-mail address of a certificate; empty when it names none.
+function CertEmail(const ACert: TBytes): StringRAL;
+var
+  vList: TStringList;
+begin
+  vList := TStringList.Create;
+  try
+    CertEmails(ACert, vList);
+    if vList.Count > 0 then
+      Result := StringRAL(vList[0])
+    else
+      Result := '';
+  finally
+    vList.Free;
+  end;
+end;
+
+{ Whether the authors of the message whose open headers are AOuter are the
+  signer of ACert (RFC 8550 3): its Sender, or every address of its From, is an
+  address of the certificate; True when the certificate names none. }
+function AuthorsMatch(const AOuter, ACert: TBytes): Boolean;
+var
+  vEmails: TStringList;
+  vMsg: TRALMailMessage;
+  vSender: TRALMailAddresses;
+  vMem: TMemoryStream;
+  vInt: IntegerRAL;
+begin
+  vEmails := TStringList.Create;
+  vMsg := TRALMailMessage.Create;
+  vSender := TRALMailAddresses.Create(nil);
+  vMem := TMemoryStream.Create;
+  try
+    CertEmails(ACert, vEmails);
+    Result := vEmails.Count = 0;
+    if Result then
+      Exit;
+    // the reader takes the open headers as a message without a body
+    PutBytes(vMem, AOuter);
+    vMem.Position := 0;
+    vMsg.LoadFromStream(vMem);
+    vSender.AddText(vMsg.Sender);
+    if (vSender.Count = 1) and (vEmails.IndexOf(string(vSender[0].Address)) >= 0) then
+    begin
+      Result := True;
+      Exit;
+    end;
+    Result := vMsg.From.Count > 0;
+    for vInt := 0 to vMsg.From.Count - 1 do
+      if vEmails.IndexOf(string(vMsg.From[vInt].Address)) < 0 then
+        Result := False;
+  finally
+    vMem.Free;
+    vSender.Free;
+    vMsg.Free;
+    vEmails.Free;
   end;
 end;
 
@@ -1514,6 +1579,7 @@ begin
   AInfo.ContentCipher := '';
   AInfo.Encrypted := False;
   AInfo.Error := '';
+  AInfo.FromMatches := False;
   AInfo.Signed := False;
   AInfo.SignatureValid := False;
   SetLength(AInfo.SignerCertificate, 0);
@@ -1685,10 +1751,9 @@ begin
       finally
         vKey.Free;
       end;
-      if vSigTime <> 0 then
-        vWhen := vSigTime
-      else
-        vWhen := RALNowUTC;
+      { the certificates are judged now: signingTime is the signer's own word,
+        and a key whose certificate expired could claim any earlier time }
+      vWhen := RALNowUTC;
       if AFirst then
       begin
         AInfo.SigningTime := vSigTime;
@@ -1697,7 +1762,7 @@ begin
           AInfo.ChainTrusted := ChainTrusted(vCertDER, APool, AAnchors, vWhen);
         if (vError = '') and not AInfo.CertificateValid then
           AInfo.Error := StringRAL(emSMIMECertExpired);
-        if (vError = '') and (Length(AAnchors) > 0) and not AInfo.ChainTrusted then
+        if (vError = '') and not AInfo.ChainTrusted then
           AInfo.Error := StringRAL(emSMIMEUntrusted);
       end;
     finally
@@ -1779,8 +1844,7 @@ begin
       vInt = 0) then
       vAll := False;
   AInfo.SignatureValid := vAll;
-  AInfo.Valid := vAll and AInfo.CertificateValid and
-    ((Length(AAnchors) = 0) or AInfo.ChainTrusted);
+  AInfo.Valid := vAll and AInfo.CertificateValid and AInfo.ChainTrusted;
   Result := vAll;
 end;
 
@@ -2750,9 +2814,13 @@ var
   vAnchors: TRALBytesArray;
   vExtra: TRALBytesArray;
   vCI: TRALBytesArray;
+  vTopOuter: TBytes;
 begin
   ResetInfo(AInfo);
   vData := ReadAll(AIn);
+  // the headers the reader of the message sees: they are not signed
+  SplitMessage(vData, vSplit);
+  vTopOuter := vSplit.Outer;
   vAnchors := Anchors;
   SetLength(vExtra, 0);
   vSigned := False;
@@ -2850,6 +2918,17 @@ begin
     end;
     if vDone then
       Break;
+  end;
+  if vSigned then
+  begin
+    if Length(AInfo.SignerCertificate) > 0 then
+      AInfo.FromMatches := AuthorsMatch(vTopOuter, AInfo.SignerCertificate);
+    if not AInfo.FromMatches then
+    begin
+      AInfo.Valid := False;
+      if AInfo.Error = '' then
+        AInfo.Error := StringRAL(emSMIMEFromMismatch);
+    end;
   end;
   PutBytes(AOut, vData);
 end;
