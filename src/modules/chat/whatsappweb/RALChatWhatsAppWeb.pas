@@ -233,7 +233,7 @@ type
     FIqPrefix: StringRAL;
     /// The time of the last keepalive answered (monotonic ms).
     FLastPong: Int64RAL;
-    /// Guards the connection objects, the state, the flags and the caches.
+    /// Guards the connection objects but FSendCipher, the state, the flags and the caches.
     FLock: TCriticalSection;
     FLoginTimeout: Integer;
     FMaxDownloadSize: Int64RAL;
@@ -276,10 +276,20 @@ type
     /// The receive cipher of the transport.
     FRecvCipher: TRALNoiseCipher;
     FRejectCalls: Boolean;
-    /// The retry receipts sent per received message id, and those received per sent one.
-    FRetries: TStringList;
-    /// The send cipher of the transport.
+    { The retry receipts answered per device and sent message ('a:'), counted only
+      for a message still in FRecent; at most cRetryKeys, each cRetryLife ms, the
+      oldest going first. }
+    FRetryAnswered: TRALMemoryStore;
+    { The retry receipts sent per received message id ('r:') and the one-time prekey
+      handed to each device in them ('p:'), bounded as FRetryAnswered. }
+    FRetrySent: TRALMemoryStore;
+    { The send cipher of the transport, guarded by FSendLock (not FLock): its nonce
+      counts the frames. }
     FSendCipher: TRALNoiseCipher;
+    { Held while a frame is encrypted and written, so frames go out in nonce order.
+      Nothing takes FLock while holding it: a slow socket stalls only the senders,
+      never the receive thread. }
+    FSendLock: TCriticalSection;
     FServerURL: StringRAL;
     /// The keys and identity of the session.
     FSession: TRALChatWhatsAppSession;
@@ -393,10 +403,6 @@ type
     procedure HandleNotification(ANode: TRALWhatsAppNode);
     /// Answers the pair-device IQ: keeps the QR refs and shows the first one.
     procedure HandlePairDevice(ANode: TRALWhatsAppNode);
-    { Answers a device that could not read one of our messages: encrypts it again for
-      that device (with a new session when it asks) and sends it to it alone. Runs on a
-      worker: it may wait for the server. }
-    procedure HandleRetryReceipt(ANode: TRALWhatsAppNode);
     /// Reads a stream error: a restart, a logout, a replaced session.
     procedure HandleStreamError(ANode: TRALWhatsAppNode);
     /// Hides the phone numbers in AText (logs never carry them whole).
@@ -414,15 +420,13 @@ type
     procedure NoiseFinish;
     /// Starts the Noise handshake: sends the ClientHello.
     procedure NoiseStart;
+    { Whether AJid is a device of this account: its user is the session's phone
+      number or its LID. }
+    function OwnJid(const AJid: StringRAL): Boolean;
     /// The follow-up of the login: prekeys, the active state, online.
     procedure PostLogin;
-    { Prepares the session on the connection thread: the store views and their seal,
-      the session, the Signal protocol and the client version. }
-    procedure Prepare;
     /// Processes the ServerHello of the Noise handshake (the certificate checked).
     procedure ProcessServerHello(const AData: TBytes);
-    /// Remembers a sent message for a device that asks for it again.
-    procedure RememberSent(const AChat, AId: StringRAL; const APlain: TBytes);
     /// Reports an error to the bot.
     procedure ReportError(const AText: string);
     /// Hands ANode, as text, to OnTrace; a fault of the handler goes to the log.
@@ -471,7 +475,7 @@ type
     function SendIqAndWait(ANode: TRALWhatsAppNode; ATimeoutMs: Integer): TRALWhatsAppNode;
     /// Sends the delivery receipt of a received message.
     procedure SendMessageReceipt(ANode: TRALWhatsAppNode; AFromMe: Boolean);
-    /// Encrypts and sends a node over the transport; raises when it is not connected.
+    /// Packs ANode and hands it to WriteNode under FSendLock; raises when it is not connected.
     procedure SendNode(ANode: TRALWhatsAppNode);
     /// Sends the composing or paused presence to AChat.
     procedure SendPresence(const AChat: StringRAL; AComposing: Boolean);
@@ -507,8 +511,26 @@ type
     /// The socket opened: starts the handshake.
     procedure OnWSOpen(Sender: TObject);
   protected
+    { Answers a device that could not read one of our messages: encrypts it again for
+      that device (with a new session when it asks) and sends it to it alone. The
+      recipient attribute names the conversation only from a device of this account.
+      Runs on a worker: it may wait for the server. }
+    procedure HandleRetryReceipt(ANode: TRALWhatsAppNode);
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    { Prepares the session on the connection thread: the store views and their seal,
+      the session, the Signal protocol and the client version. }
+    procedure Prepare;
+    { Handles the plaintext of one received frame (Noise already removed): unpacks the
+      node and handles it. A frame that cannot be read or handled is reported and
+      dropped alone: the transport and the session stay. }
+    procedure ReceiveFrame(const APlain: TBytes);
+    /// Remembers a sent message for a device that asks for it again.
+    procedure RememberSent(const AChat, AId: StringRAL; const APlain: TBytes);
+    { Encrypts the packed node APlain and writes it to the socket; SendNode calls it
+      under FSendLock. A write that fails drops the connection (a frame half written
+      leaves the stream unusable) and raises. }
+    procedure WriteNode(const APlain: TBytes); virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -673,6 +695,11 @@ const
   /// The retry receipts sent per message, and the resends per device and message.
   cMaxRetrySent = 5;
   cMaxRetryAnswered = 10;
+  { The retry counters kept in each of FRetrySent and FRetryAnswered, the oldest going
+    first, and how long one lives (ms): a device asking again after an hour starts
+    over, as whatsmeow recreates a session at most once an hour. }
+  cRetryKeys = 4096;
+  cRetryLife = 3600000;
   /// How long a received message id is remembered, in milliseconds.
   cSeenLife = 86400000;
   /// The PBKDF2 rounds of the seal key.
@@ -1341,14 +1368,17 @@ constructor TRALChatWhatsAppWeb.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FLock := TCriticalSection.Create;
+  FSendLock := TCriticalSection.Create;
   FDeliverLock := TCriticalSection.Create;
   FUploadLock := TCriticalSection.Create;
   FPendingIq := TStringList.Create;
   FPendingIq.Sorted := True;
   FEvents := TList.Create;
   FRecent := TList.Create;
-  FRetries := TStringList.Create;
-  FRetries.Sorted := True;
+  FRetryAnswered := TRALMemoryStore.Create(nil);
+  FRetryAnswered.MaxKeys := cRetryKeys;
+  FRetrySent := TRALMemoryStore.Create(nil);
+  FRetrySent.MaxKeys := cRetryKeys;
   FTyping := TStringList.Create;
   FTyping.Sorted := True;
   FTyping.Duplicates := dupIgnore;
@@ -1422,13 +1452,15 @@ begin
       TObject(FRecent[vInt]).Free;
     FRecent.Free;
   end;
-  FRetries.Free;
+  FRetryAnswered.Free;
+  FRetrySent.Free;
   FTyping.Free;
   FDevices.Free;
   FGroups.Free;
   FQRRefs.Free;
   FUploadLock.Free;
   FDeliverLock.Free;
+  FSendLock.Free;
   FLock.Free;
   inherited Destroy;
 end;
@@ -2582,7 +2614,7 @@ procedure TRALChatWhatsAppWeb.HandleMessage(ANode: TRALWhatsAppNode);
 var
   vInt: IntegerRAL;
   vEnc: TRALWhatsAppNode;
-  vFrom, vParticipant, vChat, vId, vType, vSender, vAddress, vServer, vOwnUser: StringRAL;
+  vFrom, vParticipant, vChat, vId, vType, vSender, vAddress, vServer: StringRAL;
   vPlain: TBytes;
   vMsg, vInner: TWAMessage;
   vTimestamp: Int64RAL;
@@ -2600,7 +2632,6 @@ begin
     Exit;
   end;
   vIsGroup := vServer = cRALWAGroupServer;
-  vOwnUser := JidUser(FSession.Jid);
   if vIsGroup then
   begin
     vChat := vFrom;
@@ -2611,8 +2642,7 @@ begin
     vSender := vFrom;
     vChat := NonADJid(vFrom);
   end;
-  vFromMe := (JidUser(vSender) = vOwnUser) or
-    ((FSession.Lid <> '') and (JidUser(vSender) = JidUser(FSession.Lid)));
+  vFromMe := OwnJid(vSender);
   if vFromMe and not vIsGroup and ANode.HasAttr('recipient') then
     vChat := ANode.Attr('recipient');
   if (vSender = '') or (vId = '') then
@@ -2676,7 +2706,8 @@ begin
           FSignal.GroupProcess(vChat, vAddress,
             vInner.SenderKeyDistributionMessage.AxolotlSenderKeyDistributionMessage);
         except
-          on E: ERALWhatsAppError do
+          // a key that does not read is logged and the message goes on, as in whatsmeow
+          on E: Exception do
             ReportLog('WhatsApp Web sender-key in: ' + E.Message);
         end;
       // what we sent from another device is not a message to the bot
@@ -2860,8 +2891,8 @@ end;
 procedure TRALChatWhatsAppWeb.HandleRetryReceipt(ANode: TRALWhatsAppNode);
 var
   vRetry, vMsgNode, vEnc, vKeys, vSkey, vKey: TRALWhatsAppNode;
-  vMessageId, vChat, vDevice, vKeyName, vStanzaType: StringRAL;
-  vCount, vInt, vIdx, vAnswered: IntegerRAL;
+  vMessageId, vChat, vDevice, vStanzaType: StringRAL;
+  vCount, vInt: IntegerRAL;
   vRecent: TRALWhatsAppRecent;
   vPlain, vCipher, vSkdm: TBytes;
   vMsg: TWAMessage;
@@ -2869,7 +2900,7 @@ var
   vDsm: TWADeviceSentMessage;
   vType: TRALSignalMessageType;
   vBundle: TRALSignalPreKeyBundle;
-  vIsGroup: Boolean;
+  vIsGroup, vRecipient: Boolean;
   vList: TStringList;
 begin
   vRetry := ANode.Child('retry');
@@ -2882,9 +2913,13 @@ begin
     vDevice := ANode.Attr('participant')
   else
     vDevice := ANode.Attr('from');
+  { the recipient names the conversation only when one of our own devices asks
+    (whatsmeow's parseMessageSource): from anyone else it would hand over a message
+    sent to a third person }
+  vRecipient := not vIsGroup and ANode.HasAttr('recipient') and OwnJid(ANode.Attr('from'));
   if vIsGroup then
     vChat := ANode.Attr('from')
-  else if ANode.HasAttr('recipient') then
+  else if vRecipient then
     vChat := ANode.Attr('recipient')
   else
     vChat := NonADJid(ANode.Attr('from'));
@@ -2901,23 +2936,13 @@ begin
         vPlain := Copy(vRecent.Plain, 0, Length(vRecent.Plain));
         Break;
       end;
-    // a device that keeps asking is not answered forever
-    vKeyName := 'a:' + vDevice + ':' + vMessageId;
-    vIdx := FRetries.IndexOf(string(vKeyName));
-    if vIdx >= 0 then
-    begin
-      vAnswered := Integer(NativeInt(FRetries.Objects[vIdx])) + 1;
-      FRetries.Objects[vIdx] := TObject(NativeInt(vAnswered));
-    end
-    else
-    begin
-      vAnswered := 1;
-      FRetries.AddObject(string(vKeyName), TObject(NativeInt(1)));
-    end;
   finally
     FLock.Leave;
   end;
-  if (vRecent = nil) or (vAnswered >= cMaxRetryAnswered) then
+  // a device that keeps asking is not answered forever; one asking for nothing we
+  // keep is not counted at all
+  if (vRecent = nil) or (FRetryAnswered.Increment('a:' + vDevice + ':' + vMessageId, 1,
+    cRetryLife) >= cMaxRetryAnswered) then
     Exit;
   vMsg := TWAMessage.Create;
   try
@@ -2995,7 +3020,7 @@ begin
       vMsgNode.SetAttr('device_fanout', 'false');
     if ANode.HasAttr('participant') then
       vMsgNode.SetAttr('participant', ANode.Attr('participant'));
-    if ANode.HasAttr('recipient') then
+    if vRecipient then
       vMsgNode.SetAttr('recipient', ANode.Attr('recipient'));
     vEnc := vMsgNode.AddContent('enc', vCipher);
     vEnc.SetAttr('v', '2').SetAttr('count', StringRAL(IntToStr(vCount)));
@@ -3457,11 +3482,16 @@ begin
     vFinish.Free;
   end;
   FHandshake.Split(vSend, vRecv);
-  FLock.Enter;
+  FSendLock.Enter;
   try
     FSendCipher.Free;
-    FRecvCipher.Free;
     FSendCipher := vSend;
+  finally
+    FSendLock.Leave;
+  end;
+  FLock.Enter;
+  try
+    FRecvCipher.Free;
     FRecvCipher := vRecv;
     FreeAndNil(FHandshake);
   finally
@@ -3514,8 +3544,7 @@ end;
 procedure TRALChatWhatsAppWeb.OnWSMessage(ASender: TRALWebSocketClient;
   AMessage: TRALWebSocketMessage);
 var
-  vFrame, vPlain: TBytes;
-  vNode: TRALWhatsAppNode;
+  vFrame: TBytes;
   vCipher: TRALNoiseCipher;
 begin
   try
@@ -3530,21 +3559,14 @@ begin
       vCipher := FRecvCipher;
       if vCipher = nil then
         Break;
-      vPlain := vCipher.Decrypt(nil, vFrame);
-      vNode := RALWhatsAppUnpackNode(vPlain);
-      try
-        if Assigned(FOnTrace) then
-          Trace(False, vNode);
-        HandleNode(vNode);
-      finally
-        vNode.Free;
-      end;
+      ReceiveFrame(vCipher.Decrypt(nil, vFrame));
     end;
   except
     on E: Exception do
     begin
       ReportError(string(Hide(StringRAL('WhatsApp Web receive: ' + E.Message))));
-      // a frame that does not open leaves the transport unusable: start over
+      // a frame that does not open (or a handshake that fails) leaves the transport
+      // unusable: start over
       FDropWanted := True;
       if FThread <> nil then
         FThread.Wake;
@@ -3572,6 +3594,15 @@ procedure TRALChatWhatsAppWeb.ParseWebhook(const ABody: StringRAL;
   AMessages: TRALChatMessageList);
 begin
   // the channel receives on its own connection, never through a webhook module
+end;
+
+function TRALChatWhatsAppWeb.OwnJid(const AJid: StringRAL): Boolean;
+var
+  vUser: StringRAL;
+begin
+  vUser := JidUser(AJid);
+  Result := (vUser <> '') and ((vUser = JidUser(FSession.Jid)) or
+    ((FSession.Lid <> '') and (vUser = JidUser(FSession.Lid))));
 end;
 
 procedure TRALChatWhatsAppWeb.PostLogin;
@@ -3718,6 +3749,27 @@ begin
   end;
 end;
 
+procedure TRALChatWhatsAppWeb.ReceiveFrame(const APlain: TBytes);
+var
+  vNode: TRALWhatsAppNode;
+begin
+  try
+    vNode := RALWhatsAppUnpackNode(APlain);
+    try
+      if Assigned(FOnTrace) then
+        Trace(False, vNode);
+      HandleNode(vNode);
+    finally
+      vNode.Free;
+    end;
+  except
+    // the frame decrypted, so the transport is good: only this node is lost (whatsmeow
+    // drops a frame it cannot decode the same way)
+    on E: Exception do
+      ReportError(string(Hide(StringRAL('WhatsApp Web node: ' + E.Message))));
+  end;
+end;
+
 procedure TRALChatWhatsAppWeb.RecordConnect;
 var
   vStore: TRALKeyValueStore;
@@ -3860,10 +3912,15 @@ end;
 
 procedure TRALChatWhatsAppWeb.ResetTransport;
 begin
+  FSendLock.Enter;
+  try
+    FreeAndNil(FSendCipher);
+  finally
+    FSendLock.Leave;
+  end;
   FLock.Enter;
   try
     FreeAndNil(FHandshake);
-    FreeAndNil(FSendCipher);
     FreeAndNil(FRecvCipher);
     FQRRefs.Clear;
     FPairAsked := False;
@@ -4516,20 +4573,17 @@ end;
 
 procedure TRALChatWhatsAppWeb.SendNode(ANode: TRALWhatsAppNode);
 var
-  vPlain, vCipher: TBytes;
+  vPlain: TBytes;
 begin
   if Assigned(FOnTrace) then
     Trace(True, ANode);
   vPlain := RALWhatsAppPackNode(ANode);
-  FLock.Enter;
+  // the nonce counts frames: encrypting and writing go together, under their own lock
+  FSendLock.Enter;
   try
-    if FSendCipher = nil then
-      raise ERALWhatsAppError.CreateFmt(emChatWawOffline, [ChannelName]);
-    // the nonce counts frames: encrypting and writing go together
-    vCipher := FSendCipher.Encrypt(nil, vPlain);
-    FWS.SendBinary(FFramer.Frame(vCipher));
+    WriteNode(vPlain);
   finally
-    FLock.Leave;
+    FSendLock.Leave;
   end;
 end;
 
@@ -4553,31 +4607,14 @@ end;
 procedure TRALChatWhatsAppWeb.SendRetryReceipt(ANode: TRALWhatsAppNode);
 var
   vReceipt, vRetry, vKeys, vKey, vSkey: TRALWhatsAppNode;
-  vId: StringRAL;
-  vIdx, vCount: Integer;
+  vId, vPreKeyName: StringRAL;
+  vCount: Integer;
   vPreKeyId: Cardinal;
   vPair: TRALWhatsAppKeyPair;
+  vRaw: RawByteString;
 begin
   vId := ANode.Attr('id');
-  FLock.Enter;
-  try
-    vIdx := FRetries.IndexOf(string('r:' + vId));
-    if vIdx >= 0 then
-    begin
-      vCount := Integer(NativeInt(FRetries.Objects[vIdx])) + 1;
-      FRetries.Objects[vIdx] := TObject(NativeInt(vCount));
-    end
-    else
-    begin
-      vCount := 1;
-      FRetries.AddObject(string('r:' + vId), TObject(NativeInt(1)));
-      // the list only needs the recent ones
-      while FRetries.Count > 1024 do
-        FRetries.Delete(0);
-    end;
-  finally
-    FLock.Leave;
-  end;
+  vCount := Integer(FRetrySent.Increment('r:' + vId, 1, cRetryLife));
   if vCount >= cMaxRetrySent then
     Exit;
   vReceipt := TRALWhatsAppNode.Create('receipt');
@@ -4591,18 +4628,31 @@ begin
     vRetry.SetAttr('count', StringRAL(IntToStr(vCount))).SetAttr('id', vId)
       .SetAttr('t', ANode.Attr('t')).SetAttr('v', '1');
     vReceipt.AddContent('registration', RALWABigEndian(FSession.RegistrationId, 4));
-    // from the second time on the sender gets our keys to start a new session
+    { from the second time on the sender gets our keys to start a new session; a
+      device gets the prekey it was handed last while it is still unused, so the
+      retries of one sender cannot fill the store with prekeys }
     if vCount > 1 then
     begin
-      FLock.Enter;
-      try
-        vPreKeyId := FSession.NextPreKeyId;
-        FSession.NextPreKeyId := FSession.NextPreKeyId + 1;
-      finally
-        FLock.Leave;
+      if ANode.HasAttr('participant') then
+        vPreKeyName := 'p:' + DeviceAddress(ANode.Attr('participant'))
+      else
+        vPreKeyName := 'p:' + DeviceAddress(ANode.Attr('from'));
+      vPreKeyId := 0;
+      if FRetrySent.Get(vPreKeyName, vRaw) then
+        vPreKeyId := Cardinal(StrToInt64Def(string(vRaw), 0));
+      if (vPreKeyId = 0) or not RALSignalLoadPreKey(FSignalStore, vPreKeyId, vPair) then
+      begin
+        FLock.Enter;
+        try
+          vPreKeyId := FSession.NextPreKeyId;
+          FSession.NextPreKeyId := FSession.NextPreKeyId + 1;
+        finally
+          FLock.Leave;
+        end;
+        vPair := RALSignalNewPreKey(FSignalStore, vPreKeyId);
+        SaveSession;
+        FRetrySent.Put(vPreKeyName, RawByteString(IntToStr(vPreKeyId)), cRetryLife);
       end;
-      vPair := RALSignalNewPreKey(FSignalStore, vPreKeyId);
-      SaveSession;
       vKeys := vReceipt.AddChild('keys');
       vKeys.AddContent('type', OneByte(5));
       vKeys.AddContent('identity', RALWAStripKey(FSession.IdentityKey.Pub));
@@ -4831,10 +4881,15 @@ begin
     ReleaseThread(vThread, @vThread.FDone, FSyncing);
   end;
   StopWorkers;
+  FSendLock.Enter;
+  try
+    FreeAndNil(FSendCipher);
+  finally
+    FSendLock.Leave;
+  end;
   FLock.Enter;
   try
     FreeAndNil(FHandshake);
-    FreeAndNil(FSendCipher);
     FreeAndNil(FRecvCipher);
   finally
     FLock.Leave;
@@ -5250,6 +5305,21 @@ begin
     AThread.FWake.WaitFor(Cardinal(vLeft));
   end;
   Result := not AThread.Terminated;
+end;
+
+procedure TRALChatWhatsAppWeb.WriteNode(const APlain: TBytes);
+begin
+  if FSendCipher = nil then
+    raise ERALWhatsAppError.CreateFmt(emChatWawOffline, [ChannelName]);
+  try
+    FWS.SendBinary(FFramer.Frame(FSendCipher.Encrypt(nil, APlain)));
+  except
+    // a frame half written leaves the stream unusable: the thread starts over
+    FDropWanted := True;
+    if FThread <> nil then
+      FThread.Wake;
+    raise;
+  end;
 end;
 
 initialization
