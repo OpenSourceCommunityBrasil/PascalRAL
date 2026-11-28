@@ -89,6 +89,8 @@ type
     { Starts TLS over the connection and checks the server's certificate; what was
       buffered in clear is dropped. }
     procedure StartTLS(ATimeout: IntegerRAL);
+    /// Whether the connection runs over TLS.
+    function TLSActive: Boolean;
     /// The TLS version in use ('TLSv1.3'), or empty without TLS.
     function TLSVersion: StringRAL;
     /// Writes ASize bytes of AData.
@@ -231,9 +233,14 @@ begin
     Fail(StringRAL(Format(emMailCertRefused, [string(vCert.Error)])));
 end;
 
+function TRALMailLink.TLSActive: Boolean;
+begin
+  Result := FChannel is TRALTLSChannel;
+end;
+
 function TRALMailLink.TLSVersion: StringRAL;
 begin
-  if FChannel is TRALTLSChannel then
+  if TLSActive then
     Result := TRALTLSChannel(FChannel).VersionName
   else
     Result := '';

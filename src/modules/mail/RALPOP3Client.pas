@@ -12,8 +12,8 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALExceptions, RALStream,
-  RALClient, RALTLS, RALSCRAM, RALMailMIME, RALMailTransport, RALSMTPClient;
+  RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALExceptions, RALErrorCodes,
+  RALStream, RALClient, RALTLS, RALSCRAM, RALMailMIME, RALMailTransport, RALSMTPClient;
 
 type
   /// A POP3 failure: an -ERR answer, or the connection.
@@ -28,6 +28,7 @@ type
   TRALPOP3Client = class(TRALComponent)
   private
     FAccessToken: StringRAL;
+    FAllowPlainAuthWithoutTLS: Boolean;
     FAuthMethod: TRALMailAuthMethod;
     FCapabilities: TStringList;
     FConnectTimeout: IntegerRAL;
@@ -96,6 +97,13 @@ type
   published
     /// The OAuth2 access token of XOAUTH2 and OAUTHBEARER (or OnGetAccessToken).
     property AccessToken: StringRAL read FAccessToken write FAccessToken;
+    { Sends a password or token readable on the wire (USER/PASS, PLAIN, XOAUTH2,
+      OAUTHBEARER) over a connection without TLS. Off by default: the login then
+      raises ecMailAuthNeedsTLS before sending anything, so a server whose STLS
+      was taken out of its CAPA learns no secret. SCRAM, which sends none, goes
+      either way. }
+    property AllowPlainAuthWithoutTLS: Boolean read FAllowPlainAuthWithoutTLS
+      write FAllowPlainAuthWithoutTLS default False;
     /// The login; maAuto picks a SASL mechanism the server offers, or USER/PASS.
     property AuthMethod: TRALMailAuthMethod read FAuthMethod write FAuthMethod default maAuto;
     /// Milliseconds to connect (and finish the TLS handshake).
@@ -318,6 +326,10 @@ begin
     else
       vMethod := maLogin; // USER/PASS
   end;
+  // a password or a token readable on the wire goes only over TLS (RFC 8314)
+  if not (vMethod in [maScramSHA256, maScramSHA1]) and not FAllowPlainAuthWithoutTLS and
+     not FLink.TLSActive then
+    raise ERALPOP3Error.Create(ecMailAuthNeedsTLS);
   case vMethod of
     maPlain:
       Command('AUTH PLAIN ' + RawByteString(RALSASLPlain(FUserName, FPassword)), True);

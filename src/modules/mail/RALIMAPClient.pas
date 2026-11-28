@@ -54,6 +54,7 @@ type
   TRALIMAPClient = class(TRALComponent)
   private
     FAccessToken: StringRAL;
+    FAllowPlainAuthWithoutTLS: Boolean;
     FAuthMethod: TRALMailAuthMethod;
     FCapabilities: TStringList;
     FConnectTimeout: IntegerRAL;
@@ -189,6 +190,13 @@ type
   published
     /// The OAuth2 access token of XOAUTH2 and OAUTHBEARER (or OnGetAccessToken).
     property AccessToken: StringRAL read FAccessToken write FAccessToken;
+    { Sends a password or token readable on the wire (LOGIN, PLAIN, XOAUTH2,
+      OAUTHBEARER) over a connection without TLS. Off by default: the login then
+      raises ecMailAuthNeedsTLS before sending anything, so a server whose
+      STARTTLS was taken out of its capabilities learns no secret. SCRAM, which
+      sends none, goes either way. }
+    property AllowPlainAuthWithoutTLS: Boolean read FAllowPlainAuthWithoutTLS
+      write FAllowPlainAuthWithoutTLS default False;
     /// The login; maAuto picks the strongest the server offers.
     property AuthMethod: TRALMailAuthMethod read FAuthMethod write FAuthMethod default maAuto;
     /// Milliseconds to connect (and finish the TLS handshake).
@@ -891,6 +899,10 @@ begin
   if (vMethod = maLogin) and (NeedsLiteral(RawByteString(FUserName)) or
      NeedsLiteral(RawByteString(FPassword))) and HasCapability('AUTH=PLAIN') then
     vMethod := maPlain;
+  // a password or a token readable on the wire goes only over TLS (RFC 8314)
+  if not (vMethod in [maScramSHA256, maScramSHA1]) and not FAllowPlainAuthWithoutTLS and
+     not FLink.TLSActive then
+    raise ERALIMAPError.Create(ecMailAuthNeedsTLS);
   case vMethod of
     maPlain:
       SaslExchange('PLAIN', RawByteString(RALSASLPlain(FUserName, FPassword)));

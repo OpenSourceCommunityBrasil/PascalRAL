@@ -643,6 +643,8 @@ const
   ecPGPDecompressLimit = 6451;
   /// Error identifier for emMailLineTooLong.
   ecMailLineTooLong = 6452;
+  /// Error identifier for emMailAuthNeedsTLS.
+  ecMailAuthNeedsTLS = 6453;
 
 /// Returns the localized template; an unknown code includes its number.
 function RALGetErrorMessage(AErrorCode: Integer): string;
@@ -968,6 +970,7 @@ begin
     ecMailHeaderTooLarge: Result := emMailHeaderTooLarge;
     ecPGPDecompressLimit: Result := emPGPDecompressLimit;
     ecMailLineTooLong: Result := emMailLineTooLong;
+    ecMailAuthNeedsTLS: Result := emMailAuthNeedsTLS;
   else
     Result := Format(emUnknownError, [AErrorCode]);
   end;

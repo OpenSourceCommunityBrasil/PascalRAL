@@ -12,8 +12,8 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs,
-  RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALExceptions, RALStream,
-  RALClient, RALSocket, RALTLS, RALSCRAM, RALMailMIME, RALMailTransport, RALDKIM;
+  RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALExceptions, RALErrorCodes,
+  RALStream, RALClient, RALSocket, RALTLS, RALSCRAM, RALMailMIME, RALMailTransport, RALDKIM;
 
 type
   /// How the connection is protected.
@@ -22,7 +22,9 @@ type
     msNone,
     /// STARTTLS, required: the send fails when the server does not offer it (port 587).
     msStartTLS,
-    /// STARTTLS when the server offers it, plain otherwise.
+    { STARTTLS when the server offers it, plain otherwise: anyone on the path can
+      take the offer out, so no password or token goes without TLS unless
+      AllowPlainAuthWithoutTLS says so. }
     msStartTLSIfOffered,
     /// TLS from the first byte (port 465, "SMTPS").
     msImplicitTLS
@@ -91,6 +93,7 @@ type
   private
     FAccessToken: StringRAL;
     FAllow8Bit: Boolean;
+    FAllowPlainAuthWithoutTLS: Boolean;
     /// True once AUTH succeeded on the open connection.
     FAuthenticated: Boolean;
     FAuthMethod: TRALMailAuthMethod;
@@ -183,6 +186,13 @@ type
     property AccessToken: StringRAL read FAccessToken write FAccessToken;
     /// Sends 8-bit text and UTF-8 headers if the server takes them (8BITMIME, SMTPUTF8).
     property Allow8Bit: Boolean read FAllow8Bit write FAllow8Bit default True;
+    { Sends a password or token readable on the wire (PLAIN, LOGIN, XOAUTH2,
+      OAUTHBEARER) over a connection without TLS. Off by default: AUTH then
+      raises ecMailAuthNeedsTLS before sending anything, so a server whose
+      STARTTLS was taken out of its answer (msStartTLSIfOffered) learns no
+      secret. SCRAM, which sends none, goes either way. }
+    property AllowPlainAuthWithoutTLS: Boolean read FAllowPlainAuthWithoutTLS
+      write FAllowPlainAuthWithoutTLS default False;
     /// The SASL mechanism; maAuto picks the strongest offered.
     property AuthMethod: TRALMailAuthMethod read FAuthMethod write FAuthMethod default maAuto;
     /// Uses BDAT when the server offers CHUNKING.
@@ -330,6 +340,10 @@ begin
     else
       raise ERALSMTPError.CreateReply(0, StringRAL(Format(emMailNoCommonAuth, [string(RALTrim(vMechs))])));
   end;
+  // a password or a token readable on the wire goes only over TLS (RFC 8314)
+  if not (vMethod in [maScramSHA256, maScramSHA1]) and not FAllowPlainAuthWithoutTLS and
+     not FLink.TLSActive then
+    raise ERALSMTPError.Create(ecMailAuthNeedsTLS);
   case vMethod of
     maPlain:
       begin
@@ -861,6 +875,7 @@ begin
   vSource := TRALSMTPClient(ASource);
   FAccessToken := vSource.AccessToken;
   FAllow8Bit := vSource.Allow8Bit;
+  FAllowPlainAuthWithoutTLS := vSource.AllowPlainAuthWithoutTLS;
   FAuthMethod := vSource.AuthMethod;
   FChunking := vSource.Chunking;
   FConnectTimeout := vSource.ConnectTimeout;
