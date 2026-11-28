@@ -88,7 +88,9 @@ type
     /// Whether the caller went away or cancelled.
     function Cancelled: Boolean; virtual;
     { Sends the JSON-RPC notification AMessage before the answer; False when
-      it could not go out. }
+      it could not go out. Called from several threads at once (the call, the
+      tasks and the Publish of a listen on the channel): a channel keeps its
+      writes apart itself, as the HTTP stream and stdio do. }
     function Notify(const AMessage: StringRAL): Boolean; virtual; abstract;
     /// Whether Notify reaches the caller before the answer (a live stream).
     function Streaming: Boolean; virtual;
@@ -2327,16 +2329,21 @@ end;
 destructor TRALMCPServer.Destroy;
 var
   vInt: IntegerRAL;
-  vWait: IntegerRAL;
 begin
   StopListens;
-  // Listens see FStopping and leave; give them a moment.
-  vWait := 0;
-  while (vWait < 100) and (FSubscriptions.Count > 0) do
-  begin
-    Sleep(20);
-    Inc(vWait);
-  end;
+  { Every call still running (a listen is one) ends before the lock and the
+    lists it uses are freed: a listen sees FStopping within 50 ms and leaves
+    once the Publish sending to it ends (its send has a timeout). }
+  repeat
+    FLock.Enter;
+    try
+      vInt := FCalls.Count;
+    finally
+      FLock.Leave;
+    end;
+    if vInt > 0 then
+      Sleep(20);
+  until vInt = 0;
   FLock.Enter;
   try
     for vInt := 0 to FTasks.Count - 1 do
