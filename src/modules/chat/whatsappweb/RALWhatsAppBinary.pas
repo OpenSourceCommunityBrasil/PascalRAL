@@ -24,6 +24,21 @@ const
   cRALWALIDServer = 'lid';
   /// The server of broadcast lists and status.
   cRALWABroadcastServer = 'broadcast';
+  /// The nesting RALWhatsAppMaxNodeDepth starts with: 256 levels.
+  RALWhatsAppDefaultMaxNodeDepth = 256;
+  /// The inflated size RALWhatsAppMaxInflatedSize starts with: 64 MB.
+  RALWhatsAppDefaultMaxInflatedSize = 67108864;
+
+var
+  { How deep the nodes of a decoded frame may nest; deeper raises ERALWhatsAppError
+    before the recursive decoder exhausts the stack. Real frames nest a few levels.
+    RALWhatsAppDefaultMaxNodeDepth (256) unless changed, 0 for no limit. }
+  RALWhatsAppMaxNodeDepth: IntegerRAL = RALWhatsAppDefaultMaxNodeDepth;
+  { How many bytes a compressed frame may inflate to; past it the inflation stops and
+    raises ERALWhatsAppError. RALWhatsAppDefaultMaxInflatedSize (64 MB, four times the
+    largest frame a 3-byte length carries) unless changed; 0 leaves only the
+    process-wide RALMaxDecompressedSize, which holds either way. }
+  RALWhatsAppMaxInflatedSize: Int64RAL = RALWhatsAppDefaultMaxInflatedSize;
 
 type
   /// One attribute of a node.
@@ -106,12 +121,13 @@ type
 /// The bytes of ANode in the binary format (without the frame's flag byte).
 function RALWhatsAppEncodeNode(ANode: TRALWhatsAppNode): TBytes;
 { The node in AData (without the frame's flag byte); the caller frees it. Raises
-  ERALWhatsAppError when the data is not a valid node. }
+  ERALWhatsAppError when the data is not a valid node or nests deeper than
+  RALWhatsAppMaxNodeDepth. }
 function RALWhatsAppDecodeNode(const AData: TBytes): TRALWhatsAppNode;
 /// The plaintext of a frame for ANode: the flag byte 0 and the node.
 function RALWhatsAppPackNode(ANode: TRALWhatsAppNode): TBytes;
-{ The node of a frame plaintext: reads the flag byte (2 = zlib) and decodes the rest;
-  the caller frees it. }
+{ The node of a frame plaintext: reads the flag byte (2 = zlib, inflated up to
+  RALWhatsAppMaxInflatedSize) and decodes the rest; the caller frees it. }
 function RALWhatsAppUnpackNode(const AData: TBytes): TRALWhatsAppNode;
 { Splits a JID into user, device and server (5511999, 3 and s.whatsapp.net for
   '5511999:3' at s.whatsapp.net); False when AJid has no at sign. }
@@ -130,6 +146,10 @@ resourcestring
   rsWABinaryBad = 'A WhatsApp binary node is not valid.';
   /// A node that ends before its data.
   rsWABinaryShort = 'A WhatsApp binary node ends too early.';
+  /// A node nested past RALWhatsAppMaxNodeDepth.
+  rsWABinaryDeep = 'A WhatsApp binary node nests deeper than %d levels.';
+  /// A frame that inflates past RALWhatsAppMaxInflatedSize.
+  rsWABinaryInflated = 'A WhatsApp frame inflates past %d bytes.';
 
 const
   /// An empty list (and an empty JID user).
@@ -437,8 +457,8 @@ type
     function ReadJid(ATag: Byte): StringRAL;
     /// The size of a list of tag ATag.
     function ReadListSize(ATag: Byte): IntegerRAL;
-    /// Reads a node.
-    function ReadNode: TRALWhatsAppNode;
+    /// Reads a node at the nesting ADepth (1 for the frame's own node).
+    function ReadNode(ADepth: IntegerRAL): TRALWhatsAppNode;
     /// Reads a packed text of tag ATag.
     function ReadPacked(ATag: Byte): StringRAL;
     /// Reads a value as text.
@@ -1024,12 +1044,14 @@ begin
   end;
 end;
 
-function TRALWAReader.ReadNode: TRALWhatsAppNode;
+function TRALWAReader.ReadNode(ADepth: IntegerRAL): TRALWhatsAppNode;
 var
   vSize, vInt, vCount: IntegerRAL;
   vTag: Byte;
   vName: StringRAL;
 begin
+  if (RALWhatsAppMaxNodeDepth > 0) and (ADepth > RALWhatsAppMaxNodeDepth) then
+    raise ERALWhatsAppError.CreateFmt(rsWABinaryDeep, [RALWhatsAppMaxNodeDepth]);
   vSize := ReadListSize(GetByte);
   if vSize = 0 then
     raise ERALWhatsAppError.Create(rsWABinaryBad);
@@ -1053,7 +1075,7 @@ begin
           Result.Content := nil
         else
           for vInt := 1 to vCount do
-            Result.Add(ReadNode);
+            Result.Add(ReadNode(ADepth + 1));
       end
       else
         Result.Content := ReadBytesOf(vTag);
@@ -1150,7 +1172,7 @@ var
 begin
   vReader := TRALWAReader.Create(AData);
   try
-    Result := vReader.ReadNode;
+    Result := vReader.ReadNode(1);
   finally
     vReader.Free;
   end;
@@ -1165,27 +1187,86 @@ begin
   Result := RALWABytes(vFlag, RALWhatsAppEncodeNode(ANode));
 end;
 
-/// AData inflated from zlib.
+type
+  { The output of Inflate: bytes in memory that refuse to grow past a limit, so a
+    frame is stopped while it inflates, not after (a TStream over a memory stream:
+    Delphi's TMemoryStream on Win64 writes through an overload a descendant would miss). }
+  TRALWAInflateStream = class(TStream)
+  private
+    /// The bytes written.
+    FData: TMemoryStream;
+    /// Most bytes it takes; 0 = no limit.
+    FLimit: Int64RAL;
+  protected
+    function GetSize: Int64; override;
+  public
+    /// A stream of at most ALimit bytes (0 = no limit).
+    constructor Create(ALimit: Int64RAL);
+    destructor Destroy; override;
+
+    function Read(var Buffer; Count: Longint): Longint; override;
+    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
+    /// Raises ERALWhatsAppError when the write would pass the limit.
+    function Write(const Buffer; Count: Longint): Longint; override;
+
+    /// The bytes written.
+    property Data: TMemoryStream read FData;
+  end;
+
+constructor TRALWAInflateStream.Create(ALimit: Int64RAL);
+begin
+  inherited Create;
+  FData := TMemoryStream.Create;
+  FLimit := ALimit;
+end;
+
+destructor TRALWAInflateStream.Destroy;
+begin
+  FData.Free;
+  inherited Destroy;
+end;
+
+function TRALWAInflateStream.GetSize: Int64;
+begin
+  Result := FData.Size;
+end;
+
+function TRALWAInflateStream.Read(var Buffer; Count: Longint): Longint;
+begin
+  Result := FData.Read(Buffer, Count);
+end;
+
+function TRALWAInflateStream.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
+begin
+  Result := FData.Seek(Offset, Origin);
+end;
+
+function TRALWAInflateStream.Write(const Buffer; Count: Longint): Longint;
+begin
+  if (FLimit > 0) and (FData.Position + Count > FLimit) then
+    raise ERALWhatsAppError.CreateFmt(rsWABinaryInflated, [FLimit]);
+  Result := FData.Write(Buffer, Count);
+end;
+
+/// AData inflated from zlib, at most RALWhatsAppMaxInflatedSize bytes.
 function Inflate(const AData: TBytes): TBytes;
 var
   vZip: TRALCompressZLib;
-  vIn, vOut: TMemoryStream;
+  vIn: TMemoryStream;
+  vOut: TRALWAInflateStream;
 begin
   vZip := TRALCompressZLib.Create;
   vIn := TMemoryStream.Create;
-  vOut := TMemoryStream.Create;
+  vOut := TRALWAInflateStream.Create(RALWhatsAppMaxInflatedSize);
   try
     if Length(AData) > 0 then
       vIn.WriteBuffer(AData[0], Length(AData));
     vIn.Position := 0;
     vZip.Format := ctZLib;
     vZip.DecompressTo(vIn, vOut);
-    SetLength(Result, vOut.Size);
-    if vOut.Size > 0 then
-    begin
-      vOut.Position := 0;
-      vOut.ReadBuffer(Result[0], vOut.Size);
-    end;
+    SetLength(Result, vOut.Data.Size);
+    if vOut.Data.Size > 0 then
+      Move(vOut.Data.Memory^, Result[0], vOut.Data.Size);
   finally
     vOut.Free;
     vIn.Free;
