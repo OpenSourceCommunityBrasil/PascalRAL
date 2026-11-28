@@ -73,7 +73,6 @@ type
     FAllowedIPs: TStrings;
     FHash: TRALChatGatewayHash;
     FHeaderName: StringRAL;
-    FIPHeader: StringRAL;
     FMode: TRALChatGatewayVerifyMode;
     FPrefix: StringRAL;
     FSecret: StringRAL;
@@ -96,16 +95,15 @@ type
       out ATimestamp: Int64RAL): Boolean; override;
   published
     { The addresses that may call (gvIPList): one per line, a single address or an IPv4
-      range such as 10.0.0.0/8. }
+      range such as 10.0.0.0/8. The address judged is the server's word for the caller
+      (TRALRequest.ClientInfo.IP): the connection's, or behind a proxy the one a
+      TRALForwardedPlugin linked to the server takes from a TrustedProxies peer -
+      never a header the caller writes. }
     property AllowedIPs: TStrings read FAllowedIPs write SetAllowedIPs;
     /// The hash of the HMAC (gvHMAC).
     property Hash: TRALChatGatewayHash read FHash write FHash default ghSHA256;
     /// The header with the signature (gvHMAC) or the secret (gvSecret).
     property HeaderName: StringRAL read FHeaderName write FHeaderName;
-    { The header that holds the address of the caller when the gateway sits behind a
-      proxy (X-Forwarded-For: the first address counts); empty = the address of the
-      connection. }
-    property IPHeader: StringRAL read FIPHeader write FIPHeader;
     /// What the gateway sends to prove itself.
     property Mode: TRALChatGatewayVerifyMode read FMode write FMode default gvSecret;
     /// Text before the signature in the header ('sha256=').
@@ -930,7 +928,6 @@ begin
     FAllowedIPs.Assign(vSource.FAllowedIPs);
     FHash := vSource.FHash;
     FHeaderName := vSource.FHeaderName;
-    FIPHeader := vSource.FIPHeader;
     FMode := vSource.FMode;
     FPrefix := vSource.FPrefix;
     FSecret := vSource.FSecret;
@@ -1033,16 +1030,8 @@ begin
     begin
       if not Assigned(AHeaders) then
         Exit;
-      if FIPHeader <> '' then
-      begin
-        vIp := AHeaders(FIPHeader);
-        vPos := Pos(',', string(vIp));
-        if vPos > 0 then
-          vIp := Copy(vIp, 1, vPos - 1);
-        vIp := StringRAL(Trim(string(vIp)));
-      end
-      else
-        vIp := AHeaders(cRALChatVerifyClientIP);
+      // the server's word for the caller, after its trusted-proxy rule: never a header
+      vIp := AHeaders(cRALChatVerifyClientIP);
       Result := (vIp <> '') and IPAllowed(vIp);
     end;
     gvHMAC:
@@ -1651,7 +1640,6 @@ begin
       // the only proof; fill AllowedIPs, or leave gvNone and accept the warning in the
       // log
       FVerifier.Mode := gvIPList;
-      FVerifier.IPHeader := '';
     end;
     gpZAPI:
     begin
