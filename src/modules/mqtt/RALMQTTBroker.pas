@@ -965,7 +965,9 @@ type
     { Longest session expiry granted, in seconds, in the CONNECT (5.0 is told in
       the CONNACK), the DISCONNECT and to an MQTT-SN client; it also ends the
       sessions of 3.1.1 without Clean Session and of MQTT-SN 1.2, which ask for
-      no end. 7 days by default; 0 is what the client asks (forever, for those) }
+      no end, and the sessions the journal kept with a longer one (written by an
+      older version or under a higher limit). 7 days by default; 0 is what the
+      client asks (forever, for those) }
     property MaxSessionExpiry: Cardinal read FMaxSessionExpiry write FMaxSessionExpiry
       default RALMQTTDefaultMaxSessionExpiry;
     { Sessions kept, connected or not: a CONNECT that needs one more is refused
@@ -4671,6 +4673,7 @@ var
   vInt: IntegerRAL;
   vSession: TRALMQTTBrokerSession;
   vNow: Int64RAL;
+  vExpiry: Cardinal;
 begin
   vNow := RALMQTTNow;
   FLock.Acquire;
@@ -4683,9 +4686,14 @@ begin
       // a delayed will whose time came
       if (vSession.FWillAt > 0) and (vNow >= vSession.FWillAt) then
         PublishWill(vSession);
+      { MaxSessionExpiry holds for what the journal kept too: a session of an
+        older version or of a higher limit, the 3.1.1 ones "forever" }
+      vExpiry := vSession.FExpiry;
+      if (FMaxSessionExpiry > 0) and (vExpiry > FMaxSessionExpiry) then
+        vExpiry := FMaxSessionExpiry;
       // the session expired [MQTT-4.1.0-2]; its will goes with it [MQTT-3.1.2-8]
-      if (vSession.FExpiry <> cSessionForever) and (vSession.FDisconnectedAt > 0) and
-         (vNow - vSession.FDisconnectedAt >= Int64RAL(vSession.FExpiry) * 1000) then
+      if (vExpiry <> cSessionForever) and (vSession.FDisconnectedAt > 0) and
+         (vNow - vSession.FDisconnectedAt >= Int64RAL(vExpiry) * 1000) then
       begin
         if vSession.FWill <> nil then
           PublishWill(vSession);
