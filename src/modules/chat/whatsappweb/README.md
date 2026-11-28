@@ -65,6 +65,17 @@ group messages.
    production one.
 6. **Update this file**: the new reference commits and what changed.
 
+## Testing without the service
+
+`ReceiveFrame` (protected) takes the plaintext of a frame as the receive thread hands it
+over once Noise is removed, and `WriteNode` (virtual) is where every packed node leaves.
+A descendant that overrides `WriteNode` and feeds `ReceiveFrame` drives the channel
+offline with fixed inputs: `Prepare` loads the session from the bot's store, and
+`HandleRetryReceipt` and `RememberSent` reach the retry path a worker runs. A node that
+cannot be read or handled is refused alone (the connection stays); a frame nests at most
+`RALWhatsAppMaxNodeDepth` levels (256) and inflates to at most
+`RALWhatsAppMaxInflatedSize` (64 MB).
+
 ## Not losing the number
 
 Logging in again and again is what marks a number. The channel waits between connects
