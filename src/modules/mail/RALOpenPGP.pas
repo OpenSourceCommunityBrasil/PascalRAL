@@ -613,17 +613,31 @@ type
     Inflated: Boolean;
   end;
 
-  /// The output of Inflate: a memory stream that refuses to grow past a limit.
-  TRALPGPInflateStream = class(TMemoryStream)
+  { The output of Inflate: memory that refuses to grow past a limit. A TStream
+    over a TMemoryStream, not a TMemoryStream: on 64-bit Delphi a
+    TMemoryStream takes WriteBuffer through its NativeInt Write, which an
+    override of the Longint one never sees; TStream's NativeInt Write calls
+    the Longint one. }
+  TRALPGPInflateStream = class(TStream)
   private
+    /// The bytes written.
+    FData: TMemoryStream;
     /// Most bytes it takes; 0 = no limit.
     FLimit: Int64;
+  protected
+    function GetSize: Int64; override;
   public
     /// A stream of at most ALimit bytes (0 = no limit).
     constructor Create(ALimit: Int64);
+    destructor Destroy; override;
 
+    function Read(var Buffer; Count: Longint): Longint; override;
+    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
     /// Raises ecPGPDecompressLimit when the write would pass the limit.
     function Write(const Buffer; Count: Longint): Longint; override;
+
+    /// The bytes written.
+    property Data: TMemoryStream read FData;
   end;
 
   /// Where a message splits: the open headers, the content headers and the body.
@@ -3301,27 +3315,49 @@ begin
   Result := Slice(vData, 18, vLen - 18 - 22);
 end;
 
-/// The packets inside a compressed data packet body.
 { TRALPGPInflateStream }
 
 constructor TRALPGPInflateStream.Create(ALimit: Int64);
 begin
   inherited Create;
+  FData := TMemoryStream.Create;
   FLimit := ALimit;
+end;
+
+destructor TRALPGPInflateStream.Destroy;
+begin
+  FData.Free;
+  inherited Destroy;
+end;
+
+function TRALPGPInflateStream.GetSize: Int64;
+begin
+  Result := FData.Size;
+end;
+
+function TRALPGPInflateStream.Read(var Buffer; Count: Longint): Longint;
+begin
+  Result := FData.Read(Buffer, Count);
+end;
+
+function TRALPGPInflateStream.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
+begin
+  Result := FData.Seek(Offset, Origin);
 end;
 
 function TRALPGPInflateStream.Write(const Buffer; Count: Longint): Longint;
 begin
-  if (FLimit > 0) and (Position + Count > FLimit) then
+  if (FLimit > 0) and (FData.Position + Count > FLimit) then
     raise ERALOpenPGP.CreateFmt(ecPGPDecompressLimit, [FLimit]);
-  Result := inherited Write(Buffer, Count);
+  Result := FData.Write(Buffer, Count);
 end;
 
 { The data of a compressed packet, at most ALimit bytes (0 = no limit of its
   own; RALMaxDecompressedSize holds too). }
 function Inflate(const ABody: TBytes; ALimit: Int64): TBytes;
 var
-  vIn, vOut: TMemoryStream;
+  vIn: TMemoryStream;
+  vOut: TRALPGPInflateStream;
   vComp: TRALCompressZLib;
 begin
   if Length(ABody) < 1 then
@@ -3354,7 +3390,7 @@ begin
       on E: Exception do
         raise ERALOpenPGP.Create(Format(emPGPInflateFailed, [E.Message]));
     end;
-    Result := StreamBytes(vOut);
+    Result := StreamBytes(vOut.Data);
   finally
     vComp.Free;
     vOut.Free;
