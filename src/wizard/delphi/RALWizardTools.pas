@@ -176,9 +176,14 @@ begin
     if (vPath = '') or (not DirectoryExists(vPath)) then
     begin
       vReg := TRegistry.Create;
-      vReg.Rootkey := HKEY_CURRENT_USER;
-      if vReg.Openkey(GetDelphiGlobalKey, False) then
-        vPath := vReg.Readstring('DefaultProjectsDirectory');
+      try
+        vReg.Rootkey := HKEY_CURRENT_USER;
+        if vReg.Openkey(GetDelphiGlobalKey, False) then
+          vPath := vReg.Readstring('DefaultProjectsDirectory');
+      finally
+        // Free closes the key too
+        vReg.Free;
+      end;
     end;
 
     if (vPath = '') or (not DirectoryExists(vPath)) then
@@ -213,25 +218,22 @@ begin
   for vInt := 0 to Pred(vServices.Modulecount) do
   begin
     vModule := vServices.Modules[vInt];
-    if vServices.Queryinterface(IOTAProjectGroup, vProjectGroup) = S_OK then
+    // a project group names the active project
+    if vModule.QueryInterface(IOTAProjectGroup, vProjectGroup) = S_OK then
     begin
       Result := vProjectGroup.ActiveProject;
       Exit;
     end
-    else if vServices.Queryinterface(IOTAProject, vProject) = S_OK then
+    else if vModule.QueryInterface(IOTAProject, vProject) = S_OK then
     begin
       if Result = nil then
-      begin
         Result := vProject
-      end
       else
-      begin
         vMultipleProjects := True;
-        Exit;
-      end;
     end;
   end;
 
+  // several projects without a group: none of them is the active one
   if vMultipleProjects then
     Result := nil;
 end;
