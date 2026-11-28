@@ -220,8 +220,13 @@ type
     function Add(Value: Boolean): TRALJSONArray; overload;
     /// Appends null. Returns Self.
     function Add: TRALJSONArray; overload;
+    /// Removes the value at Index and frees it.
+    procedure Delete(Index: Integer);
     /// Returned values remain owned by this container.
     function Get(Index: Integer): TRALJSON;
+    { Puts Value at Index, the values from there one place on (Count appends); the
+      array owns it once it returns, nil is null. }
+    procedure Insert(Index: Integer; Value: TRALJSON);
     function ToJSON: StringRAL; override;
 
     /// Number of values.
@@ -1662,9 +1667,36 @@ begin
   Result := Self;
 end;
 
+procedure TRALJSONArray.Delete(Index: Integer);
+begin
+  // the list owns its values: Delete frees the one at Index
+  FValues.Delete(Index);
+end;
+
 function TRALJSONArray.GetKind: TRALJSONKind;
 begin
   Result := rjkArray;
+end;
+
+procedure TRALJSONArray.Insert(Index: Integer; Value: TRALJSON);
+var
+  vNull: TRALJSON;
+begin
+  if Value = Self then
+    raise ERALException.Create(ecJSONInvalidChild);
+  if Value <> nil then
+  begin
+    // an index out of range raises and leaves Value to the caller
+    FValues.Insert(Index, Value);
+    Exit;
+  end;
+  vNull := TRALJSONNull.Create;
+  try
+    FValues.Insert(Index, vNull);
+  except
+    vNull.Free;
+    raise;
+  end;
 end;
 
 function TRALJSONArray.GetCount: Integer;
