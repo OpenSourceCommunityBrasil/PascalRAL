@@ -962,6 +962,9 @@ begin
     FTLSContext.LoadCAFile(FSSL.CAFile);
   if FSSL.CertFile <> '' then
     FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+  { what was buffered in clear does not count after the handshake (RFC 3207 4.2):
+    a reply injected behind the go-ahead is dropped (CVE-2011-0411) }
+  FInCount := 0;
   vTLS := TRALTLSChannel.Create(FChannel, FTLSContext);
   FChannel := vTLS;
   vName := FSSL.ServerName;
