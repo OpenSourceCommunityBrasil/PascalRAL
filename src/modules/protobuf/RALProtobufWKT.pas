@@ -31,6 +31,13 @@ const
   /// google.protobuf.NullValue.NULL_VALUE.
   Proto_NULL_VALUE = TProtoNullValue(0);
 
+var
+  { The bytes the values of Any nested in an Any may hold at once while one
+    thread turns it into JSON (TProtoAny.ToJSONValue): each level keeps its own
+    copy of what is inside it, so 100 levels of a 4 MB message would hold
+    400 MB. Past it the conversion raises. 64 MB by default; 0 = no limit. }
+  RALProtoMaxNestedAnyBytes: Int64RAL = 64 * 1024 * 1024;
+
 type
   TProtoEmpty = class;
   TProtoTimestamp = class;
@@ -921,6 +928,8 @@ threadvar
     the value of an Any is read apart, so each level counts here and nested Any
     values share one cRALProtoMaxDepth instead of starting again at 0. }
   gAnyDepth: IntegerRAL;
+  /// The bytes of the nested Any values being turned into JSON (RALProtoMaxNestedAnyBytes).
+  gAnyBytes: Int64RAL;
 
 /// Raises a JSON form error of a well-known type.
 procedure WKTError(const AText: string);
@@ -3408,6 +3417,7 @@ var
   vObject: TRALJSONObject;
   vName: StringRAL;
   vOld: IntegerRAL;
+  vOldBytes: Int64RAL;
 begin
   if FTypeUrl = '' then
   begin
@@ -3418,8 +3428,16 @@ begin
   if vClass = nil then
     WKTError('Any of an unregistered type: ' + string(FTypeUrl));
   vOld := gAnyDepth;
+  vOldBytes := gAnyBytes;
   vMessage := vClass.Create;
   try
+    // inside another Any, the message above holds its own copy of this value
+    if vOld > 0 then
+    begin
+      gAnyBytes := gAnyBytes + Length(FValue);
+      if (RALProtoMaxNestedAnyBytes > 0) and (gAnyBytes > RALProtoMaxNestedAnyBytes) then
+        WKTError('Any values nested hold more than RALProtoMaxNestedAnyBytes');
+    end;
     // an Any inside the value is read under every level of this one
     gAnyDepth := ReadValueInto(vMessage) + 1;
     vObject := TRALJSONObject.Create;
@@ -3446,6 +3464,7 @@ begin
     end;
   finally
     gAnyDepth := vOld;
+    gAnyBytes := vOldBytes;
     vMessage.Free;
   end;
   Result := vObject;

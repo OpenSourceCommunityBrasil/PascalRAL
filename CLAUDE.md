@@ -1037,7 +1037,9 @@ as a fault through the core hook
   the reader grows by doubling only the repeated fields inside the message `MergeFrom`
   is reading (its address range: never a local) and cuts them when it ends; the string fields of proto3 and editions are read
   with `ReadVerifiedString` (UTF-8 checked, proto2 not); nested `Any` values share one
-  `MaxDepth` (a threadvar of `RALProtobufWKT` and `TRALProtoReader.Depth`). A change to
+  `MaxDepth` (a threadvar of `RALProtobufWKT` and `TRALProtoReader.Depth`; an Any keeps
+  the `MaxDepth` of the reader that brought it), and their conversion to JSON holds at
+  most `RALProtoMaxNestedAnyBytes` (64 MB: each level keeps its own copy). A change to
   what `RALProtoCodeGen` writes means running `ralprotoc` again on `RALWhatsAppProto`
   and the suite's units, and editing `RALProtobufWKT` by hand.
 - `RALModuleGrpcPackage`: `TRALGrpcModule` claims `POST /pkg.Service/Method` of a gRPC
