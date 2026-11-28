@@ -35,6 +35,12 @@ const
   cRALMCPMetaServerInfo = 'io.modelcontextprotocol/serverInfo';
   /// The _meta key that ties a message to its subscription.
   cRALMCPMetaSubscription = 'io.modelcontextprotocol/subscriptionId';
+  /// TRALMCPServer.MaxTasks when nobody says otherwise: tasks running at once.
+  cRALMCPMaxTasks = 256;
+  /// TRALMCPServer.MaxKeptTasks when nobody says otherwise: finished tasks kept.
+  cRALMCPMaxKeptTasks = 10000;
+  /// TRALMCPServer.TaskInputTimeout when nobody says otherwise: 10 minutes.
+  cRALMCPTaskInputTimeout = 600000;
 
 type
   /// The JSON kind a declared parameter of a tool takes.
@@ -564,6 +570,8 @@ type
     FInstructions: StringRAL;
     /// Guards FCalls, FSubscriptions and FTasks.
     FLock: TCriticalSection;
+    FMaxKeptTasks: IntegerRAL;
+    FMaxTasks: IntegerRAL;
     FOnComplete: TRALMCPCompleteEvent;
     FPageSize: IntegerRAL;
     FPrompts: TRALMCPPrompts;
@@ -579,6 +587,7 @@ type
     FStopping: Boolean;
     /// The listens open, as TRALMCPSubscription.
     FSubscriptions: TList;
+    FTaskInputTimeout: IntegerRAL;
     FTaskPollInterval: IntegerRAL;
     /// The tasks, as TRALMCPTaskItem.
     FTasks: TList;
@@ -611,8 +620,8 @@ type
     function InputRequiredResult(ACall: TRALMCPCall): TRALJSONObject;
     /// Whether the request of ACall may use ATool (Roles).
     function MayUse(ACall: TRALMCPCall; const ARoles: StringRAL): Boolean;
-    { Under FLock: frees the finished tasks past TaskTTL and answers how many
-      still run. }
+    { Under FLock: frees the finished tasks past TaskTTL or past MaxKeptTasks
+      (oldest first) and answers how many still run. }
     function PruneTasks: IntegerRAL;
     { Sends AParams (owned) as AMethod to the listens subscribed by AFilter (and,
       for tasks, ATaskId); the messages go out after FLock is released. }
@@ -662,6 +671,15 @@ type
     property CacheTTL: IntegerRAL read FCacheTTL write FCacheTTL default 0;
     /// Text that tells the model how to use the server.
     property Instructions: StringRAL read FInstructions write FInstructions;
+    { Finished tasks kept for tasks/get, each until TaskTTL after it finished;
+      past it the oldest finished task goes first. 10000 by default; 0 = no
+      limit. }
+    property MaxKeptTasks: IntegerRAL read FMaxKeptTasks write FMaxKeptTasks
+      default cRALMCPMaxKeptTasks;
+    { Tasks running at once, each on a thread of its own (waiting for input
+      counts); past it a tools/call that would start one answers -32603 Too
+      many tasks with HTTP 503. 256 by default; 0 = no limit. }
+    property MaxTasks: IntegerRAL read FMaxTasks write FMaxTasks default cRALMCPMaxTasks;
     /// Completes prompt and resource arguments (capability completions).
     property OnComplete: TRALMCPCompleteEvent read FOnComplete write FOnComplete;
     /// Items per page of the lists; 0 = all in one page.
@@ -686,6 +704,11 @@ type
     property StateKey: StringRAL read FStateKey write FStateKey;
     /// Seconds a signed state stays valid.
     property StateLife: IntegerRAL read FStateLife write FStateLife default 600;
+    { How long a task waits for the tasks/update that answers its input
+      requests, in milliseconds; then it fails. 600000 (10 minutes) by
+      default; 0 = forever. }
+    property TaskInputTimeout: IntegerRAL read FTaskInputTimeout write FTaskInputTimeout
+      default cRALMCPTaskInputTimeout;
     /// The poll interval suggested to clients for tasks, in milliseconds.
     property TaskPollInterval: IntegerRAL read FTaskPollInterval write FTaskPollInterval
       default 1000;
@@ -819,8 +842,9 @@ type
       every state but working. }
     procedure SetStatus(AStatus: TRALMCPTaskStatus; const AData: StringRAL = '';
       const AMessage: StringRAL = '');
-    { Waits for the answers of tasks/update: the answers (owned by the
-      caller), or nil when the task was cancelled. }
+    { Waits for the answers of tasks/update, at most TaskInputTimeout: the
+      answers (owned by the caller), or nil when the task was cancelled or the
+      time ran out. }
     function WaitInput: TRALJSONObject;
   protected
     procedure Execute; override;
@@ -2082,7 +2106,11 @@ begin
           vResponses := WaitInput;
           if vResponses = nil then
           begin
-            SetStatus(mtsCancelled);
+            if FTask.CancelAsked then
+              SetStatus(mtsCancelled)
+            else
+              SetStatus(mtsFailed, '{"code":-32603,"message":"Input timed out"}',
+                'Input timed out');
             vWaiting := False;
           end
           else
@@ -2161,8 +2189,13 @@ begin
 end;
 
 function TRALMCPTaskThread.WaitInput: TRALJSONObject;
+var
+  vLimit, vLeft, vNow: Int64;
 begin
   Result := nil;
+  vLimit := FServer.FTaskInputTimeout;
+  if vLimit > 0 then
+    vLimit := vLimit + Ticks;
   repeat
     FServer.FLock.Enter;
     try
@@ -2175,7 +2208,16 @@ begin
     end;
     if Result <> nil then
       Exit;
-    FTask.Wake.WaitFor(1000);
+    vLeft := 1000;
+    if vLimit > 0 then
+    begin
+      vNow := Ticks;
+      if vNow >= vLimit then
+        Exit;
+      if vLimit - vNow < vLeft then
+        vLeft := vLimit - vNow;
+    end;
+    FTask.Wake.WaitFor(Cardinal(vLeft));
   until False;
 end;
 
@@ -2197,6 +2239,9 @@ begin
   FStateLife := 600;
   FTaskTTL := 3600000;
   FTaskPollInterval := 1000;
+  FTaskInputTimeout := cRALMCPTaskInputTimeout;
+  FMaxTasks := cRALMCPMaxTasks;
+  FMaxKeptTasks := cRALMCPMaxKeptTasks;
 end;
 
 destructor TRALMCPServer.Destroy;
@@ -2716,7 +2761,12 @@ begin
       vTask.LastUpdatedAt := vTask.CreatedAt;
       FLock.Enter;
       try
-        PruneTasks;
+        // each task is a thread: past MaxTasks running, the call is refused
+        if (PruneTasks >= FMaxTasks) and (FMaxTasks > 0) then
+        begin
+          vTask.Free;
+          Refuse(cRALJSONRPCInternalError, 'Too many tasks', '', 503);
+        end;
         FTasks.Add(vTask);
       finally
         FLock.Leave;
@@ -3061,12 +3111,14 @@ end;
 
 function TRALMCPServer.PruneTasks: IntegerRAL;
 var
-  vInt: IntegerRAL;
+  vInt, vKept: IntegerRAL;
   vTask: TRALMCPTaskItem;
   vNow: Int64;
 begin
   Result := 0;
+  vKept := 0;
   vNow := Ticks;
+  // newest first: past MaxKeptTasks the oldest finished ones go
   for vInt := FTasks.Count - 1 downto 0 do
   begin
     vTask := TRALMCPTaskItem(FTasks[vInt]);
@@ -3086,7 +3138,9 @@ begin
       vTask.LastUpdatedAt := RALMCPNow;
       vTask.FinishedTick := vNow;
     end;
-    if vNow - vTask.FinishedTick > FTaskTTL then
+    Inc(vKept);
+    if (vNow - vTask.FinishedTick > FTaskTTL) or
+      ((FMaxKeptTasks > 0) and (vKept > FMaxKeptTasks)) then
     begin
       FTasks.Delete(vInt);
       vTask.Free;
