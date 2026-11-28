@@ -113,7 +113,7 @@ type
     property ContentType: StringRAL read FContentType write FContentType;
     { The file name shown (UTF-8; RFC 2231 encoded when it needs it). For a
       received part, RALMailSafeFileName of RawFileName: no folder, no drive,
-      no control byte. }
+      no control byte, no dot or blank at the end, no bare device name. }
     property FileName: StringRAL read FFileName write FFileName;
     /// An inline part (Content-Disposition: inline) instead of an attachment.
     property IsInline: Boolean read FInline write FInline default False;
@@ -257,8 +257,10 @@ function RALMailHeaderParam(const AValue, AName: StringRAL): StringRAL;
 /// The header value without its parameters, lower case (the media type, the disposition).
 function RALMailHeaderMain(const AValue: StringRAL): StringRAL;
 { The last component of a file name a sender gave: after the last '/', '\' or
-  ':' (a folder, a drive, an NTFS stream), without control bytes, and empty for
-  '.' and '..'. What a received attachment's FileName holds. }
+  ':' (a folder, a drive, an NTFS stream), without control bytes nor the dots
+  and blanks at its end (empty for '.' and '..'), and with '_' in front of a
+  Windows device name (CON, NUL, COM1, con.txt...). What a received
+  attachment's FileName holds. }
 function RALMailSafeFileName(const AName: StringRAL): StringRAL;
 
 implementation
@@ -838,6 +840,23 @@ begin
     Result := LowerASCII(RALTrim(AValue));
 end;
 
+{ Whether ABase (lower case) is a name Windows opens as a device in any folder:
+  con, prn, aux, nul, conin$, conout$, com and lpt with a digit or a
+  superscript 1, 2 or 3. }
+function IsDeviceName(const ABase: StringRAL): Boolean;
+var
+  vTail: StringRAL;
+begin
+  Result := (ABase = 'con') or (ABase = 'prn') or (ABase = 'aux') or (ABase = 'nul') or
+    (ABase = 'conin$') or (ABase = 'conout$');
+  if Result or not ((Copy(ABase, 1, 3) = 'com') or (Copy(ABase, 1, 3) = 'lpt')) then
+    Exit;
+  // a digit, or the UTF-8 bytes of a superscript one, two or three
+  vTail := Copy(ABase, 4, MaxInt);
+  Result := ((Length(vTail) = 1) and (vTail[1] in ['0'..'9'])) or ((Length(vTail) = 2) and
+    (vTail[1] = #$C2) and (vTail[2] in [#$B9, #$B2, #$B3]));
+end;
+
 function RALMailSafeFileName(const AName: StringRAL): StringRAL;
 var
   vInt, vStart, vOut: IntegerRAL;
@@ -854,9 +873,17 @@ begin
       Inc(vOut);
       Result[vOut] := AName[vInt];
     end;
+  { Windows drops the dots and blanks at the end when it opens a name (x.exe.
+    is x.exe, a filter of extensions saw '.'); '.' and '..' leave nothing }
+  while (vOut > 0) and (Result[vOut] in ['.', ' ']) do
+    Dec(vOut);
   SetLength(Result, vOut);
-  if (Result = '.') or (Result = '..') then
-    Result := '';
+  // a device name before the first dot (con.txt is con) is a device, not a file
+  vInt := RALMailPos('.', Result);
+  if vInt = 0 then
+    vInt := vOut + 1;
+  if IsDeviceName(LowerASCII(RALTrimRight(Copy(Result, 1, vInt - 1)))) then
+    Result := '_' + Result;
 end;
 
 function RALMailHeaderParam(const AValue, AName: StringRAL): StringRAL;
