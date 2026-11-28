@@ -75,6 +75,7 @@ type
     FFileName: StringRAL;
     FInline: Boolean;
     FPath: string;
+    FRawFileName: StringRAL;
 
     procedure SetData(AValue: TStream);
   public
@@ -96,12 +97,18 @@ type
 
     /// The content, owned by the attachment; nil when it comes from Path.
     property Data: TStream read FData write SetData;
+    { The file name of a received part as the sender wrote it (RFC 2231 and 2047
+      decoded): text from outside, never a path to write to. Empty for a part
+      that was not read. }
+    property RawFileName: StringRAL read FRawFileName;
   published
     /// The Content-ID an inline part is shown by (without the angle brackets).
     property ContentID: StringRAL read FContentID write FContentID;
     /// The media type; empty takes it from the file name.
     property ContentType: StringRAL read FContentType write FContentType;
-    /// The file name shown (UTF-8; RFC 2231 encoded when it needs it).
+    { The file name shown (UTF-8; RFC 2231 encoded when it needs it). For a
+      received part, RALMailSafeFileName of RawFileName: no folder, no drive,
+      no control byte. }
     property FileName: StringRAL read FFileName write FFileName;
     /// An inline part (Content-Disposition: inline) instead of an attachment.
     property IsInline: Boolean read FInline write FInline default False;
@@ -238,6 +245,10 @@ function RALMailCharsetToUTF8(const AText: StringRAL; const ACharset: StringRAL)
 function RALMailHeaderParam(const AValue, AName: StringRAL): StringRAL;
 /// The header value without its parameters, lower case (the media type, the disposition).
 function RALMailHeaderMain(const AValue: StringRAL): StringRAL;
+{ The last component of a file name a sender gave: after the last '/', '\' or
+  ':' (a folder, a drive, an NTFS stream), without control bytes, and empty for
+  '.' and '..'. What a received attachment's FileName holds. }
+function RALMailSafeFileName(const AName: StringRAL): StringRAL;
 
 implementation
 
@@ -785,6 +796,27 @@ begin
     Result := LowerASCII(RALTrim(AValue));
 end;
 
+function RALMailSafeFileName(const AName: StringRAL): StringRAL;
+var
+  vInt, vStart, vOut: IntegerRAL;
+begin
+  vStart := 1;
+  for vInt := 1 to Length(AName) do
+    if AName[vInt] in ['/', '\', ':'] then
+      vStart := vInt + 1;
+  SetLength(Result, Length(AName) - vStart + 1);
+  vOut := 0;
+  for vInt := vStart to Length(AName) do
+    if (Ord(AName[vInt]) >= 32) and (Ord(AName[vInt]) <> 127) then
+    begin
+      Inc(vOut);
+      Result[vOut] := AName[vInt];
+    end;
+  SetLength(Result, vOut);
+  if (Result = '.') or (Result = '..') then
+    Result := '';
+end;
+
 function RALMailHeaderParam(const AValue, AName: StringRAL): StringRAL;
 var
   vRest, vPart, vKey, vVal: StringRAL;
@@ -1143,6 +1175,7 @@ begin
     FFileName := TRALMailAttachment(ASource).FileName;
     FInline := TRALMailAttachment(ASource).IsInline;
     FPath := TRALMailAttachment(ASource).Path;
+    FRawFileName := TRALMailAttachment(ASource).RawFileName;
     FreeAndNil(FData);
     if TRALMailAttachment(ASource).Data <> nil then
     begin
@@ -1633,7 +1666,8 @@ begin
     Exit;
   end;
   vAttach := TRALMailAttachment(FMessage.Attachments.Add);
-  vAttach.FileName := vName;
+  vAttach.FRawFileName := vName;
+  vAttach.FileName := RALMailSafeFileName(vName);
   vAttach.ContentType := vMain;
   vAttach.IsInline := RALMailHeaderMain(vDisposition) = 'inline';
   vLine := HeaderOf(AHeaders, 'content-id');
