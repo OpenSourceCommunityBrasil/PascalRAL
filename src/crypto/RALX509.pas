@@ -28,7 +28,7 @@ interface
 uses
   Classes, SysUtils,
   RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools, RALBigInt, RALASN1, RALRSA,
-  RALHashBase, RALSHA2_32;
+  RALHashBase, RALSHA2_32, RALAESCore;
 
 const
   /// commonName (CN).
@@ -1032,157 +1032,30 @@ begin
   Result := DerSequence([vTBS, vSigAlg, DerBitString(vSigner.Sign(vTBS))]);
 end;
 
-{ AES-256, encryption only (FIPS 197) }
-
-const
-  /// The AES S-box.
-  cSBox: array[0..255] of Byte = (
-    $63, $7C, $77, $7B, $F2, $6B, $6F, $C5, $30, $01, $67, $2B, $FE, $D7, $AB, $76,
-    $CA, $82, $C9, $7D, $FA, $59, $47, $F0, $AD, $D4, $A2, $AF, $9C, $A4, $72, $C0,
-    $B7, $FD, $93, $26, $36, $3F, $F7, $CC, $34, $A5, $E5, $F1, $71, $D8, $31, $15,
-    $04, $C7, $23, $C3, $18, $96, $05, $9A, $07, $12, $80, $E2, $EB, $27, $B2, $75,
-    $09, $83, $2C, $1A, $1B, $6E, $5A, $A0, $52, $3B, $D6, $B3, $29, $E3, $2F, $84,
-    $53, $D1, $00, $ED, $20, $FC, $B1, $5B, $6A, $CB, $BE, $39, $4A, $4C, $58, $CF,
-    $D0, $EF, $AA, $FB, $43, $4D, $33, $85, $45, $F9, $02, $7F, $50, $3C, $9F, $A8,
-    $51, $A3, $40, $8F, $92, $9D, $38, $F5, $BC, $B6, $DA, $21, $10, $FF, $F3, $D2,
-    $CD, $0C, $13, $EC, $5F, $97, $44, $17, $C4, $A7, $7E, $3D, $64, $5D, $19, $73,
-    $60, $81, $4F, $DC, $22, $2A, $90, $88, $46, $EE, $B8, $14, $DE, $5E, $0B, $DB,
-    $E0, $32, $3A, $0A, $49, $06, $24, $5C, $C2, $D3, $AC, $62, $91, $95, $E4, $79,
-    $E7, $C8, $37, $6D, $8D, $D5, $4E, $A9, $6C, $56, $F4, $EA, $65, $7A, $AE, $08,
-    $BA, $78, $25, $2E, $1C, $A6, $B4, $C6, $E8, $DD, $74, $1F, $4B, $BD, $8B, $8A,
-    $70, $3E, $B5, $66, $48, $03, $F6, $0E, $61, $35, $57, $B9, $86, $C1, $1D, $9E,
-    $E1, $F8, $98, $11, $69, $D9, $8E, $94, $9B, $1E, $87, $E9, $CE, $55, $28, $DF,
-    $8C, $A1, $89, $0D, $BF, $E6, $42, $68, $41, $99, $2D, $0F, $B0, $54, $BB, $16);
-  /// The AES key schedule round constants.
-  cRcon: array[1..7] of Byte = ($01, $02, $04, $08, $10, $20, $40);
-
-type
-  /// The expanded AES-256 key: 15 round keys.
-  TAES256RoundKeys = array[0..239] of Byte;
-  /// One AES block.
-  TAESBlock = array[0..15] of Byte;
-
-/// Expands an AES-256 key into its round keys.
-procedure AES256Expand(const AKey: TBytes; out ARoundKeys: TAES256RoundKeys);
-var
-  vInt, vRcon: IntegerRAL;
-  vT: array[0..3] of Byte;
-  vByte: Byte;
-begin
-  if Length(AKey) <> 32 then
-    raise ERALX509.Create(ecX509AESKey);
-
-  Move(AKey[0], ARoundKeys[0], 32);
-  vInt := 32;
-  vRcon := 1;
-  while vInt < 240 do
-  begin
-    vT[0] := ARoundKeys[vInt - 4];
-    vT[1] := ARoundKeys[vInt - 3];
-    vT[2] := ARoundKeys[vInt - 2];
-    vT[3] := ARoundKeys[vInt - 1];
-    if (vInt div 4) mod 8 = 0 then
-    begin
-      vByte := vT[0];
-      vT[0] := cSBox[vT[1]] xor cRcon[vRcon];
-      vT[1] := cSBox[vT[2]];
-      vT[2] := cSBox[vT[3]];
-      vT[3] := cSBox[vByte];
-      Inc(vRcon);
-    end
-    else if (vInt div 4) mod 8 = 4 then
-    begin
-      vT[0] := cSBox[vT[0]];
-      vT[1] := cSBox[vT[1]];
-      vT[2] := cSBox[vT[2]];
-      vT[3] := cSBox[vT[3]];
-    end;
-    ARoundKeys[vInt] := ARoundKeys[vInt - 32] xor vT[0];
-    ARoundKeys[vInt + 1] := ARoundKeys[vInt - 31] xor vT[1];
-    ARoundKeys[vInt + 2] := ARoundKeys[vInt - 30] xor vT[2];
-    ARoundKeys[vInt + 3] := ARoundKeys[vInt - 29] xor vT[3];
-    Inc(vInt, 4);
-  end;
-end;
-
-/// Multiplication by x in GF(2^8).
-function XTime(AValue: Byte): Byte;
-begin
-  if AValue and $80 <> 0 then
-    Result := Byte((AValue shl 1) xor $1B)
-  else
-    Result := Byte(AValue shl 1);
-end;
-
-/// Encrypts one block in place.
-procedure AES256EncryptBlock(const ARoundKeys: TAES256RoundKeys; var AState: TAESBlock);
-var
-  vRound, vInt, vCol: IntegerRAL;
-  vTemp: TAESBlock;
-  vA0, vA1, vA2, vA3: Byte;
-begin
-  for vInt := 0 to 15 do
-    AState[vInt] := AState[vInt] xor ARoundKeys[vInt];
-
-  for vRound := 1 to 14 do
-  begin
-    { SubBytes and ShiftRows together: the byte of row r, column c comes from
-      column c + r }
-    for vCol := 0 to 3 do
-      for vInt := 0 to 3 do
-        vTemp[vCol * 4 + vInt] := cSBox[AState[((vCol + vInt) mod 4) * 4 + vInt]];
-
-    if vRound < 14 then
-    begin
-      for vCol := 0 to 3 do
-      begin
-        vA0 := vTemp[vCol * 4];
-        vA1 := vTemp[vCol * 4 + 1];
-        vA2 := vTemp[vCol * 4 + 2];
-        vA3 := vTemp[vCol * 4 + 3];
-        AState[vCol * 4] := XTime(vA0) xor XTime(vA1) xor vA1 xor vA2 xor vA3;
-        AState[vCol * 4 + 1] := vA0 xor XTime(vA1) xor XTime(vA2) xor vA2 xor vA3;
-        AState[vCol * 4 + 2] := vA0 xor vA1 xor XTime(vA2) xor XTime(vA3) xor vA3;
-        AState[vCol * 4 + 3] := XTime(vA0) xor vA0 xor vA1 xor vA2 xor XTime(vA3);
-      end;
-    end
-    else
-      AState := vTemp;
-
-    for vInt := 0 to 15 do
-      AState[vInt] := AState[vInt] xor ARoundKeys[vRound * 16 + vInt];
-  end;
-end;
+{ AES-256-CBC, encryption only, on RALAESCore (AES-NI or the constant-time
+  Pascal AES) }
 
 function RALAES256CBCEncrypt(const AKey, AIV, AData: TBytes): TBytes;
 var
-  vKeys: TAES256RoundKeys;
-  vBlock: TAESBlock;
-  vPad, vBlocks, vB, vInt: IntegerRAL;
-  vPadded: TBytes;
+  vKey: TRALAESKey;
+  vChain: array[0..15] of Byte;
+  vPad, vInt: IntegerRAL;
 begin
   if Length(AIV) <> 16 then
     raise ERALX509.Create(ecX509AESKey);
-  AES256Expand(AKey, vKeys);
+  if (Length(AKey) <> 32) or not RALAESExpandKey(@AKey[0], 32, vKey) then
+    raise ERALX509.Create(ecX509AESKey);
 
   vPad := 16 - Length(AData) mod 16;
-  SetLength(vPadded, Length(AData) + vPad);
+  SetLength(Result, Length(AData) + vPad);
   if Length(AData) > 0 then
-    Move(AData[0], vPadded[0], Length(AData));
-  for vInt := Length(AData) to High(vPadded) do
-    vPadded[vInt] := vPad;
+    Move(AData[0], Result[0], Length(AData));
+  for vInt := Length(AData) to High(Result) do
+    Result[vInt] := vPad;
 
-  vBlocks := Length(vPadded) div 16;
-  SetLength(Result, Length(vPadded));
-  Move(AIV[0], vBlock[0], 16);
-  for vB := 0 to vBlocks - 1 do
-  begin
-    for vInt := 0 to 15 do
-      vBlock[vInt] := vBlock[vInt] xor vPadded[vB * 16 + vInt];
-    AES256EncryptBlock(vKeys, vBlock);
-    Move(vBlock[0], Result[vB * 16], 16);
-  end;
-  FillChar(vKeys, SizeOf(vKeys), 0);
+  Move(AIV[0], vChain[0], 16);
+  RALAESEncryptCBC(vKey, @vChain[0], @Result[0], @Result[0], Length(Result) div 16);
+  RALAESWipe(vKey);
 end;
 
 { key derivation }

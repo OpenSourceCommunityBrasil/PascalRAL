@@ -138,7 +138,7 @@ type
   /// An Edwards point in extended coordinates X, Y, Z, T.
   TRALWAPoint = array[0..3] of TRALGF;
 
-  /// Expands an AES key with the routines and tables of RALCriptoAES.
+  /// Expands an AES key with the key-schedule routines of RALCriptoAES.
   TRALWAAESKeys = class(TRALCriptoAES)
   public
     /// The round keys of the 32-byte AKey, the layout TRALCriptoAESCipher walks.

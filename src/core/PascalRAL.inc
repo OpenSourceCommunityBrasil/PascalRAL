@@ -539,6 +539,26 @@
   {$IFEND}
 {$ENDIF}
 
+{ Inline x86 assembler: RALAsmX86 and RALAsmX64 where the compiler takes it
+  (FPC i386 and x86_64, Delphi Win32 and Win64), never on Delphi's LLVM
+  compilers (Linux64, Android, iOS, macOS), which take none }
+{$IFDEF FPC}
+  {$IFDEF CPUI386}
+    {$DEFINE RALAsmX86}
+  {$ENDIF}
+  {$IFDEF CPUX86_64}
+    {$DEFINE RALAsmX64}
+  {$ENDIF}
+{$ELSE}
+  {$IFDEF MSWINDOWS}
+    {$IFDEF CPUX64}
+      {$DEFINE RALAsmX64}
+    {$ELSE}
+      {$DEFINE RALAsmX86}
+    {$ENDIF}
+  {$ENDIF}
+{$ENDIF}
+
 (* End of CPU Architecture Directives *)
 (******************************************************************************)
 (* Lazarus/FPC exclusive Directives *)

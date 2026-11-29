@@ -26,7 +26,7 @@
     </CompilerOptions>
     <Description Value="PascalRAL | Core"/>
     <Version Major="2"/>
-    <Files Count="63">
+    <Files Count="64">
       <Item1>
         <Filename Value="..\..\src\core\RALTypes.pas"/>
         <UnitName Value="RALTypes"/>
@@ -279,6 +279,10 @@
         <Filename Value="..\..\src\core\RALUpgrade.pas"/>
         <UnitName Value="RALUpgrade"/>
       </Item63>
+      <Item64>
+        <Filename Value="..\..\src\crypto\RALAESCore.pas"/>
+        <UnitName Value="RALAESCore"/>
+      </Item64>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

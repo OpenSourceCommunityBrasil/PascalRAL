@@ -895,12 +895,18 @@ without copies and transforms happen at the edge, writing into the stream that g
   before the cipher (413, 429...) stay plain. The path is not in the MAC (engines
   and proxies spell it differently), and `TRALMethodOverridePlugin` breaks it: send
   the real method.
-- RAL's Pascal AES (`RALCriptoAES`, `RALAESGCM`, the PKCS#12 writer) looks up tables
-  by secret bytes: a process sharing the CPU cache can learn key bits by timing
-  (Bernstein, Osvik). It is kept because it needs no library; where neighbours are
-  not trusted, protect the transport with TLS, or use `TRALCriptoOpenSSL` (the same
-  IV + CBC + HMAC format, readable by `TRALCriptoAES` under `rkdNone` without
-  `AuthData`; no ECB, no fixed IV), whose AES is OpenSSL's.
+- Every AES block of RAL (`RALCriptoAES`, `RALAESGCM`, the PKCS#12 writer, the
+  WhatsApp ciphers) goes through `RALAESCore`, in constant time: AES-NI where CPUID
+  says so and the compiler takes x86 assembler (`RALAsmX86`/`RALAsmX64` in
+  `PascalRAL.inc`: Delphi Win32/Win64, FPC i386/x86_64; the AES instructions are
+  `db` bytes, only xmm0-5 and registers volatile on both ABIs), else a bitsliced
+  Pascal AES after BearSSL's `aes_ct` (Delphi's LLVM targets, ARM). No table is
+  indexed by a secret byte. Both paths give standard AES, checked against FIPS-197,
+  SP 800-38A/D and OpenSSL; `RALAESAllowHardware := False` forces the Pascal path
+  (tests). Loads and stores go byte by byte (no unaligned word access on ARM).
+  `TRALCriptoOpenSSL` is the same IV + CBC + HMAC format on OpenSSL's AES, readable
+  by `TRALCriptoAES` under `rkdNone` without `AuthData`. GHASH stays bit by bit with
+  masks (constant time, and now the cost of GCM).
 
 ### The server's own address
 

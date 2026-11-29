@@ -215,6 +215,7 @@
         <DCCReference Include="..\..\src\crypto\RALSHA2_64.pas"/>
         <DCCReference Include="..\..\src\crypto\RALCRC32.pas"/>
         <DCCReference Include="..\..\src\crypto\RALCripto.pas"/>
+        <DCCReference Include="..\..\src\crypto\RALAESCore.pas"/>
         <DCCReference Include="..\..\src\crypto\RALCriptoAES.pas"/>
         <DCCReference Include="..\..\src\crypto\RALCriptoOpenSSL.pas"/>
         <DCCReference Include="..\..\src\crypto\RALOpenSSL.pas"/>

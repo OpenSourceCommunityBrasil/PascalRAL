@@ -75,6 +75,7 @@ contains
   RALSHA2_64 in '..\..\src\crypto\RALSHA2_64.pas',
   RALCRC32 in '..\..\src\crypto\RALCRC32.pas',
   RALCripto in '..\..\src\crypto\RALCripto.pas',
+  RALAESCore in '..\..\src\crypto\RALAESCore.pas',
   RALCriptoAES in '..\..\src\crypto\RALCriptoAES.pas',
   RALCriptoOpenSSL in '..\..\src\crypto\RALCriptoOpenSSL.pas',
   RALOpenSSL in '..\..\src\crypto\RALOpenSSL.pas',

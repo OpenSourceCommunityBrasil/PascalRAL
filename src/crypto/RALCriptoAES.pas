@@ -10,7 +10,8 @@ interface
 
 uses
   Classes, SysUtils,
-  RALExceptions, RALErrorCodes, RALCripto, RALTypes, RALConsts, RALTools, RALStream, RALHashBase, RALSHA2_32;
+  RALExceptions, RALErrorCodes, RALCripto, RALTypes, RALConsts, RALTools, RALStream, RALHashBase, RALSHA2_32,
+  RALAESCore;
 
 type
   /// The AES key size.
@@ -19,33 +20,38 @@ type
   /// How the AES key comes out of the text key - see RALCriptoKeyDerivation
   TRALKeyDerivation = (rkdNone, rkdPBKDF2);
 
-  { The block cipher itself, chained in CBC. One instance carries the chain -
-    the IV, then the last ciphertext block - across successive buffers, so a
-    stream is ciphered in pieces without breaking it. }
+  { The block cipher itself, chained in CBC, on RALAESCore (AES-NI or the
+    constant-time Pascal AES). One instance carries the chain - the IV, then
+    the last ciphertext block - across successive buffers, so a stream is
+    ciphered in pieces without breaking it. }
   TRALCriptoAESCipher = class
   private
     FInput: PByte;
     FInputLen: IntegerRAL;
+    /// The expanded key the blocks go through.
+    FKey: TRALAESKey;
+    { What FKey was built from: 0 nothing, 1 WordKeys as encryption sees them
+      (the first round key), 2 as decryption sees them (the last one), 3 given
+      whole by TRALCriptoAES (both) }
+    FKeyFrom: Byte;
     FOutput: PByte;
     FOutputLen: IntegerRAL;
     /// The previous ciphertext block: the CBC chain.
     FPrev: array [0 .. 15] of Byte;
     FWordKeys: PCardinal;
     FWordKeysLen: IntegerRAL;
-  protected
-    /// Decrypt cipher
-    procedure DecMixColumns(AInput, AOutput: PByte);
-    /// InvSubBytes and InvShiftRows of one block.
-    procedure DecSubShiftRows(AInput, AOutput: PByte);
-    /// Encrypt cipher
-    procedure EncMixColumns(AInput, AOutput: PByte);
-    /// SubBytes and ShiftRows of one block.
-    procedure EncSubShiftRows(AInput, AOutput: PByte);
-    /// Encrypt and Decrypt
-    procedure RoundKey(AInput, AOutput: PByte; AKey: PCardinal);
-    /// XORs a block in place with the previous ciphertext block (the chain)
-    procedure XorPrev(ABlock: PByte);
+
+    /// Takes AKey whole, WordKeys pointing into the copy (AForDecrypt: at its last round key).
+    procedure AssignKey(const AKey: TRALAESKey; AForDecrypt: Boolean);
+    { Builds FKey from WordKeys when they changed: WordKeysLen words from
+      WordKeys up (encryption) or below it (decryption) }
+    procedure PrepareKey(AForDecrypt: Boolean);
+    procedure SetWordKeys(AValue: PCardinal);
+    procedure SetWordKeysLen(AValue: IntegerRAL);
   public
+    /// Wipes the key copy.
+    destructor Destroy; override;
+
     /// Decrypts InputLen bytes of Input into Output, in CBC.
     procedure DecryptAES;
     /// Encrypts InputLen bytes of Input into Output, in CBC.
@@ -53,7 +59,8 @@ type
     /// starts the chain: the IV of the message
     procedure SetIV(const AIV: TBytes);
 
-    /// The bytes to cipher; whole blocks.
+    { The bytes to cipher; whole blocks (a trailing partial block is left
+      alone). Input and Output may be the same buffer. }
     property Input: PByte read FInput write FInput;
     /// Bytes at Input.
     property InputLen: IntegerRAL read FInputLen write FInputLen;
@@ -61,22 +68,24 @@ type
     property Output: PByte read FOutput write FOutput;
     /// Bytes written to Output.
     property OutputLen: IntegerRAL read FOutputLen write FOutputLen;
-    /// The expanded key.
-    property WordKeys: PCardinal read FWordKeys write FWordKeys;
-    /// Words of the expanded key.
-    property WordKeysLen: IntegerRAL read FWordKeysLen write FWordKeysLen;
+    { The round keys as words read from their bytes (FIPS-197 order): the first
+      one for EncryptAES, the last one for DecryptAES. }
+    property WordKeys: PCardinal read FWordKeys write SetWordKeys;
+    /// Words of the expanded key past the one WordKeys points at (4 * rounds).
+    property WordKeysLen: IntegerRAL read FWordKeysLen write SetWordKeysLen;
   end;
 
-  { AES Criptography class. Pascal, with no library: its rounds look up tables
-    by bytes of the key and the data, which a process sharing the CPU cache can
-    time (cache-timing). Where neighbours are not trusted, rely on TLS or use
-    TRALCriptoOpenSSL, the same format on OpenSSL's AES }
+  { AES Criptography class. Pascal, with no library: its blocks go through
+    RALAESCore, AES-NI where the processor has it and a bitsliced
+    constant-time AES elsewhere, so a process sharing the CPU cache learns
+    nothing by timing it; every path gives the same bytes, which
+    TRALCriptoOpenSSL, OpenSSL or any standard AES-CBC reads }
   TRALCriptoAES = class(TRALCripto)
   private
     FAESType: TRALAESType;
     FAuthData: StringRAL;
     /// The expanded key.
-    FWordKeys: array of Cardinal; // UInt32;
+    FKey: TRALAESKey;
 
     { the bytes the cipher and the MAC are keyed from: the text key's own, or
       what RALCriptoKeyDerivation stretches out of it }
@@ -95,13 +104,7 @@ type
       answers the plaintext size. Shared by DecryptTo and DecryptInPlace }
     function DecryptRange(AStream: TStream; AStart, AEnd: Int64RAL;
       AOutput: TStream; AWriteAt: Int64RAL): Int64RAL;
-    /// Fills FRCON.
-    class procedure GenerateRCON;
-    /// Fills the S-boxes and the multiplication tables.
-    class procedure GenerateSBox;
-    /// Fills the tables once.
-    class procedure InitializeAES;
-    /// Cypher Encrypt and Decrypt
+    /// Expands the key of Key and AESType (RALAESExpandKey).
     procedure KeyExpansion;
     /// HMAC-SHA256 of a whole stream under MacKey
     function Mac(AData: TStream): TBytes;
@@ -118,7 +121,7 @@ type
     function RotWord(AInt: Cardinal): Cardinal;
     procedure SetAESType(AValue: TRALAESType);
     procedure SetKey(const AValue: StringRAL); override;
-    /// The S-box applied to each byte of a word.
+    /// The S-box applied to each byte of a word, in constant time (RALAESSubWord).
     function SubWord(AInt: Cardinal): Cardinal;
     /// The four bytes of a word, most significant first.
     function WordToBytes(AInt: Cardinal): TBytes;
@@ -251,224 +254,57 @@ const
   /// Bytes of the HMAC-SHA256 after the ciphertext.
   cMacSize = 32; // HMAC-SHA256
 
-var
-  /// The inverse S-box.
-  FDecSBOX: array [0 .. 255] of byte;
-  /// The S-box.
-  FEncSBOX: array [0 .. 255] of byte;
-  /// Multiplication by 2 in GF(2^8).
-  FMulti02: array [0 .. 255] of byte;
-  /// Multiplication by 3 in GF(2^8).
-  FMulti03: array [0 .. 255] of byte;
-  /// Multiplication by 9 in GF(2^8).
-  FMulti09: array [0 .. 255] of byte; // 09
-  /// Multiplication by 11 in GF(2^8).
-  FMulti11: array [0 .. 255] of byte; // 0b
-  /// Multiplication by 13 in GF(2^8).
-  FMulti13: array [0 .. 255] of byte; // 0d
-  /// Multiplication by 14 in GF(2^8).
-  FMulti14: array [0 .. 255] of byte; // 0e
-  /// The key schedule round constants.
-  FRCON: array [0 .. 255] of byte;
-
   { TRALCriptoAESCipher }
 
-procedure TRALCriptoAESCipher.DecMixColumns(AInput, AOutput: PByte);
-var
-  vInt: IntegerRAL;
-  vProx: IntegerRAL;
+destructor TRALCriptoAESCipher.Destroy;
 begin
-  vProx := 0;
-  for vInt := 0 to 15 do
-  begin
-    case vInt of
-      {$IF (NOT DEFINED(DELPHI2010UP)) AND (NOT DEFINED(FPC))}
-      0, 4, 8, 12:
-        begin
-          PByte(LongInt(AOutput) + vInt)^ := FMulti14[PByte(LongInt(AInput) + vProx + 0)^]
-            xor FMulti11[PByte(LongInt(AInput) + vProx + 1)^]
-            xor FMulti13[PByte(LongInt(AInput) + vProx + 2)^]
-            xor FMulti09[PByte(LongInt(AInput) + vProx + 3)^];
-        end;
-      1, 5, 9, 13:
-        begin
-          PByte(LongInt(AOutput) + vInt)^ := FMulti09[PByte(LongInt(AInput) + vProx + 0)^]
-            xor FMulti14[PByte(LongInt(AInput) + vProx + 1)^]
-            xor FMulti11[PByte(LongInt(AInput) + vProx + 2)^]
-            xor FMulti13[PByte(LongInt(AInput) + vProx + 3)^];
-        end;
-      2, 6, 10, 14:
-        begin
-          PByte(LongInt(AOutput) + vInt)^ := FMulti13[PByte(LongInt(AInput) + vProx + 0)^]
-            xor FMulti09[PByte(LongInt(AInput) + vProx + 1)^]
-            xor FMulti14[PByte(LongInt(AInput) + vProx + 2)^]
-            xor FMulti11[PByte(LongInt(AInput) + vProx + 3)^];
-        end;
-      3, 7, 11, 15:
-        begin
-          PByte(LongInt(AOutput) + vInt)^ := FMulti11[PByte(LongInt(AInput) + vProx + 0)^]
-            xor FMulti13[PByte(LongInt(AInput) + vProx + 1)^]
-            xor FMulti09[PByte(LongInt(AInput) + vProx + 2)^]
-            xor FMulti14[PByte(LongInt(AInput) + vProx + 3)^];
-          vProx := vProx + 4;
-        end;
-      {$ELSE}
-      0, 4, 8, 12:
-        begin
-          PByte(AOutput + vInt)^ := FMulti14[PByte(AInput + vProx + 0)^]
-            xor FMulti11[PByte(AInput + vProx + 1)^]
-            xor FMulti13[PByte(AInput + vProx + 2)^]
-            xor FMulti09[PByte(AInput + vProx + 3)^];
-        end;
-      1, 5, 9, 13:
-        begin
-          PByte(AOutput + vInt)^ := FMulti09[PByte(AInput + vProx + 0)^]
-            xor FMulti14[PByte(AInput + vProx + 1)^]
-            xor FMulti11[PByte(AInput + vProx + 2)^]
-            xor FMulti13[PByte(AInput + vProx + 3)^];
-        end;
-      2, 6, 10, 14:
-        begin
-          PByte(AOutput + vInt)^ := FMulti13[PByte(AInput + vProx + 0)^]
-            xor FMulti09[PByte(AInput + vProx + 1)^]
-            xor FMulti14[PByte(AInput + vProx + 2)^]
-            xor FMulti11[PByte(AInput + vProx + 3)^];
-        end;
-      3, 7, 11, 15:
-        begin
-          PByte(AOutput + vInt)^ := FMulti11[PByte(AInput + vProx + 0)^]
-            xor FMulti13[PByte(AInput + vProx + 1)^]
-            xor FMulti09[PByte(AInput + vProx + 2)^]
-            xor FMulti14[PByte(AInput + vProx + 3)^];
-          vProx := vProx + 4;
-        end;
-      {$IFEND}
-    end;
-  end;
+  RALAESWipe(FKey);
+  inherited;
 end;
 
-procedure TRALCriptoAESCipher.DecSubShiftRows(AInput, AOutput: PByte);
-const
-  vShift: array [0 .. 15] of byte = (00, 13, 10, 07, 04, 01, 14, 11, 08, 05, 02,
-                                     15, 12, 09, 06, 03);
-var
-  vInt: IntegerRAL;
+procedure TRALCriptoAESCipher.AssignKey(const AKey: TRALAESKey; AForDecrypt: Boolean);
 begin
-  for vInt := 0 to 15 do
-  begin
-    {$IF (NOT DEFINED(DELPHI2010UP)) AND (NOT DEFINED(FPC))}
-    PByte(LongInt(AOutput) + vInt)^ := FDecSBOX[PByte(LongInt(AInput) + vShift[vInt])^];
-    {$ELSE}
-    PByte(AOutput + vInt)^ := FDecSBOX[PByte(AInput + vShift[vInt])^];
-    {$IFEND}
-  end;
+  FKey := AKey;
+  FKeyFrom := 3;
+  FWordKeysLen := cBlockSize * FKey.Rounds;
+  if AForDecrypt then
+    FWordKeys := PCardinal(@FKey.EncKeys[4 * FWordKeysLen])
+  else
+    FWordKeys := PCardinal(@FKey.EncKeys[0]);
 end;
 
-procedure TRALCriptoAESCipher.EncMixColumns(AInput, AOutput: PByte);
+procedure TRALCriptoAESCipher.PrepareKey(AForDecrypt: Boolean);
 var
-  vInt: IntegerRAL;
-  vProx: IntegerRAL;
+  vFrom: Byte;
+  vStart: PByte;
 begin
-  vProx := 0;
-  for vInt := 0 to 15 do
-  begin
-    case vInt of
-      {$IF (NOT DEFINED(DELPHI2010UP)) AND (NOT DEFINED(FPC))}
-      0, 4, 8, 12:
-        begin
-          PByte(LongInt(AOutput) + vInt)^ := FMulti02[PByte(LongInt(AInput) + vProx + 0)^]
-            xor FMulti03[PByte(LongInt(AInput) + vProx + 1)^]
-            xor PByte(LongInt(AInput) + vProx + 2)^
-            xor PByte(LongInt(AInput) + vProx + 3)^;
-        end;
-      1, 5, 9, 13:
-        begin
-          PByte(LongInt(AOutput) + vInt)^ := PByte(LongInt(AInput) + vProx + 0)^
-            xor FMulti02[PByte(LongInt(AInput) + vProx + 1)^]
-            xor FMulti03[PByte(LongInt(AInput) + vProx + 2)^]
-            xor PByte(LongInt(AInput) + vProx + 3)^;
-        end;
-      2, 6, 10, 14:
-        begin
-          PByte(LongInt(AOutput) + vInt)^ := PByte(LongInt(AInput) + vProx + 0)^
-            xor PByte(LongInt(AInput) + vProx + 1)^
-            xor FMulti02[PByte(LongInt(AInput) + vProx + 2)^]
-            xor FMulti03[PByte(LongInt(AInput) + vProx + 3)^];
-        end;
-      3, 7, 11, 15:
-        begin
-          PByte(LongInt(AOutput) + vInt)^ := FMulti03[PByte(LongInt(AInput) + vProx + 0)^]
-            xor PByte(LongInt(AInput) + vProx + 1)^
-            xor PByte(LongInt(AInput) + vProx + 2)^
-            xor FMulti02[PByte(LongInt(AInput) + vProx + 3)^];
-          vProx := vProx + 4;
-        end;
-      {$ELSE}
-      0, 4, 8, 12:
-        begin
-          PByte(AOutput + vInt)^ := FMulti02[PByte(AInput + vProx + 0)^]
-            xor FMulti03[PByte(AInput + vProx + 1)^]
-            xor PByte(AInput + vProx + 2)^
-            xor PByte(AInput + vProx + 3)^;
-        end;
-      1, 5, 9, 13:
-        begin
-          PByte(AOutput + vInt)^ := PByte(AInput + vProx + 0)^
-            xor FMulti02[PByte(AInput + vProx + 1)^]
-            xor FMulti03[PByte(AInput + vProx + 2)^]
-            xor PByte(AInput + vProx + 3)^;
-        end;
-      2, 6, 10, 14:
-        begin
-          PByte(AOutput + vInt)^ := PByte(AInput + vProx + 0)^
-            xor PByte(AInput + vProx + 1)^
-            xor FMulti02[PByte(AInput + vProx + 2)^]
-            xor FMulti03[PByte(AInput + vProx + 3)^];
-        end;
-      3, 7, 11, 15:
-        begin
-          PByte(AOutput + vInt)^ := FMulti03[PByte(AInput + vProx + 0)^]
-            xor PByte(AInput + vProx + 1)^
-            xor PByte(AInput + vProx + 2)^
-            xor FMulti02[PByte(AInput + vProx + 3)^];
-          vProx := vProx + 4;
-        end;
-      {$IFEND}
-    end;
-  end;
+  if AForDecrypt then
+    vFrom := 2
+  else
+    vFrom := 1;
+  if (FKeyFrom = 3) or (FKeyFrom = vFrom) then
+    Exit;
+  if (FWordKeys = nil) or (FWordKeysLen <= 0) then
+    raise ERALException.Create(ecCryptEmptyKey);
+  vStart := PByte(FWordKeys);
+  if AForDecrypt then
+    Dec(vStart, 4 * FWordKeysLen);
+  RALAESKeyFromRounds(vStart, FWordKeysLen div cBlockSize, FKey);
+  if FKey.Rounds = 0 then
+    raise ERALException.Create(ecCryptEmptyKey);
+  FKeyFrom := vFrom;
 end;
 
-procedure TRALCriptoAESCipher.EncSubShiftRows(AInput, AOutput: PByte);
-const
-  vShift: array [0 .. 15] of byte = (00, 05, 10, 15, 04, 09, 14, 03, 08, 13, 02,
-                                     07, 12, 01, 06, 11);
-var
-  vInt: IntegerRAL;
+procedure TRALCriptoAESCipher.SetWordKeys(AValue: PCardinal);
 begin
-  for vInt := 0 to 15 do
-  begin
-    {$IF (NOT DEFINED(DELPHI2010UP)) AND (NOT DEFINED(FPC))}
-    PByte(LongInt(AOutput) + vInt)^ := FEncSBOX[PByte(LongInt(AInput) + vShift[vInt])^];
-    {$ELSE}
-    PByte(AOutput + vInt)^ := FEncSBOX[PByte(AInput + vShift[vInt])^];
-    {$IFEND}
-  end;
+  FWordKeys := AValue;
+  FKeyFrom := 0;
 end;
 
-procedure TRALCriptoAESCipher.RoundKey(AInput, AOutput: PByte; AKey: PCardinal);
-var
-  vInt: IntegerRAL;
+procedure TRALCriptoAESCipher.SetWordKeysLen(AValue: IntegerRAL);
 begin
-  for vInt := 0 to 3 do
-  begin
-    {$IF (NOT DEFINED(DELPHI2010UP)) AND (NOT DEFINED(FPC))}
-    PCardinal(PByte(LongInt(AInput) + (vInt * 4)))^ :=
-      PCardinal(PByte(LongInt(AInput) + (vInt * 4)))^ xor AKey^;
-    {$ELSE}
-    PCardinal(AInput + (vInt * 4))^ := PCardinal(AInput + (vInt * 4))^ xor AKey^;
-    {$IFEND}
-    Inc(AKey);
-  end;
+  FWordKeysLen := AValue;
+  FKeyFrom := 0;
 end;
 
 procedure TRALCriptoAESCipher.SetIV(const AIV: TBytes);
@@ -478,104 +314,32 @@ begin
     Move(AIV[0], FPrev[0], 16);
 end;
 
-procedure TRALCriptoAESCipher.XorPrev(ABlock: PByte);
-var
-  vInt: IntegerRAL;
-begin
-  for vInt := 0 to 15 do
-  begin
-    {$IF (NOT DEFINED(DELPHI2010UP)) AND (NOT DEFINED(FPC))}
-    PByte(LongInt(ABlock) + vInt)^ := PByte(LongInt(ABlock) + vInt)^ xor FPrev[vInt];
-    {$ELSE}
-    PByte(ABlock + vInt)^ := PByte(ABlock + vInt)^ xor FPrev[vInt];
-    {$IFEND}
-  end;
-end;
-
 procedure TRALCriptoAESCipher.EncryptAES;
 var
-  vPosKey: integer;
+  vBytes: IntegerRAL;
 begin
+  PrepareKey(False);
+  vBytes := (FInputLen div 16) * 16;
+  // CBC: each plaintext block is chained with the previous ciphertext block
+  // (the IV for the first one); FPrev ends on the last ciphertext block
+  RALAESEncryptCBC(FKey, @FPrev[0], FInput, FOutput, vBytes div 16);
   FOutputLen := FInputLen;
-  while FInputLen > 0 do
-  begin
-    // CBC: the plaintext block is chained with the previous ciphertext block
-    // (the IV for the first one) before the rounds
-    XorPrev(FInput);
-    // changes only the input
-    RoundKey(FInput, FOutput, FWordKeys);
-
-    vPosKey := 4;
-    while vPosKey < FWordKeysLen do
-    begin
-      Inc(FWordKeys, 4);
-      // changes the output, the input stays
-      EncSubShiftRows(FInput, FOutput);
-      // takes the output of the shift into the input
-      EncMixColumns(FOutput, FInput);
-      // changes only the input
-      RoundKey(FInput, FOutput, FWordKeys);
-      vPosKey := vPosKey + 4;
-    end;
-
-    Inc(FWordKeys, 4);
-    // changes the output, the input stays
-    EncSubShiftRows(FInput, FOutput);
-    // changes only the output
-    RoundKey(FOutput, FInput, FWordKeys);
-
-    // the ciphertext just written is the chain for the next block
-    Move(FOutput^, FPrev[0], 16);
-
-    Inc(FInput, 16);
-    Inc(FOutput, 16);
-    FInputLen := FInputLen - 16;
-    Dec(FWordKeys, FWordKeysLen);
-  end;
+  Inc(FInput, vBytes);
+  Inc(FOutput, vBytes);
+  FInputLen := 0;
 end;
 
 procedure TRALCriptoAESCipher.DecryptAES;
 var
-  vPosKey: integer;
-  vCipher: array [0 .. 15] of Byte;
+  vBytes: IntegerRAL;
 begin
+  PrepareKey(True);
+  vBytes := (FInputLen div 16) * 16;
+  RALAESDecryptCBC(FKey, @FPrev[0], FInput, FOutput, vBytes div 16);
   FOutputLen := FInputLen;
-  while FInputLen > 0 do
-  begin
-    // the rounds below work on the input in place; the ciphertext block is
-    // kept aside because it is the chain of the next block
-    Move(FInput^, vCipher[0], 16);
-    // changes only the input
-    RoundKey(FInput, FOutput, FWordKeys);
-
-    vPosKey := FWordKeysLen - 4;
-    while vPosKey > 0 do
-    begin
-      Dec(FWordKeys, 4);
-      // takes the input into the output
-      DecSubShiftRows(FInput, FOutput);
-      // changes only the output
-      RoundKey(FOutput, FInput, FWordKeys);
-
-      // takes the output into the input
-      DecMixColumns(FOutput, FInput);
-      vPosKey := vPosKey - 4;
-    end;
-
-    Dec(FWordKeys, 4);
-    // takes the input into the output
-    DecSubShiftRows(FInput, FOutput);
-    RoundKey(FOutput, FInput, FWordKeys);
-
-    // CBC: undo the chaining, then this block's ciphertext becomes the chain
-    XorPrev(FOutput);
-    Move(vCipher[0], FPrev[0], 16);
-
-    Inc(FInput, 16);
-    Inc(FOutput, 16);
-    FInputLen := FInputLen - 16;
-    Inc(FWordKeys, FWordKeysLen);
-  end;
+  Inc(FInput, vBytes);
+  Inc(FOutput, vBytes);
+  FInputLen := 0;
 end;
 
 { TRALCriptoAES }
@@ -597,16 +361,8 @@ begin
 end;
 
 function TRALCriptoAES.SubWord(AInt: Cardinal): Cardinal;
-var
-  vNum: TBytes;
 begin
-  vNum := WordToBytes(AInt);
-  vNum[0] := FEncSBOX[vNum[0]];
-  vNum[1] := FEncSBOX[vNum[1]];
-  vNum[2] := FEncSBOX[vNum[2]];
-  vNum[3] := FEncSBOX[vNum[3]];
-
-  Move(vNum[0], Result, 4);
+  Result := RALAESSubWord(AInt);
 end;
 
 function TRALCriptoAES.WordToBytes(AInt: Cardinal): TBytes;
@@ -616,18 +372,10 @@ begin
 end;
 
 function TRALCriptoAES.CreateCipher(AForDecrypt: boolean): TRALCriptoAESCipher;
-var
-  vPosKey: IntegerRAL;
 begin
-  vPosKey := cBlockSize * cNumberRounds[FAESType];
-
   Result := TRALCriptoAESCipher.Create;
   // decrypting walks the round keys backwards, from the last one
-  if AForDecrypt then
-    Result.WordKeys := @FWordKeys[vPosKey]
-  else
-    Result.WordKeys := @FWordKeys[0];
-  Result.WordKeysLen := vPosKey;
+  Result.AssignKey(FKey, AForDecrypt);
 end;
 
 procedure TRALCriptoAES.SetAESType(AValue: TRALAESType);
@@ -647,7 +395,7 @@ end;
 
 function TRALCriptoAES.CheckKey: boolean;
 begin
-  if Length(FWordKeys) = 0 then
+  if FKey.Rounds = 0 then
   begin
     Result := False;
     raise ERALException.Create(ecCryptEmptyKey);
@@ -658,40 +406,20 @@ end;
 
 procedure TRALCriptoAES.KeyExpansion;
 var
-  vTemp: Cardinal;
-  vInt, vNk, vNb, vNr: IntegerRAL;
   vKey: TBytes;
+  vSize: IntegerRAL;
 begin
-  SetLength(FWordKeys, 0);
+  RALAESWipe(FKey);
   if Length(Key) = 0 then
     Exit;
 
-  vNk := cKeyLength[FAESType];
-  vNb := cBlockSize;
-  vNr := cNumberRounds[FAESType];
-
   { cut to the AES size. A raw key shorter than it is a password, which a
     captured message lets anyone guess at full speed: refused }
+  vSize := 4 * cKeyLength[FAESType];
   vKey := KeyBytes;
-  if Length(vKey) < 4 * vNk then
-    raise ERALException.CreateFmt(ecCryptWeakKey, [4 * vNk]);
-  SetLength(vKey, 4 * vNk);
-  SetLength(FWordKeys, vNb * (vNr + 1));
-
-  for vInt := 0 to Pred(vNk) do
-    FWordKeys[vInt] := PCardinal(@vKey[4 * vInt])^;
-
-  for vInt := vNk to Pred(vNb * (vNr + 1)) do
-  begin
-    vTemp := FWordKeys[vInt - 1];
-
-    if (vInt mod vNk = 0) then
-      vTemp := SubWord(RotWord(vTemp)) xor (FRCON[vInt div vNk])
-    else if (vNk > 6) and (vInt mod vNk = 4) then
-      vTemp := SubWord(vTemp);
-
-    FWordKeys[vInt] := FWordKeys[vInt - vNk] xor vTemp;
-  end;
+  if Length(vKey) < vSize then
+    raise ERALException.CreateFmt(ecCryptWeakKey, [vSize]);
+  RALAESExpandKey(@vKey[0], vSize, FKey);
 end;
 
 constructor TRALCriptoAES.Create;
@@ -1093,9 +821,6 @@ begin
 end;
 
 function TRALCriptoAES.AESKeys(AIndex: integer): TBytes;
-var
-  vInt: IntegerRAL;
-  vBytes: TBytes;
 begin
   if not CheckKey then
     Exit;
@@ -1104,11 +829,7 @@ begin
   if (AIndex >= 0) and (AIndex < CountKeys) then
   begin
     SetLength(Result, 16);
-    for vInt := 0 to 3 do
-    begin
-      vBytes := WordToBytes(FWordKeys[(AIndex * 4) + vInt]);
-      Move(vBytes[0], Result[vInt * 4], 4);
-    end;
+    Move(FKey.EncKeys[16 * AIndex], Result[0], 16);
   end;
 end;
 
@@ -1171,74 +892,7 @@ begin
   end;
 end;
 
-class procedure TRALCriptoAES.GenerateSBox;
-var
-  vInt: IntegerRAL;
-  vMult: Cardinal;
-  vBytes: array [0 .. 255] of byte;
-  vByte: byte;
-begin
-  vByte := 1;
-  for vInt := 0 to 255 do
-  begin
-    vBytes[vInt] := vByte;
-    vByte := vByte xor Multi02(vByte);
-  end;
-
-  // DecSBOX é a posicao do byte no EncSBOX
-  FEncSBOX[0] := 99; // 0x63;
-  FDecSBOX[99] := 0; // 0x00
-
-  FillChar(FDecSBOX, 256, 0);
-  for vInt := 0 to 254 do
-  begin
-    vMult := vBytes[255 - vInt];
-    vMult := vMult or (vMult shl 8);
-    vMult := vMult xor (vMult shr 4) xor (vMult shr 5) xor (vMult shr 6)
-      xor (vMult shr 7);
-
-    FEncSBOX[vBytes[vInt]] := (vMult xor 99) and 255;
-    FDecSBOX[FEncSBOX[vBytes[vInt]]] := vBytes[vInt];
-  end;
-end;
-
-class procedure TRALCriptoAES.GenerateRCON;
-var
-  vInt: IntegerRAL;
-  vMult: Cardinal;
-begin
-  FRCON[0] := 141;
-  for vInt := 1 to 255 do
-  begin
-    vMult := FRCON[vInt - 1] * 2;
-    if vMult > 255 then
-      vMult := (vMult - 256) xor 27;
-    FRCON[vInt] := vMult;
-  end;
-end;
-
-class procedure TRALCriptoAES.InitializeAES;
-var
-  vByte: byte;
-begin
-  for vByte := 0 to 255 do
-  begin
-    // Encrypt
-    FMulti02[vByte] := Multi02(vByte);
-    FMulti03[vByte] := Multi(3, vByte);
-
-    // Decrypt
-    FMulti09[vByte] := Multi(09, vByte);
-    FMulti11[vByte] := Multi(11, vByte);
-    FMulti13[vByte] := Multi(13, vByte);
-    FMulti14[vByte] := Multi(14, vByte);
-  end;
-  GenerateRCON;
-  GenerateSBox;
-end;
-
 initialization
-TRALCriptoAES.InitializeAES;
 gDerivedLock := TCriticalSection.Create;
 
 finalization
