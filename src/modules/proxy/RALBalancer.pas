@@ -3190,8 +3190,10 @@ end;
 { moves the answer body to the client, as far as its buffer takes }
 procedure TRALBalancerBackend.PumpResponse;
 const
-  // the room of a chunk size read in place
-  cChunkRoom: StringRAL = '00000000'#13#10;
+  { the room of a chunk size read in place; one left behind by a read that
+    raised is no size at all, so the client sees the answer broken, never a
+    last chunk }
+  cChunkRoom: StringRAL = '--------'#13#10;
 var
   vTake, vRes, vMax: IntegerRAL;
   vClient: TRALBalancerClient;
