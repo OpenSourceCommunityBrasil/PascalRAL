@@ -138,6 +138,8 @@ const
   DEFAULTDBPROCROUTE = 'proc';
   /// Default TRALDBModule.ProcOptions.CatalogLife, in minutes.
   DEFAULTDBCATALOGLIFE = 5;
+  /// Default TRALDBPoolOptions.ResetFullSession: off.
+  DEFAULTDBRESETFULLSESSION = False;
   /// Smallest TRALClient.KeepAliveInterval WinHTTP accepts, in milliseconds.
   MINKEEPALIVEMS = 5000;
   /// Attempts to obtain a token in the JWT and OAuth2 client authenticators.

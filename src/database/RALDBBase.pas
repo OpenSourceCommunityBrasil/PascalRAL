@@ -93,6 +93,11 @@ type
     FPort: IntegerRAL;
     FRequest: TRALRequest;
     FResponse: TRALResponse;
+    { PostgreSQL: the select of set_config calls that puts back the settings
+      KeepSessionSettings read; '' for none }
+    FSessionSettings: StringRAL;
+    /// KeepSessionSettings ran.
+    FSessionKept: boolean;
     FUsername: StringRAL;
 
     function GetConnectionParams: TStrings;
@@ -163,6 +168,11 @@ type
     { Tells whether the connection is open. Descendants that cannot answer it
       report True, so nothing is needlessly reconnected }
     function IsConnected: boolean; virtual;
+    { Reads, once, what ResetFullSession puts back: on PostgreSQL the settings
+      the session holds right after connecting (those the driver or
+      OnAfterConnect set). Called by TRALDBConnectionPool with
+      ResetFullSession on, before the first request uses the connection }
+    procedure KeepSessionSettings; virtual;
     { Moves ADataset, which ExecProc answered, to its next result set; False when
       there is none. Only libraries that hand over several result sets do it }
     function NextResultSet(ADataset: TDataSet): boolean; virtual;
@@ -180,6 +190,14 @@ type
     function OutputsDataset(AParams: TParams): TDataSet;
     /// The Lazarus package the driver needs.
     class function PackageDependency: StringRAL; virtual; abstract;
+    { Undoes the whole state of the session, after ResetSession
+      (TRALDBPoolOptions.ResetFullSession): PostgreSQL runs DISCARD ALL and puts
+      back the settings KeepSessionSettings read, Firebird (4.0 on) ALTER
+      SESSION RESET; both then fire OnAfterConnect again, with no request.
+      MySQL and MariaDB disconnect, so the next use connects anew (no driver
+      offers COM_RESET_CONNECTION). Other databases keep their session. Raises
+      when the database refuses: the pool then closes the connection }
+    procedure ResetFullSession; virtual;
     { Undoes anything the request left behind, pending transactions above all.
       Called by TRALDBConnectionPool before a connection is reused }
     procedure ResetSession; virtual;
@@ -1378,6 +1396,82 @@ end;
 function TRALDBBase.IsConnected: boolean;
 begin
   Result := True;
+end;
+
+{ AText as a PostgreSQL escape string constant: a backslash means the same
+  whatever standard_conforming_strings says }
+function PGEscapeString(const AText: StringRAL): StringRAL;
+var
+  vInt: IntegerRAL;
+begin
+  Result := 'E''';
+  for vInt := 1 to Length(AText) do
+    case AText[vInt] of
+      '''': Result := Result + '''''';
+      '\': Result := Result + '\\';
+    else
+      Result := Result + AText[vInt];
+    end;
+  Result := Result + '''';
+end;
+
+procedure TRALDBBase.KeepSessionSettings;
+var
+  vData: TDataSet;
+  vSQL: StringRAL;
+begin
+  if FSessionKept then
+    Exit;
+  vSQL := '';
+  if DatabaseType = dtPostgreSQL then
+  begin
+    // what SET changed in this session; what the connection string said stays
+    vData := OpenCompatible('select name, setting from pg_settings where source = ''session''', nil);
+    try
+      while not vData.Eof do
+      begin
+        if vSQL <> '' then
+          vSQL := vSQL + ', ';
+        vSQL := vSQL + 'set_config(' + PGEscapeString(StringRAL(vData.Fields[0].AsString)) +
+          ', ' + PGEscapeString(StringRAL(vData.Fields[1].AsString)) + ', false)';
+        vData.Next;
+      end;
+    finally
+      vData.Free;
+    end;
+    if vSQL <> '' then
+      vSQL := 'select ' + vSQL;
+  end;
+  FSessionSettings := vSQL;
+  FSessionKept := True;
+end;
+
+procedure TRALDBBase.ResetFullSession;
+var
+  vRows, vLast: Int64RAL;
+begin
+  if not IsConnected then
+    Exit;
+  case DatabaseType of
+    dtPostgreSQL:
+    begin
+      ExecSQL('discard all', nil, vRows, vLast);
+      if FSessionSettings <> '' then
+        OpenCompatible(FSessionSettings, nil).Free;
+    end;
+    dtFirebird:
+      ExecSQL('alter session reset', nil, vRows, vLast);
+    dtMySQL:
+    begin
+      // a new session: the driver applies its settings and OnAfterConnect fires
+      Disconnect;
+      Exit;
+    end;
+  else
+    Exit;
+  end;
+  if Assigned(FOnAfterConnect) then
+    FOnAfterConnect(GetNativeConnection, nil);
 end;
 
 procedure TRALDBBase.ResetSession;

@@ -893,7 +893,13 @@ the source address of the default route (IPv6: the stable address). CGI, Synopse
   take a connection with `AcquireDatabase` and release it in a `finally`; off by default.
   Drivers implement `Connect`, `Disconnect`, `IsConnected`, `ResetSession` (FireDAC and
   Zeos roll back; sqldb commits each statement), `TestConnection`, `ValidationSQL`. An
-  exhausted pool answers 429.
+  exhausted pool answers 429. `PoolOptions.ResetFullSession` (off) adds
+  `TRALDBBase.ResetFullSession` on release, in the base class by `DatabaseType`:
+  PostgreSQL `DISCARD ALL` then the `source = 'session'` settings of `pg_settings` read
+  once at the first acquire (`KeepSessionSettings`), Firebird `ALTER SESSION RESET`
+  (measured on 5.0, FireDAC and sqldb), both then `OnAfterConnect` again with no request;
+  MySQL disconnects (no driver has `COM_RESET_CONNECTION`). PostgreSQL and MySQL untested
+  here (no server).
 - `OnValidateSQL` is the application's say on wire SQL and on the catalog queries of
   `gettables`/`getfields`; unassigned, `AllowAnySQL` (default False) decides, so a new
   module refuses every client statement (403, `RALDBCheckClientSQL`). The FireDAC DAO has

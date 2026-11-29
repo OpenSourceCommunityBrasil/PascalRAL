@@ -36,6 +36,7 @@ type
     FOnExhausted: TRALDBPoolExhausted;
     FPrepareOnActivate: boolean;
     FQueueSize: IntegerRAL;
+    FResetFullSession: boolean;
     FValidateOnAcquire: boolean;
     FWaitTimeout: IntegerRAL;
   protected
@@ -74,6 +75,12 @@ type
     { Maximum number of requests allowed to wait for a connection. Further requests
       fail immediately instead of waiting. Zero means no limit }
     property QueueSize: IntegerRAL read FQueueSize write FQueueSize default 0;
+    { Undoes the whole session of a connection when a request gives it back,
+      not only what it left pending (TRALDBBase.ResetFullSession): settings,
+      roles, temporary tables, session variables. Costs a round trip or two per
+      request on PostgreSQL and Firebird, a reconnection on MySQL; off by default }
+    property ResetFullSession: boolean read FResetFullSession write FResetFullSession
+                               default DEFAULTDBRESETFULLSESSION;
     { Runs a lightweight query before handing a connection to the request, so a
       connection dropped by the server does not break it. Costs one round trip }
     property ValidateOnAcquire: boolean read FValidateOnAcquire
@@ -232,6 +239,7 @@ begin
   FOnExhausted := peRaiseError;
   FPrepareOnActivate := False;
   FQueueSize := 0;
+  FResetFullSession := DEFAULTDBRESETFULLSESSION;
   FValidateOnAcquire := False;
   FWaitTimeout := 5000;
 end;
@@ -250,6 +258,7 @@ begin
     TRALDBPoolOptions(Dest).FOnExhausted := FOnExhausted;
     TRALDBPoolOptions(Dest).FPrepareOnActivate := FPrepareOnActivate;
     TRALDBPoolOptions(Dest).FQueueSize := FQueueSize;
+    TRALDBPoolOptions(Dest).FResetFullSession := FResetFullSession;
     TRALDBPoolOptions(Dest).FValidateOnAcquire := FValidateOnAcquire;
     TRALDBPoolOptions(Dest).FWaitTimeout := FWaitTimeout;
   end
@@ -598,6 +607,9 @@ begin
       Result.Disconnect;
 
     Result.Connect;
+    // what ResetFullSession puts back, read while no request touched the session
+    if FOptions.Enabled and FOptions.ResetFullSession then
+      Result.KeepSessionSettings;
   except
     on e: Exception do
     begin
@@ -727,6 +739,9 @@ begin
   if not vBroken then
     try
       ADatabase.ResetSession;
+      // a connection that goes back to the pool (pooling off: it dies below)
+      if FOptions.Enabled and FOptions.ResetFullSession then
+        ADatabase.ResetFullSession;
     except
       vBroken := True;
     end;
