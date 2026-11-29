@@ -1208,7 +1208,10 @@ the WebSocket's `OnHandshake` checks `id`), records ended by 0x1E, the handshake
 connection carries a `TRALSignalRState` in `Data` (`OwnsData`): nothing is sent before
 the handshake, and a pinger thread sends `{"type":6}` to the idle ones. Only JSON over
 WebSockets; streams run on the connection's thread (a cancel arrives after); the
-browser's `access_token` query is not read by the authenticators.
+browser's `access_token` query is not read by the authenticators. What goes to many
+(`Send`, `SendOthers`, pings, the stop's close record) is queued by
+`TRALWebSocketHub.SendToList`: one frame shared, never waited for, 1008 past
+`MaxQueued`; a reply to the caller (`SendRecord`) waits for room up to `SendTimeout`.
 
 ### MQTT (`src/modules/mqtt`)
 

@@ -236,11 +236,6 @@ type
     procedure Add(AConnection: TRALWebSocketConnection);
     /// Removes AConnection from the hub and its groups.
     procedure Remove(AConnection: TRALWebSocketConnection);
-    { Queues the message AData, coded plain and deflated, for every connection
-      of AList but AExcept, without waiting; releases the list. The count queued }
-    function SendToList(const AList: TRALWebSocketConnections;
-      AExcept: TRALWebSocketConnection; AKind: TRALWSMessageKind;
-      const AData: TBytes): IntegerRAL;
     /// Ticks every connection (keep-alive, close handshakes).
     procedure Tick(ANow: Int64RAL);
   public
@@ -280,6 +275,13 @@ type
     /// Sends AText to the connections of AGroup but AExcept; the count it reached.
     function SendToGroup(const AGroup, AText: StringRAL;
       AExcept: TRALWebSocketConnection = nil): IntegerRAL;
+    { Queues the message AData, coded once plain and once deflated, for every
+      connection of AList but AExcept, without waiting (past MaxQueued a
+      connection is closed with 1008); releases the list, whose connections
+      the caller held by reference (Snapshot, or AddRef). The count queued }
+    function SendToList(const AList: TRALWebSocketConnections;
+      AExcept: TRALWebSocketConnection; AKind: TRALWSMessageKind;
+      const AData: TBytes): IntegerRAL;
     /// Sends AText to every connection of the user AUser; the count it reached.
     function SendToUser(const AUser, AText: StringRAL): IntegerRAL;
     { The open connections, each held by reference: give the list back with

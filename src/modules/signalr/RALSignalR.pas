@@ -166,8 +166,8 @@ type
       own by binary search (objects: their TRALSignalRToken in FTokenQueue) }
     FTokens: TStringList;
 
-    { Sends AFrame to the connections of AScope/AKey that finished the
-      handshake, but AExcept; the count reached }
+    { Queues AFrame for the connections of AScope/AKey that finished the
+      handshake, but AExcept (QueueRecord); the count reached }
     function Deliver(AScope: TRALHubScope; const AKey, AFrame: StringRAL;
       AExcept: TRALWebSocketConnection): IntegerRAL;
     function GetAllowedOrigins: StringRAL;
@@ -180,6 +180,13 @@ type
     procedure NegotiateReply(ARequest: TRALRequest; AResponse: TRALResponse);
     /// Sends the keep-alive pings due (the pinger's thread).
     procedure PingDue;
+    { Queues the record AFrame (without the separator) for the first ACount
+      connections of ATargets, which a snapshot the caller holds keeps alive,
+      through the hub: the record and its frame are built once and shared,
+      nothing waits, and a connection past MaxQueued is closed with 1008, so a
+      client that reads nothing holds up nobody. The count queued }
+    function QueueRecord(var ATargets: TRALWebSocketConnections; ACount: IntegerRAL;
+      const AFrame: StringRAL): IntegerRAL;
     procedure SetAllowedOrigins(const AValue: StringRAL);
     procedure SetMaxMessageSize(const AValue: Int64RAL);
     procedure SetMethods(const AValue: TRALSignalRMethods);
@@ -209,14 +216,18 @@ type
     /// Takes AConnection out of AGroup.
     procedure Leave(AConnection: TRALWebSocketConnection; const AGroup: StringRAL);
     { Calls the client method ATarget with AArgs (a JSON array as text; empty is
-      []) on the clients of AScope/AKey; the count reached }
+      []) on the clients of AScope/AKey; the count reached. Queued, never waited
+      for: a client with MaxQueued bytes still to read is closed with 1008 }
     function Send(const ATarget: StringRAL; const AArgs: StringRAL = '';
       AScope: TRALHubScope = hsAll; const AKey: StringRAL = ''): IntegerRAL;
-    /// Calls ATarget on every client but AExcept (Clients.Others).
+    /// Calls ATarget on every client but AExcept (Clients.Others), as Send.
     function SendOthers(AExcept: TRALWebSocketConnection; const ATarget: StringRAL;
       const AArgs: StringRAL = ''): IntegerRAL;
     { Records AFrame (one record, without the separator) as sent to AConnection
-      and sends it; False when the connection is gone }
+      and sends it; False when the connection is gone. The replies of a call
+      (completion, stream items) go here: past MaxQueued it waits for room up to
+      the route's SendTimeout (TRALWebSocketConnection.Send), the back-pressure
+      of one connection on its own call. Send and SendOthers never wait }
     function SendRecord(AConnection: TRALWebSocketConnection; const AFrame: StringRAL): boolean;
 
     /// The WebSocket connections (including those still in the handshake).
@@ -624,8 +635,8 @@ end;
 
 procedure TRALSignalRModule.ServerDeactivating;
 var
-  vList: TRALWebSocketConnections;
-  vInt: IntegerRAL;
+  vList, vTargets: TRALWebSocketConnections;
+  vInt, vCount: IntegerRAL;
 begin
   inherited ServerDeactivating;
   if FPinger <> nil then
@@ -637,9 +648,15 @@ begin
   // the clients hear why before the socket goes: they may come back
   vList := FSocket.Hub.Snapshot;
   try
+    SetLength(vTargets, Length(vList));
+    vCount := 0;
     for vInt := 0 to High(vList) do
       if (StateOf(vList[vInt]) <> nil) and StateOf(vList[vInt]).Ready then
-        SendRecord(vList[vInt], '{"type":7,"allowReconnect":true}');
+      begin
+        vTargets[vCount] := vList[vInt];
+        Inc(vCount);
+      end;
+    QueueRecord(vTargets, vCount, '{"type":7,"allowReconnect":true}');
   finally
     TRALWebSocketHub.ReleaseSnapshot(vList);
   end;
@@ -917,15 +934,18 @@ end;
 function TRALSignalRModule.Deliver(AScope: TRALHubScope; const AKey, AFrame: StringRAL;
   AExcept: TRALWebSocketConnection): IntegerRAL;
 var
-  vList: TRALWebSocketConnections;
-  vInt: IntegerRAL;
+  vList, vTargets: TRALWebSocketConnections;
+  vInt, vCount: IntegerRAL;
   vConn: TRALWebSocketConnection;
   vState: TRALSignalRState;
   vTake: boolean;
+  vNow: Int64RAL;
 begin
-  Result := 0;
   vList := FSocket.Hub.Snapshot;
   try
+    SetLength(vTargets, Length(vList));
+    vCount := 0;
+    vNow := NowMs;
     for vInt := 0 to High(vList) do
     begin
       vConn := vList[vInt];
@@ -939,12 +959,33 @@ begin
       else
         vTake := True;
       end;
-      if vTake and SendRecord(vConn, AFrame) then
-        Inc(Result);
+      if vTake then
+      begin
+        vState.LastSent := vNow;
+        vTargets[vCount] := vConn;
+        Inc(vCount);
+      end;
     end;
+    Result := QueueRecord(vTargets, vCount, AFrame);
   finally
     TRALWebSocketHub.ReleaseSnapshot(vList);
   end;
+end;
+
+function TRALSignalRModule.QueueRecord(var ATargets: TRALWebSocketConnections;
+  ACount: IntegerRAL; const AFrame: StringRAL): IntegerRAL;
+var
+  vInt: IntegerRAL;
+begin
+  Result := 0;
+  if ACount <= 0 then
+    Exit;
+  SetLength(ATargets, ACount);
+  // held for SendToList, which releases them
+  for vInt := 0 to ACount - 1 do
+    ATargets[vInt].AddRef;
+  Result := FSocket.Hub.SendToList(ATargets, nil, wmkText,
+    RALWSTextBytes(AFrame + RALSignalRSeparator));
 end;
 
 function TRALSignalRModule.Send(const ATarget: StringRAL; const AArgs: StringRAL;
@@ -971,8 +1012,8 @@ end;
 
 procedure TRALSignalRModule.PingDue;
 var
-  vList: TRALWebSocketConnections;
-  vInt: IntegerRAL;
+  vList, vTargets: TRALWebSocketConnections;
+  vInt, vCount: IntegerRAL;
   vState: TRALSignalRState;
   vNow: Int64RAL;
 begin
@@ -981,12 +1022,20 @@ begin
   vNow := NowMs;
   vList := FSocket.Hub.Snapshot;
   try
+    SetLength(vTargets, Length(vList));
+    vCount := 0;
     for vInt := 0 to High(vList) do
     begin
       vState := StateOf(vList[vInt]);
       if (vState <> nil) and vState.Ready and (vNow - vState.LastSent >= FKeepAliveInterval) then
-        SendRecord(vList[vInt], cPing);
+      begin
+        vState.LastSent := vNow;
+        vTargets[vCount] := vList[vInt];
+        Inc(vCount);
+      end;
     end;
+    // one ping record for all, so a client that reads nothing delays no other's
+    QueueRecord(vTargets, vCount, cPing);
   finally
     TRALWebSocketHub.ReleaseSnapshot(vList);
   end;
