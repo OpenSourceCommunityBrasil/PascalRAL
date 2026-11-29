@@ -36,6 +36,9 @@ type
     SameSite: TRALCookieSiteScope;
   end;
 
+  /// Values of a name, in the order they came (TRALParam.Values, TRALParams.ValuesOf).
+  TRALParamValues = array of StringRAL;
+
   TRALParams = class;
 
   { One param of a request or response: a name, a kind, and a value kept as text or
@@ -70,7 +73,15 @@ type
     FSeq: Cardinal;
     /// The value while it is text.
     FText: StringRAL;
+    /// Values in use in FValues; 0 for a name that came once.
+    FValueCount: IntegerRAL;
+    { Every value of a name that came repeated in a query or a urlencoded form,
+      in order, with room to grow; nil for a name that came once. }
+    FValues: TRALParamValues;
 
+    { Adds AValue to the values of a name that came again, and makes it the
+      value when it is not empty, as a single param always kept the last one. }
+    procedure AddRepeatedValue(const AValue: StringRAL);
     procedure SetParamName(const AValue: StringRAL);
   protected
     /// The value as text, wherever it is kept.
@@ -91,6 +102,7 @@ type
     function GetTypedValue(const AType: StringRAL; var ABuffer; ASize: Integer): Boolean;
     /// Reads the typed payload the param holds, of any type; False for a text value.
     function GetTypedVariant(out AValue: Variant): Boolean;
+    function GetValue(AIndex: IntegerRAL): StringRAL;
     /// ContentType without its parameters and the blanks around it.
     function MediaType: StringRAL;
     /// Moves a text value into a stream.
@@ -159,6 +171,9 @@ type
     function TakeContent(AConsume: Boolean): TStream;
     /// The value as a number, and whether it was one; text takes either separator.
     function TryAsDouble(out AValue: DoubleRAL): Boolean;
+    { Number of values: more than one when the name came repeated in a query or a
+      urlencoded form (a=1&a=2); setting the value makes it one again. }
+    function ValueCount: IntegerRAL;
 
     /// The value as a boolean: '1' or 'true', in any case, is True.
     property AsBoolean: Boolean read GetAsBoolean write SetAsBoolean;
@@ -196,6 +211,10 @@ type
     property OwnsContent: Boolean read FOwnsContent;
     /// Name of the param.
     property ParamName: StringRAL read FParamName write SetParamName;
+    { Value AIndex, from 0 to ValueCount - 1, in the order they came ('' outside);
+      with one value it is AsString. A repeated name's AsString is its last
+      non-empty value. }
+    property Values[AIndex: IntegerRAL]: StringRAL read GetValue;
   end;
 
   /// One line of a header block kept as text: where its name and value are.
@@ -300,7 +319,10 @@ type
     /// First param with no name, of AKind unless AAnyKind.
     function FindNameless(AKind: TRALParamKind; AAnyKind: Boolean): TRALParam;
     /// The param of AName and AKind, created when there is none.
-    function FindOrNewParam(const AName: StringRAL; AKind: TRALParamKind): TRALParam;
+    function FindOrNewParam(const AName: StringRAL; AKind: TRALParamKind): TRALParam; overload;
+    /// The same, and whether it was created.
+    function FindOrNewParam(const AName: StringRAL; AKind: TRALParamKind;
+      out ANew: Boolean): TRALParam; overload;
     /// Parses the pending block into the list, each param at its reserved place.
     procedure FlushPending;
     function GetDecoded: TStream;
@@ -388,6 +410,10 @@ type
     /// Adds or replaces the param of AName and AKind with AValue, typed as AType.
     function AddParam(const AName: StringRAL; const AValue: Variant;
                       AKind: TRALParamKind; AType: TRALParamType): TRALParam; overload;
+    { Files a name and value an engine received already decoded, as the text
+      decoders do: a name repeated in rpkQUERY or rpkFIELD keeps every value
+      (TRALParam.Values) and its last non-empty one as AsString. }
+    function AddReceivedParam(const AName, AValue: StringRAL; AKind: TRALParamKind): TRALParam;
     { Adds the value a route took from the path, as rpkQUERY: it replaces a query
       param of the same name the client sent, and Get, GetKind and ParamByName
       find it before any header, cookie or field of that name (FromRoute). }
@@ -425,8 +451,9 @@ type
     /// The params of AKind as CRLF lines of name, ANameSeparator and value.
     function AssignParamsListText(AKind: TRALParamKind;
                                   const ANameSeparator: StringRAL = '='): StringRAL;
-    { The params of AKind as text: name, ANameSeparator and value, joined by
-      ALineSeparator and URL-encoded on request. Headers and cookies lose CR, LF, NUL. }
+    { The params of AKind as text: name, ANameSeparator and value (each of Values),
+      joined by ALineSeparator and URL-encoded on request. Headers and cookies lose
+      CR, LF, NUL. }
     function AssignParamsText(AKind: TRALParamKind; AUrlEncoded: boolean = False;
                               const ANameSeparator: StringRAL = '=';
                               const ALineSeparator: StringRAL = '&'): StringRAL;
@@ -501,6 +528,10 @@ type
       ACompressMultipart, AConsume: boolean): RawByteString;
     /// Splits a URL-encoded text at each '&' into a new list the caller frees.
     function URLEncodedToList(ASource: StringRAL): TStringList;
+    { Every value of the params named AName of a kind in AKinds, in the order they
+      came: a name repeated in a query or a urlencoded form is one param with all
+      its values, a multipart field a param per part. Empty when there is none. }
+    function ValuesOf(const AName: StringRAL; AKinds: TRALParamKinds): TRALParamValues;
 
     { A new list of the rpkBODY params, which the caller frees.
       @deprecated Read Count(rpkBODY), IndexKind or SingleBody. }
@@ -772,6 +803,9 @@ begin
     ASource.AdoptStream(TRALFileStream(FContent).Twin)
   else
     ASource.AsStream := FContent;
+  // after the value, which makes a param one value
+  ASource.FValues := Copy(FValues, 0, FValueCount);
+  ASource.FValueCount := FValueCount;
   ASource.ContentType := Self.ContentType;
 end;
 
@@ -809,6 +843,52 @@ begin
   else
     FContent := nil;
   FOwnsContent := True;
+  // a new value is one value
+  FValues := nil;
+  FValueCount := 0;
+end;
+
+procedure TRALParam.AddRepeatedValue(const AValue: StringRAL);
+var
+  vValues: TRALParamValues;
+  vCount: IntegerRAL;
+begin
+  { the list grows by doubling: a name repeated n times costs O(n), and nothing
+    is allocated for a name that comes once }
+  vValues := FValues;
+  vCount := FValueCount;
+  if vCount = 0 then
+  begin
+    SetLength(vValues, 4);
+    vValues[0] := GetAsString;
+    vCount := 1;
+  end
+  else if vCount = Length(vValues) then
+    SetLength(vValues, vCount * 2);
+  vValues[vCount] := AValue;
+  Inc(vCount);
+  // setting the value drops the list: it goes back after
+  if AValue <> '' then
+    SetAsString(AValue);
+  FValues := vValues;
+  FValueCount := vCount;
+end;
+
+function TRALParam.GetValue(AIndex: IntegerRAL): StringRAL;
+begin
+  if (FValueCount = 0) and (AIndex = 0) then
+    Result := GetAsString
+  else if (AIndex >= 0) and (AIndex < FValueCount) then
+    Result := FValues[AIndex]
+  else
+    Result := '';
+end;
+
+function TRALParam.ValueCount: IntegerRAL;
+begin
+  Result := FValueCount;
+  if Result = 0 then
+    Result := 1;
 end;
 
 procedure TRALParam.BorrowStream(AStream: TStream);
@@ -1986,7 +2066,7 @@ function TRALParams.AssignParamsText(AKind: TRALParamKind; AUrlEncoded: boolean;
 var
   vInt: integer;
   vParam: TRALParam;
-  vUsed, vCap: IntegerRAL;
+  vUsed, vCap, vIdx: IntegerRAL;
   vHeader: boolean;
   vValue: StringRAL;
 
@@ -2075,31 +2155,29 @@ begin
     Result := RALTrimRight(Result);
     Exit;
   end;
+  { a name that came repeated (a=1&a=2) gives back every value }
   for vInt := 0 to Pred(Count) do
   begin
     vParam := TRALParam(FParams.Items[vInt]);
     if vParam.Kind <> AKind then
       Continue;
-    if vUsed > 0 then
-      Put(ALineSeparator);
-    if vHeader then
+    for vIdx := 0 to vParam.ValueCount - 1 do
     begin
-      Put(RALSafeHeaderText(vParam.ParamName));
-      Put(ANameSeparator);
-      Put(RALSafeHeaderText(vParam.AsString));
-    end
-    else if AUrlEncoded then
-    begin
-      // the name too: an '&', '=' or '#' in it would add params of its own
-      Put(TRALHTTPCoder.EncodeURL(vParam.ParamName));
-      Put(ANameSeparator);
-      Put(TRALHTTPCoder.EncodeURL(vParam.AsString));
-    end
-    else
-    begin
-      Put(vParam.ParamName);
-      Put(ANameSeparator);
-      Put(vParam.AsString);
+      if vUsed > 0 then
+        Put(ALineSeparator);
+      if AUrlEncoded then
+      begin
+        // the name too: an '&', '=' or '#' in it would add params of its own
+        Put(TRALHTTPCoder.EncodeURL(vParam.ParamName));
+        Put(ANameSeparator);
+        Put(TRALHTTPCoder.EncodeURL(vParam.Values[vIdx]));
+      end
+      else
+      begin
+        Put(vParam.ParamName);
+        Put(ANameSeparator);
+        Put(vParam.Values[vIdx]);
+      end;
     end;
   end;
   SetLength(Result, vUsed);
@@ -3112,16 +3190,26 @@ end;
 
 function TRALParams.FindOrNewParam(const AName: StringRAL; AKind: TRALParamKind): TRALParam;
 var
+  vNew: Boolean;
+begin
+  Result := FindOrNewParam(AName, AKind, vNew);
+end;
+
+function TRALParams.FindOrNewParam(const AName: StringRAL; AKind: TRALParamKind;
+  out ANew: Boolean): TRALParam;
+var
   vHash: Cardinal;
 begin
   { an insertion: the block goes into the list first, so the new param comes
     after its headers, as it would have }
   if FPending <> '' then
     FlushPending;
+  ANew := False;
   if AName = '' then
   begin
     Result := FindNameless(AKind, False);
-    if Result = nil then
+    ANew := Result = nil;
+    if ANew then
       Result := NewParam;
     Exit;
   end;
@@ -3143,6 +3231,7 @@ begin
     end;
   if Result = nil then
   begin
+    ANew := True;
     Result := NewParam;
     Result.FParamName := AName;
     IndexAdd(Result, vHash);
@@ -3668,8 +3757,6 @@ begin
 end;
 
 procedure TRALParams.AppendParamPair(AName, AValue: StringRAL; AKind: TRALParamKind);
-var
-  vParam: TRALParam;
 begin
   // a header is not URL-encoded; query, field and cookie values are
   if AKind <> rpkHEADER then
@@ -3677,16 +3764,55 @@ begin
     AName := TRALHTTPCoder.DecodeURL(AName);
     AValue := TRALHTTPCoder.DecodeURL(AValue);
   end;
+  AddReceivedParam(AName, AValue, AKind);
+end;
 
-  vParam := FindOrNewParam(AName, AKind);
-  if AValue <> '' then
-    vParam.AsString := AValue;
-  vParam.ContentType := gTextPlain;
-  vParam.Kind := AKind;
+function TRALParams.AddReceivedParam(const AName, AValue: StringRAL;
+  AKind: TRALParamKind): TRALParam;
+var
+  vNew: Boolean;
+begin
+  Result := FindOrNewParam(AName, AKind, vNew);
+  { a=1&a=2: every value is kept; a repeated header still merges into one }
+  if (not vNew) and (AKind in [rpkQUERY, rpkFIELD]) then
+    Result.AddRepeatedValue(AValue)
+  else if AValue <> '' then
+    Result.AsString := AValue;
+  Result.ContentType := gTextPlain;
+  Result.Kind := AKind;
 
   { the Indy and mORMot2 clients feed their response headers through here }
   if (AKind = rpkHEADER) and (AValue <> '') and RALSameName(AName, 'Set-Cookie') then
     AddSetCookie(AValue);
+end;
+
+function TRALParams.ValuesOf(const AName: StringRAL; AKinds: TRALParamKinds): TRALParamValues;
+var
+  vInt, vValue, vCount: IntegerRAL;
+  vParam: TRALParam;
+begin
+  if FPending <> '' then
+    FlushPending;
+  { counted first, then filled: one allocation }
+  vCount := 0;
+  for vInt := 0 to FParams.Count - 1 do
+  begin
+    vParam := TRALParam(FParams.Items[vInt]);
+    if (vParam.FKind in AKinds) and RALSameName(vParam.FParamName, AName) then
+      Inc(vCount, vParam.ValueCount);
+  end;
+  SetLength(Result, vCount);
+  vCount := 0;
+  for vInt := 0 to FParams.Count - 1 do
+  begin
+    vParam := TRALParam(FParams.Items[vInt]);
+    if (vParam.FKind in AKinds) and RALSameName(vParam.FParamName, AName) then
+      for vValue := 0 to vParam.ValueCount - 1 do
+      begin
+        Result[vCount] := vParam.Values[vValue];
+        Inc(vCount);
+      end;
+  end;
 end;
 
 { A Set-Cookie is also a cookie param of its own, name and value only, on

@@ -433,6 +433,31 @@ begin
     Result := UTF8ToString(vParam.AsString);
 end;
 
+{ Every value of the query parameter AName (?id=1&id=2) as a dynamic array of
+  AType, each converted by TextToValue; empty when there is none. }
+function QueryArray(ARequest: TRALRequest; AType: TRttiDynamicArrayType;
+  const AName: string): TValue;
+var
+  vValues: TRALParamValues;
+  vData: Pointer;
+  vLen: NativeInt;
+  vInt: Integer;
+begin
+  vValues := ARequest.Params.ValuesOf(StringRAL(AName), [rpkQUERY]);
+  vLen := Length(vValues);
+  vData := nil;
+  DynArraySetLength(vData, AType.Handle, 1, @vLen);
+  try
+    TValue.Make(@vData, AType.Handle, Result);
+  finally
+    // the TValue holds its own reference
+    DynArrayClear(vData, AType.Handle);
+  end;
+  for vInt := 0 to vLen - 1 do
+    Result.SetArrayElement(vInt, TextToValue(UTF8ToString(vValues[vInt]),
+      AType.ElementType, AName));
+end;
+
 { TRALControllerRoute }
 
 function TRALControllerRoute.FreesResult(AResult, AInstance: TObject;
@@ -586,12 +611,17 @@ begin
             end;
           end;
       else
-        vText := ParamText(ARequest, FSources[vInt], FNames[vInt]);
         try
-          if vText = '' then
-            TValue.Make(nil, vType.Handle, vArgs[vInt])
+          if (FSources[vInt] = csQuery) and (vType is TRttiDynamicArrayType) then
+            vArgs[vInt] := QueryArray(ARequest, TRttiDynamicArrayType(vType), FNames[vInt])
           else
-            vArgs[vInt] := TextToValue(vText, vType, FNames[vInt]);
+          begin
+            vText := ParamText(ARequest, FSources[vInt], FNames[vInt]);
+            if vText = '' then
+              TValue.Make(nil, vType.Handle, vArgs[vInt])
+            else
+              vArgs[vInt] := TextToValue(vText, vType, FNames[vInt]);
+          end;
         except
           { what the text says is wrong with it; anything else goes through the
             server's rules (ErrorText, ExceptionMap) }

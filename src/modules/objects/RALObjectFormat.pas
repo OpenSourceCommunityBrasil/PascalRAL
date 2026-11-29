@@ -411,13 +411,14 @@ var
   vJSON: TRALJSONObject;
   vList: TRALJSONArray;
   vProps: TRALObjectProps;
-  vInt, vHint: IntegerRAL;
+  vInt, vHint, vIdx: IntegerRAL;
   vParam: TRALParam;
   vValue: TRALJSONValue;
   vNaming: TRALObjectNaming;
 begin
   { the fields as a JSON object of strings (the serializer converts the types):
-    an array of every value for a list property, else the last value }
+    an array of every value for a list property - each part of a multipart, each
+    value of a urlencoded name (TRALParam.Values) - else the last value }
   vProps := RALObjectProps(AObj.ClassType);
   vHint := 0;
   vNaming := onAsIs;
@@ -431,20 +432,24 @@ begin
       if not (vParam.Kind in [rpkFIELD, rpkBODY]) then
         Continue;
       vValue := vJSON.Get(vParam.ParamName);
-      if vValue is TRALJSONArray then
-        TRALJSONArray(vValue).Add(vParam.AsString)
-      else if vValue <> nil then
-      begin
-        { the last value: of the parts of a multipart body; a urlencoded one
-          comes merged by the core, its last non-empty value }
-        vJSON.Extract(vParam.ParamName).Free;
-        vJSON.Add(vParam.ParamName, vParam.AsString);
-      end
-      else if TakesList(vProps, vParam.ParamName, vNaming, vHint) then
+      if (vValue = nil) and TakesList(vProps, vParam.ParamName, vNaming, vHint) then
       begin
         vList := TRALJSONArray.Create;
         vJSON.Add(vParam.ParamName, vList);
-        vList.Add(vParam.AsString);
+        vValue := vList;
+      end;
+      if vValue is TRALJSONArray then
+      begin
+        vList := TRALJSONArray(vValue);
+        for vIdx := 0 to vParam.ValueCount - 1 do
+          vList.Add(vParam.Values[vIdx]);
+      end
+      else if vValue <> nil then
+      begin
+        { the last value: of the parts of a multipart body; of a urlencoded
+          name, its last non-empty one }
+        vJSON.Extract(vParam.ParamName).Free;
+        vJSON.Add(vParam.ParamName, vParam.AsString);
       end
       else
         vJSON.Add(vParam.ParamName, vParam.AsString);

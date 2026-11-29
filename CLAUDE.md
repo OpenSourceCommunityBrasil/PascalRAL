@@ -772,6 +772,10 @@ without copies and transforms happen at the edge, writing into the stream that g
   hashes with `RALKeyedHash` (HalfSipHash-2-4, a key drawn per process, A..Z folded as
   `RALSameName`): names a client picks cannot share one chain. A form field without `=`
   is a name with an empty value.
+  A name repeated in a query or urlencoded form is one param whose `Values` hold
+  every value (`AsString` the last non-empty, as before; `ValuesOf` also joins
+  multipart parts); setting the value makes it one, `AssignParamsText` writes them
+  all back, and an engine handing decoded pairs files them by `AddReceivedParam`.
   Every engine files a param by where it came from, decoded once. A value derived from
   the token **replaces** what the client sent (`ReplaceParam`). A received multipart
   part's `FileName` is only its last component (`TRALMultipartFormData.RawFilename`

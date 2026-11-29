@@ -1485,7 +1485,11 @@ begin
   First;
   repeat
     GetPair(vName, vValue);
-    AParams.AddParam(vName, vValue, AKind);
+    { a query or form name the client repeated keeps every value }
+    if AKind in [rpkQUERY, rpkFIELD] then
+      AParams.AddReceivedParam(vName, vValue, AKind)
+    else
+      AParams.AddParam(vName, vValue, AKind);
   until not Next;
 end;
 
