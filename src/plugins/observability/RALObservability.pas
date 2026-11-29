@@ -18,6 +18,8 @@ const
   RALPriorityLog = 990;
   /// Priority of the trace: right after the log, so the log line has the trace id.
   RALPriorityTrace = 985;
+  /// TRALLogPlugin.MaxQueuedSize by default: no limit.
+  RALLogDefaultMaxQueuedSize = 0;
 
 type
   /// Format of a log line.
@@ -52,20 +54,23 @@ type
   { Where the lines of a TRALLogPlugin go (the OnLog event, the console, a file
     with rotation), and its settings. Counted by reference: a request finishes
     after the plugin may have gone (a form frees its components in any order),
-    and the finish handler is a method of the sink, not of the plugin. }
+    and the finish handler is a method of the sink, not of the plugin. A
+    request only queues its line: a thread of the sink writes the console and
+    the file, so no request waits for either (a console paused by a selection
+    on Windows stalls the log, never the server). }
   TRALLogSink = class
   private
     /// Writes the lines to the console.
     FConsole: boolean;
+    /// Lines lost: past FMaxQueued, or in a write that failed.
+    FDropped: Int64RAL;
     /// Log file; empty writes none.
     FFileName: string;
-    /// Milliseconds the lines may wait in FPending; 0 writes each at once.
+    /// Milliseconds the lines may wait in the queue; 0 writes them at once.
     FFlushInterval: IntegerRAL;
-    /// Tick of the last write to the file.
-    FFlushTick: Int64RAL;
     /// Text or JSON lines.
     FFormat: TRALLogFormat;
-    /// Serialises the writes and the snapshots.
+    /// Serialises the queue, the settings and the snapshots.
     FLock: TCriticalSection;
     /// Logs the bodies, up to FMaxBodyLog.
     FLogBodies: boolean;
@@ -75,35 +80,47 @@ type
     FMaxBodyLog: IntegerRAL;
     /// Rotated files kept.
     FMaxFiles: IntegerRAL;
+    /// Bytes the queue may hold; 0 = no limit.
+    FMaxQueued: IntegerRAL;
     /// Bytes of the file before it rotates; 0 = no limit.
     FMaxSize: Int64RAL;
     /// Event that receives each line.
     FOnLog: TRALOnLogLine;
     /// The plugin; nil once it went away.
     FOwner: TObject;
-    /// Lines not written to the file yet (FlushInterval).
-    FPending: StringRAL;
+    /// Lines waiting for the writer, each ended by #10; FQueueLen bytes used.
+    FQueue: StringRAL;
+    /// Bytes of FQueue in use.
+    FQueueLen: IntegerRAL;
     /// Header and field names whose values are hidden.
     FRedact: TStringList;
     /// Holders of the sink; the last one frees it.
     FReferences: IntegerRAL;
+    /// FFileName changed: the writer closes the file it has open.
+    FReopen: boolean;
     /// Starts a new file every day.
     FRotateDaily: boolean;
     /// What each request in flight carried, by its address.
     FSnapshots: TStringList;
-    /// The open log file.
+    /// The open log file; only the writer thread touches it.
     FStream: TFileStream;
     /// Day FStream was opened, for daily rotation.
     FStreamDay: IntegerRAL;
+    /// Wakes the writer: lines to write, or the end.
+    FWake: TEvent;
+    /// The thread that writes the console and the file, made by the first line.
+    FWriter: TThread;
 
-    /// Writes FPending to the file, the lock taken.
-    procedure Flush;
-    /// Opens (or rotates) the file for a line written now.
-    procedure OpenFile;
-    /// Moves name.log to name.1.log and so on, keeping MaxFiles.
-    procedure Rotate;
+    { Writer thread: opens (or rotates) the file AFileName for lines written
+      now, closing first the one open when AReopen. }
+    procedure OpenFile(const AFileName: string; AReopen: boolean);
+    /// Writer thread: moves name.log to name.1.log and so on, keeping MaxFiles.
+    procedure Rotate(const AFileName: string);
     /// Takes the snapshot of ARequest out of the list, or nil.
     function TakeSnapshot(ARequest: TRALRequest): TRALLogSnapshot;
+    { Writer thread: takes the lines queued and writes them out; False when
+      there were none. }
+    function WriteQueued: boolean;
   public
     /// A sink of AOwner, held once.
     constructor Create(AOwner: TObject);
@@ -121,7 +138,8 @@ type
     procedure Release;
     /// The finish handler: writes the line and drops the reference of the request.
     procedure RequestDone(ARequest: TRALRequest);
-    /// Writes ALine (the event, the console, the file).
+    { Writes ALine: fires the event, then queues the line for the console and
+      the file, which the writer thread writes. }
     procedure Write(ARequest: TRALRequest; const ALine: StringRAL);
   end;
 
@@ -134,6 +152,7 @@ type
     FSink: TRALLogSink;
 
     function GetConsole: boolean;
+    function GetDroppedLines: Int64RAL;
     function GetFileName: string;
     function GetFlushInterval: IntegerRAL;
     function GetFormat: TRALLogFormat;
@@ -142,6 +161,7 @@ type
     function GetMaxBodyLog: IntegerRAL;
     function GetMaxFiles: IntegerRAL;
     function GetMaxFileSize: Int64RAL;
+    function GetMaxQueuedSize: IntegerRAL;
     function GetOnLog: TRALOnLogLine;
     function GetRotateDaily: boolean;
     /// Copies Redact to the sink.
@@ -155,6 +175,7 @@ type
     procedure SetMaxBodyLog(const AValue: IntegerRAL);
     procedure SetMaxFiles(const AValue: IntegerRAL);
     procedure SetMaxFileSize(const AValue: Int64RAL);
+    procedure SetMaxQueuedSize(const AValue: IntegerRAL);
     procedure SetOnLog(const AValue: TRALOnLogLine);
     procedure SetRedactHeaders(const AValue: TStrings);
     procedure SetRotateDaily(const AValue: boolean);
@@ -168,8 +189,13 @@ type
     procedure ProcessRequest(ARequest: TRALRequest; AResponse: TRALResponse;
       var AHandled: boolean); override;
     procedure ValidateRequest(ARequest: TRALRequest; AResponse: TRALResponse); override;
+
+    { Lines the console and the file never got: queued past MaxQueuedSize, or in
+      a write that failed (a full disk, a file another process locked). }
+    property DroppedLines: Int64RAL read GetDroppedLines;
   published
-    /// Writes each line to the console (standard output) too.
+    { Writes each line to the console (standard output) too, from the log's own
+      thread: a request never waits for the console. }
     property Console: boolean read GetConsole write SetConsole default False;
     /// File the lines go to; empty = none. Rotated by MaxFileSize and RotateDaily.
     property FileName: string read GetFileName write SetFileName;
@@ -183,13 +209,18 @@ type
     property MaxBodyLog: IntegerRAL read GetMaxBodyLog write SetMaxBodyLog default 1024;
     /// Rotated files kept (name.1.log ...).
     property MaxFiles: IntegerRAL read GetMaxFiles write SetMaxFiles default 7;
-    { Milliseconds between writes to FileName: lines wait in memory (64 KB at
-      most) until a later line finds the time passed, or the plugin goes, so
-      most requests write nothing themselves. 0, the default, writes each line
-      at once }
+    { Milliseconds the lines wait before the log's thread writes them, all in
+      one write: at most FlushInterval, or until 64 KB wait, or the plugin goes.
+      0, the default, writes them as soon as they come, as many as came while
+      the thread was writing. A request never writes the file itself. }
     property FlushInterval: IntegerRAL read GetFlushInterval write SetFlushInterval default 0;
     /// Bytes from which the file rotates; 0 = no limit.
     property MaxFileSize: Int64RAL read GetMaxFileSize write SetMaxFileSize;
+    { Bytes of lines that may wait for the log's thread: with the console or
+      the disk stalled, a line past it is dropped and counted in DroppedLines
+      instead of holding memory. 0, the default, = no limit. }
+    property MaxQueuedSize: IntegerRAL read GetMaxQueuedSize write SetMaxQueuedSize
+      default RALLogDefaultMaxQueuedSize;
     { Fired for each line, on the thread that served the request, outside the
       log's lock: requests of other threads may fire it at the same time }
     property OnLog: TRALOnLogLine read GetOnLog write SetOnLog;
@@ -535,6 +566,45 @@ begin
   Result := MilliSecondsBetween(RALDateTimeToGMT(Now), UnixDateDelta) * 1000;
 end;
 
+type
+  { The thread of a TRALLogSink that writes its console and its file: woken by
+    a line when FlushInterval is 0, else every FlushInterval milliseconds (or
+    at 64 KB), it writes what was queued and waits again. The sink writes what
+    is left once it stopped. }
+  TRALLogWriter = class(TThread)
+  private
+    /// The sink, which frees this thread before it goes.
+    FSink: TRALLogSink;
+  protected
+    procedure Execute; override;
+  public
+    /// A writer of ASink, started at once.
+    constructor Create(ASink: TRALLogSink);
+  end;
+
+constructor TRALLogWriter.Create(ASink: TRALLogSink);
+begin
+  FSink := ASink;
+  inherited Create(False);
+end;
+
+procedure TRALLogWriter.Execute;
+var
+  vWait: IntegerRAL;
+begin
+  while not Terminated do
+  begin
+    vWait := FSink.FFlushInterval;
+    if vWait <= 0 then
+      vWait := 1000;
+    // a wake is a line (or 64 KB of them) or the end; the timeout is the interval
+    FSink.FWake.WaitFor(vWait);
+    // until the queue is empty: lines may come while the last ones are written
+    while FSink.WriteQueued do
+      ;
+  end;
+end;
+
 { TRALLogSink }
 
 constructor TRALLogSink.Create(AOwner: TObject);
@@ -542,8 +612,10 @@ begin
   inherited Create;
   FOwner := AOwner;
   FLock := TCriticalSection.Create;
+  FWake := TEvent.Create(nil, False, False, '');
   FReferences := 1;
   FMaxFiles := 7;
+  FMaxQueued := RALLogDefaultMaxQueuedSize;
   FStreamDay := -1;
   FFormat := lfCommon;
   FMaxBodyLog := 1024;
@@ -556,13 +628,19 @@ end;
 
 destructor TRALLogSink.Destroy;
 begin
-  if (FPending <> '') and (FFileName <> '') then
-    try
-      Flush;
-    except
-      // a log that fails never breaks the shutdown
-    end;
+  if FWriter <> nil then
+  begin
+    FWriter.Terminate;
+    FWake.SetEvent;
+    FWriter.WaitFor;
+    FreeAndNil(FWriter);
+    { the rest here, on this thread: a writer terminated before it started never
+      runs Execute at all }
+    while WriteQueued do
+      ;
+  end;
   FreeAndNil(FStream);
+  FreeAndNil(FWake);
   FreeAndNil(FSnapshots);
   FreeAndNil(FRedact);
   FreeAndNil(FLock);
@@ -668,7 +746,7 @@ begin
   end;
 end;
 
-procedure TRALLogSink.Rotate;
+procedure TRALLogSink.Rotate(const AFileName: string);
 var
   vInt: IntegerRAL;
   vBase, vExt: string;
@@ -676,15 +754,15 @@ var
   function NameOf(AIndex: IntegerRAL): string;
   begin
     if AIndex = 0 then
-      Result := FFileName
+      Result := AFileName
     else
       Result := vBase + '.' + IntToStr(AIndex) + vExt;
   end;
 
 begin
   FreeAndNil(FStream);
-  vExt := ExtractFileExt(FFileName);
-  vBase := Copy(FFileName, 1, Length(FFileName) - Length(vExt));
+  vExt := ExtractFileExt(AFileName);
+  vBase := Copy(AFileName, 1, Length(AFileName) - Length(vExt));
   if FileExists(NameOf(FMaxFiles)) then
     DeleteFile(NameOf(FMaxFiles));
   for vInt := FMaxFiles - 1 downto 0 do
@@ -692,64 +770,142 @@ begin
       RenameFile(NameOf(vInt), NameOf(vInt + 1));
 end;
 
-procedure TRALLogSink.OpenFile;
+procedure TRALLogSink.OpenFile(const AFileName: string; AReopen: boolean);
 var
   vToday: IntegerRAL;
 begin
+  if AReopen then
+    FreeAndNil(FStream);
   vToday := Trunc(Date);
   if (FStream <> nil) and FRotateDaily and (FStreamDay <> vToday) then
-    Rotate
+    Rotate(AFileName)
   else if (FStream <> nil) and (FMaxSize > 0) and (FStream.Size >= FMaxSize) then
-    Rotate;
+    Rotate(AFileName);
   if FStream = nil then
   begin
-    if FileExists(FFileName) then
+    if FileExists(AFileName) then
     begin
-      FStream := TFileStream.Create(FFileName, fmOpenReadWrite or fmShareDenyWrite);
+      FStream := TFileStream.Create(AFileName, fmOpenReadWrite or fmShareDenyWrite);
       FStream.Seek(0, soEnd);
     end
     else
     begin
-      ForceDirectories(ExtractFilePath(ExpandFileName(FFileName)));
-      FStream := TFileStream.Create(FFileName, fmCreate or fmShareDenyWrite);
+      ForceDirectories(ExtractFilePath(ExpandFileName(AFileName)));
+      FStream := TFileStream.Create(AFileName, fmCreate or fmShareDenyWrite);
     end;
     FStreamDay := vToday;
   end;
 end;
 
-procedure TRALLogSink.Flush;
+function TRALLogSink.WriteQueued: boolean;
+var
+  vText, vLine: StringRAL;
+  vFileName: string;
+  vConsole, vReopen: boolean;
+  vStart, vInt: IntegerRAL;
+  vChars: PAnsiChar;
 begin
-  OpenFile;
-  if FPending <> '' then
-    FStream.WriteBuffer(Pointer(FPending)^, Length(FPending));
-  FPending := '';
-  FFlushTick := RALTickMicro div 1000;
+  // the lines and the settings they go out with, in one step under the lock
+  FLock.Enter;
+  try
+    Result := FQueueLen > 0;
+    if not Result then
+      Exit;
+    SetLength(FQueue, FQueueLen);
+    vText := FQueue;
+    FQueue := '';
+    FQueueLen := 0;
+    vFileName := FFileName;
+    vConsole := FConsole;
+    vReopen := FReopen;
+    FReopen := False;
+  finally
+    FLock.Leave;
+  end;
+
+  { the console and the disk outside the lock: the requests queue meanwhile. A
+    line written to neither is lost, never the thread }
+  vChars := PAnsiChar(Pointer(vText));
+  try
+    if vConsole then
+    begin
+      vStart := 0;
+      for vInt := 0 to Length(vText) - 1 do
+        if vChars[vInt] = #10 then
+        begin
+          SetString(vLine, vChars + vStart, vInt - vStart);
+          WriteLn(string(vLine));
+          vStart := vInt + 1;
+        end;
+    end;
+    if vFileName <> '' then
+    begin
+      OpenFile(vFileName, vReopen);
+      FStream.WriteBuffer(Pointer(vText)^, Length(vText));
+    end
+    else
+      FreeAndNil(FStream);
+  except
+    FreeAndNil(FStream);
+    vStart := 0;
+    for vInt := 0 to Length(vText) - 1 do
+      if vChars[vInt] = #10 then
+        Inc(vStart);
+    FLock.Enter;
+    try
+      Inc(FDropped, vStart);
+    finally
+      FLock.Leave;
+    end;
+  end;
 end;
 
 procedure TRALLogSink.Write(ARequest: TRALRequest; const ALine: StringRAL);
 var
-  vNow: Int64RAL;
+  vOld, vLen, vNeed: IntegerRAL;
+  vWake: boolean;
 begin
   // the application's code runs outside the lock: a slow handler stalls only its request
   if Assigned(FOnLog) then
     FOnLog(FOwner, ARequest, ALine);
-  if (not FConsole) and (FFileName = '') then
-    Exit;
   FLock.Enter;
   try
-    if FConsole then
-      WriteLn(string(ALine));
-    if FFileName <> '' then
+    if (not FConsole) and (FFileName = '') then
+      Exit;
+    vOld := FQueueLen;
+    vLen := Length(ALine);
+    vNeed := vOld + vLen + 1;
+    // a console or a disk that stopped holds the lines up to MaxQueuedSize, no more
+    if (FMaxQueued > 0) and (vNeed > FMaxQueued) then
     begin
-      FPending := FPending + ALine + #10;
-      vNow := RALTickMicro div 1000;
-      if (FFlushInterval <= 0) or (Length(FPending) >= 65536) or
-         (vNow - FFlushTick >= FFlushInterval) then
-        Flush;
+      Inc(FDropped);
+      Exit;
     end;
+    if vNeed > Length(FQueue) then
+    begin
+      if 2 * Length(FQueue) > vNeed then
+        vNeed := 2 * Length(FQueue);
+      if vNeed < 4096 then
+        vNeed := 4096;
+      SetLength(FQueue, vNeed);
+    end;
+    if vLen > 0 then
+      Move(Pointer(ALine)^, (PAnsiChar(Pointer(FQueue)) + vOld)^, vLen);
+    (PAnsiChar(Pointer(FQueue)) + vOld + vLen)^ := #10;
+    FQueueLen := vOld + vLen + 1;
+    if FWriter = nil then
+      FWriter := TRALLogWriter.Create(Self);
+    { one wake when the queue starts, which the writer empties whole; with an
+      interval, also when 64 KB wait }
+    if FFlushInterval <= 0 then
+      vWake := vOld = 0
+    else
+      vWake := (vOld < 65536) and (FQueueLen >= 65536);
   finally
     FLock.Leave;
   end;
+  if vWake then
+    FWake.SetEvent;
 end;
 
 { AText inside a field of a common or combined line: '"', '\', control bytes
@@ -942,6 +1098,16 @@ begin
   Result := FSink.FConsole;
 end;
 
+function TRALLogPlugin.GetDroppedLines: Int64RAL;
+begin
+  FSink.FLock.Enter;
+  try
+    Result := FSink.FDropped;
+  finally
+    FSink.FLock.Leave;
+  end;
+end;
+
 function TRALLogPlugin.GetFileName: string;
 begin
   Result := FSink.FFileName;
@@ -988,6 +1154,11 @@ begin
   Result := FSink.FMaxSize;
 end;
 
+function TRALLogPlugin.GetMaxQueuedSize: IntegerRAL;
+begin
+  Result := FSink.FMaxQueued;
+end;
+
 function TRALLogPlugin.GetOnLog: TRALOnLogLine;
 begin
   Result := FSink.FOnLog;
@@ -1005,13 +1176,20 @@ end;
 
 procedure TRALLogPlugin.SetFileName(const AValue: string);
 begin
+  // the file is the writer thread's: it closes the old one before the next lines
   FSink.FLock.Enter;
   try
-    FreeAndNil(FSink.FStream);
     FSink.FFileName := AValue;
+    FSink.FReopen := True;
   finally
     FSink.FLock.Leave;
   end;
+end;
+
+procedure TRALLogPlugin.SetMaxQueuedSize(const AValue: IntegerRAL);
+begin
+  if AValue >= 0 then
+    FSink.FMaxQueued := AValue;
 end;
 
 procedure TRALLogPlugin.SetFormat(const AValue: TRALLogFormat);

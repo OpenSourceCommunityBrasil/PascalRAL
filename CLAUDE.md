@@ -161,7 +161,10 @@ Routing details (`RALRoutes`):
   start of `TakeWire*`). `ProcessCommands` clears `ARequest.Params` before the answer
   goes out: copy what the end needs in `ValidateRequest`/`ProcessRequest`. The handler
   is a method of a reference-counted object (`TRALLogSink`, `TRALMetricsRegistry`,
-  `TRALTraceCollector`), never of the plugin, which a form may free first. The request
+  `TRALTraceCollector`), never of the plugin, which a form may free first. A log line
+  is only queued by its request: a thread of the sink writes the console and the file
+  (past `MaxQueuedSize` a line counts in `DroppedLines`), and the sink writes what is left when
+  it goes. The request
   carries `StartTick`, `ResponseStatus`, `BytesSent` (-1 when streamed) and `TraceId`.
   A `ppValidate` answer below 400 does not end the request: a redirect answers in
   `ppProcess` with `AHandled`. The text body of an answer is `Params.SingleBody`, not a
