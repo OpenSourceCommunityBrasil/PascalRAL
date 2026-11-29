@@ -67,7 +67,7 @@ Item_1=PascalRAL - <a href="https://github.com/OpenSourceCommunityBrasil/PascalR
 Count=0
 
 [IncludeDirectories]
-Count=95
+Count=96
 Item_0=src\core
 Item_1=src\common
 Item_2=src\compress
@@ -163,6 +163,7 @@ Item_91=src\store\redis
 Item_92=src\modules\websocket\redis
 Item_93=src\modules\chat\whatsappweb
 Item_94=src\modules\chat\whatsappweb\design
+Item_95=src\engine\unigui\design
 
 [Files]
 Count=363
@@ -238,7 +239,7 @@ Item_68=src\engine\okhttp\RALOkHttpReg.pas
 Item_69=src\engine\kwik\RALKwikClient.pas
 Item_70=src\engine\kwik\RALKwikReg.pas
 Item_71=src\engine\unigui\RALUniGUIServer.pas
-Item_72=src\engine\unigui\RALUniGUIReg.pas
+Item_72=src\engine\unigui\design\RALUniGUIReg.pas
 Item_73=src\engine\cgi\RALCGIServer.pas
 Item_74=src\engine\cgi\RALCGIReg.pas
 Item_75=src\engine\fpHTTP\RALfpHTTPServer.pas

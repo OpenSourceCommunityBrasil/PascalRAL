@@ -48,6 +48,7 @@ unit. Design-time units live in a `design/` subfolder. Packages are `PascalRAL` 
 | `src/database/design/` | `RALDBDsgn` | DBWare design time |
 | `src/design/` | `PascalRALDsgn` | core design time (`RALRegister`, property editors) |
 | `src/engine/<engine>/` | `<Engine>RAL` | one transport engine per folder |
+| `src/engine/unigui/design/` | `UniGUIRALDsgn` | UniGUI engine registration (the only engine whose `Register` needs `designide`) |
 | `src/hosting/` | `RALHostingPackage` (requires `RALPluginObservabilityPackage`) | Windows service and Linux daemon (`TRALServiceHost`), syslog/Event Log (`TRALSystemLog`), layered configuration (`TRALConfig`), cron and interval jobs (`TRALScheduler`) |
 | `src/hosting/jobqueue/` | `RALHostingJobQueuePackage` | background jobs that survive a restart (`TRALJobQueue`): workers, new attempts with growing waits, dead jobs, leases; stores in memory and in a spool folder (`RALJobStore`) |
 | `src/hosting/jobqueue/db/` | `RALHostingJobQueueDBPackage` (requires `RALDBPackage`) | `TRALJobDBStore`: the jobs in a database table through a `TRALDBModule` |
@@ -236,7 +237,9 @@ bcrypt core), `RALSalsa20` (the Salsa20 core), `RALOTP` (HOTP/TOTP, base32, otpa
 - `sagui/` - `RALSaguiServer`, `RALSaguiReg`
 - `synopse/` - `RALSynopseServer`, `RALSynopseClient`, `RALHttpSysCert`,
   `RALSynopseReg` (mORMot2)
-- `unigui/` - `RALUniGUIServer`, `RALUniGUIReg`
+- `unigui/` - `RALUniGUIServer` (`UniGUIRAL`, runtime only, Delphi only; requires
+  uniGUI's `uniGUI<NN>Core` and `uIndy<NN>`, `<NN>` the Delphi package version),
+  `design/` `RALUniGUIReg` (`UniGUIRALDsgn`: hides `Port`, `SessionTimeout`, `IPConfig`)
 - `SSL.md`, `HTTP2.md` - engine guides for TLS and HTTP/2
 
 Across engines: `MaxConnections` (0 = no cap; a new connection over the cap is refused)

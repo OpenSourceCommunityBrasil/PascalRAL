@@ -40,6 +40,7 @@ Renamed packages:
 | `RALZStdCompress`, `RALBrotliCompress` | `RALCompressZStdPackage`, `RALCompressBrotliPackage` |
 | `RALXMLPackage`, `RALSOAPPackage` | `RALModuleXMLPackage`, `RALModuleSOAPPackage` + `RALModuleSOAPDsgn` |
 | `RALWizard` / `ralwizardpack` | `RALWizardDsgn` |
+| `UniGUIRAL` (run and design) | `UniGUIRAL` (runtime) + `UniGUIRALDsgn` |
 
 `PascalRAL`, `PascalRALDsgn` and the engines (`IndyRAL`, `SynopseRAL`...) keep their
 names. An install needs at least one engine.

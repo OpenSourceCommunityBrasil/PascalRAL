@@ -26,8 +26,8 @@ in `pkg/Delphi` (`.dpk`/`.dproj`) and `pkg/Lazarus` (`.lpk`).
 - **Design-time units live in a `design/` subfolder**: `lazbuild -B` recompiles, inside
   the design package, every runtime unit it finds in the same folder.
 - **Names**: `PascalRAL` + `PascalRALDsgn` (mandatory, the only packages at the root of
-  `pkg/<IDE>`); engines `<Engine>RAL` on purpose (an engine must be installed);
-  everything else `RAL<Category><Item>Package` / `...Dsgn`. No unit ends in `Package`,
+  `pkg/<IDE>`); engines `<Engine>RAL` on purpose (an engine must be installed), and
+  `UniGUIRALDsgn` for the one whose registration needs `designide`; everything else `RAL<Category><Item>Package` / `...Dsgn`. No unit ends in `Package`,
   `Dsgn` or `RAL`. Registration units are `RAL<item>Reg` (the core's is `RALRegister`).
 - **Runtime and design apart**: `...Dsgn` are `{$DESIGNONLY}`; a package whose
   `Register` only calls `RegisterComponents` is run+design and requires `PascalRAL`,

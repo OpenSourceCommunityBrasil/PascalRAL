@@ -1,7 +1,6 @@
 package UniGUIRAL;
 
 {$R *.res}
-{$R 'UniGUIRAL.dcr'}
 {$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
 {$ALIGN 8}
 {$ASSERTIONS ON}
@@ -27,13 +26,15 @@ package UniGUIRAL;
 {$DEFINE DEBUG}
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | UniGUI engine'}
+{$RUNONLY}
 {$IMPLICITBUILD ON}
 
 requires
-  PascalRAL;
+  PascalRAL,
+  uniGUI29Core,
+  uIndy29;
 
 contains
-  RALUniGUIServer in '..\..\..\src\engine\unigui\RALUniGUIServer.pas',
-  RALUniGUIReg in '..\..\..\src\engine\unigui\RALUniGUIReg.pas';
+  RALUniGUIServer in '..\..\..\src\engine\unigui\RALUniGUIServer.pas';
 
 end.

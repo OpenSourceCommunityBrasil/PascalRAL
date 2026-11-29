@@ -24,8 +24,9 @@ truth. They are edited by hand (or by the IDE), following these rules.
   (`src/database/design`, `src/modules/soap/design`): `lazbuild -B` recompiles, inside
   the design package, every runtime unit it finds in the same folder.
 - **Names.** `PascalRAL` and `PascalRALDsgn` (the only packages at the root of
-  `pkg/<IDE>`); engines `<Engine>RAL`; everything else `RAL<Category><Item>Package` and
-  `RAL<Category><Item>Dsgn`. Lazarus uses the same names in lowercase. **No unit name
+  `pkg/<IDE>`); engines `<Engine>RAL`, and `<Engine>RALDsgn` for an engine whose
+  registration needs `designide` (`UniGUIRALDsgn`); everything else
+  `RAL<Category><Item>Package` and `RAL<Category><Item>Dsgn`. Lazarus uses the same names in lowercase. **No unit name
   ends in `Package`, `Dsgn` or `RAL`** (a Lazarus package generates a unit with its own
   name, which would shadow it). The unit that registers components is `RAL<Item>Reg`
   (the core's is `RALRegister`).

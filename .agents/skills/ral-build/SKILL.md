@@ -51,7 +51,10 @@ msbuild pkg\Delphi\Engine\IndyRAL.dproj /t:Build /p:Config=Release /p:Platform=W
   with no `.dcp` is `E2202 Required package ... not found`.
 - To build without touching the IDE (a check, not an install), add
   `/p:DCC_BplOutput=<dir> /p:DCC_DcpOutput=<dir> /p:DCC_DcuOutput=<dir>\<package>` and
-  put `<dir>` in `DelphiLibraryPath` too, so later packages find the `.dcp`.
+  put `<dir>` **first** in `DelphiLibraryPath`, so later packages find the `.dcp`. An
+  IDE with a RAL installed keeps its `PascalRAL.dcp` in `%BDSCOMMONDIR%\Dcp`: found
+  first, the next package compiles against the old core and stops at
+  `E2003 Undeclared identifier` on names of 2.0.
 
 Some packages need the unit search path the IDE would give them:
 
@@ -60,6 +63,15 @@ Some packages need the unit search path the IDE would give them:
 | `SynopseRAL` | `/p:mormot2=<mORMot2 src> /p:DCC_UnitSearchPath="<repo>\src\core%3B<repo>\src\common%3B<repo>\src\engine\synopse%3B<m>%3B<m>\core%3B<m>\lib%3B<m>\crypt%3B<m>\net%3B<m>\db%3B<m>\rest%3B<m>\orm%3B<m>\soa%3B<m>\app%3B<m>\script%3B<m>\ui%3B<m>\tools%3B<m>\misc"` (`<m>` = mORMot2 `src`) |
 | `XSocketRAL` | `/p:crosssocket=<Delphi-Cross-Socket root> /p:DCC_UnitSearchPath="<repo>\src\engine\xsocket%3B<c>\Net%3B<c>\Utils%3B<c>"` (`<c>` = the library root, which holds `zLib.inc`; its units are not in the package) |
 | `RALCompressBrotliPackage` | `/p:DCC_UnitSearchPath="<repo>\src\others\pascal_brotli%3B<repo>\src\others\pascal_brotli\static_libs\delphi\win32"` |
+
+**UniGUI** names its packages after the Delphi package version, not its own release:
+the `uniGUI29Core.bpl` of a Delphi 12 install requires `rtl290.bpl` (the `26` the
+`.dproj` cited before is Delphi 10.3's `260`). `UniGUIRAL` requires
+`uniGUI29Core` and `uIndy29` (its `uId*` units) and `UniGUIRALDsgn` requires
+`designide` and `UniGUIRAL`; on another Delphi, rename the two in `UniGUIRAL.dpk` and
+`.dproj` to the `.dcp` in `%BDSCOMMONDIR%\Dcp`. Build them with
+`/p:DCC_UsePackage="rtl%3BPascalRAL%3BuniGUI29Core%3BuIndy29"` and
+`/p:DCC_UsePackage="designide%3BUniGUIRAL"`.
 
 The seven traps behind this recipe, and `dcc32` called directly, are in
 [reference.md](reference.md). Read it when a build fails in a way not listed here.
@@ -86,7 +98,8 @@ Sizes of a healthy Win32 Release build with this recipe (Delphi 13), in KB:
 `RALModuleSOAPPackage` 102, `RALNetPackage` 80, `RALModuleMQTTPackage` 384,
 `RALPluginObservabilityPackage` 76, `RALPluginTrafficPackage` 50, `RALPluginCachePackage`
 37, `RALPluginForwardedPackage` 36, `RALModuleProxyPackage` 63, `RALCompressZStdPackage` 51, `RALCompressBrotliPackage` 835 (libbrotli inside),
-`RALWizardDsgn` 137. `IndyRAL` at 1.5 MB means Indy got linked in.
+`RALWizardDsgn` 137; on Delphi 12, `UniGUIRAL` 45 and `UniGUIRALDsgn` 35. `IndyRAL` at
+1.5 MB means Indy got linked in.
 
 ## Lazarus
 
