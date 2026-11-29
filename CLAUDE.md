@@ -163,7 +163,7 @@ Routing details (`RALRoutes`):
   is a method of a reference-counted object (`TRALLogSink`, `TRALMetricsRegistry`,
   `TRALTraceCollector`), never of the plugin, which a form may free first. A log line
   is only queued by its request: a thread of the sink writes the console and the file
-  (past `MaxQueuedSize` a line counts in `DroppedLines`), and the sink writes what is left when
+  (`MaxQueuedSize` 8 MB, past it `DroppedLines`), and the sink writes what is left when
   it goes. The request
   carries `StartTick`, `ResponseStatus`, `BytesSent` (-1 when streamed) and `TraceId`.
   A `ppValidate` answer below 400 does not end the request: a redirect answers in

@@ -18,8 +18,8 @@ const
   RALPriorityLog = 990;
   /// Priority of the trace: right after the log, so the log line has the trace id.
   RALPriorityTrace = 985;
-  /// TRALLogPlugin.MaxQueuedSize by default: no limit.
-  RALLogDefaultMaxQueuedSize = 0;
+  /// TRALLogPlugin.MaxQueuedSize by default: 8 MB of lines waiting for the writer.
+  RALLogDefaultMaxQueuedSize = 8388608;
 
 type
   /// Format of a log line.
@@ -216,9 +216,9 @@ type
     property FlushInterval: IntegerRAL read GetFlushInterval write SetFlushInterval default 0;
     /// Bytes from which the file rotates; 0 = no limit.
     property MaxFileSize: Int64RAL read GetMaxFileSize write SetMaxFileSize;
-    { Bytes of lines that may wait for the log's thread: with the console or
-      the disk stalled, a line past it is dropped and counted in DroppedLines
-      instead of holding memory. 0, the default, = no limit. }
+    { Bytes of lines that may wait for the log's thread (8 MB): with the
+      console or the disk stalled, a line past it is dropped and counted in
+      DroppedLines instead of holding memory. 0 = no limit. }
     property MaxQueuedSize: IntegerRAL read GetMaxQueuedSize write SetMaxQueuedSize
       default RALLogDefaultMaxQueuedSize;
     { Fired for each line, on the thread that served the request, outside the
