@@ -648,6 +648,9 @@ type
     FGotBytes: boolean;
     /// The request was HEAD: the answer has no body.
     FHeadRequest: boolean;
+    { The answer ends with the connection and the client speaks HTTP/1.1: it
+      goes to the client chunked, so a cut reaches it as a missing last chunk }
+    FRechunk: boolean;
     /// The connection may go back to the pool.
     FReusable: boolean;
     /// It came from the pool.
@@ -3079,6 +3082,9 @@ begin
   end;
   vClient.FStatus := vStatus;
   vClient.FResponseStarted := True;
+  { framed by the end of the connection, the answer has no end a client can
+    check: an HTTP/1.1 one gets it chunked instead (an HTTP/1.0 one cannot) }
+  FRechunk := (FFrame.Kind = fkClose) and (vClient.FVersion <> 'HTTP/1.0');
 
   // the client side of the connection
   vKeepClient := vClient.FKeepAlive and not vClient.FCloseAfter and (FFrame.Kind <> fkClose) and
@@ -3095,6 +3101,9 @@ begin
         vOut := vOut + 'Transfer-Encoding: chunked' + CRLF;
       Continue;
     end;
+    // a length beside another transfer coding does not frame the chunks
+    if FRechunk and RALSameName(vName, 'Content-Length') then
+      Continue;
     if (vStatus = 101) and RALSameName(vName, 'Upgrade') then
     begin
       vOut := vOut + vName + ': ' + vValue + CRLF;
@@ -3127,6 +3136,8 @@ begin
       vSticky := True;
     vOut := vOut + vName + ': ' + vValue + CRLF;
   end;
+  if FRechunk then
+    vOut := vOut + 'Transfer-Encoding: chunked' + CRLF;
   if vStatus = 101 then
     vOut := vOut + 'Connection: upgrade' + CRLF
   else if vStatus >= 200 then
@@ -3178,9 +3189,13 @@ end;
 
 { moves the answer body to the client, as far as its buffer takes }
 procedure TRALBalancerBackend.PumpResponse;
+const
+  // the room of a chunk size read in place
+  cChunkRoom: StringRAL = '00000000'#13#10;
 var
   vTake, vRes, vMax: IntegerRAL;
   vClient: TRALBalancerClient;
+  vHex: AnsiString;
 begin
   vClient := FClient;
   if vClient = nil then
@@ -3199,7 +3214,11 @@ begin
       vClient.Close;
       Exit;
     end;
+    if FRechunk and (vTake > 0) then
+      BufAppendText(vClient.FOut, StringRAL(IntToHex(vTake, 1)) + CRLF);
     BufAppend(vClient.FOut, @FIn.Data[FIn.Start], vTake);
+    if FRechunk and (vTake > 0) then
+      BufAppendText(vClient.FOut, CRLF);
     Inc(vClient.FBodySent, vTake);
     Inc(FIn.Start, vTake);
     if BufLen(FIn) > 0 then
@@ -3209,10 +3228,27 @@ begin
   while (not FFrame.Done) and ReadReady and
         (BufLen(vClient.FOut) < FBalancer.FBufferSize) do
   begin
+    { a chunk is read in place: its size goes in front, written as eight hex
+      digits once the read says how many came (leading zeros are allowed) }
+    if FRechunk then
+      BufAppendText(vClient.FOut, cChunkRoom);
     vMax := FBalancer.FBufferSize - BufLen(vClient.FOut);
+    if FRechunk then
+      Dec(vMax, 2);
     if (FFrame.Kind = fkLength) and (FFrame.Remaining < vMax) then
       vMax := IntegerRAL(FFrame.Remaining);
-    vRes := ReadInto(vClient.FOut, vMax);
+    if vMax > 0 then
+      vRes := ReadInto(vClient.FOut, vMax)
+    else
+      vRes := RALSocketWouldBlock;
+    if FRechunk then
+      if vRes > 0 then
+      begin
+        vHex := AnsiString(IntToHex(vRes, 8));
+        Move(vHex[1], vClient.FOut.Data[vClient.FOut.Stop - vRes - Length(cChunkRoom)], 8);
+      end
+      else
+        Dec(vClient.FOut.Stop, Length(cChunkRoom));
     if vRes = RALSocketWouldBlock then
       Break;
     if vRes = 0 then
@@ -3222,7 +3258,11 @@ begin
       { an answer that ends with the connection is whole only when TLS said
         so: a FIN without close_notify may be anyone's (RFC 8446 6.1) }
       if (FFrame.Kind = fkClose) and ((FTLS = nil) or FTLS.PeerClosedCleanly) then
-        FFrame.Done := True
+      begin
+        FFrame.Done := True;
+        if FRechunk then
+          BufAppendText(vClient.FOut, '0' + CRLF + CRLF);
+      end
       else
       begin
         // cut before its end: the client must see it cut too
@@ -3253,6 +3293,9 @@ begin
       Dec(vClient.FOut.Stop, vRes - vTake);
       FReusable := False;
     end;
+    // the end of the chunk (a re-chunked answer takes every byte)
+    if FRechunk then
+      BufAppendText(vClient.FOut, CRLF);
   end;
   vClient.FlushOutput;
   if FFrame.Done then

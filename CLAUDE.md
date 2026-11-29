@@ -558,7 +558,10 @@ fields, guarded by an `SO_TYPE` check.
   engine: `bmHTTP` reads only request line and headers (`ParseHead`, RFC 9112 strict:
   CL+TE, two lengths, obs-fold, a missing Host are 400; 431, 505), streams the body both
   ways reading straight into the other side's buffer (chunked passed through, only
-  followed to find the end), pools backend connections per poll thread
+  followed to find the end; an answer framed by the end of the connection goes to an
+  HTTP/1.1 client chunked, each read in place behind an eight-digit size, so a cut is a
+  missing last chunk - the backend TLS context has `IgnoreUnexpectedEOF` off, so a FIN
+  without close_notify is a cut on OpenSSL 3 too), pools backend connections per poll thread
   (`Thread.Context`), tunnels a 101, ends TLS with a context per SNI name, runs the
   server's `ppValidate` plugins on a synthetic `TRALRequest` (kept until the exchange
   ends, so `Finish` frees concurrency slots), and closes after an error answer with a
