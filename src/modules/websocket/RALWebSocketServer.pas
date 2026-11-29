@@ -24,10 +24,21 @@ const
   /// How long a close handshake may take before the connection is cut, in milliseconds.
   RALWSCloseTimeout = 5000;
 
+var
+  { The most writer threads the process starts for WebSocket connections. Each
+    writes the outbox of one connection at a time; one blocked on a client that
+    reads nothing (until the route's SendTimeout, or RALWSCloseTimeout once the
+    connection is past MaxQueued) holds up only that client. A writer starts
+    when a connection has frames and every writer is busy, and stays. }
+  RALWSMaxWriters: IntegerRAL = 64;
+
 type
   TRALWebSocketConnection = class;
   TRALWebSocketHub = class;
   TRALWebSocketRoute = class;
+
+  /// Frames queued for a connection, each the bytes of whole frames.
+  TRALWSFrames = array of TBytes;
 
   /// A connection opened (the 101 went out).
   TRALWebSocketOnOpen = procedure(AConnection: TRALWebSocketConnection) of object;
@@ -47,8 +58,10 @@ type
     var AAccept: boolean) of object;
 
   { One WebSocket connection of a route. Send, SendBinary, Ping and Close work from any
-    thread; route events run on the engine's thread of the connection. Reference
-    counted: keep it past OnClose only with AddRef and Release. }
+    thread: they queue the frames in the connection's outbox, which the writer
+    threads of the process drain (RALWSMaxWriters), so no caller writes to the
+    socket itself; route events run on the engine's thread of the connection.
+    Reference counted: keep it past OnClose only with AddRef and Release. }
   TRALWebSocketConnection = class(TRALUpgradeHandler)
   private
     FCloseCode: Word;
@@ -60,6 +73,8 @@ type
     /// Frames of the connection.
     FCodec: TRALWSCodec;
     FData: TObject;
+    /// Ends the connection once what is queued went out.
+    FDropAfterFlush: boolean;
     /// Groups the connection is in, guarded by the hub.
     FGroups: TStringList;
     FHeaders: TStringList;
@@ -67,8 +82,15 @@ type
     FID: StringRAL;
     /// When something last arrived.
     FLastReceived: Int64RAL;
-    /// Guards FTransport and the close state.
+    /// Guards FTransport, the close state and the outbox; never held for I/O.
     FLock: TCriticalSection;
+    /// The next connection in the writers' queue.
+    FNextReady: TRALWebSocketConnection;
+    /// Frames waiting for a writer, oldest first: FOutCount of them.
+    FOutbox: TRALWSFrames;
+    /// Bytes queued or being written.
+    FOutBytes: Int64RAL;
+    FOutCount: IntegerRAL;
     FOwnsData: boolean;
     FPath: StringRAL;
     /// When the ping now unanswered was sent; 0 when none is.
@@ -77,10 +99,17 @@ type
     FQuery: TStringList;
     FRemoteIP: StringRAL;
     FRoles: StringRAL;
+    /// Set by the writer after each batch: a Send waiting for room looks again.
+    FRoom: TEvent;
     FRoute: TRALWebSocketRoute;
+    /// A writer has the connection, or it waits in the writers' queue.
+    FScheduled: boolean;
     /// The connection the engine handed over; nil once it ended.
     FTransport: TRALUpgradeTransport;
     FUser: StringRAL;
+    { Held by the writer while it writes: Detached takes it, after the transport
+      closed, to wait for that write before the engine frees the transport }
+    FWriteLock: TCriticalSection;
 
     /// A close frame arrived.
     procedure CodecClose(ASender: TRALWSCodec; ACode: Word; const AReason: StringRAL);
@@ -92,17 +121,27 @@ type
     procedure CodecPong(ASender: TRALWSCodec; const AData: TBytes);
     /// Ends the connection now, without waiting for the peer.
     procedure Drop;
+    { Writes one batch of the outbox (a writer thread calls it), then hands the
+      connection back to the writers' queue when more came meanwhile }
+    procedure Flush;
     function GetConnected: boolean;
     function GetDeflate: boolean;
-    { Sends a close frame of ACode once; ADrop also ends the connection at once
-      (a breach of the protocol) }
+    { Past MaxQueued: drops what waits, queues a 1008 close and ends the
+      connection after it; True when the caller has to schedule it. FLock held }
+    function OverflowLocked: boolean;
+    { Appends AData to the outbox; True when the caller has to schedule the
+      connection with the writers. FLock held }
+    function PushLocked(const AData: TBytes): boolean;
+    { Queues AData for the writers; False when the connection is closing or
+      gone. Past MaxQueued bytes queued, AWait waits up to SendTimeout for room
+      (no lock held); otherwise, or then, the connection is closed with 1008 }
+    function QueueBytes(const AData: TBytes; AWait: boolean): boolean;
+    { Queues a close frame of ACode once; ADrop also ends the connection once
+      what is queued went out (a breach of the protocol) }
     procedure SendClose(ACode: Word; const AReason: StringRAL; ADrop: boolean);
     { Checks keep-alive and the close handshake against the clock: pings an idle
       connection, ends one that did not answer. Called by the hub's clock }
     procedure Tick(ANow: Int64RAL);
-    { Writes AData through the transport, waiting up to SendTimeout while more than
-      MaxQueued bytes wait to go out (then closes with 1008). }
-    function WriteBytes(const AData: TBytes): boolean;
   public
     /// A connection of ARoute.
     constructor Create(ARoute: TRALWebSocketRoute); reintroduce;
@@ -120,17 +159,18 @@ type
     function HasRole(const ARole: StringRAL): boolean;
     /// Value of the handshake header AName ('' when absent).
     function Header(const AName: StringRAL): StringRAL;
-    /// Sends a ping; False when the connection is gone.
+    /// Queues a ping (never waits); False when the connection is gone.
     function Ping: boolean;
     /// Value of the query param AName of the handshake ('' when absent).
     function QueryParam(const AName: StringRAL): StringRAL;
-    /// Sends AText as a text message; False when the connection is gone.
+    { Queues AText as a text message; False when the connection is gone. While
+      MaxQueued bytes wait to go out it waits for room, up to SendTimeout }
     function Send(const AText: StringRAL): boolean;
-    /// Sends AData as a binary message; False when the connection is gone.
+    /// Queues AData as a binary message, as Send.
     function SendBinary(const AData: TBytes): boolean; overload;
-    /// Sends ASize bytes of ABuffer as a binary message.
+    /// Queues ASize bytes of ABuffer as a binary message, as Send.
     function SendBinary(const ABuffer; ASize: IntegerRAL): boolean; overload;
-    /// Sends frames already built (TRALWSCodec.EncodeMessage of a server codec).
+    /// Queues frames already built (TRALWSCodec.EncodeMessage of a server codec), as Send.
     function SendFrames(const AFrames: TBytes): boolean;
 
     { The close code that ended the connection (the peer's, or the one sent), 1006
@@ -138,6 +178,8 @@ type
     property CloseCode: Word read FCloseCode;
     /// The reason of the close frame that ended it.
     property CloseReason: StringRAL read FCloseReason;
+    /// Bytes queued for the client or being written to it.
+    property QueuedBytes: Int64RAL read FOutBytes;
     /// True from the 101 until the connection ends.
     property Connected: boolean read GetConnected;
     /// An object of the application; freed with the connection when OwnsData.
@@ -172,8 +214,11 @@ type
   TRALWebSocketConnections = array of TRALWebSocketConnection;
 
   { The connections of a route: send to all, to one, to a user's, to a group's.
-    Every method may be called from any thread; a send never runs under the
-    hub's lock, so a slow client holds up only the call that writes to it. }
+    Every method may be called from any thread. A send only queues the frames
+    (coded once per kind, shared by every connection) and never waits: the
+    writer threads write them, so a client that reads nothing holds up nobody,
+    and one past its MaxQueued is closed with 1008. The counts are of the
+    connections the message was queued for. }
   TRALWebSocketHub = class
   private
     /// The open connections, each held by reference.
@@ -191,8 +236,8 @@ type
     procedure Add(AConnection: TRALWebSocketConnection);
     /// Removes AConnection from the hub and its groups.
     procedure Remove(AConnection: TRALWebSocketConnection);
-    { Sends AFrames (plain) or ADeflated (to connections with deflate) to every
-      connection of AList but AExcept; releases the list. The count sent }
+    { Queues the message AData, coded plain and deflated, for every connection
+      of AList but AExcept, without waiting; releases the list. The count queued }
     function SendToList(const AList: TRALWebSocketConnections;
       AExcept: TRALWebSocketConnection; AKind: TRALWSMessageKind;
       const AData: TBytes): IntegerRAL;
@@ -306,8 +351,10 @@ type
       1009. 0 is no limit }
     property MaxMessageSize: Int64RAL read FMaxMessageSize write FMaxMessageSize
       default RALWSDefaultMaxMessage;
-    { Bytes that may wait to go out to one client (engines that queue: mORMot2
-      smAsync); past it a send waits SendTimeout, then closes with 1008 }
+    { Bytes that may wait to go out to one client (queued for the writers, being
+      written, or queued by an engine that queues: mORMot2 smAsync). Past it a
+      hub send closes the connection with 1008 at once, and Send waits
+      SendTimeout for room first. 0 is no limit }
     property MaxQueued: Int64RAL read FMaxQueued write FMaxQueued default RALWSDefaultMaxQueued;
     /// A connection ended.
     property OnClose: TRALWebSocketOnClose read FOnClose write FOnClose;
@@ -322,8 +369,10 @@ type
     { Subprotocols the route speaks, separated by commas, in order of preference:
       the first one the client also offers is agreed. Empty agrees none }
     property Protocols: StringRAL read FProtocols write FProtocols;
-    { Milliseconds a send may wait for a client that reads nothing before the
-      connection is closed (1008) }
+    { Milliseconds a write may block on a client that reads nothing before the
+      connection ends (the socket's send timeout, on the engines whose writes
+      block), and that Send waits for room past MaxQueued before closing with
+      1008 }
     property SendTimeout: IntegerRAL read FSendTimeout write FSendTimeout
       default RALWSDefaultSendTimeout;
   end;
@@ -378,10 +427,59 @@ type
     procedure RemoveHub(AHub: TRALWebSocketHub);
   end;
 
+  TRALWSWriters = class;
+
+  /// One writer thread: takes connections from the queue and writes their outbox.
+  TRALWSWriter = class(TThread)
+  private
+    /// Wakes the writer when it waits idle.
+    FEvent: TEvent;
+    FPool: TRALWSWriters;
+  protected
+    procedure Execute; override;
+  public
+    /// A writer of APool, started at once.
+    constructor Create(APool: TRALWSWriters);
+    destructor Destroy; override;
+  end;
+
+  { The writer threads of the process and the queue of the connections with
+    frames to write; each connection is in the queue once at most, and only one
+    writer has it at a time, so its frames keep their order }
+  TRALWSWriters = class
+  private
+    /// Every writer started.
+    FAll: TList;
+    /// The first connection waiting for a writer.
+    FHead: TRALWebSocketConnection;
+    /// The writers waiting for a connection.
+    FIdle: TList;
+    /// Guards everything here.
+    FLock: TCriticalSection;
+    /// The pool is being freed: the writers end.
+    FStopping: boolean;
+    /// The last connection waiting for a writer.
+    FTail: TRALWebSocketConnection;
+  public
+    constructor Create;
+    { Stops the writers, waiting for each to end its write, and lets go of the
+      connections still queued }
+    destructor Destroy; override;
+
+    { Queues AConnection (one reference more until a writer is done with it) and
+      wakes an idle writer, or starts one while fewer than RALWSMaxWriters run }
+    procedure Schedule(AConnection: TRALWebSocketConnection);
+    { The next connection for AWriter, waiting while there is none; nil when the
+      pool stops }
+    function Take(AWriter: TRALWSWriter): TRALWebSocketConnection;
+  end;
+
 var
   /// The clock, started by the first hub; freed in finalization.
   GClock: TRALWSClock;
-  /// Guards GClock and GNextID.
+  /// The writers, started by the first frame queued; freed in finalization.
+  GWriters: TRALWSWriters;
+  /// Guards GClock, GWriters and GNextID.
   GLock: TCriticalSection;
   /// Last connection ID given.
   GNextID: Int64RAL;
@@ -410,6 +508,19 @@ begin
     if GClock = nil then
       GClock := TRALWSClock.Create;
     Result := GClock;
+  finally
+    GLock.Release;
+  end;
+end;
+
+/// The writers of the process, started on first use.
+function Writers: TRALWSWriters;
+begin
+  GLock.Acquire;
+  try
+    if GWriters = nil then
+      GWriters := TRALWSWriters.Create;
+    Result := GWriters;
   finally
     GLock.Release;
   end;
@@ -553,6 +664,142 @@ begin
   end;
 end;
 
+{ TRALWSWriter }
+
+constructor TRALWSWriter.Create(APool: TRALWSWriters);
+begin
+  FPool := APool;
+  FEvent := TEvent.Create(nil, False, False, '');
+  inherited Create(False);
+end;
+
+destructor TRALWSWriter.Destroy;
+begin
+  Terminate;
+  FEvent.SetEvent;
+  inherited Destroy;
+  FreeAndNil(FEvent);
+end;
+
+procedure TRALWSWriter.Execute;
+var
+  vConn: TRALWebSocketConnection;
+begin
+  repeat
+    vConn := FPool.Take(Self);
+    if vConn = nil then
+      Break;
+    try
+      vConn.Flush;
+    except
+      // a connection never stops the writer
+    end;
+    vConn.Release;
+  until False;
+end;
+
+{ TRALWSWriters }
+
+constructor TRALWSWriters.Create;
+begin
+  inherited Create;
+  FLock := TCriticalSection.Create;
+  FAll := TList.Create;
+  FIdle := TList.Create;
+end;
+
+destructor TRALWSWriters.Destroy;
+var
+  vInt: IntegerRAL;
+  vConn: TRALWebSocketConnection;
+begin
+  FLock.Acquire;
+  try
+    FStopping := True;
+  finally
+    FLock.Release;
+  end;
+  for vInt := 0 to FAll.Count - 1 do
+    TRALWSWriter(FAll[vInt]).Free;
+  FAll.Clear;
+  while FHead <> nil do
+  begin
+    vConn := FHead;
+    FHead := vConn.FNextReady;
+    vConn.FNextReady := nil;
+    vConn.Release;
+  end;
+  FTail := nil;
+  FreeAndNil(FIdle);
+  FreeAndNil(FAll);
+  FreeAndNil(FLock);
+  inherited Destroy;
+end;
+
+procedure TRALWSWriters.Schedule(AConnection: TRALWebSocketConnection);
+var
+  vWake: TRALWSWriter;
+begin
+  vWake := nil;
+  AConnection.AddRef;
+  FLock.Acquire;
+  try
+    if FStopping then
+    begin
+      AConnection.Release;
+      Exit;
+    end;
+    AConnection.FNextReady := nil;
+    if FTail = nil then
+      FHead := AConnection
+    else
+      FTail.FNextReady := AConnection;
+    FTail := AConnection;
+    if FIdle.Count > 0 then
+    begin
+      vWake := TRALWSWriter(FIdle[FIdle.Count - 1]);
+      FIdle.Delete(FIdle.Count - 1);
+    end
+    else if FAll.Count < RALWSMaxWriters then
+      { every writer is busy, maybe on a client that reads nothing: one more,
+        which takes the queue as soon as this lock is let go }
+      FAll.Add(TRALWSWriter.Create(Self));
+  finally
+    FLock.Release;
+  end;
+  if vWake <> nil then
+    vWake.FEvent.SetEvent;
+end;
+
+function TRALWSWriters.Take(AWriter: TRALWSWriter): TRALWebSocketConnection;
+begin
+  repeat
+    FLock.Acquire;
+    try
+      if FStopping or AWriter.Terminated then
+      begin
+        Result := nil;
+        Exit;
+      end;
+      Result := FHead;
+      if Result <> nil then
+      begin
+        FHead := Result.FNextReady;
+        if FHead = nil then
+          FTail := nil;
+        Result.FNextReady := nil;
+        Exit;
+      end;
+      { idle: Schedule takes it off this list before it sets the event, so a
+        wake given before the wait below is not lost }
+      FIdle.Add(AWriter);
+    finally
+      FLock.Release;
+    end;
+    AWriter.FEvent.WaitFor(INFINITE);
+  until False;
+end;
+
 { TRALWebSocketConnection }
 
 constructor TRALWebSocketConnection.Create(ARoute: TRALWebSocketRoute);
@@ -562,6 +809,8 @@ begin
   FHub := ARoute.Hub;
   FID := NextConnectionID;
   FLock := TCriticalSection.Create;
+  FWriteLock := TCriticalSection.Create;
+  FRoom := TEvent.Create(nil, False, False, '');
   FHeaders := TStringList.Create;
   FQuery := TStringList.Create;
   FGroups := TStringList.Create;
@@ -585,6 +834,9 @@ begin
   FreeAndNil(FGroups);
   FreeAndNil(FQuery);
   FreeAndNil(FHeaders);
+  FOutbox := nil;
+  FreeAndNil(FRoom);
+  FreeAndNil(FWriteLock);
   FreeAndNil(FLock);
   inherited Destroy;
 end;
@@ -617,6 +869,10 @@ begin
   FLock.Acquire;
   try
     FTransport := nil;
+    // what still waits will never go out
+    FOutbox := nil;
+    FOutCount := 0;
+    FOutBytes := 0;
     if FCloseCode = 0 then
       FCloseCode := RALWSCloseAbnormal;
     vHub := FHub;
@@ -626,6 +882,11 @@ begin
   finally
     FLock.Release;
   end;
+  { a writer in the middle of a write holds the transport: the transport is
+    closed by now, so that write ends at once, and only then may the engine
+    free it }
+  FWriteLock.Acquire;
+  FWriteLock.Release;
   try
     if vHub <> nil then
       vHub.Remove(Self);
@@ -678,7 +939,7 @@ end;
 procedure TRALWebSocketConnection.CodecPing(ASender: TRALWSCodec; const AData: TBytes);
 begin
   if not FCloseSent then
-    WriteBytes(FCodec.EncodeFrame(RALWSOpPong, PByte(AData), Length(AData)));
+    QueueBytes(FCodec.EncodeFrame(RALWSOpPong, PByte(AData), Length(AData)), False);
 end;
 
 procedure TRALWebSocketConnection.CodecPong(ASender: TRALWSCodec; const AData: TBytes);
@@ -707,12 +968,12 @@ end;
 procedure TRALWebSocketConnection.SendClose(ACode: Word; const AReason: StringRAL;
   ADrop: boolean);
 var
-  vSend: boolean;
+  vSchedule, vDropNow: boolean;
 begin
+  vSchedule := False;
   FLock.Acquire;
   try
-    vSend := not FCloseSent;
-    if vSend then
+    if not FCloseSent then
     begin
       FCloseSent := True;
       FCloseSentTick := RALSocketNow;
@@ -721,13 +982,20 @@ begin
         FCloseCode := ACode;
         FCloseReason := AReason;
       end;
+      if (FTransport <> nil) and not FTransport.Closed then
+        vSchedule := PushLocked(FCodec.EncodeClose(ACode, AReason));
     end;
+    { the close frame goes after what was queued before it; when nothing
+      waits, the connection ends now }
+    if ADrop then
+      FDropAfterFlush := True;
+    vDropNow := ADrop and not FScheduled;
   finally
     FLock.Release;
   end;
-  if vSend then
-    WriteBytes(FCodec.EncodeClose(ACode, AReason));
-  if ADrop then
+  if vSchedule then
+    Writers.Schedule(Self);
+  if vDropNow then
     Drop;
 end;
 
@@ -789,59 +1057,164 @@ begin
   Result := StringRAL(FQuery.Values[string(AName)]);
 end;
 
-function TRALWebSocketConnection.WriteBytes(const AData: TBytes): boolean;
+function TRALWebSocketConnection.PushLocked(const AData: TBytes): boolean;
+begin
+  if FOutCount = Length(FOutbox) then
+  begin
+    if FOutCount < 8 then
+      SetLength(FOutbox, 8)
+    else
+      SetLength(FOutbox, 2 * FOutCount);
+  end;
+  FOutbox[FOutCount] := AData;
+  Inc(FOutCount);
+  Inc(FOutBytes, Length(AData));
+  Result := not FScheduled;
+  FScheduled := True;
+end;
+
+function TRALWebSocketConnection.OverflowLocked: boolean;
 var
-  vDeadline: Int64RAL;
-  vMax: Int64RAL;
-  vTimeout: IntegerRAL;
-  vFull: boolean;
-  vClose: TBytes;
+  vInt: IntegerRAL;
 begin
   Result := False;
-  vMax := RALWSDefaultMaxQueued;
-  vTimeout := RALWSDefaultSendTimeout;
-  if FRoute <> nil then
+  if not FCloseSent then
   begin
-    vMax := FRoute.MaxQueued;
-    vTimeout := FRoute.SendTimeout;
+    FCloseSent := True;
+    FCloseSentTick := RALSocketNow;
+    if FCloseCode = 0 then
+      FCloseCode := RALWSClosePolicy;
+    { what waits is dropped (a write under way ends on its own); the 1008 goes
+      next, and the clock cuts the connection RALWSCloseTimeout later if the
+      client does not even take that }
+    for vInt := 0 to FOutCount - 1 do
+    begin
+      Dec(FOutBytes, Length(FOutbox[vInt]));
+      FOutbox[vInt] := nil;
+    end;
+    FOutCount := 0;
+    Result := PushLocked(FCodec.EncodeClose(RALWSClosePolicy));
   end;
+  FDropAfterFlush := True;
+end;
+
+function TRALWebSocketConnection.QueueBytes(const AData: TBytes; AWait: boolean): boolean;
+var
+  vMax, vDeadline, vNow: Int64RAL;
+  vTimeout: IntegerRAL;
+  vSchedule: boolean;
+begin
+  Result := False;
+  vSchedule := False;
+  vDeadline := 0;
   FLock.Acquire;
   try
-    if (FTransport = nil) or FTransport.Closed then
-      Exit;
-    vFull := False;
-    if (vMax > 0) and (FTransport.PendingBytes > vMax) then
+    vMax := RALWSDefaultMaxQueued;
+    vTimeout := RALWSDefaultSendTimeout;
+    if FRoute <> nil then
     begin
-      // a client that reads nothing: wait for its queue, then let it go (D3)
-      vDeadline := RALSocketNow + vTimeout;
-      while (FTransport.PendingBytes > vMax) and (not FTransport.Closed) and
-            (RALSocketNow < vDeadline) do
-        Sleep(5);
-      vFull := FTransport.PendingBytes > vMax;
+      vMax := FRoute.MaxQueued;
+      vTimeout := FRoute.SendTimeout;
     end;
-    if vFull then
-    begin
-      if not FCloseSent then
+    repeat
+      if (FTransport = nil) or FTransport.Closed or FCloseSent then
+        Break;
+      if (vMax <= 0) or (FOutBytes + FTransport.PendingBytes <= vMax) then
       begin
-        FCloseSent := True;
-        FCloseSentTick := RALSocketNow;
-        if FCloseCode = 0 then
-          FCloseCode := RALWSClosePolicy;
-        vClose := FCodec.EncodeClose(RALWSClosePolicy);
-        FTransport.Write(vClose[0], Length(vClose));
+        vSchedule := PushLocked(AData);
+        Result := True;
+        Break;
       end;
-      FTransport.Close;
-      Exit;
-    end;
-    Result := FTransport.Write(AData[0], Length(AData));
+      vNow := RALSocketNow;
+      if AWait and (vDeadline = 0) then
+        vDeadline := vNow + vTimeout;
+      if (not AWait) or (vNow >= vDeadline) then
+      begin
+        // a client that reads nothing: let it go (D3)
+        vSchedule := OverflowLocked;
+        Break;
+      end;
+      { a Send waits for the writer to make room, holding no lock }
+      FLock.Release;
+      try
+        if vDeadline - vNow > 100 then
+          FRoom.WaitFor(100)
+        else
+          FRoom.WaitFor(vDeadline - vNow);
+      finally
+        FLock.Acquire;
+      end;
+    until False;
   finally
     FLock.Release;
   end;
+  if vSchedule then
+    Writers.Schedule(Self);
+end;
+
+procedure TRALWebSocketConnection.Flush;
+var
+  vBatch: TRALWSFrames;
+  vCount, vInt: IntegerRAL;
+  vBytes: Int64RAL;
+  vTransport: TRALUpgradeTransport;
+  vWritten, vMore, vDrop: boolean;
+begin
+  vBytes := 0;
+  vWritten := True;
+  FWriteLock.Acquire;
+  try
+    FLock.Acquire;
+    try
+      vTransport := FTransport;
+      vBatch := FOutbox;
+      vCount := FOutCount;
+      FOutbox := nil;
+      FOutCount := 0;
+    finally
+      FLock.Release;
+    end;
+    { no lock of the connection here: a client that reads nothing holds this
+      writer alone, until its socket's send timeout or the clock cuts it }
+    for vInt := 0 to vCount - 1 do
+    begin
+      if vWritten then
+        vWritten := (vTransport <> nil) and
+          vTransport.Write(vBatch[vInt][0], Length(vBatch[vInt]));
+      Inc(vBytes, Length(vBatch[vInt]));
+      vBatch[vInt] := nil;
+    end;
+  finally
+    FWriteLock.Release;
+  end;
+
+  FLock.Acquire;
+  try
+    Dec(FOutBytes, vBytes);
+    if not vWritten then
+    begin
+      // the connection broke: nothing more goes out
+      FOutbox := nil;
+      FOutCount := 0;
+      FOutBytes := 0;
+    end;
+    vMore := FOutCount > 0;
+    FScheduled := vMore;
+    vDrop := (not vMore) and FDropAfterFlush;
+  finally
+    FLock.Release;
+  end;
+  FRoom.SetEvent;
+  if vMore then
+    // back to the end of the queue: one batch per turn, fair to the others
+    Writers.Schedule(Self)
+  else if vDrop then
+    Drop;
 end;
 
 function TRALWebSocketConnection.SendFrames(const AFrames: TBytes): boolean;
 begin
-  Result := (not FCloseSent) and (Length(AFrames) > 0) and WriteBytes(AFrames);
+  Result := (not FCloseSent) and (Length(AFrames) > 0) and QueueBytes(AFrames, True);
 end;
 
 function TRALWebSocketConnection.Send(const AText: StringRAL): boolean;
@@ -861,7 +1234,7 @@ end;
 
 function TRALWebSocketConnection.Ping: boolean;
 begin
-  Result := (not FCloseSent) and WriteBytes(FCodec.EncodeFrame(RALWSOpPing, nil, 0));
+  Result := (not FCloseSent) and QueueBytes(FCodec.EncodeFrame(RALWSOpPing, nil, 0), False);
   if Result and (FPingSentTick = 0) then
     FPingSentTick := RALSocketNow;
 end;
@@ -1042,7 +1415,8 @@ begin
             vCodec.Deflate := True;
             vDeflated := vCodec.EncodeMessage(AKind, PByte(AData), Length(AData));
           end;
-          if vList[vInt].SendFrames(vDeflated) then
+          // the same bytes, shared by reference: queued, never waited for
+          if vList[vInt].QueueBytes(vDeflated, False) then
             Inc(Result);
         end
         else
@@ -1052,7 +1426,7 @@ begin
             vCodec.Deflate := False;
             vPlain := vCodec.EncodeMessage(AKind, PByte(AData), Length(AData));
           end;
-          if vList[vInt].SendFrames(vPlain) then
+          if vList[vInt].QueueBytes(vPlain, False) then
             Inc(Result);
         end;
       end;
@@ -1234,7 +1608,8 @@ begin
   Result := vConn <> nil;
   if Result then
     try
-      Result := vConn.Send(AText);
+      Result := vConn.QueueBytes(vConn.FCodec.EncodeMessage(wmkText, Pointer(AText),
+        Length(AText)), False);
     finally
       vConn.Release;
     end;
@@ -1617,6 +1992,7 @@ initialization
 
 finalization
   FreeAndNil(GClock);
+  FreeAndNil(GWriters);
   FreeAndNil(GLock);
 
 end.

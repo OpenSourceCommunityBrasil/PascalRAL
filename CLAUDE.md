@@ -742,10 +742,17 @@ without copies and transforms happen at the edge, writing into the stream that g
   `TRALWebSocketModule` + `TRALWebSocketRoute` (the handshake after the whole pipeline:
   426 for a plain GET, 400, 403 by `AllowedOrigins` - empty is the route's own origin
   behind authentication, any on a public route -, subprotocol by the route's order,
-  `OnHandshake`), `TRALWebSocketConnection` (sends from any thread, under its lock;
-  `MaxQueued`/`SendTimeout` close with 1008), `TRALWebSocketHub` (broadcast, users,
-  groups; sends never run under the hub's lock, frames coded once per kind), one clock
-  thread per process for keep-alive pings and close handshakes (`RALWSCloseTimeout`).
+  `OnHandshake`), `TRALWebSocketConnection` (every send, ping, pong and close only
+  queues into the connection's outbox, bounded by `MaxQueued`; a process-wide pool
+  of writer threads, `RALWSMaxWriters` (64), drains it, one writer per connection at
+  a time, one batch per turn; no lock of the connection is held for I/O, only
+  `FWriteLock`, which `Detached` takes after the transport closed so the engine
+  never frees it under a write. Past the bound a hub send closes with 1008 at once,
+  `Send` first waits `SendTimeout` for room - the back-pressure of a producer),
+  `TRALWebSocketHub` (broadcast, users, groups; never under the hub's lock, frames
+  coded once per kind and shared by reference), one clock thread per process for
+  keep-alive pings and close handshakes (`RALWSCloseTimeout`, which also cuts a
+  writer stuck on a client past its bound).
   `TRALWebSocketClient` is on RAL's sockets (TLS rule of `TRALClient`, proxies,
   reconnection). Hubs: `TRALHubModule` (JSON protocol in `RALWebSocketHub`'s header,
   `Methods`, `Emit` by scope, `ralhub.js` served by the module), `TRALHubClient`,
