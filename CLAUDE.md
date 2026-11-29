@@ -492,10 +492,14 @@ package. Requests run on `PoolCount` workers (0 = four per processor) or, with
 `ExecuteInIOThread`, on the IO threads (about 20% faster, a blocking handler stalls its
 thread). The library only pulls response chunks, so a live stream parks a pump on an IO
 thread: at most `IoThreads - 1` live at once, the rest answered whole. HEAD is written raw
-with the GET's length and closes the connection; the library closes after a status >= 400
-and pre-parses form/multipart/gzip bodies, which the engine rebuilds raw for RAL; its
-`MaxPostDataSize` is `RALRequestBodyLimit` on the bytes received, and it inflates a gzip
-body itself, outside `RALMaxDecompressedSize`. The
+with the GET's length and closes the connection; the library closes after a status >= 400;
+its `MaxPostDataSize` is `RALRequestBodyLimit` on the bytes received. Bodies stay as they
+came, both ways, so RAL's compression and `RALMaxDecompressedSize` are the one rule: the
+server sets the body policy (`ICrossHttpServerBodyPolicy`, `APreserveEntity`), the client
+`ICrossHttpClientEntity.PreserveResponseEntity`, both by `DECLARED(...)`: a library older
+than them (before 2026-10-20) pre-parses forms and multipart, which the engine rebuilds
+raw, and inflates gzip/deflate itself, outside that limit (measured both ways against
+the library; it needs CnPack's `CnMD5`/`CnSHA1`/`CnSHA2`). The
 client verifies no certificate (`SupportsCertPin` False: `svAlways`, a pin or the event
 raise `rteCertificate` before sending), follows no redirect and has no response streaming.
 

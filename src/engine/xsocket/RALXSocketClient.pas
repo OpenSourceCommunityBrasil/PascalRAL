@@ -1,8 +1,10 @@
 { Client engine on Delphi-Cross-Socket's ICrossHttpClient (IOCP / epoll, OpenSSL).
   The library is asynchronous: a call hands the request over and waits on an
-  event for the answer. It decodes a gzip or deflate body itself, never follows
-  a redirect, verifies no server certificate and hands the body over whole, so
-  the stream handlers of a call get it at the end. Delphi only. }
+  event for the answer. It hands the body over as it came, for RAL to decode (a
+  library older than PreserveResponseEntity, October 2026, decodes gzip or
+  deflate itself), never follows a redirect, verifies no server certificate and
+  hands the body over whole, so the stream handlers of a call get it at the
+  end. Delphi only. }
 unit RALXSocketClient;
 
 {$I ..\..\core\PascalRAL.inc}
@@ -66,6 +68,16 @@ implementation
 uses
   Net.CrossHttpParams, Net.CrossHttpUtils;
 
+const
+  { The library hands an answer body over as it came when asked
+    (PreserveResponseEntity, October 2026); before it, it decoded gzip and
+    deflate itself }
+  {$IF DECLARED(ICrossHttpClientEntity)}
+  RALXSocketKeepsAnswer = True;
+  {$ELSE}
+  RALXSocketKeepsAnswer = False;
+  {$IFEND}
+
 { TRALXSocketCall }
 
 constructor TRALXSocketCall.Create;
@@ -122,6 +134,11 @@ begin
   begin
     FHttp := TCrossHttpClient.Create(2, 2, Net.CrossHttpUtils.ctNone);
     FHttp.AutoUrlEncode := False;
+    {$IF DECLARED(ICrossHttpClientEntity)}
+    { the answer as it came: RAL decodes it, within MaxResponseSize and
+      RALMaxDecompressedSize, as on every engine (set before any connection) }
+    (FHttp as ICrossHttpClientEntity).PreserveResponseEntity := True;
+    {$IFEND}
   end;
   Result := FHttp;
 end;
@@ -264,12 +281,13 @@ begin
       Exit;
     end;
 
-    { the library decoded a gzip or deflate body: the header must not announce a
-      coding the body does not have }
+    { a library without PreserveResponseEntity decoded a gzip or deflate body:
+      the header must not announce a coding the body does not have }
     vEncoding := vReply.Header['Content-Encoding'];
     vText := '';
     for vInt := 0 to vReply.Header.Count - 1 do
-      if not ((AMethod <> amHEAD) and SameText(vReply.Header.Items[vInt].Name, 'Content-Encoding') and
+      if RALXSocketKeepsAnswer or
+         not ((AMethod <> amHEAD) and SameText(vReply.Header.Items[vInt].Name, 'Content-Encoding') and
               (SameText(vEncoding, 'gzip') or SameText(vEncoding, 'deflate'))) then
         vText := vText + StringRAL(vReply.Header.Items[vInt].Name + ': ' +
           vReply.Header.Items[vInt].Value) + HTTPLineBreak;

@@ -1,9 +1,10 @@
 { Server engine on Delphi-Cross-Socket (github.com/winddriver/Delphi-Cross-Socket):
   IOCP on Windows, epoll on Linux, TLS through the library's OpenSSL. Delphi only.
-  The library parses the request (headers, cookies, a form body into fields, a
-  gzip or deflate body decoded) and sends the answer; this unit turns that into
-  the RAL pipeline and back. A live stream is pulled by the library from a
-  queue the handler writes into. }
+  The library parses the request head and keeps the body as it came, which RAL
+  decodes as on every engine (a library older than its body policy, October
+  2026, turns a form into fields and decodes gzip or deflate itself), and sends
+  the answer; this unit turns that into the RAL pipeline and back. A live
+  stream is pulled by the library from a queue the handler writes into. }
 unit RALXSocketServer;
 
 {$I ..\..\core\PascalRAL.inc}
@@ -231,6 +232,13 @@ uses
 const
   /// Bytes a live writer may queue before it waits for the library.
   cHighWater = 1024 * 1024;
+  { The library keeps a request body as it came when asked (its body policy,
+    October 2026); before it, it decoded gzip and deflate itself }
+  {$IF DECLARED(ICrossHttpServerBodyPolicy)}
+  RALXSocketKeepsBody = True;
+  {$ELSE}
+  RALXSocketKeepsBody = False;
+  {$IFEND}
   /// Headers that belong to one connection and are never copied from RAL.
   cHopByHop: array[0..8] of string = ('connection', 'keep-alive', 'proxy-authenticate',
     'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade',
@@ -742,7 +750,8 @@ begin
       vRequest.ClientInfo.IP := StringRAL(ARequest.Connection.PeerAddr);
       vRequest.ClientInfo.Port := ARequest.Connection.PeerPort;
       vRequest.ClientInfo.ConnectionID := Int64(ARequest.Connection.UID);
-      // the library decoded a gzip or deflate body: the header says what it was
+      { a library without the body policy decoded a gzip or deflate body: the
+        header says what it was }
       vEncoding := ARequest.ContentEncoding;
       vCookies := '';
       for vInt := 0 to vHeader.Count - 1 do
@@ -753,7 +762,8 @@ begin
           vRequest.ContentType := vValue
         else if RALSameName(vName, 'content-encoding') then
         begin
-          if not (SameText(vEncoding, 'gzip') or SameText(vEncoding, 'deflate')) then
+          if RALXSocketKeepsBody or
+             not (SameText(vEncoding, 'gzip') or SameText(vEncoding, 'deflate')) then
             vRequest.ContentEncoding := vValue;
         end
         else if RALSameName(vName, 'accept-encoding') then
@@ -775,7 +785,8 @@ begin
       if vCookies <> '' then
         vRequest.AddCookies(vCookies);
 
-      // the body the way it came: the library turned a form into fields
+      { the body the way it came: a library without the body policy turned a
+        form into fields }
       case ARequest.BodyType of
         btUrlEncoded:
           if ARequest.Body is THttpUrlParams then
@@ -930,10 +941,19 @@ begin
   vHttp.Port := Port;
   vHttp.Compressible := False;
   { the library holds the whole body before OnRequest: never past
-    RALRequestBodyLimit (read here, at activation; 0 is none). The limit is on
-    the bytes received: a gzip or deflate body is inflated by the library
-    itself afterwards, outside RALMaxDecompressedSize }
+    RALRequestBodyLimit (read here, at activation; 0 is none), on the bytes
+    received }
   vHttp.MaxPostDataSize := RALRequestBodyLimit(Self);
+  {$IF DECLARED(ICrossHttpServerBodyPolicy)}
+  { the body as it came: RAL inflates it, within RALMaxDecompressedSize, and
+    takes a form or a multipart apart, as on every engine. A library older than
+    this policy inflates gzip and deflate itself, outside that limit }
+  (vHttp as ICrossHttpServerBodyPolicy).SetBodyPolicy(
+    procedure(const ARequest: ICrossHttpRequest; var APreserveEntity: Boolean)
+    begin
+      APreserveEntity := True;
+    end);
+  {$IFEND}
   vHttp.OnConnected := Connected;
   vHttp.OnRequest := HttpRequest;
   if SSL.Enabled then
