@@ -97,6 +97,7 @@ type
     FCookieSecret: TBytes;
     /// Whether the context is DTLS.
     FDatagram: boolean;
+    FIgnoreUnexpectedEOF: boolean;
     /// The password of the private key.
     FKeyPassword: AnsiString;
     /// The lowest protocol version accepted.
@@ -120,6 +121,7 @@ type
     function GetALPN: StringRAL;
     /// The child context of AServerName, created when new (server only).
     function NewNamed(const AServerName: StringRAL): TRALTLSContext;
+    procedure SetIgnoreUnexpectedEOF(AValue: boolean);
   public
     { A context for ARole; ADatagram makes it DTLS (over UDP, as MQTT-SN).
       Raises when OpenSSL cannot be loaded }
@@ -168,6 +170,14 @@ type
     property ALPN: StringRAL read GetALPN write FALPN;
     /// The SSL_CTX.
     property Handle: Pointer read FContext;
+    { An end of the connection without close_notify reads as a close either way;
+      True (the default) also counts it as TLS ending cleanly, which is what
+      OpenSSL 1.1.1 did and what protocols that frame their own messages want.
+      False makes TRALTLSChannel.PeerClosedCleanly answer False for it on
+      OpenSSL 3 too, for a peer whose data may end with the connection (the
+      balancer's servers). Set before the channels are made }
+    property IgnoreUnexpectedEOF: boolean read FIgnoreUnexpectedEOF
+      write SetIgnoreUnexpectedEOF;
     /// Client or server.
     property Role: TRALTLSRole read FRole;
     { Server: refuse the handshake (alert unrecognized_name) when the client
@@ -217,7 +227,9 @@ type
     function HandshakeStep: boolean;
     function HasBuffered: boolean; override;
     { Whether the peer ended TLS with close_notify; after a read gave 0, False
-      means the connection was cut (a FIN nobody can tell from a forged one) }
+      means the connection was cut (a FIN nobody can tell from a forged one).
+      On OpenSSL 3 only under a context with IgnoreUnexpectedEOF off: with it
+      on, OpenSSL takes a FIN for close_notify }
     function PeerClosedCleanly: boolean;
     { The server certificate as TRALClient describes it, with Trusted = the
       chain verified and the name matched, and Error saying why not }
@@ -632,6 +644,8 @@ var
   SSL_get_ex_data: function(ssl: Pointer; idx: Integer): Pointer; cdecl;
   /// OpenSSL SSL_CTX_set_options.
   SSL_CTX_set_options: function(ctx: Pointer; op: UInt64): UInt64; cdecl;
+  /// OpenSSL SSL_CTX_clear_options (the 3.0 signature; called only there).
+  SSL_CTX_clear_options: function(ctx: Pointer; op: UInt64): UInt64; cdecl;
   /// OpenSSL SSL_CTX_set_cookie_generate_cb.
   SSL_CTX_set_cookie_generate_cb: procedure(ctx: Pointer; cb: Pointer); cdecl;
   /// OpenSSL SSL_CTX_set_cookie_verify_cb.
@@ -701,6 +715,8 @@ var
   EVP_PKEY_free: procedure(pkey: Pointer); cdecl;
   /// OpenSSL ERR_get_error.
   ERR_get_error: function: Cardinal; cdecl;
+  /// OpenSSL ERR_peek_error.
+  ERR_peek_error: function: Cardinal; cdecl;
   /// OpenSSL ERR_error_string_n.
   ERR_error_string_n: procedure(e: Cardinal; buf: PAnsiChar; len: NativeUInt); cdecl;
   /// OpenSSL ERR_clear_error.
@@ -865,6 +881,7 @@ begin
   LoadProc(@PEM_read_bio_PrivateKey, 'PEM_read_bio_PrivateKey');
   LoadProc(@EVP_PKEY_free, 'EVP_PKEY_free');
   LoadProc(@ERR_get_error, 'ERR_get_error');
+  LoadProc(@ERR_peek_error, 'ERR_peek_error');
   LoadProc(@ERR_error_string_n, 'ERR_error_string_n');
   LoadProc(@ERR_clear_error, 'ERR_clear_error');
   LoadProc(@BIO_ADDR_new, 'BIO_ADDR_new');
@@ -958,6 +975,7 @@ begin
   LoadProc(@SSL_set_ex_data, 'SSL_set_ex_data');
   LoadProc(@SSL_get_ex_data, 'SSL_get_ex_data');
   LoadProc(@SSL_CTX_set_options, 'SSL_CTX_set_options');
+  LoadProc(@SSL_CTX_clear_options, 'SSL_CTX_clear_options');
   LoadProc(@SSL_CTX_set_cookie_generate_cb, 'SSL_CTX_set_cookie_generate_cb');
   LoadProc(@SSL_CTX_set_cookie_verify_cb, 'SSL_CTX_set_cookie_verify_cb');
   LoadProc(@DTLSv1_listen, 'DTLSv1_listen');
@@ -1050,6 +1068,20 @@ begin
   end
   else
     Result := StringRAL(GLoadError);
+end;
+
+{ Whether the error OpenSSL queued first is SSL_R_UNEXPECTED_EOF_WHILE_READING
+  (library 20, reason 294; packed as OpenSSL 3 packs it) }
+function UnexpectedEOFQueued: boolean;
+var
+  vCode: Cardinal;
+begin
+  Result := False;
+  if not Assigned(ERR_peek_error) then
+    Exit;
+  vCode := ERR_peek_error();
+  Result := (vCode and $80000000 = 0) and ((vCode shr 23) and $FF = 20) and
+    (vCode and $7FFFFF = 294);
 end;
 
 /// The errors OpenSSL queued, as text, and the queue emptied.
@@ -1698,9 +1730,7 @@ begin
     1.1.1 reported a plain end (SSL_ERROR_SYSCALL), which CheckIO reads as a
     close. The same on both: the protocols on top frame their own messages.
     the option exists only from 3.0 on (0x80 meant something else before) }
-  if Assigned(SSL_CTX_set_options) and Assigned(OPENSSL_version_major) and
-     (OPENSSL_version_major() >= 3) then
-    SSL_CTX_set_options(FContext, SSL_OP_IGNORE_UNEXPECTED_EOF);
+  SetIgnoreUnexpectedEOF(True);
   SetMinVersion(mtv12);
   SSL_CTX_set_default_passwd_cb(FContext, @PasswordCallback);
   if ARole = mtrServer then
@@ -1981,6 +2011,21 @@ begin
   FClientCAFile := ACAFile;
 end;
 
+procedure TRALTLSContext.SetIgnoreUnexpectedEOF(AValue: boolean);
+begin
+  FIgnoreUnexpectedEOF := AValue;
+  { OpenSSL 1.1.1 never marks such an end as clean; 3.0 does with the option,
+    and without it reports the error CheckIO reads as a close }
+  if Assigned(OPENSSL_version_major) and (OPENSSL_version_major() >= 3) then
+    if AValue then
+    begin
+      if Assigned(SSL_CTX_set_options) then
+        SSL_CTX_set_options(FContext, SSL_OP_IGNORE_UNEXPECTED_EOF);
+    end
+    else if Assigned(SSL_CTX_clear_options) then
+      SSL_CTX_clear_options(FContext, SSL_OP_IGNORE_UNEXPECTED_EOF);
+end;
+
 procedure TRALTLSContext.SetMinVersion(AVersion: TRALTLSVersion);
 var
   vVersion: NativeInt;
@@ -2122,6 +2167,19 @@ begin
     SSL_ERROR_SYSCALL:
       // an EOF without close_notify reads as a plain close
       Result := 0;
+    SSL_ERROR_SSL:
+      { the same EOF on OpenSSL 3 with IgnoreUnexpectedEOF off: a close too,
+        one PeerClosedCleanly answers False for }
+      if UnexpectedEOFQueued then
+      begin
+        ERR_clear_error;
+        Result := 0;
+      end
+      else
+      begin
+        RaiseTLS(AWhat);
+        Result := 0;
+      end;
   else
     RaiseTLS(AWhat);
     Result := 0;

@@ -1176,7 +1176,10 @@ keyed by name, host:port and client certificate; TLS 1.3 tickets arrive with the
 read), gives a certificate per SNI name (`AddCertificate`, child contexts switched in the
 servername callback), reads a ClientHello without OpenSSL (`RALTLSPeekClientHello`) and
 sets `SSL_OP_IGNORE_UNEXPECTED_EOF` on OpenSSL 3 only (0x80 meant something else in
-1.1.1) so a missing close_notify is a close on both. SCRAM is pure crypto in
+1.1.1) so a missing close_notify is a close on both; it also makes `PeerClosedCleanly`
+True for a bare FIN (measured, 3.2.1), so a context that must tell a cut sets
+`IgnoreUnexpectedEOF` off and `CheckIO` reads OpenSSL 3's unexpected-EOF error as the
+close (`UnexpectedEOFQueued`). SCRAM is pure crypto in
 `src/crypto/RALSCRAM` (pacote-base); `RALMQTTAuth` wraps it.
 The broker runs on `TRALSocketLoop` (`RALSocketLoop`: an accepting thread, N poll
 threads each owning a slice of the connections and woken by a datagram to itself, a

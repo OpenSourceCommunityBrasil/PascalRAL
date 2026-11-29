@@ -2899,6 +2899,8 @@ begin
 end;
 
 procedure TRALBalancerBackend.ConnectedNow;
+var
+  vContext: TRALTLSContext;
 begin
   if FTarget.TLS then
   begin
@@ -2906,9 +2908,13 @@ begin
     try
       if FBalancer.FBackendTLS = nil then
       begin
-        FBalancer.FBackendTLS := TRALTLSContext.Create(mtrClient);
+        vContext := TRALTLSContext.Create(mtrClient);
+        { an answer may end with the connection (PumpResponse): a FIN without
+          close_notify must read as the cut it may be, on OpenSSL 3 too }
+        vContext.IgnoreUnexpectedEOF := False;
         if FBalancer.SSL.VerifyBackend then
-          FBalancer.FBackendTLS.LoadSystemCAs;
+          vContext.LoadSystemCAs;
+        FBalancer.FBackendTLS := vContext;
       end;
     finally
       FBalancer.FConnectionsLock.Release;
