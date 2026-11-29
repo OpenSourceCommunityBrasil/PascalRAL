@@ -901,12 +901,15 @@ end;
 function TRALSOAPModule.FindOperationByName(const AName: StringRAL): TRALSOAPOperation;
 var
   vInt: IntegerRAL;
+  vSnap: TRALRouteSnapshot;
 begin
   Result := nil;
-  for vInt := 0 to Routes.Count - 1 do
-    if TRALSOAPOperation(Routes.Items[vInt]).Name = AName then
+  // the operations as published: one may be added while a request looks
+  vSnap := Routes.Live;
+  for vInt := 0 to vSnap.Count - 1 do
+    if TRALSOAPOperation(vSnap[vInt]).Name = AName then
     begin
-      Result := TRALSOAPOperation(Routes.Items[vInt]);
+      Result := TRALSOAPOperation(vSnap[vInt]);
       Exit;
     end;
 end;
@@ -998,13 +1001,15 @@ function TRALSOAPModule.FindOperation(AInfo: TRALSOAPEnvelopeInfo): TRALSOAPOper
 var
   vInt: IntegerRAL;
   vOperation: TRALSOAPOperation;
+  vSnap: TRALRouteSnapshot;
 begin
   Result := nil;
+  vSnap := Routes.Live;
   // the action names the operation; the element of the Body does when there is none
   if AInfo.Action <> '' then
-    for vInt := 0 to Routes.Count - 1 do
+    for vInt := 0 to vSnap.Count - 1 do
     begin
-      vOperation := TRALSOAPOperation(Routes.Items[vInt]);
+      vOperation := TRALSOAPOperation(vSnap[vInt]);
       if vOperation.EffectiveAction = AInfo.Action then
       begin
         Result := vOperation;
@@ -1013,9 +1018,9 @@ begin
     end;
 
   if AInfo.PayloadName <> '' then
-    for vInt := 0 to Routes.Count - 1 do
+    for vInt := 0 to vSnap.Count - 1 do
     begin
-      vOperation := TRALSOAPOperation(Routes.Items[vInt]);
+      vOperation := TRALSOAPOperation(vSnap[vInt]);
       if (vOperation.Name = AInfo.PayloadName) and
          ((AInfo.PayloadNamespace = '') or (vOperation.EffectiveNamespace = '') or
           (vOperation.EffectiveNamespace = AInfo.PayloadNamespace)) then

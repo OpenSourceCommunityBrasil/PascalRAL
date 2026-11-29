@@ -308,6 +308,9 @@ type
     procedure NotifyModules(AActive: boolean);
     /// Publishes FListSubModules as the modules requests read; under FModulesLock.
     procedure PublishModules;
+    { Tells the routes of the server and of the started modules whether requests
+      read them (TRALRoutes.InUse): set once started, cleared when stopping. }
+    procedure RoutesInUse(AValue: boolean);
     /// A stream closed: it leaves the list, and OnStreamClosed hears it.
     procedure StreamClosed(AStream: TRALResponseStream; AReason: TRALStreamCloseReason);
     procedure WriteActive(const AValue: boolean);
@@ -382,7 +385,10 @@ type
     function CreateRequest: TRALRequest;
     /// A new response of this server, with status 200; the caller frees it.
     function CreateResponse: TRALResponse;
-    /// Adds a route with the handler AReplyProc and returns it.
+    { Adds a route with the handler AReplyProc and returns it. On a running
+      server the route is live when this returns, and changing it then raises
+      (ecRouteInUse): call it between Routes.BeginUpdate and EndUpdate to chain
+      Allow, SkipAuth or InGroup, and the route goes live at EndUpdate. }
     function CreateRoute(const ARoute: StringRAL; AReplyProc: TRALOnReply;
                          const ADescription: StringRAL = ''): TRALRoute; overload;
     /// Adds a route with the handler AReplyProc and returns it.
@@ -743,7 +749,8 @@ type
       AReplyProc (RALModuleObjectsPackage); returns it. }
     function CreateObjectRoute(const ARoute, ABodyClass: StringRAL;
       AReplyProc: TRALOnReplyObject; const ADescription: StringRAL = ''): TRALRoute;
-    /// Adds a route of RouteClass with the handler AReplyProc and returns it.
+    { Adds a route of RouteClass with the handler AReplyProc and returns it; on
+      a running server it is live when this returns (see TRALServer.CreateRoute). }
     function CreateRoute(const ARoute: StringRAL; AReplyProc: TRALOnReply;
                          const ADescription: StringRAL = ''): TRALRoute; overload;
     /// Adds a route of RouteClass with the handler AReplyProc and returns it.
@@ -1247,29 +1254,45 @@ end;
 function TRALServer.CreateRoute(const ARoute: StringRAL; AReplyProc: TRALOnReply;
   const ADescription: StringRAL): TRALRoute;
 begin
-  Result := TRALRoute(FRoutes.Add);
-  Result.Route := ARoute;
-  Result.OnReply := AReplyProc;
-  Result.Description.Text := ADescription;
+  // in an update: on a running server the route goes live set up, at EndUpdate
+  FRoutes.BeginUpdate;
+  try
+    Result := TRALRoute(FRoutes.Add);
+    Result.Route := ARoute;
+    Result.OnReply := AReplyProc;
+    Result.Description.Text := ADescription;
+  finally
+    FRoutes.EndUpdate;
+  end;
 end;
 
 function TRALServer.CreateRoute(const ARoute: StringRAL;
   AReplyProc: TRALOnReplyGen; const ADescription: StringRAL): TRALRoute;
 begin
-  Result := TRALRoute(FRoutes.Add);
-  Result.Route := ARoute;
-  Result.OnReplyGen := AReplyProc;
-  Result.Description.Text := ADescription;
+  FRoutes.BeginUpdate;
+  try
+    Result := TRALRoute(FRoutes.Add);
+    Result.Route := ARoute;
+    Result.OnReplyGen := AReplyProc;
+    Result.Description.Text := ADescription;
+  finally
+    FRoutes.EndUpdate;
+  end;
 end;
 
 function TRALServer.CreateObjectRoute(const ARoute, ABodyClass: StringRAL;
   AReplyProc: TRALOnReplyObject; const ADescription: StringRAL): TRALRoute;
 begin
-  Result := TRALRoute(FRoutes.Add);
-  Result.Route := ARoute;
-  Result.BodyClass := ABodyClass;
-  Result.OnReplyObject := AReplyProc;
-  Result.Description.Text := ADescription;
+  FRoutes.BeginUpdate;
+  try
+    Result := TRALRoute(FRoutes.Add);
+    Result.Route := ARoute;
+    Result.BodyClass := ABodyClass;
+    Result.OnReplyObject := AReplyProc;
+    Result.Description.Text := ADescription;
+  finally
+    FRoutes.EndUpdate;
+  end;
 end;
 
 class function TRALServer.AuthTypeOf(const AScheme: StringRAL): TRALAuthTypes;
@@ -1865,9 +1888,12 @@ begin
       NotifyPlugins(False);
       raise;
     end;
+    // started: from here the routes only grow (the engine opens the port after this)
+    RoutesInUse(True);
   end
   else
   begin
+    RoutesInUse(False);
     NotifyModules(False);
     NotifyPlugins(False);
     if FAutoPort then
@@ -1876,6 +1902,22 @@ begin
       SetPort(0);
     end;
   end;
+end;
+
+procedure TRALServer.RoutesInUse(AValue: boolean);
+var
+  vMods: TRALModuleSnapshot;
+  vInt: IntegerRAL;
+begin
+  if csDesigning in ComponentState then
+    Exit;
+  FRoutes.InUse := AValue;
+  FBaseModule.Routes.InUse := AValue;
+  vMods := Modules;
+  // a module still loading hears about the start in its Loaded, and is in use from there
+  for vInt := 0 to High(vMods.Modules) do
+    if (not AValue) or vMods.Modules[vInt].CanNotify then
+      vMods.Modules[vInt].Routes.InUse := AValue;
 end;
 
 function TRALServer.GetBoundPort: IntegerRAL;
@@ -2629,15 +2671,23 @@ begin
   { linked while loading, the module could not hear about a server that was
     already running: the properties it needs were not read yet }
   if (FServer <> nil) and FServer.Active and CanNotify then
+  begin
     ServerActivating;
+    FRoutes.InUse := True;
+  end;
 end;
 
 function TRALModuleRoutes.NewRoute(const ARoute: StringRAL;
   const ADescription: StringRAL): TRALRoute;
 begin
-  Result := TRALRoute(FRoutes.Add);
-  Result.Route := ARoute;
-  Result.Description.Text := ADescription;
+  FRoutes.BeginUpdate;
+  try
+    Result := TRALRoute(FRoutes.Add);
+    Result.Route := ARoute;
+    Result.Description.Text := ADescription;
+  finally
+    FRoutes.EndUpdate;
+  end;
 end;
 
 class function TRALModuleRoutes.RequestClass: TRALModuleRequestClass;
@@ -2684,6 +2734,8 @@ begin
   inherited;
   if FServer <> nil then
     FServer.DelSubRoute(Self);
+  // no request is left inside: a descendant may take its routes down now
+  FRoutes.InUse := False;
 end;
 
 procedure TRALModuleRoutes.BeforeExecute(ARequest: TRALRequest; AResponse: TRALResponse);
@@ -2701,34 +2753,53 @@ end;
 function TRALModuleRoutes.CreateRoute(const ARoute: StringRAL; AReplyProc: TRALOnReply;
   const ADescription: StringRAL): TRALRoute;
 begin
-  // through the collection, so the route is of RouteClass
-  Result := NewRoute(ARoute, ADescription);
-  Result.OnReply := AReplyProc;
+  // in an update: on a running server the route goes live set up, at EndUpdate
+  FRoutes.BeginUpdate;
+  try
+    // through the collection, so the route is of RouteClass
+    Result := NewRoute(ARoute, ADescription);
+    Result.OnReply := AReplyProc;
+  finally
+    FRoutes.EndUpdate;
+  end;
 end;
 
 function TRALModuleRoutes.CreateRoute(const ARoute: StringRAL;
   AReplyProc: TRALOnReplyGen; const ADescription: StringRAL): TRALRoute;
 begin
-  Result := NewRoute(ARoute, ADescription);
-  Result.OnReplyGen := AReplyProc;
+  FRoutes.BeginUpdate;
+  try
+    Result := NewRoute(ARoute, ADescription);
+    Result.OnReplyGen := AReplyProc;
+  finally
+    FRoutes.EndUpdate;
+  end;
 end;
 
 function TRALModuleRoutes.CreateObjectRoute(const ARoute, ABodyClass: StringRAL;
   AReplyProc: TRALOnReplyObject; const ADescription: StringRAL): TRALRoute;
 begin
-  Result := NewRoute(ARoute, ADescription);
-  Result.BodyClass := ABodyClass;
-  Result.OnReplyObject := AReplyProc;
+  FRoutes.BeginUpdate;
+  try
+    Result := NewRoute(ARoute, ADescription);
+    Result.BodyClass := ABodyClass;
+    Result.OnReplyObject := AReplyProc;
+  finally
+    FRoutes.EndUpdate;
+  end;
 end;
 
 function TRALModuleRoutes.GetListRoutes: TList;
 var
   vInt: IntegerRAL;
+  vSnap: TRALRouteSnapshot;
 begin
   Result := TList.Create;
 
-  for vInt := 0 to Pred(FRoutes.Count) do
-    Result.Add(FRoutes.Items[vInt]);
+  // the routes as published: asked at request time (the API documentation)
+  vSnap := FRoutes.Live;
+  for vInt := 0 to vSnap.Count - 1 do
+    Result.Add(vSnap[vInt]);
 end;
 
 procedure TRALModuleRoutes.Notification(AComponent: TComponent; Operation: TOperation);
@@ -2737,6 +2808,7 @@ begin
   begin
     { a server freed while running never goes through SetActive(False), and
       its engine already stopped by now. Nothing may raise out of a free }
+    FRoutes.InUse := False;
     if FServer.Active and CanNotify then
       try
         ServerDeactivating;
@@ -2844,6 +2916,9 @@ var
 begin
   if AValue = FDomain then
     Exit;
+  // every route of the module would change its path under the requests
+  if (FRoutes <> nil) and FRoutes.InUse then
+    raise ERALException.CreateFmt(ecRouteInUse, [string(FDomain)]);
 
   FDomain := FixRoute(AValue);
   { every route keeps its full path split (UpdateSegments), the domain in it }
@@ -2894,6 +2969,8 @@ begin
         ServerDeactivating;
       FServer.DelSubRoute(Self);
       FServer.RemoveFreeNotification(Self);
+      // unlinked, and no request of the server is left inside the module
+      FRoutes.InUse := False;
     end;
 
     FServer := AValue;
@@ -2902,18 +2979,20 @@ begin
   if FServer <> nil then
   begin
     FServer.FreeNotification(Self);
-    FServer.AddSubRoute(Self);
     { while loading, Loaded does it: the other properties are not read yet.
-      A module that cannot start does not stay linked to a running server }
+      Started before the requests can reach it (its routes may still change
+      here), and a module that cannot start does not get linked }
     if vChanged and FServer.Active and CanNotify then
       try
         ServerActivating;
       except
-        FServer.DelSubRoute(Self);
         FServer.RemoveFreeNotification(Self);
         FServer := nil;
         raise;
       end;
+    FServer.AddSubRoute(Self);
+    if FServer.Active and CanNotify then
+      FRoutes.InUse := True;
   end;
 end;
 

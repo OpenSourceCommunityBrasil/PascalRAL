@@ -211,6 +211,7 @@ var
   vInt1, vInt2: IntegerRAL;
   vRoute: TRALRoute;
   vSubRoutes: TList;
+  vSnap: TRALRouteSnapshot;
 begin
   Result := TRALJSONObject.Create;
   try
@@ -218,10 +219,11 @@ begin
     if AServer.Authentication <> nil then
       RouteToJSON(Result, AServer, nil, AServer.Authentication.AuthRoute);
 
-    // the server's routes
-    for vInt1 := 0 to Pred(AServer.Routes.Count) do
+    // the server's routes, as published: one may be added while this runs
+    vSnap := AServer.Routes.Live;
+    for vInt1 := 0 to vSnap.Count - 1 do
     begin
-      vRoute := TRALRoute(AServer.Routes.Items[vInt1]);
+      vRoute := vSnap[vInt1];
       RouteToJSON(Result, AServer, nil, vRoute);
     end;
 

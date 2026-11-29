@@ -417,6 +417,8 @@ const
   ecSaguiServerUnsupportedTLS = 1074;
   /// Error identifier for wmIPv6notImplemented.
   ecIPv6NotImplemented = 1077;
+  /// Error identifier for emRouteInUse.
+  ecRouteInUse = 1078;
   /// Error identifier for emResponseCommitted.
   ecResponseCommitted = 6002;
   /// Error identifier for emSSEEventTooBig.
@@ -862,6 +864,7 @@ begin
     ecSaguiServerCreateError: Result := emSaguiServerCreateError;
     ecSaguiServerUnsupportedTLS: Result := emSaguiServerUnsupportedTLS;
     ecIPv6NotImplemented: Result := wmIPv6notImplemented;
+    ecRouteInUse: Result := emRouteInUse;
     ecResponseCommitted: Result := emResponseCommitted;
     ecSSEEventTooBig: Result := emSSEEventTooBig;
     ecStreamCipher: Result := emStreamCipher;

@@ -247,6 +247,7 @@
 
   // ralserver error messages
   wmIPv6notImplemented = 'IPv6 is not implemented in this engine.';
+  emRouteInUse = 'The route "%s" is in use by an active server: change or remove it with the server stopped; set a new route up between Routes.BeginUpdate and Routes.EndUpdate.';
 
   // ralserver page codes
   SLangHTTP = 'en-US';

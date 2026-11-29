@@ -6,7 +6,7 @@ interface
 uses
   Classes, SysUtils, StrUtils, SyncObjs, TypInfo,
   RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools, RALMIMETypes, RALBase64,
-  RALRequest, RALParams, RALResponse, RALRegex;
+  RALRequest, RALParams, RALResponse, RALRegex, RALThreadSafe;
 
 type
   TRALRoutes = class;
@@ -40,19 +40,30 @@ type
     FMessage: StringRAL;
     FRule: TRALValidationKind;
     FValue: StringRAL;
+
+    procedure SetField(const AValue: StringRAL);
+    procedure SetMessage(const AValue: StringRAL);
+    procedure SetRule(const AValue: TRALValidationKind);
+    procedure SetValue(const AValue: StringRAL);
   protected
     procedure AssignTo(Dest: TPersistent); override;
     function GetDisplayName: string; override;
+  public
+    { A rule of ACollection; raises (ecRouteInUse) when its route is in use by
+      an active server, as every change of a rule does. }
+    constructor Create(ACollection: TCollection); override;
+
+    procedure BeforeDestruction; override;
   published
     /// Property the rule checks.
-    property Field: StringRAL read FField write FField;
+    property Field: StringRAL read FField write SetField;
     /// Text of the error; empty = the default message of the rule.
-    property Message: StringRAL read FMessage write FMessage;
+    property Message: StringRAL read FMessage write SetMessage;
     /// What is checked.
-    property Rule: TRALValidationKind read FRule write FRule default vrRequired;
+    property Rule: TRALValidationKind read FRule write SetRule default vrRequired;
     { The rule's argument: a length, a minimum or maximum, a pattern (RALRegex),
       values separated by commas (vrIn), a name for OnValidate (vrCustom). }
-    property Value: StringRAL read FValue write FValue;
+    property Value: StringRAL read FValue write SetValue;
   end;
 
   /// The validation rules of a route.
@@ -103,6 +114,14 @@ type
     FRegex: TRALRegex;
     FRequired: boolean;
     FValues: TStrings;
+
+    /// OnChanging of Description and Values: a change of a param in use raises.
+    procedure ListChanging(Sender: TObject);
+    procedure SetMaxLength(const AValue: IntegerRAL);
+    procedure SetMinLength(const AValue: IntegerRAL);
+    procedure SetParamName(const AValue: StringRAL);
+    procedure SetParamType(const AValue: TRALRouteParamType);
+    procedure SetRequired(const AValue: boolean);
   protected
     procedure AssignTo(Dest: TPersistent); override;
     function GetDisplayName: string; override;
@@ -112,33 +131,36 @@ type
     procedure SetPattern(const AValue: StringRAL);
     procedure SetValues(AValue: TStrings);
   public
+    { A param of ACollection; raises (ecRouteInUse) when its route is in use by
+      an active server, as every change of a param does. }
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
     /// Whether the param takes AValue: its type, then every constraint it has.
     function Accepts(const AValue: StringRAL): boolean;
+    procedure BeforeDestruction; override;
     /// Whether the param checks its value at all (a type or a constraint).
     function HasConstraints: boolean;
   published
     /// Description of the param, for the API documentation.
     property Description: TStrings read FDescription write SetDescription;
     /// Most characters the value may have; 0 = no limit.
-    property MaxLength: IntegerRAL read FMaxLength write FMaxLength default 0;
+    property MaxLength: IntegerRAL read FMaxLength write SetMaxLength default 0;
     /// Largest value of a number param ('.' as the decimal separator); empty = no limit.
     property MaxValue: StringRAL read FMaxValue write SetMaxValue;
     /// Fewest characters the value may have; 0 = no limit.
-    property MinLength: IntegerRAL read FMinLength write FMinLength default 0;
+    property MinLength: IntegerRAL read FMinLength write SetMinLength default 0;
     /// Smallest value of a number param ('.' as the decimal separator); empty = no limit.
     property MinValue: StringRAL read FMinValue write SetMinValue;
     /// Name of the param.
-    property ParamName: StringRAL read FParamName write FParamName;
+    property ParamName: StringRAL read FParamName write SetParamName;
     /// Type of the param; on a path param anything but prtString and prtXML is checked.
-    property ParamType: TRALRouteParamType read FParamType write FParamType;
+    property ParamType: TRALRouteParamType read FParamType write SetParamType;
     { A regular expression (RE2 syntax, RALRegex) the whole value must match;
       an invalid one raises ERALRegex when assigned. }
     property Pattern: StringRAL read FPattern write SetPattern;
     /// Whether the param is required.
-    property Required: boolean read FRequired write FRequired;
+    property Required: boolean read FRequired write SetRequired;
     /// The only values the param takes (exact, case-sensitive); empty = any.
     property Values: TStrings read FValues write SetValues;
   end;
@@ -170,18 +192,32 @@ type
     FSkipAuthMethods: TRALMethods;
     FVersions: StringRAL;
 
+    /// Raises (ecRouteInUse) when the routes of the groups are in use by an active server.
+    procedure CheckChange;
+    /// OnChanging of Description.
+    procedure DescriptionChanging(Sender: TObject);
     /// Rebuilds the paths of the routes in the group.
     procedure RefreshRoutes(const AName: StringRAL);
     procedure SetDescription(const AValue: TStrings);
     procedure SetName(const AValue: StringRAL);
+    procedure SetOnAfterExecute(const AValue: TRALOnReply);
+    procedure SetOnBeforeExecute(const AValue: TRALOnReply);
+    procedure SetPolicy(const AValue: StringRAL);
     procedure SetPrefix(const AValue: StringRAL);
+    procedure SetRequireAllRoles(const AValue: boolean);
+    procedure SetRoles(const AValue: StringRAL);
+    procedure SetSkipAuthMethods(const AValue: TRALMethods);
+    procedure SetVersions(const AValue: StringRAL);
   protected
     procedure AssignTo(Dest: TPersistent); override;
     function GetDisplayName: string; override;
   public
+    { A group of ACollection. While the routes are in use by an active server a
+      group is neither added, changed nor removed: each raises (ecRouteInUse). }
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
+    procedure BeforeDestruction; override;
     /// True when AMethod skips authentication on the routes of the group.
     function IsMethodSkipped(const AMethod: TRALMethod): boolean;
   published
@@ -190,26 +226,26 @@ type
     /// Name the routes give in TRALRoute.Group.
     property Name: StringRAL read FName write SetName;
     /// Fired after each route of the group, before the module's AfterExecute.
-    property OnAfterExecute: TRALOnReply read FOnAfterExecute write FOnAfterExecute;
+    property OnAfterExecute: TRALOnReply read FOnAfterExecute write SetOnAfterExecute;
     { Fired before each route of the group, after the module's BeforeExecute; a
       status of 400 or above answered here ends the request: the route does not run. }
-    property OnBeforeExecute: TRALOnReply read FOnBeforeExecute write FOnBeforeExecute;
+    property OnBeforeExecute: TRALOnReply read FOnBeforeExecute write SetOnBeforeExecute;
     { Name of the authorization policy (TRALAuthorizationPlugin) the routes of the
       group that name none of their own must pass; empty = none. }
-    property Policy: StringRAL read FPolicy write FPolicy;
+    property Policy: StringRAL read FPolicy write SetPolicy;
     /// Path prefix of the routes of the group, after the module's Domain.
     property Prefix: StringRAL read FPrefix write SetPrefix;
     /// With Roles, the identity must have every role listed, not just one.
-    property RequireAllRoles: boolean read FRequireAllRoles write FRequireAllRoles default False;
+    property RequireAllRoles: boolean read FRequireAllRoles write SetRequireAllRoles default False;
     { Roles (separated by commas) the routes of the group that list none of their
       own ask of the authenticated identity: one of them, or all with
       RequireAllRoles. A missing role is 403. Empty = any authenticated user. }
-    property Roles: StringRAL read FRoles write FRoles;
+    property Roles: StringRAL read FRoles write SetRoles;
     /// Methods that skip authentication on every route of the group; amALL skips all.
-    property SkipAuthMethods: TRALMethods read FSkipAuthMethods write FSkipAuthMethods;
+    property SkipAuthMethods: TRALMethods read FSkipAuthMethods write SetSkipAuthMethods;
     { API versions of the routes of the group that have none of their own ('1,2'); empty
       = any. }
-    property Versions: StringRAL read FVersions write FVersions;
+    property Versions: StringRAL read FVersions write SetVersions;
   end;
 
   /// The groups of the routes of a server or module.
@@ -242,6 +278,8 @@ type
     FBodyClass: StringRAL;
     FCallback: boolean;
     FDescription: TStrings;
+    /// Set once BeforeDestruction let the route go.
+    FFreeing: boolean;
     /// Full route (module domain and route), built by UpdateSegments.
     FFullRoute: StringRAL;
     FGroup: StringRAL;
@@ -253,6 +291,9 @@ type
     FOnReplyGen: TRALOnReplyGen;
     FOnReplyObject: TRALOnReplyObject;
     FOutputParams: TRALRouteParams;
+    { Made while its routes are in use and not published yet: requests do not
+      see it, so it may still change. }
+    FPending: boolean;
     FPolicy: StringRAL;
     FRequireAllRoles: boolean;
     FResponseClass: StringRAL;
@@ -272,6 +313,24 @@ type
     FValidationRules: TRALValidationRules;
     FVersions: StringRAL;
     FWebSocket: boolean;
+
+    /// OnChanging of Description: a change of a route in use raises.
+    procedure DescriptionChanging(Sender: TObject);
+    procedure SetBodyClass(const AValue: StringRAL);
+    procedure SetCallback(const AValue: boolean);
+    procedure SetName(const AValue: StringRAL);
+    procedure SetOnAfterExecute(const AValue: TRALOnReply);
+    procedure SetOnBeforeExecute(const AValue: TRALOnReply);
+    procedure SetOnReply(const AValue: TRALOnReply);
+    procedure SetOnReplyGen(const AValue: TRALOnReplyGen);
+    procedure SetOnReplyObject(const AValue: TRALOnReplyObject);
+    procedure SetPolicy(const AValue: StringRAL);
+    procedure SetRequireAllRoles(const AValue: boolean);
+    procedure SetResponseClass(const AValue: StringRAL);
+    procedure SetRoles(const AValue: StringRAL);
+    procedure SetStreaming(const AValue: boolean);
+    procedure SetVersions(const AValue: StringRAL);
+    procedure SetWebSocket(const AValue: boolean);
   protected
     procedure AssignTo(Dest: TPersistent); override;
     function GetDisplayName: string; override;
@@ -285,6 +344,8 @@ type
     procedure SetDescription(const AValue: TStrings);
     procedure SetDisplayName(const AValue: string); override;
     procedure SetGroup(const AValue: StringRAL);
+    /// Moving a route changes which one wins a tie: refused while in use.
+    procedure SetIndex(Value: Integer); override;
     procedure SetInputParams(const AValue: TRALRouteParams);
     procedure SetOutputParams(const AValue: TRALRouteParams);
     procedure SetRoute(AValue: StringRAL);
@@ -292,13 +353,27 @@ type
     procedure SetURIParams(const AValue: TRALRouteParams);
     procedure SetValidationRules(const AValue: TRALValidationRules);
   public
+    { A route of ACollection. Made while the collection is in use by an active
+      server (TRALRoutes.InUse), it reaches the requests whole: when the
+      constructor ends, or at Routes.EndUpdate when made inside an update -
+      which is where a new route is set up before it goes live. }
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
     /// Whether the route answers the API version AVersion (Versions, else the group's).
     function AcceptsVersion(const AVersion: StringRAL): boolean;
+    /// Publishes a route made outside an update while its routes are in use.
+    procedure AfterConstruction; override;
     /// Sets AllowedMethods; returns the route.
     function Allow(AMethods: TRALMethods): TRALBaseRoute;
+    { A route in use by an active server is not freed: raises (ecRouteInUse),
+      the route stays. }
+    procedure BeforeDestruction; override;
+    { Raises (ecRouteInUse) when the route is in use by an active server, as
+      every change of it does: path, methods, handlers, params, groups, the
+      route itself. A route class with properties of its own calls it in their
+      setters. }
+    procedure CheckChange;
     { Runs the handler (OnReply or OnReplyGen); with neither, the owning module
       answers, or 404. A route class may run a handler of its own. }
     procedure Execute(ARequest: TRALRequest; AResponse: TRALResponse); virtual;
@@ -341,37 +416,37 @@ type
     property AllowURIParams: Boolean read FAllowURIParams write SetAllowURIParams;
     { Name of the class (RALRegisterObjectClass or RegisterClass) the body is read
       into for OnReplyObject, and the request schema in the API documentation. }
-    property BodyClass: StringRAL read FBodyClass write FBodyClass;
+    property BodyClass: StringRAL read FBodyClass write SetBodyClass;
     /// Marks the route as a callback in the API documentation.
-    property Callback: boolean read FCallback write FCallback;
+    property Callback: boolean read FCallback write SetCallback;
     /// Name of the group of the route (TRALRouteGroups); empty = none.
     property Group: StringRAL read FGroup write SetGroup;
     /// Name of the route.
-    property Name: StringRAL read FName write FName;
+    property Name: StringRAL read FName write SetName;
     /// Fired after the handler, before the group's and the module's.
-    property OnAfterExecute: TRALOnReply read FOnAfterExecute write FOnAfterExecute;
+    property OnAfterExecute: TRALOnReply read FOnAfterExecute write SetOnAfterExecute;
     { Fired before the handler, after the module's and the group's; a status of
       400 or above answered here ends the request: the handler does not run. }
-    property OnBeforeExecute: TRALOnReply read FOnBeforeExecute write FOnBeforeExecute;
+    property OnBeforeExecute: TRALOnReply read FOnBeforeExecute write SetOnBeforeExecute;
     /// Handler of the route, as a method.
-    property OnReply: TRALOnReply read FOnReply write FOnReply;
+    property OnReply: TRALOnReply read FOnReply write SetOnReply;
     /// Handler of the route, as a plain procedure.
-    property OnReplyGen: TRALOnReplyGen read FOnReplyGen write FOnReplyGen;
+    property OnReplyGen: TRALOnReplyGen read FOnReplyGen write SetOnReplyGen;
     { Handler that receives the body as an object of BodyClass, read by the
       Content-Type and validated (ValidationRules); needs RALModuleObjectsPackage. }
-    property OnReplyObject: TRALOnReplyObject read FOnReplyObject write FOnReplyObject;
+    property OnReplyObject: TRALOnReplyObject read FOnReplyObject write SetOnReplyObject;
     { Name of the authorization policy (TRALAuthorizationPlugin) the identity must
       pass; empty = the group's, or none. A route that names one is refused (403)
       when no plugin judges it. }
-    property Policy: StringRAL read FPolicy write FPolicy;
+    property Policy: StringRAL read FPolicy write SetPolicy;
     /// With Roles, the identity must have every role listed, not just one.
-    property RequireAllRoles: boolean read FRequireAllRoles write FRequireAllRoles default False;
+    property RequireAllRoles: boolean read FRequireAllRoles write SetRequireAllRoles default False;
     /// Name of the class the route answers with, for the API documentation.
-    property ResponseClass: StringRAL read FResponseClass write FResponseClass;
+    property ResponseClass: StringRAL read FResponseClass write SetResponseClass;
     { Roles (separated by commas) the authenticated identity needs: one of them,
       or all with RequireAllRoles; a missing role is 403, never 401. Empty = the
       group's, or any authenticated user. Judged only where an authenticator runs. }
-    property Roles: StringRAL read FRoles write FRoles;
+    property Roles: StringRAL read FRoles write SetRoles;
     /// Kind of each segment of the full route.
     property SegmentKinds: TRALRouteSegmentKinds read FSegKinds;
     /// Methods that skip authentication on this route; amALL skips all.
@@ -380,7 +455,7 @@ type
       any route: a pull engine (Sagui) runs a marked handler on a thread of its own
       so its pieces leave at once, and the API documentation shows the route as
       text/event-stream }
-    property Streaming: boolean read FStreaming write FStreaming default False;
+    property Streaming: boolean read FStreaming write SetStreaming default False;
     /// The ':name' params of the path, in order.
     property URIParams: TRALRouteParams read FURIParams write SetURIParams;
     /// Rules the body must pass (RALModuleObjectsPackage); a failure is 422.
@@ -388,11 +463,11 @@ type
       write SetValidationRules stored IsValidationRulesStored;
     { API versions the route answers ('1,2'; a leading 'v' is ignored); empty =
       the group's, or any. Another route of the same path may answer the others. }
-    property Versions: StringRAL read FVersions write FVersions;
+    property Versions: StringRAL read FVersions write SetVersions;
     { The route answers a WebSocket handshake (RALModuleWebSocketPackage sets it
       on its routes): a server whose engine cannot hand the connection over
       refuses to start with it (TRALServer.SupportsWebSocket) }
-    property WebSocket: boolean read FWebSocket write FWebSocket default False;
+    property WebSocket: boolean read FWebSocket write SetWebSocket default False;
   published
     /// Description of the route, for the API documentation.
     property Description: TStrings read FDescription write SetDescription;
@@ -442,19 +517,50 @@ type
   /// Route class a module creates its routes with (TRALModuleRoutes.RouteClass).
   TRALRouteClass = class of TRALRoute;
 
-  /// The routes of a server or a module.
+  { The routes of a collection as requests read them, with no lock: the routes
+    in collection order and the tree that narrows them (from RALRouteTreeAbove
+    routes on). Never changed once published; the collection keeps a replaced
+    one until it goes, since a request may still be reading it. }
+  TRALRouteSnapshot = class
+  private
+    FRoutes: array of TRALRoute;
+    /// The TRALRouteTree of FRoutes, or nil with fewer than RALRouteTreeAbove.
+    FTree: TObject;
+
+    function GetRoute(AIndex: IntegerRAL): TRALRoute;
+  public
+    destructor Destroy; override;
+
+    /// Number of routes.
+    function Count: IntegerRAL;
+
+    /// The routes, in collection order.
+    property Routes[AIndex: IntegerRAL]: TRALRoute read GetRoute; default;
+  end;
+
+  { The routes of a server or a module. While the server runs (InUse, set by
+    the server) requests read them with no lock, through Live: a route already
+    there is neither changed nor removed - each raises (ecRouteInUse) - and a
+    route added reaches the requests whole, as a new snapshot.
+
+    Upgrade note (2.0): changing or removing a route of a running server used to
+    go through, unsafely; it now raises. Stop the server (or restart it) to
+    change one; add routes to a running server between BeginUpdate and
+    EndUpdate when they are set up after they are created (Allow, SkipAuth...),
+    since one made outside an update is live as soon as it exists. One thread at
+    a time changes a collection. }
   TRALRoutes = class(TOwnedCollection)
   public type
-    /// Enumerator of the routes, for for..in loops.
+    /// Enumerator of the routes, for for..in loops: those of Live.
     TEnumerator = class
     private
-      /// Collection being enumerated.
-      FArray: TRALRoutes;
       /// Index of the current route.
       FIndex: Integer;
+      /// Snapshot being enumerated.
+      FSnapshot: TRALRouteSnapshot;
     public
-      /// Enumerator over AArray.
-      constructor Create(const AArray: TRALRoutes);
+      /// Enumerator over the routes of ARoutes as published.
+      constructor Create(const ARoutes: TRALRoutes);
 
       /// The current route.
       function GetCurrent: TRALRoute; inline;
@@ -465,20 +571,23 @@ type
       property Current: TRALRoute read GetCurrent;
     end;
   private
+    /// Set by the destructor: freeing the routes then is not a change.
+    FDestroying: boolean;
     FGroups: TRALRouteGroups;
-    /// The route tree, or nil before the first lookup or after a change.
-    FIndex: TObject;
-    /// Count of the routes when FIndex was built.
-    FIndexCount: IntegerRAL;
-    /// Guards building the name index and the route tree.
+    /// Guards building and publishing a snapshot.
     FIndexLock: TCriticalSection;
-    { Trees replaced by a newer one, freed with the collection: a lookup may still read
-      them. }
-    FOldIndexes: TList;
+    FInUse: boolean;
+    /// The TRALRouteSnapshot requests read and the ones it replaced.
+    FSnapshots: TRALSnapshots;
 
-    /// The route tree for the routes as they are now; nil with few routes.
-    function GetIndex: TObject;
+    function GetLive: TRALRouteSnapshot;
     function GetRoute(const ARoute: StringRAL): TRALRoute;
+    { Builds the snapshot of the routes as they are now and publishes it: what
+      requests read from then on. }
+    procedure Publish;
+    procedure SetInUse(const AValue: boolean);
+    /// Whether an update (BeginUpdate) is open.
+    function Updating: boolean;
   protected
     procedure Update(Item: TCollectionItem); override;
   public
@@ -496,16 +605,27 @@ type
     { The route that answers the request path, preferring one that takes its
       method, or nil; adds the URI params of the route to the request. }
     function CanAnswerRoute(ARequest: TRALRequest): TRALRoute;
+    /// Publishes the routes made inside the update when the last one ends, while in use.
+    procedure EndUpdate; override;
     /// Enumerator of the routes, for for..in loops.
     function GetEnumerator: TEnumerator; inline;
-    { Drops the route tree: the next lookup builds it again. Called when a route
-      changes. }
+    { Drops the snapshot: the next lookup builds it again. Called when a route
+      changes; does nothing while in use, when routes are only added and each
+      addition publishes its own. }
     procedure InvalidateIndex;
 
     /// Route whose Name is ARoute (case-insensitive), or nil.
     property Find[const ARoute: StringRAL]: TRALRoute read GetRoute;
     /// The groups the routes may be in.
     property Groups: TRALRouteGroups read FGroups;
+    { Requests may read the routes: set by the server while it runs (its own
+      routes, and a module's once it is linked and started). True publishes
+      the routes as they are; from then on they only grow. }
+    property InUse: boolean read FInUse write SetInUse;
+    { The routes as requests read them, built when there is none (never while
+      in use). Code that walks the routes at request time (API documentation, a
+      module's lookups) walks this, not Items: an addition may move Items. }
+    property Live: TRALRouteSnapshot read GetLive;
   end;
 
 /// Allow header text of AMethods, in TRALMethod order; amALL spelled out as every method.
@@ -553,6 +673,9 @@ uses
 
 constructor TRALBaseRoute.Create(ACollection: TCollection);
 begin
+  { before the collection takes it: made while the routes are in use, the
+    route stays out of the requests (and free to change) until published }
+  FPending := (ACollection is TRALRoutes) and TRALRoutes(ACollection).FInUse;
   inherited;
   FAllowedMethods := [amALL];
   FAllowText := RALAllowedMethodsText(FAllowedMethods);
@@ -562,12 +685,50 @@ begin
   FRoute := '/';
   UpdateSegments;
   FDescription := TStringList.Create;
+  TStringList(FDescription).OnChanging := {$IFDEF FPC}@{$ENDIF}DescriptionChanging;
   FInputParams := TRALRouteParams.Create(Self);
   FOutputParams := TRALRouteParams.Create(Self);
   FURIParams := TRALRouteParams.Create(Self);
   FValidationRules := TRALValidationRules.Create(Self);
 
   Changed(False);
+end;
+
+procedure TRALBaseRoute.AfterConstruction;
+begin
+  inherited;
+  { made outside an update while its routes are in use: live from here, as it
+    is now (an update publishes its routes at EndUpdate) }
+  if FPending and (Collection is TRALRoutes) and not TRALRoutes(Collection).Updating then
+    TRALRoutes(Collection).Publish;
+end;
+
+procedure TRALBaseRoute.BeforeDestruction;
+begin
+  // a request may be holding the route: it goes only when it is not in use
+  CheckChange;
+  FFreeing := True;
+  inherited;
+end;
+
+procedure TRALBaseRoute.CheckChange;
+begin
+  if FPending or FFreeing or not (Collection is TRALRoutes) then
+    Exit;
+  if TRALRoutes(Collection).FInUse and not TRALRoutes(Collection).FDestroying then
+    raise ERALException.CreateFmt(ecRouteInUse, [string(FFullRoute)]);
+end;
+
+procedure TRALBaseRoute.DescriptionChanging(Sender: TObject);
+begin
+  CheckChange;
+end;
+
+procedure TRALBaseRoute.SetIndex(Value: Integer);
+begin
+  if Value <> Index then
+    CheckChange;
+  inherited;
 end;
 
 destructor TRALBaseRoute.Destroy;
@@ -857,6 +1018,7 @@ begin
 
   if FRoute = AValue then
     Exit;
+  CheckChange;
 
   FRoute := AValue;
   UpdateSegments;
@@ -899,12 +1061,139 @@ end;
 
 procedure TRALBaseRoute.SetInputParams(const AValue: TRALRouteParams);
 begin
+  CheckChange;
   RALAssignOwned(FInputParams, AValue);
 end;
 
 procedure TRALBaseRoute.SetOutputParams(const AValue: TRALRouteParams);
 begin
+  CheckChange;
   RALAssignOwned(FOutputParams, AValue);
+end;
+
+/// Whether A and B are the same method of the same object.
+function SameMethod(const A, B: TMethod): boolean;
+begin
+  Result := (A.Code = B.Code) and (A.Data = B.Data);
+end;
+
+procedure TRALBaseRoute.SetBodyClass(const AValue: StringRAL);
+begin
+  if AValue = FBodyClass then
+    Exit;
+  CheckChange;
+  FBodyClass := AValue;
+end;
+
+procedure TRALBaseRoute.SetCallback(const AValue: boolean);
+begin
+  if AValue = FCallback then
+    Exit;
+  CheckChange;
+  FCallback := AValue;
+end;
+
+procedure TRALBaseRoute.SetName(const AValue: StringRAL);
+begin
+  if AValue = FName then
+    Exit;
+  CheckChange;
+  FName := AValue;
+end;
+
+procedure TRALBaseRoute.SetOnAfterExecute(const AValue: TRALOnReply);
+begin
+  if SameMethod(TMethod(AValue), TMethod(FOnAfterExecute)) then
+    Exit;
+  CheckChange;
+  FOnAfterExecute := AValue;
+end;
+
+procedure TRALBaseRoute.SetOnBeforeExecute(const AValue: TRALOnReply);
+begin
+  if SameMethod(TMethod(AValue), TMethod(FOnBeforeExecute)) then
+    Exit;
+  CheckChange;
+  FOnBeforeExecute := AValue;
+end;
+
+procedure TRALBaseRoute.SetOnReply(const AValue: TRALOnReply);
+begin
+  if SameMethod(TMethod(AValue), TMethod(FOnReply)) then
+    Exit;
+  CheckChange;
+  FOnReply := AValue;
+end;
+
+procedure TRALBaseRoute.SetOnReplyGen(const AValue: TRALOnReplyGen);
+begin
+  // a plain procedure is compared differently on each compiler: any assignment counts
+  CheckChange;
+  FOnReplyGen := AValue;
+end;
+
+procedure TRALBaseRoute.SetOnReplyObject(const AValue: TRALOnReplyObject);
+begin
+  if SameMethod(TMethod(AValue), TMethod(FOnReplyObject)) then
+    Exit;
+  CheckChange;
+  FOnReplyObject := AValue;
+end;
+
+procedure TRALBaseRoute.SetPolicy(const AValue: StringRAL);
+begin
+  if AValue = FPolicy then
+    Exit;
+  CheckChange;
+  FPolicy := AValue;
+end;
+
+procedure TRALBaseRoute.SetRequireAllRoles(const AValue: boolean);
+begin
+  if AValue = FRequireAllRoles then
+    Exit;
+  CheckChange;
+  FRequireAllRoles := AValue;
+end;
+
+procedure TRALBaseRoute.SetResponseClass(const AValue: StringRAL);
+begin
+  if AValue = FResponseClass then
+    Exit;
+  CheckChange;
+  FResponseClass := AValue;
+end;
+
+procedure TRALBaseRoute.SetRoles(const AValue: StringRAL);
+begin
+  if AValue = FRoles then
+    Exit;
+  CheckChange;
+  FRoles := AValue;
+end;
+
+procedure TRALBaseRoute.SetStreaming(const AValue: boolean);
+begin
+  if AValue = FStreaming then
+    Exit;
+  CheckChange;
+  FStreaming := AValue;
+end;
+
+procedure TRALBaseRoute.SetVersions(const AValue: StringRAL);
+begin
+  if AValue = FVersions then
+    Exit;
+  CheckChange;
+  FVersions := AValue;
+end;
+
+procedure TRALBaseRoute.SetWebSocket(const AValue: boolean);
+begin
+  if AValue = FWebSocket then
+    Exit;
+  CheckChange;
+  FWebSocket := AValue;
 end;
 
 function TRALBaseRoute.IsOutputParamsStored: Boolean;
@@ -914,6 +1203,7 @@ end;
 
 procedure TRALBaseRoute.SetURIParams(const AValue: TRALRouteParams);
 begin
+  CheckChange;
   RALAssignOwned(FURIParams, AValue);
 end;
 
@@ -921,6 +1211,7 @@ procedure TRALBaseRoute.SetSkipAuthMethods(const AValue: TRALMethods);
 begin
   if FSkipAuthMethods <> AValue then
   begin
+    CheckChange;
     if amALL in AValue then
       FSkipAuthMethods := [amALL]
     else if amALL in FSkipAuthMethods then
@@ -969,10 +1260,63 @@ end;
 
 procedure TRALBaseRoute.SetValidationRules(const AValue: TRALValidationRules);
 begin
+  CheckChange;
   FValidationRules.Assign(AValue);
 end;
 
+/// Raises when the route that owns ACollection (its params, its rules) is in use.
+procedure CheckOwnerRoute(ACollection: TCollection);
+begin
+  if (ACollection <> nil) and (ACollection.Owner is TRALBaseRoute) then
+    TRALBaseRoute(ACollection.Owner).CheckChange;
+end;
+
 { TRALValidationRule }
+
+constructor TRALValidationRule.Create(ACollection: TCollection);
+begin
+  // before the collection takes it, which moves the items requests may read
+  CheckOwnerRoute(ACollection);
+  inherited;
+end;
+
+procedure TRALValidationRule.BeforeDestruction;
+begin
+  CheckOwnerRoute(Collection);
+  inherited;
+end;
+
+procedure TRALValidationRule.SetField(const AValue: StringRAL);
+begin
+  if AValue = FField then
+    Exit;
+  CheckOwnerRoute(Collection);
+  FField := AValue;
+end;
+
+procedure TRALValidationRule.SetMessage(const AValue: StringRAL);
+begin
+  if AValue = FMessage then
+    Exit;
+  CheckOwnerRoute(Collection);
+  FMessage := AValue;
+end;
+
+procedure TRALValidationRule.SetRule(const AValue: TRALValidationKind);
+begin
+  if AValue = FRule then
+    Exit;
+  CheckOwnerRoute(Collection);
+  FRule := AValue;
+end;
+
+procedure TRALValidationRule.SetValue(const AValue: StringRAL);
+begin
+  if AValue = FValue then
+    Exit;
+  CheckOwnerRoute(Collection);
+  FValue := AValue;
+end;
 
 procedure TRALValidationRule.AssignTo(Dest: TPersistent);
 var
@@ -1115,6 +1459,8 @@ var
   vKind: TRALRouteSegmentKind;
   vRaw: TRALRouteSegments;
 begin
+  // the path of a route in use: its group or its module's Domain changed
+  CheckChange;
   if Collection is TRALRoutes then
     TRALRoutes(Collection).InvalidateIndex;
   vText := '';
@@ -1187,6 +1533,9 @@ end;
 
 procedure TRALBaseRoute.SetCollection(Value: TCollection);
 begin
+  // leaving a collection is removing the route from it (being made or freed is not)
+  if (Value <> Collection) and (Collection <> nil) then
+    CheckChange;
   inherited;
   if Value <> nil then
     UpdateSegments; // the full route reads the owning module's Domain
@@ -1266,6 +1615,7 @@ procedure TRALBaseRoute.SetAllowedMethods(const AValue: TRALMethods);
 begin
   if FAllowedMethods <> AValue then
   begin
+    CheckChange;
     if amALL in AValue then
       FAllowedMethods := [amALL]
     else if amALL in FAllowedMethods then
@@ -1342,6 +1692,7 @@ procedure TRALBaseRoute.SetGroup(const AValue: StringRAL);
 begin
   if AValue = FGroup then
     Exit;
+  CheckChange;
   FGroup := AValue;
   UpdateSegments;
 end;
@@ -1350,6 +1701,7 @@ procedure TRALBaseRoute.SetAllowURIParams(const AValue: boolean);
 begin
   if AValue = FAllowURIParams then
     Exit;
+  CheckChange;
   FAllowURIParams := AValue;
   // the tree keeps such a route where it also takes longer paths
   if Collection is TRALRoutes then
@@ -1364,7 +1716,7 @@ end;
 procedure TRALBaseRoute.SetDisplayName(const AValue: string);
 begin
   if Trim(AValue) <> '' then
-    FName := AValue;
+    SetName(StringRAL(AValue));
   inherited;
 end;
 
@@ -1505,21 +1857,23 @@ end;
 
 function TRALRoutes.GetRoute(const ARoute: StringRAL): TRALRoute;
 var
-  I: integer;
+  vInt: IntegerRAL;
+  vSnap: TRALRouteSnapshot;
 begin
   Result := nil;
-  for I := 0 to pred(Self.Count) do
-  if RALSameName(ARoute, StringRAL(Self.Items[I].DisplayName)) then
-  begin
-    Result := TRALRoute(Self.Items[I]);
-    break;
-  end;
+  vSnap := Live;
+  for vInt := 0 to High(vSnap.FRoutes) do
+    if RALSameName(ARoute, StringRAL(vSnap.FRoutes[vInt].DisplayName)) then
+    begin
+      Result := vSnap.FRoutes[vInt];
+      Break;
+    end;
 end;
 
 constructor TRALRoutes.Create(AOwner: TPersistent);
 begin
   FIndexLock := TCriticalSection.Create;
-  FOldIndexes := TList.Create;
+  FSnapshots := TRALSnapshots.Create;
   inherited Create(AOwner, TRALRoute);
   FGroups := TRALRouteGroups.Create(AOwner, Self);
 end;
@@ -1527,7 +1881,7 @@ end;
 constructor TRALRoutes.Create(AOwner: TPersistent; AItemClass: TRALRouteClass);
 begin
   FIndexLock := TCriticalSection.Create;
-  FOldIndexes := TList.Create;
+  FSnapshots := TRALSnapshots.Create;
   if AItemClass = nil then
     AItemClass := TRALRoute;
   inherited Create(AOwner, AItemClass);
@@ -1622,8 +1976,8 @@ type
     /// The root node.
     FRoot: TRALRouteNode;
   public
-    /// Builds the tree of ARoutes.
-    constructor Create(ARoutes: TRALRoutes);
+    /// Builds the tree of the routes of ASnapshot; a candidate is an index of it.
+    constructor Create(ASnapshot: TRALRouteSnapshot);
     destructor Destroy; override;
 
     { The routes that may answer APath, into ACand; -1 when there are more than
@@ -1734,7 +2088,7 @@ begin
   ANode.Children[vLo] := Result;
 end;
 
-constructor TRALRouteTree.Create(ARoutes: TRALRoutes);
+constructor TRALRouteTree.Create(ASnapshot: TRALRouteSnapshot);
 var
   vInt, vSeg: IntegerRAL;
   vRoute: TRALBaseRoute;
@@ -1742,9 +2096,9 @@ var
 begin
   inherited Create;
   FRoot := TRALRouteNode.Create;
-  for vInt := 0 to ARoutes.Count - 1 do
+  for vInt := 0 to High(ASnapshot.FRoutes) do
   begin
-    vRoute := TRALBaseRoute(ARoutes.Items[vInt]);
+    vRoute := ASnapshot.FRoutes[vInt];
     vNode := FRoot;
     vSeg := 0;
     while vSeg <= High(vRoute.FSegments) do
@@ -1836,19 +2190,22 @@ var
   vInt, vIdx, vWeight, vBest, vOtherBest, vBestIdx, vOtherIdx, vCount: IntegerRAL;
   vRoute, vOther: TRALRoute;
   vRaw, vPath: TRALRouteSegments;
+  vSnap: TRALRouteSnapshot;
   vTree: TObject;
   vCand: TRALRouteCandidates;
 begin
   Result := nil;
+  // one snapshot for the whole lookup: a route added meanwhile is the next one's
+  vSnap := Live;
   // no route, nothing to split the path for
-  if Count = 0 then
+  if Length(vSnap.FRoutes) = 0 then
     Exit;
 
   SplitRequestPath(ARequest, vRaw, vPath);
 
   // the tree narrows the routes to try; without it (few routes), all of them
   vCount := -1;
-  vTree := GetIndex;
+  vTree := vSnap.FTree;
   if vTree <> nil then
     vCount := TRALRouteTree(vTree).Candidates(vPath, vCand);
 
@@ -1861,16 +2218,17 @@ begin
   vOtherIdx := MaxInt;
   vOther := nil;
   if vCount < 0 then
-    vCount := Count;
+  begin
+    vTree := nil;
+    vCount := Length(vSnap.FRoutes);
+  end;
   for vInt := 0 to vCount - 1 do
   begin
     if vTree <> nil then
       vIdx := vCand[vInt]
     else
       vIdx := vInt;
-    if (vIdx >= Count) then
-      Continue;
-    vRoute := TRALRoute(Items[vIdx]);
+    vRoute := vSnap.FRoutes[vIdx];
     if not MatchRoute(vRoute, vPath, vRaw, vWeight) then
       Continue;
     // a route of another API version is not this request's
@@ -1904,22 +2262,24 @@ function TRALRoutes.AllowedMethodsOf(ARequest: TRALRequest): TRALMethods;
 var
   vInt, vIdx, vWeight, vCount: IntegerRAL;
   vRaw, vPath: TRALRouteSegments;
+  vSnap: TRALRouteSnapshot;
   vTree: TObject;
   vCand: TRALRouteCandidates;
 begin
   Result := [];
-  if Count = 0 then
+  vSnap := Live;
+  if Length(vSnap.FRoutes) = 0 then
     Exit;
 
   SplitRequestPath(ARequest, vRaw, vPath);
   vCount := -1;
-  vTree := GetIndex;
+  vTree := vSnap.FTree;
   if vTree <> nil then
     vCount := TRALRouteTree(vTree).Candidates(vPath, vCand);
   if vCount < 0 then
   begin
     vTree := nil;
-    vCount := Count;
+    vCount := Length(vSnap.FRoutes);
   end;
   for vInt := 0 to vCount - 1 do
   begin
@@ -1927,85 +2287,224 @@ begin
       vIdx := vCand[vInt]
     else
       vIdx := vInt;
-    if (vIdx < Count) and MatchRoute(TRALRoute(Items[vIdx]), vPath, vRaw, vWeight) and
-       ((ARequest.ApiVersion = '') or TRALRoute(Items[vIdx]).AcceptsVersion(ARequest.ApiVersion)) then
-      Result := Result + TRALRoute(Items[vIdx]).AllowedMethods;
+    if MatchRoute(vSnap.FRoutes[vIdx], vPath, vRaw, vWeight) and
+       ((ARequest.ApiVersion = '') or vSnap.FRoutes[vIdx].AcceptsVersion(ARequest.ApiVersion)) then
+      Result := Result + vSnap.FRoutes[vIdx].AllowedMethods;
   end;
 end;
 
-function TRALRoutes.GetIndex: TObject;
-var
-  vTree: TRALRouteTree;
+function TRALRoutes.GetLive: TRALRouteSnapshot;
 begin
-  Result := nil;
-  if Count < RALRouteTreeAbove then
+  Result := TRALRouteSnapshot(FSnapshots.Current);
+  if Result <> nil then
     Exit;
-  Result := FIndex;
-  if (Result <> nil) and (FIndexCount = Count) then
-    Exit;
+  { none since the last change: built once, by one thread. Never while in use,
+    when every change publishes its own: a request never reads Items while an
+    addition moves them }
   FIndexLock.Enter;
   try
-    if (FIndex = nil) or (FIndexCount <> Count) then
-    begin
-      vTree := TRALRouteTree.Create(Self);
-      // the old tree stays alive: a lookup on another thread may be reading it
-      if FIndex <> nil then
-        FOldIndexes.Add(FIndex);
-      FIndexCount := Count;
-      FIndex := vTree;
-    end;
-    Result := FIndex;
+    if FSnapshots.Current = nil then
+      Publish;
+    Result := TRALRouteSnapshot(FSnapshots.Current);
   finally
     FIndexLock.Leave;
   end;
+end;
+
+procedure TRALRoutes.Publish;
+var
+  vSnap: TRALRouteSnapshot;
+  vInt: IntegerRAL;
+begin
+  FIndexLock.Enter;
+  try
+    vSnap := TRALRouteSnapshot.Create;
+    try
+      SetLength(vSnap.FRoutes, Count);
+      for vInt := 0 to Count - 1 do
+        vSnap.FRoutes[vInt] := TRALRoute(Items[vInt]);
+      if Length(vSnap.FRoutes) >= RALRouteTreeAbove then
+        vSnap.FTree := TRALRouteTree.Create(vSnap);
+    except
+      vSnap.Free;
+      raise;
+    end;
+    // published whole: a request sees the routes before or after, never half
+    FSnapshots.Publish(vSnap);
+    for vInt := 0 to Count - 1 do
+      TRALBaseRoute(Items[vInt]).FPending := False;
+  finally
+    FIndexLock.Leave;
+  end;
+end;
+
+procedure TRALRoutes.SetInUse(const AValue: boolean);
+begin
+  if AValue = FInUse then
+    Exit;
+  // what the requests read from now on, built before any of them comes
+  if AValue then
+    Publish;
+  FInUse := AValue;
+end;
+
+function TRALRoutes.Updating: boolean;
+begin
+  Result := UpdateCount > 0;
+end;
+
+procedure TRALRoutes.EndUpdate;
+begin
+  inherited EndUpdate;
+  // the routes made in the update reach the requests now, set up
+  if FInUse and (not FDestroying) and (UpdateCount = 0) then
+    Publish;
 end;
 
 procedure TRALRoutes.InvalidateIndex;
 begin
-  if FIndexLock = nil then
+  { while in use a route is only added, and its addition publishes; a lookup
+    must never build the snapshot from Items then }
+  if FInUse or (FSnapshots = nil) then
     Exit;
-  FIndexLock.Enter;
-  try
-    if FIndex <> nil then
-      FOldIndexes.Add(FIndex);
-    FIndex := nil;
-  finally
-    FIndexLock.Leave;
-  end;
+  // the snapshot replaced stays alive: a lookup on another thread may read it
+  FSnapshots.Publish(nil);
 end;
 
 procedure TRALRoutes.Update(Item: TCollectionItem);
 begin
   inherited;
-  // an added, removed or moved route: the tree is built again on the next lookup
+  // an added, removed or moved route: the snapshot is built again on the next lookup
   InvalidateIndex;
 end;
 
 destructor TRALRoutes.Destroy;
-var
-  vInt: IntegerRAL;
 begin
+  FDestroying := True;
   // the groups first: a route freed asks no group anything
   FreeAndNil(FGroups);
   inherited Destroy;
-  // after the items: freeing them invalidated the tree once more
-  FIndex.Free;
-  if FOldIndexes <> nil then
-    for vInt := 0 to FOldIndexes.Count - 1 do
-      TObject(FOldIndexes[vInt]).Free;
-  FreeAndNil(FOldIndexes);
+  // after the items: no route is read any more
+  FreeAndNil(FSnapshots);
   FreeAndNil(FIndexLock);
+end;
+
+{ TRALRouteSnapshot }
+
+destructor TRALRouteSnapshot.Destroy;
+begin
+  FTree.Free;
+  inherited Destroy;
+end;
+
+function TRALRouteSnapshot.Count: IntegerRAL;
+begin
+  Result := Length(FRoutes);
+end;
+
+function TRALRouteSnapshot.GetRoute(AIndex: IntegerRAL): TRALRoute;
+begin
+  Result := FRoutes[AIndex];
 end;
 
 { TRALRouteGroup }
 
+/// Whether the routes of the groups AGroups are in use by an active server.
+function GroupsInUse(AGroups: TCollection): boolean;
+var
+  vRoutes: TRALRoutes;
+begin
+  Result := False;
+  if not (AGroups is TRALRouteGroups) then
+    Exit;
+  vRoutes := TRALRouteGroups(AGroups).FRoutes;
+  Result := (vRoutes <> nil) and vRoutes.FInUse and not vRoutes.FDestroying;
+end;
+
 constructor TRALRouteGroup.Create(ACollection: TCollection);
 begin
+  // before the collection takes it: requests look the groups up by name
+  if GroupsInUse(ACollection) then
+    raise ERALException.CreateFmt(ecRouteInUse, ['']);
   inherited Create(ACollection);
   FDescription := TStringList.Create;
+  TStringList(FDescription).OnChanging := {$IFDEF FPC}@{$ENDIF}DescriptionChanging;
   FName := 'group' + IntToStr(Index);
   FPrefix := '';
   FSkipAuthMethods := [];
+end;
+
+procedure TRALRouteGroup.BeforeDestruction;
+begin
+  CheckChange;
+  inherited;
+end;
+
+procedure TRALRouteGroup.CheckChange;
+begin
+  if GroupsInUse(Collection) then
+    raise ERALException.CreateFmt(ecRouteInUse, [string(FPrefix)]);
+end;
+
+procedure TRALRouteGroup.DescriptionChanging(Sender: TObject);
+begin
+  CheckChange;
+end;
+
+procedure TRALRouteGroup.SetOnAfterExecute(const AValue: TRALOnReply);
+begin
+  if SameMethod(TMethod(AValue), TMethod(FOnAfterExecute)) then
+    Exit;
+  CheckChange;
+  FOnAfterExecute := AValue;
+end;
+
+procedure TRALRouteGroup.SetOnBeforeExecute(const AValue: TRALOnReply);
+begin
+  if SameMethod(TMethod(AValue), TMethod(FOnBeforeExecute)) then
+    Exit;
+  CheckChange;
+  FOnBeforeExecute := AValue;
+end;
+
+procedure TRALRouteGroup.SetPolicy(const AValue: StringRAL);
+begin
+  if AValue = FPolicy then
+    Exit;
+  CheckChange;
+  FPolicy := AValue;
+end;
+
+procedure TRALRouteGroup.SetRequireAllRoles(const AValue: boolean);
+begin
+  if AValue = FRequireAllRoles then
+    Exit;
+  CheckChange;
+  FRequireAllRoles := AValue;
+end;
+
+procedure TRALRouteGroup.SetRoles(const AValue: StringRAL);
+begin
+  if AValue = FRoles then
+    Exit;
+  CheckChange;
+  FRoles := AValue;
+end;
+
+procedure TRALRouteGroup.SetSkipAuthMethods(const AValue: TRALMethods);
+begin
+  if AValue = FSkipAuthMethods then
+    Exit;
+  CheckChange;
+  FSkipAuthMethods := AValue;
+end;
+
+procedure TRALRouteGroup.SetVersions(const AValue: StringRAL);
+begin
+  if AValue = FVersions then
+    Exit;
+  CheckChange;
+  FVersions := AValue;
 end;
 
 destructor TRALRouteGroup.Destroy;
@@ -2085,6 +2584,7 @@ var
 begin
   if AValue = FName then
     Exit;
+  CheckChange;
   vOld := FName;
   FName := AValue;
   // the routes of the old name leave the group, those of the new one join it
@@ -2096,6 +2596,7 @@ procedure TRALRouteGroup.SetPrefix(const AValue: StringRAL);
 begin
   if AValue = FPrefix then
     Exit;
+  CheckChange;
   FPrefix := AValue;
   RefreshRoutes(FName);
 end;
@@ -2383,14 +2884,67 @@ end;
 
 procedure TRALRouteParam.SetMaxValue(const AValue: StringRAL);
 begin
+  CheckOwnerRoute(Collection);
   FMaxValue := RALTrim(AValue);
   FHasMax := (FMaxValue <> '') and IsNumberText(FMaxValue, True, FMax);
 end;
 
 procedure TRALRouteParam.SetMinValue(const AValue: StringRAL);
 begin
+  CheckOwnerRoute(Collection);
   FMinValue := RALTrim(AValue);
   FHasMin := (FMinValue <> '') and IsNumberText(FMinValue, True, FMin);
+end;
+
+procedure TRALRouteParam.SetMaxLength(const AValue: IntegerRAL);
+begin
+  if AValue = FMaxLength then
+    Exit;
+  CheckOwnerRoute(Collection);
+  FMaxLength := AValue;
+end;
+
+procedure TRALRouteParam.SetMinLength(const AValue: IntegerRAL);
+begin
+  if AValue = FMinLength then
+    Exit;
+  CheckOwnerRoute(Collection);
+  FMinLength := AValue;
+end;
+
+procedure TRALRouteParam.SetParamName(const AValue: StringRAL);
+begin
+  if AValue = FParamName then
+    Exit;
+  CheckOwnerRoute(Collection);
+  FParamName := AValue;
+end;
+
+procedure TRALRouteParam.SetParamType(const AValue: TRALRouteParamType);
+begin
+  if AValue = FParamType then
+    Exit;
+  CheckOwnerRoute(Collection);
+  FParamType := AValue;
+end;
+
+procedure TRALRouteParam.SetRequired(const AValue: boolean);
+begin
+  if AValue = FRequired then
+    Exit;
+  CheckOwnerRoute(Collection);
+  FRequired := AValue;
+end;
+
+procedure TRALRouteParam.ListChanging(Sender: TObject);
+begin
+  CheckOwnerRoute(Collection);
+end;
+
+procedure TRALRouteParam.BeforeDestruction;
+begin
+  CheckOwnerRoute(Collection);
+  inherited;
 end;
 
 procedure TRALRouteParam.SetPattern(const AValue: StringRAL);
@@ -2399,6 +2953,7 @@ var
 begin
   if AValue = FPattern then
     Exit;
+  CheckOwnerRoute(Collection);
   // compiled first: a pattern that does not compile leaves the current one
   vRegex := nil;
   if AValue <> '' then
@@ -2415,10 +2970,14 @@ end;
 
 constructor TRALRouteParam.Create(ACollection: TCollection);
 begin
+  // before the collection takes it, which moves the items requests may read
+  CheckOwnerRoute(ACollection);
   inherited Create(ACollection);
   FDescription := TStringList.Create;
+  TStringList(FDescription).OnChanging := {$IFDEF FPC}@{$ENDIF}ListChanging;
   FValues := TStringList.Create;
   TStringList(FValues).CaseSensitive := True;
+  TStringList(FValues).OnChanging := {$IFDEF FPC}@{$ENDIF}ListChanging;
 
   FParamName := 'routeparam' + IntToStr(Index);
   FParamType := prtString;
@@ -2456,21 +3015,21 @@ end;
 
 { TRALRoutes.TEnumerator }
 
-constructor TRALRoutes.TEnumerator.Create(const AArray: TRALRoutes);
+constructor TRALRoutes.TEnumerator.Create(const ARoutes: TRALRoutes);
 begin
   inherited Create;
   FIndex := -1;
-  FArray := AArray;
+  FSnapshot := ARoutes.Live;
 end;
 
 function TRALRoutes.TEnumerator.GetCurrent: TRALRoute;
 begin
-  Result := TRALRoute(FArray.Items[FIndex]);
+  Result := FSnapshot.FRoutes[FIndex];
 end;
 
 function TRALRoutes.TEnumerator.MoveNext: Boolean;
 begin
-  Result := FIndex < FArray.Count - 1;
+  Result := FIndex < High(FSnapshot.FRoutes);
   if Result then
     Inc(FIndex);
 end;

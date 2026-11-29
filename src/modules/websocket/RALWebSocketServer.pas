@@ -1579,21 +1579,30 @@ end;
 function TRALWebSocketModule.CreateWebSocketRoute(const ARoute: StringRAL;
   AOnMessage: TRALWebSocketOnMessage): TRALWebSocketRoute;
 begin
-  Result := TRALWebSocketRoute(NewRoute(ARoute));
-  Result.OnMessage := AOnMessage;
+  // in an update: on a running server the route goes live set up, at EndUpdate
+  Routes.BeginUpdate;
+  try
+    Result := TRALWebSocketRoute(NewRoute(ARoute));
+    Result.OnMessage := AOnMessage;
+  finally
+    Routes.EndUpdate;
+  end;
 end;
 
 function TRALWebSocketModule.FindWebSocketRoute(const ARoute: StringRAL): TRALWebSocketRoute;
 var
   vInt: IntegerRAL;
   vRoute: TRALWebSocketRoute;
+  vSnap: TRALRouteSnapshot;
 begin
   Result := nil;
-  for vInt := 0 to Routes.Count - 1 do
+  // the routes as published: one may be added meanwhile
+  vSnap := Routes.Live;
+  for vInt := 0 to vSnap.Count - 1 do
   begin
-    if not (Routes.Items[vInt] is TRALWebSocketRoute) then
+    if not (vSnap[vInt] is TRALWebSocketRoute) then
       Continue;
-    vRoute := TRALWebSocketRoute(Routes.Items[vInt]);
+    vRoute := TRALWebSocketRoute(vSnap[vInt]);
     if (vRoute.Route = ARoute) or (vRoute.Name = ARoute) or
        (vRoute.GetFullRoute = ARoute) then
     begin

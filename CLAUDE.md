@@ -109,9 +109,11 @@ Routing details (`RALRoutes`):
   (Indy, Sagui, the CGI variables): `Query :=` would read a `%3F` as a query string.
 - **Choice**: lowest weight (10 per extra segment with `AllowURIParams`, 2 per missing
   optional, 1 + 10 per segment a wildcard takes), ties to the first route. From
-  `RALRouteTreeAbove` (16) routes a `TRALRouteTree` narrows the candidates (built lazily
-  after a change, read without a lock, old trees kept until the collection dies); the
-  same rule then chooses. The request path is split once per request
+  `RALRouteTreeAbove` (16) routes a `TRALRouteTree` narrows the candidates; the same
+  rule then chooses. Lookups read `TRALRoutes.Live`, a published `TRALRouteSnapshot`
+  (routes and tree, read without a lock, replaced ones kept until the collection
+  dies; built lazily only while the routes are not `InUse`). Code that walks routes at
+  request time walks `Live`, never `Items`. The request path is split once per request
   (`TRALRequest.SetPathSegments`/`TryGetPathSegments`); `Query` goes through
   `FixRoute` first, which resolves `.` and `..` segments (RFC 3986 5.2.4).
 - **Groups** (`TRALRouteGroups`, `Server.RouteGroups`, `Module.RouteGroups`): `Prefix`
@@ -197,8 +199,18 @@ Routing details (`RALRoutes`):
   state, and the call waits for every request `ValidateRequest` let in before it (two
   halves of a gate, the request's finish handler leaves its half; the caller's own
   request and one waiting there too are not waited for; 60 s at most). The linked
-  modules are a published snapshot (`TRALModuleSnapshot`). Routes of a collection still
-  change without it: change routes with the server stopped.
+  modules are a published snapshot (`TRALModuleSnapshot`). Two requests that unlink
+  each other's modules still do not wait for each other.
+- **Routes of a running server only grow** (`TRALRoutes.InUse`, set by `SetActive`
+  once started and by a module linked to a running server once started; cleared when
+  stopping or unlinking): changing or removing a route, its params, rules or groups,
+  moving it or changing a module's `Domain` raises `ecRouteInUse`; checked in every
+  setter (`TRALBaseRoute.CheckChange`, which a route class calls for its own
+  properties). A route added is published whole: when its constructor ends, or at
+  `EndUpdate` (the `CreateRoute` helpers open one), so a route set up after
+  `CreateRoute` on a running server goes inside `BeginUpdate`/`EndUpdate`.
+  `ServerActivating` runs before `InUse` is set (a module may rebuild its routes there),
+  and a module linked to a running server is started before requests can reach it.
 - **The white list is a pass** (`TRALRequest.Trusted`): black list, brute force and flood
   leave a trusted request alone; path traversal still refuses it. Each protection prunes
   its list at most once a second under one lock (`PruneOnRequest`, `PruneIdle`).

@@ -247,6 +247,7 @@
 
   // ralserver error messages
   wmIPv6notImplemented = 'IPv6 não está implementado.';
+  emRouteInUse = 'A rota "%s" está em uso por um servidor ativo: mude ou remova a rota com o servidor parado; monte uma rota nova entre Routes.BeginUpdate e Routes.EndUpdate.';
 
   // ralserver page codes
   SLangHTTP = 'pt-BR';
