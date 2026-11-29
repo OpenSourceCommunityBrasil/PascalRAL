@@ -67,6 +67,79 @@ type
     ); static;
   end;
 
+  { Writes BSON into a stream as it goes, element by element, for data too
+    large to hold as a TRALJSON tree first (the BSON storage writes a dataset
+    a record at a time): all it keeps is one entry per level open.
+    BeginDocument opens a root document (its name is not written), then
+    documents and arrays inside it; the Write methods add an element to the
+    level open; EndDocument closes that level and fills in its length. Inside
+    an array an element is named by its index and AName is not written. The
+    bytes are those TRALBSON.Encode writes for the same values, except that a
+    double goes as its exact bits (any NaN as the one NaN of the text form).
+    The lengths are filled in by seeking back: into a stream that cannot seek
+    (a pipe, a compressor) the document goes through a buffer when its root
+    closes. After an error the stream holds what was written up to it. }
+  TRALBSONStreamWriter = class
+  private type
+    /// A document or an array being written.
+    TLevel = record
+      /// Elements written into it.
+      Count: Integer;
+      /// Whether it is an array, whose elements are named by their index.
+      IsArray: Boolean;
+      /// Position of its length.
+      Start: Int64;
+    end;
+  private
+    /// Levels open; the innermost is FLevels[FDepth - 1].
+    FDepth: Integer;
+    FLevels: array of TLevel;
+    /// Where a buffered document goes when its root closes; nil when written in place.
+    FTarget: TStream;
+    /// The TRALBSONWriter of the bytes, into the stream or into its own buffer.
+    FWriter: TObject;
+
+    /// Opens a level after its head was written.
+    procedure Open(AIsArray: Boolean);
+    /// Writes the type and the name of a new element of the level open.
+    procedure WriteHead(AKind: Byte; const AName: StringRAL);
+  public
+    { A writer into AStream from its position. AMaxDocumentSize bounds the
+      bytes of each root document (0 = none); AMaxDepth the nesting, the root
+      being 1. }
+    constructor Create(AStream: TStream; AMaxDocumentSize: Integer = 0;
+      AMaxDepth: Integer = RALBSONDefaultMaxDepth);
+    destructor Destroy; override;
+
+    /// Opens an array as an element of the level open.
+    procedure BeginArray(const AName: StringRAL);
+    /// Opens the root document, or a document as an element of the level open.
+    procedure BeginDocument(const AName: StringRAL = '');
+    /// Closes the innermost level; closing the root ends the document.
+    procedure EndDocument;
+    /// Writes a boolean.
+    procedure WriteBoolean(const AName: StringRAL; AValue: Boolean);
+    /// Writes a double (BSON type 1).
+    procedure WriteDouble(const AName: StringRAL; AValue: Double);
+    /// Writes a 32-bit integer (BSON type 16).
+    procedure WriteInt32(const AName: StringRAL; AValue: Integer);
+    /// Writes a 64-bit integer (BSON type 18).
+    procedure WriteInt64(const AName: StringRAL; AValue: Int64);
+    /// Writes a null.
+    procedure WriteNull(const AName: StringRAL);
+    /// Writes a string, which must be valid UTF-8.
+    procedure WriteString(const AName, AValue: StringRAL);
+    { Writes a date (BSON type 9): AValue is taken as it is, milliseconds since
+      the Unix epoch by the specification. }
+    procedure WriteUTCDateTime(const AName: StringRAL; AValue: Int64);
+    { Writes a TRALJSON value as one element, its extended JSON ($numberLong,
+      $binary...) turned into the BSON types, as TRALBSON.Encode does. }
+    procedure WriteValue(const AName: StringRAL; AValue: TRALJSON);
+
+    /// Levels open: 0 before the root and after it closes.
+    property Depth: Integer read FDepth;
+  end;
+
 implementation
 
 uses
@@ -139,13 +212,17 @@ type
   /// Writes TRALJSON values as BSON.
   TRALBSONWriter = class
   private
+    /// Position of FStream where the writing began.
+    FBase: Int64;
     /// Whether $-keys are turned into their BSON types.
     FExtended: Boolean;
     /// Deepest nesting written, 0 for no limit.
     FMaxDepth: Integer;
     /// Largest document written, 0 for no limit.
     FMaxDocumentSize: Integer;
-    FStream: TMemoryStream;
+    /// Whether FStream is the writer's own buffer, freed with it.
+    FOwnsStream: Boolean;
+    FStream: TStream;
 
     /// Writes an unsigned 32-bit little-endian value.
     procedure Write32(Value: Cardinal);
@@ -174,11 +251,13 @@ type
       CString: Boolean
     );
   public
-    /// Creates a writer with its limits.
+    { Creates a writer with its limits, into Target from its position (which
+      must seek back, for the lengths), or into a buffer of its own when nil. }
     constructor Create(
       Extended: Boolean;
       MaxSize: Integer;
-      MaxDepth: Integer
+      MaxDepth: Integer;
+      Target: TStream = nil
     );
     destructor Destroy; override;
 
@@ -190,8 +269,8 @@ type
     /// Writes the root, wrapped under RALBSONRootElementKey when it is not a document.
     procedure WriteRoot(Document: TRALJSON);
 
-    /// The BSON written.
-    property Stream: TMemoryStream read FStream;
+    /// The BSON written: the target, or the writer's own TMemoryStream.
+    property Stream: TStream read FStream;
   end;
 
 /// Raises for a negative size or depth limit.
@@ -790,7 +869,8 @@ end;
 constructor TRALBSONWriter.Create(
   Extended: Boolean;
   MaxSize: Integer;
-  MaxDepth: Integer
+  MaxDepth: Integer;
+  Target: TStream
 );
 begin
   inherited Create;
@@ -798,12 +878,18 @@ begin
   FExtended := Extended;
   FMaxDocumentSize := MaxSize;
   FMaxDepth := MaxDepth;
-  FStream := TMemoryStream.Create;
+  FOwnsStream := Target = nil;
+  if FOwnsStream then
+    FStream := TMemoryStream.Create
+  else
+    FStream := Target;
+  FBase := FStream.Position;
 end;
 
 destructor TRALBSONWriter.Destroy;
 begin
-  FStream.Free;
+  if FOwnsStream then
+    FStream.Free;
   inherited;
 end;
 
@@ -811,10 +897,13 @@ procedure TRALBSONWriter.WriteRaw(
   const Buffer;
   Count: Integer
 );
+var
+  Written: Int64;
 begin
-  if (Count < 0) or (Count > MaxInt - FStream.Position) then
+  Written := FStream.Position - FBase;
+  if (Count < 0) or (Count > MaxInt - Written) then
     raise EIntOverflow.Create('BSON output exceeds Int32 capacity.');
-  if (FMaxDocumentSize > 0) and (Count > FMaxDocumentSize - FStream.Position) then
+  if (FMaxDocumentSize > 0) and (Count > FMaxDocumentSize - Written) then
     raise ERALException.Create(ecBSONOutputTooLarge);
   if Count > 0 then
     FStream.WriteBuffer(Buffer, Count);
@@ -1149,9 +1238,199 @@ begin
   WriteElement(RALBSONRootElementKey, Document, 0);
   WriteByte(0);
   Finish := FStream.Position;
-  FStream.Position := 0;
-  WriteSigned32(Finish);
+  FStream.Position := FBase;
+  WriteSigned32(Finish - FBase);
   FStream.Position := Finish;
+end;
+
+{ TRALBSONStreamWriter }
+
+/// Whether AStream can go back to where it is, as filling in a length needs.
+function CanSeekBack(AStream: TStream): Boolean;
+var
+  Position: Int64;
+begin
+  // a stream that cannot seek raises (a compressor) or answers -1 (a pipe)
+  try
+    Position := AStream.Seek(0, soCurrent);
+    Result := (Position >= 0) and (AStream.Seek(Position, soBeginning) = Position);
+  except
+    Result := False;
+  end;
+end;
+
+constructor TRALBSONStreamWriter.Create(AStream: TStream; AMaxDocumentSize: Integer;
+  AMaxDepth: Integer);
+begin
+  inherited Create;
+  if AStream = nil then
+    raise ERALException.Create(ecBSONDestinationRequired);
+  if CanSeekBack(AStream) then
+    FWriter := TRALBSONWriter.Create(True, AMaxDocumentSize, AMaxDepth, AStream)
+  else
+  begin
+    FWriter := TRALBSONWriter.Create(True, AMaxDocumentSize, AMaxDepth);
+    FTarget := AStream;
+  end;
+end;
+
+destructor TRALBSONStreamWriter.Destroy;
+begin
+  FWriter.Free;
+  inherited Destroy;
+end;
+
+procedure TRALBSONStreamWriter.Open(AIsArray: Boolean);
+var
+  Writer: TRALBSONWriter;
+begin
+  Writer := TRALBSONWriter(FWriter);
+  // the root is level 1, as for TRALBSON.Encode
+  if (Writer.FMaxDepth > 0) and (FDepth + 1 > Writer.FMaxDepth) then
+    raise ERALException.Create(ecBSONDepthExceeded);
+  if FDepth = Length(FLevels) then
+    SetLength(FLevels, FDepth + 8);
+  // AMaxDocumentSize is counted from the start of each root document
+  if FDepth = 0 then
+    Writer.FBase := Writer.FStream.Position;
+  FLevels[FDepth].Count := 0;
+  FLevels[FDepth].IsArray := AIsArray;
+  FLevels[FDepth].Start := Writer.FStream.Position;
+  Inc(FDepth);
+  Writer.Write32(0);
+end;
+
+procedure TRALBSONStreamWriter.WriteHead(AKind: Byte; const AName: StringRAL);
+var
+  Writer: TRALBSONWriter;
+  Digits: array[0..11] of AnsiChar;
+  Index, First: Integer;
+begin
+  if FDepth = 0 then
+    raise ERALException.Create(ecBSONRootRequired);
+  Writer := TRALBSONWriter(FWriter);
+  Writer.WriteByte(AKind);
+  if FLevels[FDepth - 1].IsArray then
+  begin
+    // the index as decimal digits and the NUL, without a string per element
+    Index := FLevels[FDepth - 1].Count;
+    First := High(Digits);
+    Digits[First] := #0;
+    repeat
+      Dec(First);
+      Digits[First] := AnsiChar(Ord('0') + Index mod 10);
+      Index := Index div 10;
+    until Index = 0;
+    Writer.WriteRaw(Digits[First], Length(Digits) - First);
+  end
+  else
+    Writer.WriteText(AName, True);
+  Inc(FLevels[FDepth - 1].Count);
+end;
+
+procedure TRALBSONStreamWriter.BeginArray(const AName: StringRAL);
+begin
+  // a root is a document, never an array
+  if FDepth = 0 then
+    raise ERALException.Create(ecBSONDocumentRequired);
+  WriteHead($04, AName);
+  Open(True);
+end;
+
+procedure TRALBSONStreamWriter.BeginDocument(const AName: StringRAL);
+begin
+  if FDepth > 0 then
+    WriteHead($03, AName);
+  Open(False);
+end;
+
+procedure TRALBSONStreamWriter.EndDocument;
+var
+  Writer: TRALBSONWriter;
+  Start, Finish: Int64;
+begin
+  if FDepth = 0 then
+    raise ERALException.Create(ecBSONDocumentRequired);
+  Writer := TRALBSONWriter(FWriter);
+  Writer.WriteByte(0);
+  Start := FLevels[FDepth - 1].Start;
+  Finish := Writer.FStream.Position;
+  if Finish - Start > MaxInt then
+    raise EIntOverflow.Create('BSON document exceeds Int32 capacity.');
+  Writer.FStream.Position := Start;
+  Writer.WriteSigned32(Finish - Start);
+  Writer.FStream.Position := Finish;
+  Dec(FDepth);
+  // a whole document in the buffer goes out, and the buffer starts again
+  if (FDepth = 0) and (FTarget <> nil) then
+  begin
+    Writer.FStream.Position := 0;
+    FTarget.CopyFrom(Writer.FStream, Writer.FStream.Size);
+    Writer.FStream.Size := 0;
+  end;
+end;
+
+procedure TRALBSONStreamWriter.WriteBoolean(const AName: StringRAL; AValue: Boolean);
+begin
+  WriteHead($08, AName);
+  TRALBSONWriter(FWriter).WriteByte(Ord(AValue));
+end;
+
+procedure TRALBSONStreamWriter.WriteDouble(const AName: StringRAL; AValue: Double);
+var
+  Bits: UInt64;
+begin
+  WriteHead($01, AName);
+  Move(AValue, Bits, 8);
+  // every NaN as the one FloatBits gives 'NaN': the bytes of the text form
+  if ((Bits and UInt64($7FF0000000000000)) = UInt64($7FF0000000000000)) and
+     ((Bits and UInt64($000FFFFFFFFFFFFF)) <> 0) then
+    Bits := UInt64($7FF8000000000000);
+  TRALBSONWriter(FWriter).Write64(Bits);
+end;
+
+procedure TRALBSONStreamWriter.WriteInt32(const AName: StringRAL; AValue: Integer);
+begin
+  WriteHead($10, AName);
+  TRALBSONWriter(FWriter).WriteSigned32(AValue);
+end;
+
+procedure TRALBSONStreamWriter.WriteInt64(const AName: StringRAL; AValue: Int64);
+begin
+  WriteHead($12, AName);
+  TRALBSONWriter(FWriter).WriteSigned64(AValue);
+end;
+
+procedure TRALBSONStreamWriter.WriteNull(const AName: StringRAL);
+begin
+  WriteHead($0A, AName);
+end;
+
+procedure TRALBSONStreamWriter.WriteString(const AName, AValue: StringRAL);
+begin
+  WriteHead($02, AName);
+  TRALBSONWriter(FWriter).WriteText(AValue, False);
+end;
+
+procedure TRALBSONStreamWriter.WriteUTCDateTime(const AName: StringRAL; AValue: Int64);
+begin
+  WriteHead($09, AName);
+  TRALBSONWriter(FWriter).WriteSigned64(AValue);
+end;
+
+procedure TRALBSONStreamWriter.WriteValue(const AName: StringRAL; AValue: TRALJSON);
+var
+  Name: StringRAL;
+begin
+  if FDepth = 0 then
+    raise ERALException.Create(ecBSONRootRequired);
+  // WriteElement writes the type and the name itself
+  if FLevels[FDepth - 1].IsArray then
+    Name := StringRAL(IntToStr(FLevels[FDepth - 1].Count))
+  else
+    Name := AName;
+  TRALBSONWriter(FWriter).WriteElement(Name, AValue, FDepth);
+  Inc(FLevels[FDepth - 1].Count);
 end;
 
 class function TRALBSON.Parse(
@@ -1220,7 +1499,7 @@ begin
     Writer.WriteRoot(Document);
     SetLength(Result, Writer.Stream.Size);
     if Length(Result) > 0 then
-      Move(Writer.Stream.Memory^, Result[0], Length(Result));
+      Move(TMemoryStream(Writer.Stream).Memory^, Result[0], Length(Result));
   finally
     Writer.Free;
   end;

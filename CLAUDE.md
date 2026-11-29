@@ -828,7 +828,11 @@ without copies and transforms happen at the edge, writing into the stream that g
   object above 8 members keeps a hash index of its names (lookups only read: a
   shared tree stays safe to read from many threads). `RALBSON` reads and writes BSON
   through `TRALJSON` (canonical mode, the default, gives Int64 and other BSON types as
-  extended JSON: `{"$numberLong": "..."}`). Errors are `ERALException` (`RALExceptions`)
+  extended JSON: `{"$numberLong": "..."}`); `TRALBSONStreamWriter` writes element by
+  element into a stream, filling lengths in by seeking back (the BSON storage writes a
+  dataset a record at a time, a double as its exact bits: the 17-digit text does not
+  come back to the same double on 64-bit RTLs, and the reader still goes through it).
+  Errors are `ERALException` (`RALExceptions`)
   with a stable `ErrorCode` from `RALErrorCodes`, and a coded message starts with
   `[RAL <code>]`; a class that must stay below another library's exception (fpHTTP's
   `ERALfpConnectionClosed` is an `EHTTPClient`) keeps a plain message. Shared libraries

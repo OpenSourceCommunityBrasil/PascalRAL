@@ -17,12 +17,16 @@ type
     procedure ReadFields(ADataset : TDataSet; ADocument : TRALJSONObject);
     /// Appends the records of the document to ADataset.
     procedure ReadRecords(ADataset : TDataSet; ADocument : TRALJSONObject);
-    /// Writes the field definitions of ADataset to the document.
-    procedure WriteFields(ADataset : TDataSet; ADocument : TRALJSONObject);
-    /// Writes the records of ADataset to the document.
-    procedure WriteRecords(ADataset : TDataSet; ADocument : TRALJSONObject);
+    /// Writes the field definitions of ADataset, the 'fd' array of the root.
+    procedure WriteFields(ADataset : TDataSet; AWriter : TRALBSONStreamWriter);
+    { Writes the records of ADataset, the 'rc' array of the root, one at a
+      time: nothing of a record is kept once it is written. }
+    procedure WriteRecords(ADataset : TDataSet; AWriter : TRALBSONStreamWriter);
   public
     procedure LoadFromStream(ADataset : TDataSet; AStream : TStream); override;
+    { Writes ADataset as BSON straight into AStream, record by record: memory
+      stays the same whatever the size of the dataset (see
+      TRALBSONStreamWriter for a stream that cannot seek). }
     procedure SaveToStream(ADataset : TDataSet; AStream : TStream); override;
   end;
 
@@ -46,40 +50,18 @@ begin
   Result := AValue.AsArray;
 end;
 
-/// The extended JSON {AKind: AValue} of a BSON number.
-function BSONNumber(const AKind, AValue: StringRAL): TRALJSONObject;
-begin
-  Result := TRALJSONObject.Create;
-  try
-    Result.Add(AKind, AValue);
-  except
-    Result.Free;
-    raise;
-  end;
-end;
-
-/// The extended JSON of a double, with every digit.
-function BSONDouble(AValue: Double): TRALJSONObject;
+{ Writes AValue as a BSON double. A zero goes as +0: the tree this writer
+  replaced wrote a double through its text, where -0 lost its sign, and the
+  bytes stay those it wrote. }
+procedure WriteStorageDouble(AWriter: TRALBSONStreamWriter; AValue: Double);
 var
-  vFormat: TFormatSettings;
+  vBits: UInt64;
 begin
-  {$IFDEF FPC}
-  vFormat := DefaultFormatSettings;
-  {$ELSE}
-  vFormat := TFormatSettings.Create;
-  {$ENDIF}
-  vFormat.DecimalSeparator := '.';
-  if IsNan(AValue) then
-    Result := BSONNumber('$numberDouble', 'NaN')
-  else if IsInfinite(AValue) then
-  begin
-    if AValue < 0 then
-      Result := BSONNumber('$numberDouble', '-Infinity')
-    else
-      Result := BSONNumber('$numberDouble', 'Infinity');
-  end
-  else
-    Result := BSONNumber('$numberDouble', FloatToStrF(AValue, ffGeneral, 17, 0, vFormat));
+  // by its bits: comparing a NaN raises on FPC
+  Move(AValue, vBits, SizeOf(vBits));
+  if vBits = UInt64($8000000000000000) then
+    AValue := 0;
+  AWriter.WriteDouble('', AValue);
 end;
 
 /// A double read from a number or its extended JSON.
@@ -103,62 +85,44 @@ begin
     raise ERALException.Create(ecStorageInvalidBinary);
 end;
 
-/// The extended JSON of a date as unix seconds, for the legacy format.
-function BSONLegacyDate(AValue: TDateTime): TRALJSONObject;
-begin
-  Result := TRALJSONObject.Create;
-  try
-    Result.Add('$date', BSONNumber('$numberLong', IntToStr(DateTimeToUnix(AValue))));
-  except
-    Result.Free;
-    raise;
-  end;
-end;
-
 { TRALStorageBSON }
 
-procedure TRALStorageBSON.WriteFields(ADataset: TDataSet; ADocument: TRALJSONObject);
+procedure TRALStorageBSON.WriteFields(ADataset: TDataSet; AWriter: TRALBSONStreamWriter);
 var
   vInt: IntegerRAL;
-  vFields, vField : TRALJSONArray;
   vType: TRALFieldType;
-  vByte: Byte;
 begin
   SetLength(FFieldTypes, ADataset.FieldCount);
 
-  vFields := TRALJSONArray.Create;
-  ADocument.Add('fd', vFields);
+  // each field is [name, type, flags, size], and a decimal adds its precision
+  AWriter.BeginArray('fd');
   for vInt := 0 to Pred(ADataset.FieldCount) do
   begin
-    vField := TRALJSONArray.Create;
-    vFields.Add(vField);
-
-    vField.Add(TRALJSONString.Create(CharCaseValue(ADataset.Fields[vInt].FieldName)));
+    AWriter.BeginArray('');
+    AWriter.WriteString('', CharCaseValue(ADataset.Fields[vInt].FieldName));
 
     vType := TRALDB.FieldTypeToRALFieldType(ADataset.Fields[vInt].DataType);
-    vField.Add(TRALJSONNumber.Create(IntToStr(Ord(vType))));
+    AWriter.WriteInt32('', Ord(vType));
     FFieldTypes[vInt] := vType;
 
-    vByte := TRALDB.GetFieldProviderFlags(ADataset.Fields[vInt]);
-    vField.Add(TRALJSONNumber.Create(IntToStr(vByte)));
-
-    vField.Add(TRALJSONNumber.Create(IntToStr(ADataset.Fields[vInt].Size)));
+    AWriter.WriteInt32('', TRALDB.GetFieldProviderFlags(ADataset.Fields[vInt]));
+    AWriter.WriteInt32('', ADataset.Fields[vInt].Size);
 
     // a decimal also says its precision - Size is its scale (see RALStorageBIN)
     if vType = sftBCD then
-      vField.Add(TRALJSONNumber.Create(IntToStr(RALFieldPrecision(ADataset.Fields[vInt]))));
+      AWriter.WriteInt32('', RALFieldPrecision(ADataset.Fields[vInt]));
+    AWriter.EndDocument;
   end;
+  AWriter.EndDocument;
 end;
 
-procedure TRALStorageBSON.WriteRecords(ADataset: TDataSet; ADocument: TRALJSONObject);
+procedure TRALStorageBSON.WriteRecords(ADataset: TDataSet; AWriter: TRALBSONStreamWriter);
 var
-  vRecords, vRecord : TRALJSONArray;
   vInt : IntegerRAL;
   vBookMark: TBookMark;
   vMem : TStream;
 begin
-  vRecords := TRALJSONArray.Create;
-  ADocument.Add('rc', vRecords);
+  AWriter.BeginArray('rc');
 
   ADataset.DisableControls;
   vBookMark := nil;
@@ -172,9 +136,7 @@ begin
 
     while not(ADataset.Eof) do
     begin
-      vRecord := TRALJSONArray.Create;
-      vRecords.Add(vRecord);
-
+      AWriter.BeginArray('');
       for vInt := 0 to Pred(ADataset.FieldCount) do
       begin
         if not ADataset.Fields[vInt].IsNull then
@@ -184,19 +146,19 @@ begin
             sftSmallInt,
             sftInteger,
             sftByte,
-            sftWord     : vRecord.Add(TRALJSONNumber.Create(IntToStr(ADataset.Fields[vInt].AsInteger)));
+            sftWord     : AWriter.WriteInt32('', ADataset.Fields[vInt].AsInteger);
             sftCardinal,
             sftInt64,
-            sftQWord    : vRecord.Add(BSONNumber('$numberLong', IntToStr(ADataset.Fields[vInt].AsLargeInt)));
-            sftDouble   : vRecord.Add(BSONDouble(ADataset.Fields[vInt].AsFloat));
-            sftBoolean  : vRecord.Add(TRALJSONBoolean.Create(ADataset.Fields[vInt].AsBoolean));
+            sftQWord    : AWriter.WriteInt64('', ADataset.Fields[vInt].AsLargeInt);
+            sftDouble   : WriteStorageDouble(AWriter, ADataset.Fields[vInt].AsFloat);
+            sftBoolean  : AWriter.WriteBoolean('', ADataset.Fields[vInt].AsBoolean);
             sftString,
-            sftMemo     : vRecord.Add(TRALJSONString.Create(ADataset.Fields[vInt].AsString));
+            sftMemo     : AWriter.WriteString('', ADataset.Fields[vInt].AsString);
             sftBlob     : begin
               vMem := TMemoryStream.Create;
               try
                 TBlobField(ADataset.Fields[vInt]).SaveToStream(vMem);
-                vRecord.Add(TRALJSONString.Create(TRALBase64.Encode(vMem)));
+                AWriter.WriteString('', TRALBase64.Encode(vMem));
               finally
                 FreeAndNil(vMem);
               end;
@@ -204,15 +166,16 @@ begin
             { Older RAL versions store date values as Unix seconds. Keep that
               layout in legacy mode; otherwise preserve the full TDateTime. }
             sftDateTime : if RALLegacyWire then
-                            vRecord.Add(BSONLegacyDate(ADataset.Fields[vInt].AsDateTime))
+                            AWriter.WriteUTCDateTime('', DateTimeToUnix(ADataset.Fields[vInt].AsDateTime))
                           else
-                            vRecord.Add(BSONDouble(ADataset.Fields[vInt].AsDateTime));
-            sftBCD      : vRecord.Add(TRALJSONString.Create(RALBCDToText(ADataset.Fields[vInt].AsBCD)));
+                            WriteStorageDouble(AWriter, ADataset.Fields[vInt].AsDateTime);
+            sftBCD      : AWriter.WriteString('', RALBCDToText(ADataset.Fields[vInt].AsBCD));
           end;
         end
         else
-          vRecord.Add(TRALJSONNull.Create);
+          AWriter.WriteNull('');
       end;
+      AWriter.EndDocument;
       ADataset.Next;
     end;
 
@@ -223,7 +186,7 @@ begin
       ADataset.FreeBookmark(vBookMark);
     ADataset.EnableControls;
   end;
-
+  AWriter.EndDocument;
 end;
 
 procedure TRALStorageBSON.ReadFields(ADataset: TDataSet; ADocument: TRALJSONObject);
@@ -406,16 +369,16 @@ end;
 
 procedure TRALStorageBSON.SaveToStream(ADataset: TDataSet; AStream: TStream);
 var
-  vDocument: TRALJSONObject;
+  vWriter: TRALBSONStreamWriter;
 begin
-  vDocument := TRALJSONObject.Create;
+  vWriter := TRALBSONStreamWriter.Create(AStream);
   try
-    WriteFields(ADataset, vDocument);
-    WriteRecords(ADataset, vDocument);
-
-    TRALBSON.SaveToStream(vDocument, AStream);
+    vWriter.BeginDocument;
+    WriteFields(ADataset, vWriter);
+    WriteRecords(ADataset, vWriter);
+    vWriter.EndDocument;
   finally
-    FreeAndNil(vDocument);
+    vWriter.Free;
   end;
 end;
 
