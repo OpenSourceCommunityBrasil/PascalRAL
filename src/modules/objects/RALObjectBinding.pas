@@ -117,7 +117,7 @@ var
 implementation
 
 uses
-  SyncObjs, RALServer;
+  SyncObjs, RALServer, RALFloatText;
 
 const
   /// What vrEmail accepts.
@@ -513,11 +513,13 @@ begin
   end;
 end;
 
-/// AText as a number with "." for the decimals.
+/// AText as a number with "." for the decimals, the nearest double; 0 when it is none.
 function InvFloat(const AText: StringRAL): Double;
 var
   vFmt: TFormatSettings;
 begin
+  if RALParseDouble(AText, Result) = rdpNumber then
+    Exit;
   vFmt := {$IFDEF FPC}DefaultFormatSettings{$ELSE}FormatSettings{$ENDIF};
   vFmt.DecimalSeparator := '.';
   Result := StrToFloatDef(string(AText), 0, vFmt);

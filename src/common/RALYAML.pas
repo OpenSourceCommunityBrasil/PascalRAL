@@ -26,6 +26,9 @@ function RALJSONNumberText(AValue: TRALJSONValue): StringRAL;
 
 implementation
 
+uses
+  RALFloatText;
+
 { The double of a value that is not plain decimal digits, as the shortest text
   that reads back the same, with '.'; False when it is no number a double holds }
 function DoubleText(AValue: TRALJSONValue; out AText: StringRAL): boolean;
@@ -51,7 +54,7 @@ begin
   vFmt.DecimalSeparator := '.';
   vFmt.ThousandSeparator := #0;
   AText := StringRAL(FloatToStrF(vValue, ffGeneral, 15, 0, vFmt));
-  if (not TryStrToFloat(string(AText), vBack, vFmt)) or (vBack <> vValue) then
+  if (RALParseDouble(AText, vBack) <> rdpNumber) or (vBack <> vValue) then
     AText := StringRAL(FloatToStrF(vValue, ffGeneral, 17, 0, vFmt));
 end;
 

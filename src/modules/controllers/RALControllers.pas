@@ -19,7 +19,7 @@ uses
   RALTypes, RALServer, RALRoutes
   {$IF Defined(RALHasAttributes) and Defined(RALHasExtRTTI)}
   , TypInfo, Rtti, RALConsts, RALTools, RALJson, RALParams, RALRequest, RALResponse,
-  RALObjectJSON, RALObjectBinding, RALObjectRTTI
+  RALObjectJSON, RALObjectBinding, RALObjectRTTI, RALFloatText
   {$IFEND};
 
 {$IF Defined(RALHasAttributes) and Defined(RALHasExtRTTI)}
@@ -357,6 +357,7 @@ var
   vInfo: PTypeInfo;
   vDate: TDateTime;
   vFloat: Extended;
+  vDouble: Double;
   vFmt: TFormatSettings;
 begin
   vInfo := AType.Handle;
@@ -376,6 +377,10 @@ begin
       end
       else
       begin
+        { a Double is the nearest one; the RTL reads the other float types }
+        if (vInfo = TypeInfo(Double)) and
+           (RALParseDouble(StringRAL(AText), vDouble) = rdpNumber) then
+          Exit(TValue.From<Double>(vDouble));
         vFmt := FormatSettings;
         vFmt.DecimalSeparator := '.';
         if not TryStrToFloat(AText, vFloat, vFmt) then

@@ -86,6 +86,9 @@ type
 
 implementation
 
+uses
+  RALFloatText;
+
 type
   /// An exception of the channel that is not worth another attempt.
   ERALChatMetaFinal = class(ERALChatError);
@@ -282,12 +285,18 @@ begin
             vCoordinates := RALChatJObj(vPayload, 'coordinates');
             vMessage.Kind := ckLocation;
             vLocation.Valid := True;
-            Val(string(RALChatJStr(vCoordinates, 'lat')), vLocation.Latitude, vCode);
-            if vCode <> 0 then
-              vLocation.Latitude := 0;
-            Val(string(RALChatJStr(vCoordinates, 'long')), vLocation.Longitude, vCode);
-            if vCode <> 0 then
-              vLocation.Longitude := 0;
+            if RALParseDouble(RALChatJStr(vCoordinates, 'lat'), vLocation.Latitude) <> rdpNumber then
+            begin
+              Val(string(RALChatJStr(vCoordinates, 'lat')), vLocation.Latitude, vCode);
+              if vCode <> 0 then
+                vLocation.Latitude := 0;
+            end;
+            if RALParseDouble(RALChatJStr(vCoordinates, 'long'), vLocation.Longitude) <> rdpNumber then
+            begin
+              Val(string(RALChatJStr(vCoordinates, 'long')), vLocation.Longitude, vCode);
+              if vCode <> 0 then
+                vLocation.Longitude := 0;
+            end;
             vLocation.Title := RALChatJStr(vAttachments[0], 'title');
             vMessage.Location := vLocation;
             vKeep := True;

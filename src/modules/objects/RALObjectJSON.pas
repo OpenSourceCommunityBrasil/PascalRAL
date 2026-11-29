@@ -374,6 +374,9 @@ function RALJSONToFloat(AValue: TRALJSONValue; const AName: StringRAL): Double;
 
 implementation
 
+uses
+  RALFloatText;
+
 var
   /// Property names registered for JSON, by class and property.
   gNames: TStringList;
@@ -819,7 +822,8 @@ begin
       Exit;
     end;
     { a number with no fraction is an integer too (1e3, 2.0) }
-    if not (TryStrToFloat(string(AText), vFloat, gFormat) and (vFloat >= -9.2e18) and
+    if not (((RALParseDouble(AText, vFloat) = rdpNumber) or
+       TryStrToFloat(string(AText), vFloat, gFormat)) and (vFloat >= -9.2e18) and
        (vFloat <= 9.2e18) and (Frac(vFloat) = 0)) then
       raise ERALObjectJSON.CreateFmt(emObjectNotInteger, [string(AName), Shown(AText)]);
     Result := Trunc(vFloat);
@@ -839,10 +843,17 @@ begin
 end;
 
 function RALJSONToFloat(AValue: TRALJSONValue; const AName: StringRAL): Double;
+var
+  vText: StringRAL;
 begin
-  if not ((AValue.JsonType in [rjtNumber, rjtString]) and
-     TryStrToFloat(string(AValue.AsString), Result, gFormat)) then
-    raise ERALObjectJSON.CreateFmt(emObjectNotNumber, [string(AName), Shown(AValue.ToJSON)]);
+  if AValue.JsonType in [rjtNumber, rjtString] then
+  begin
+    vText := AValue.AsString;
+    if (RALParseDouble(vText, Result) = rdpNumber) or
+       TryStrToFloat(string(vText), Result, gFormat) then
+      Exit;
+  end;
+  raise ERALObjectJSON.CreateFmt(emObjectNotNumber, [string(AName), Shown(AValue.ToJSON)]);
 end;
 
 function RALJSONQuote(const AText: StringRAL): StringRAL;
@@ -1057,7 +1068,7 @@ end;
 
 procedure TRALJSONTextWriter.ValueFloat(AValue: Extended);
 var
-  vText: string;
+  vText: StringRAL;
   vDouble, vBack: Double;
 begin
   Separator;
@@ -1067,11 +1078,10 @@ begin
   begin
     { the shortest of 15 digits when it reads back the same, else all 17 }
     vDouble := AValue;
-    vText := FloatToStrF(vDouble, ffGeneral, 15, 0, gFormat);
-    vBack := StrToFloat(vText, gFormat);
-    if vBack <> vDouble then
-      vText := FloatToStrF(vDouble, ffGeneral, 17, 0, gFormat);
-    Append(StringRAL(vText));
+    vText := StringRAL(FloatToStrF(vDouble, ffGeneral, 15, 0, gFormat));
+    if (RALParseDouble(vText, vBack) <> rdpNumber) or (vBack <> vDouble) then
+      vText := StringRAL(FloatToStrF(vDouble, ffGeneral, 17, 0, gFormat));
+    Append(vText);
   end;
 end;
 

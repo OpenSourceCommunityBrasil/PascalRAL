@@ -26,7 +26,7 @@
     </CompilerOptions>
     <Description Value="PascalRAL | Core"/>
     <Version Major="2"/>
-    <Files Count="64">
+    <Files Count="65">
       <Item1>
         <Filename Value="..\..\src\core\RALTypes.pas"/>
         <UnitName Value="RALTypes"/>
@@ -283,6 +283,10 @@
         <Filename Value="..\..\src\crypto\RALAESCore.pas"/>
         <UnitName Value="RALAESCore"/>
       </Item64>
+      <Item65>
+        <Filename Value="..\..\src\common\RALFloatText.pas"/>
+        <UnitName Value="RALFloatText"/>
+      </Item65>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

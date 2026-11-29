@@ -479,6 +479,9 @@ type
 
 implementation
 
+uses
+  RALFloatText;
+
 const
   /// The longest error text taken from an answer.
   cMaxErrorText = 200;
@@ -567,6 +570,8 @@ function ParseFloat(const AText: StringRAL): Double;
 var
   vCode: Integer;
 begin
+  if RALParseDouble(AText, Result) = rdpNumber then
+    Exit;
   Val(Trim(string(AText)), Result, vCode);
   if vCode <> 0 then
     Result := 0;

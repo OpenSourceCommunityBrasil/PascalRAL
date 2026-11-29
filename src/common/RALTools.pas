@@ -24,7 +24,7 @@ uses
     Linux,         // RALTickMicro
   {$IFEND}
   Classes, SysUtils, Variants, StrUtils, TypInfo, DateUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALCompress;
+  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALCompress, RALFloatText;
 
 /// A monotonic clock in microseconds, for durations only (not the time of day).
 function RALTickMicro: Int64RAL;
@@ -100,7 +100,8 @@ function RALSameName(const A, B: StringRAL): Boolean;
 function RALPosText(const ASubLower, AText: StringRAL): IntegerRAL;
 { A number that came as text over HTTP, whatever the locale of this machine:
   '2.5' and '2,5' are both 2.5, and with both separators present the last one
-  is the decimal ('1.234,5' and '1,234.5'). False when it is not a number. }
+  is the decimal ('1.234,5' and '1,234.5'), and the double is the nearest one
+  (RALParseDouble). False when it is not a number. }
 function RALTryStrToFloat(const AValue: StringRAL; out AResult: Double): Boolean;
 /// Same rule as RALTryStrToFloat, for Currency
 function RALTryStrToCurr(const AValue: StringRAL; out AResult: Currency): Boolean;
@@ -697,8 +698,17 @@ begin
 end;
 
 function RALTryStrToFloat(const AValue: StringRAL; out AResult: Double): Boolean;
+var
+  vText: string;
 begin
-  Result := TryStrToFloat(RALNormalizeNumber(AValue), AResult, RALInvariantFormat);
+  { a plain number with '.' needs no normalizing; the RTL only keeps what
+    RALParseDouble does not take (blanks, INF, NAN, overflow) }
+  Result := RALParseDouble(AValue, AResult) = rdpNumber;
+  if Result then
+    Exit;
+  vText := RALNormalizeNumber(AValue);
+  Result := (RALParseDouble(StringRAL(vText), AResult) = rdpNumber) or
+    TryStrToFloat(vText, AResult, RALInvariantFormat);
   if not Result then
     AResult := 0;
 end;

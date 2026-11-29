@@ -854,7 +854,13 @@ without copies and transforms happen at the edge, writing into the stream that g
   `RALJSONDefaultMaxDepth` (512, `MaxDepth := 0` for none; BSON the same); freeing a
   tree and `ToJSON` never recurse, so no accepted tree can overflow a stack. An
   object above 8 members keeps a hash index of its names (lookups only read: a
-  shared tree stays safe to read from many threads). `RALBSON` reads and writes BSON
+  shared tree stays safe to read from many threads). Text becomes a double through
+  `RALFloatText.RALParseDouble` (Eisel-Lemire, exact decimal fallback, integers only:
+  the same bits on every compiler and FPU mode) in JSON, BSON, `RALTryStrToFloat`,
+  YAML, CSV, config, objects, DB params; the RTL reads only what it does not take
+  (blanks, INF/NAN, an overflow keeps each caller's old answer). The RTL writers do not
+  identify a double: `FloatToStr` is 15 digits, and `FloatToStrF(..., 17)` is wrong on
+  Win64 and 15 digits on FPC. `RALBSON` reads and writes BSON
   through `TRALJSON` (canonical mode, the default, gives Int64 and other BSON types as
   extended JSON: `{"$numberLong": "..."}`); `TRALBSONStreamWriter` writes element by
   element into a stream, filling lengths in by seeking back (the BSON storage writes a

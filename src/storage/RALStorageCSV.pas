@@ -142,6 +142,36 @@ type
 
 implementation
 
+uses
+  RALFloatText;
+
+{ AText as a double with ADecimal as its decimal separator, the nearest one
+  (RALParseDouble); TryStrToFloat with AFormat keeps the text it does not take. }
+function CSVTryFloat(const AText: StringRAL; ADecimal: CharRAL;
+  const AFormat: TFormatSettings; out AValue: Double): boolean;
+var
+  vText: StringRAL;
+  vPos: IntegerRAL;
+begin
+  if ADecimal = '.' then
+    Result := RALParseDouble(AText, AValue) = rdpNumber
+  else
+  begin
+    { another separator: a '.' is no decimal point there }
+    Result := RALPosText('.', AText) = 0;
+    if Result then
+    begin
+      vText := AText;
+      vPos := RALPosText(StringRAL(ADecimal), vText);
+      if vPos > 0 then
+        vText[POSINISTR - 1 + vPos] := '.';
+      Result := RALParseDouble(vText, AValue) = rdpNumber;
+    end;
+  end;
+  if not Result then
+    Result := TryStrToFloat(string(AText), AValue, AFormat);
+end;
+
 { TRALStorageCSVLink }
 
 function TRALStorageCSVLink.Clone: TRALStorageLink;
@@ -294,7 +324,7 @@ begin
     // whole seconds, or with the decimals of the milliseconds (see RALStorageTypes)
     dtfUnix:
       begin
-        Result := TryStrToFloat(string(vText), vSeconds, RALInvariantFormat);
+        Result := CSVTryFloat(vText, '.', RALInvariantFormat, vSeconds);
         if Result then
           ADate := RALUnixSecondsToDateTime(vSeconds);
       end;
@@ -603,7 +633,7 @@ var
   vLine1, vLine2: TRALCSVValues;
   vInt, vSize: IntegerRAL;
   vInt64: Int64RAL;
-  vFloat: Extended;
+  vFloat: Double;
   vDate: TDateTime;
   vName, vValue: StringRAL;
   vField: TField;
@@ -680,7 +710,7 @@ begin
       begin
         vType := ftLargeInt;
       end
-      else if TryStrToFloat(string(vValue), vFloat, vFormat) then
+      else if CSVTryFloat(vValue, FFormatOptions.DecimalSeparator, vFormat, vFloat) then
       begin
         vType := ftFloat;
       end
@@ -721,7 +751,7 @@ var
   vValue: StringRAL;
   vFormat: TFormatSettings;
   vInt64: Int64RAL;
-  vFloat: Extended;
+  vFloat: Double;
   vBcd: TBcd;
   vDate: TDateTime;
 begin
@@ -753,7 +783,8 @@ begin
             if TryStrToInt64(string(CSVUnquote(vValue)), vInt64) then
               ReadFieldInt64(FFoundFields[vInt], vInt64);
           sftDouble:
-            if TryStrToFloat(string(CSVUnquote(vValue)), vFloat, vFormat) then
+            if CSVTryFloat(CSVUnquote(vValue), FFormatOptions.DecimalSeparator, vFormat,
+              vFloat) then
               ReadFieldFloat(FFoundFields[vInt], vFloat);
           sftBCD:
             if TryStrToBCD(string(CSVUnquote(vValue)), vBcd, vFormat) then

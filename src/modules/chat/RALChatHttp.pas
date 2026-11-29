@@ -121,6 +121,9 @@ function RALChatNewClient(ALinked: TRALClient; const AEngineType: string;
 
 implementation
 
+uses
+  RALFloatText;
+
 { ---- helpers ---- }
 
 function RALChatJObj(AParent: TRALJSON; const AName: StringRAL): TRALJSONObject;
@@ -307,7 +310,9 @@ begin
   Result := 0;
   if AText = '' then
     Exit;
-  Val(string(Trim(string(AText))), vValue, vCode);
+  vCode := 0;
+  if RALParseDouble(AText, vValue) <> rdpNumber then
+    Val(string(Trim(string(AText))), vValue, vCode);
   if (vCode = 0) and (vValue > 0) then
     Result := Round(vValue * 1000);
 end;

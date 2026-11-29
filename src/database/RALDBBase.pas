@@ -288,7 +288,7 @@ type
 implementation
 
 uses
-  FmtBCD, RALConsts, RALTools;
+  FmtBCD, RALConsts, RALTools, RALFloatText;
 
 var
   /// The registered drivers.
@@ -1118,6 +1118,7 @@ end;
 procedure TextToParam(AParam: TParam; const AText: string);
 var
   vFormat: TFormatSettings;
+  vFloat: Double;
   vDate, vTime: TDateTime;
   vPos: IntegerRAL;
 begin
@@ -1137,7 +1138,12 @@ begin
     ftLargeint:
       AParam.AsLargeInt := StrToInt64(AText);
     ftFloat, ftCurrency:
-      AParam.AsFloat := StrToFloat(AText, vFormat);
+      begin
+        { the nearest double; StrToFloat keeps the rest, and its error }
+        if RALParseDouble(StringRAL(AText), vFloat) <> rdpNumber then
+          vFloat := StrToFloat(AText, vFormat);
+        AParam.AsFloat := vFloat;
+      end;
     ftBCD, ftFMTBcd:
       AParam.AsFMTBCD := StrToBCD(AText, vFormat);
     ftBoolean:

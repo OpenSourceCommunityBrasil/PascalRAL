@@ -238,6 +238,9 @@ type
 
 implementation
 
+uses
+  RALFloatText;
+
 /// Header or param AName of ARequest of AKind, or ''.
 function ParamText(ARequest: TRALRequest; const AName: StringRAL; AKind: TRALParamKind): StringRAL;
 var
@@ -456,7 +459,9 @@ begin
             vPos := Pos(';', string(vValue));
             if vPos > 0 then
             begin
-              vTokens := StrToFloatDef(Copy(string(vValue), 1, vPos - 1), ALimit, RALInvariantFormat);
+              if RALParseDouble(PAnsiChar(Pointer(vValue)), vPos - 1, vTokens) <> rdpNumber then
+                vTokens := StrToFloatDef(Copy(string(vValue), 1, vPos - 1), ALimit,
+                  RALInvariantFormat);
               vLast := StrToInt64Def(Copy(string(vValue), vPos + 1, MaxInt), vNow);
             end;
           end;

@@ -283,7 +283,7 @@ procedure RALChatTelegramRemoveKeyboard(AMessage: TRALChatMessage);
 implementation
 
 uses
-  RALChatHttp;
+  RALChatHttp, RALFloatText;
 
 type
   /// An exception of the channel that is not worth another attempt.
@@ -416,6 +416,8 @@ function JFloat(AParent: TRALJSON; const AName: StringRAL): Double;
 var
   vCode: Integer;
 begin
+  if RALParseDouble(JStr(AParent, AName), Result) = rdpNumber then
+    Exit;
   Val(string(JStr(AParent, AName)), Result, vCode);
   if vCode <> 0 then
     Result := 0;

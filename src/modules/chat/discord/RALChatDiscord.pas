@@ -281,6 +281,9 @@ type
 
 implementation
 
+uses
+  RALFloatText;
+
 type
   /// An exception of the channel that is not worth another attempt.
   ERALChatDiscordFinal = class(ERALChatError);
@@ -674,7 +677,9 @@ begin
     AReply.Global := RALChatJStr(vRoot, 'global') = 'true';
     if vRoot <> nil then
     begin
-      Val(string(RALChatJStr(vRoot, 'retry_after')), vWait, vCode);
+      vCode := 0;
+      if RALParseDouble(RALChatJStr(vRoot, 'retry_after'), vWait) <> rdpNumber then
+        Val(string(RALChatJStr(vRoot, 'retry_after')), vWait, vCode);
       if (vCode = 0) and (vWait > 0) then
         AReply.RetryAfterMs := Round(vWait * 1000);
     end;

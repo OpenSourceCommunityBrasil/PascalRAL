@@ -343,6 +343,9 @@ function RALRedisEscapeGlob(const AText: RawByteString): RawByteString;
 
 implementation
 
+uses
+  RALFloatText;
+
 /// A client TLS context with the settings of ASSL.
 function RALRedisNewTLSContext(ASSL: TRALRedisSSL): TRALTLSContext;
 begin
@@ -755,6 +758,7 @@ var
   vCount, vInt: Int64RAL;
   vItems: Int64RAL;
   vFormat: TFormatSettings;
+  vDouble: Double;
 begin
   { a server (or whoever sits on a plain connection) decides how deep a reply
     goes: past RALRedisMaxDepth levels it is refused, before the stack is }
@@ -808,9 +812,14 @@ begin
       begin
         Result := TRALRedisReply.Create(rrkDouble);
         Result.FText := vLine;
-        vFormat := {$IFDEF FPC}DefaultFormatSettings{$ELSE}TFormatSettings.Create{$ENDIF};
-        vFormat.DecimalSeparator := '.';
-        Result.FInteger := Trunc(StrToFloatDef(string(vLine), 0, vFormat));
+        { the nearest double; inf and nan go to StrToFloatDef }
+        if RALParseDouble(PAnsiChar(Pointer(vLine)), Length(vLine), vDouble) <> rdpNumber then
+        begin
+          vFormat := {$IFDEF FPC}DefaultFormatSettings{$ELSE}TFormatSettings.Create{$ENDIF};
+          vFormat.DecimalSeparator := '.';
+          vDouble := StrToFloatDef(string(vLine), 0, vFormat);
+        end;
+        Result.FInteger := Trunc(vDouble);
       end;
     '(':
       begin

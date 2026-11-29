@@ -328,7 +328,7 @@ type
 implementation
 
 uses
-  RALTools, RALBase64, RALStorageTypes;
+  RALTools, RALBase64, RALStorageTypes, RALFloatText;
 
 /// Splits a qualified name into prefix and local part
 procedure SplitQName(const AName: StringRAL; out APrefix, ALocal: StringRAL);
@@ -1563,7 +1563,8 @@ begin
     Result := NegInfinity
   else if vText = 'NaN' then
     Result := NaN
-  else if not TryStrToFloat(string(vText), Result, RALInvariantFormat) then
+  else if (RALParseDouble(vText, Result) <> rdpNumber) and
+     not TryStrToFloat(string(vText), Result, RALInvariantFormat) then
     raise EConvertError.Create(Format(emXMLValueType, [string(vText), 'double']));
 end;
 

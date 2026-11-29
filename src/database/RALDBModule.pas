@@ -331,7 +331,7 @@ type
 implementation
 
 uses
-  RALTools, RALMultipartCoder;
+  RALTools, RALMultipartCoder, RALFloatText;
 
 const
   /// Name of the URI param of the stored procedure route: no procedure param takes it
@@ -444,6 +444,7 @@ procedure TypeParam(AParam: TParam; ADataType: TFieldType);
 var
   vText: string;
   vDate: TDateTime;
+  vFloat: Double;
 begin
   if not (AParam.DataType in [ftUnknown, ftString, ftWideString]) or
      (ADataType in [ftUnknown, ftString, ftWideString, ftFixedChar, ftFixedWideChar]) then
@@ -467,7 +468,12 @@ begin
     ftLargeint, ftAutoInc:
       AParam.AsLargeInt := StrToInt64(vText);
     ftFloat, ftCurrency:
-      AParam.AsFloat := StrToFloat(vText, RALInvariantFormat);
+      begin
+        { the nearest double; StrToFloat keeps the rest, and its error }
+        if RALParseDouble(StringRAL(vText), vFloat) <> rdpNumber then
+          vFloat := StrToFloat(vText, RALInvariantFormat);
+        AParam.AsFloat := vFloat;
+      end;
     ftBCD, ftFMTBcd:
       AParam.AsFMTBCD := RALTextToBCD(StringRAL(vText));
     ftBoolean:

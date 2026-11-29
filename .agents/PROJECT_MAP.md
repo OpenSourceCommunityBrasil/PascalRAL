@@ -145,7 +145,8 @@ unit. Design-time units live in a `design/` subfolder. Packages are `PascalRAL` 
 
 `RALBase64`, `RALBSON` (BSON reader and writer over `TRALJSON`), `RALDynLibs` (shared
 library loading), `RALErrorCodes` (stable error codes and their messages),
-`RALExceptions` (`ERALException` with `ErrorCode`), `RALHexadecimal`,
+`RALExceptions` (`ERALException` with `ErrorCode`), `RALFloatText` (decimal text to the
+nearest double: Eisel-Lemire on integers, exact decimal fallback), `RALHexadecimal`,
 `RALJson` (RAL's own JSON parser and writer), `RALMIMETypes`,
 `RALMultipartCoder`, `RALNetwork` (the server's own address), `RALRegex` (RAL's own
 regular expressions: RE2 syntax, lazy DFA and Pike VM, linear time), `RALQuicFrame` (RAL's

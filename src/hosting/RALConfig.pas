@@ -118,6 +118,9 @@ function RALIsSecretKey(const AKey: string): boolean;
 
 implementation
 
+uses
+  RALFloatText;
+
 {$IFDEF RALWindows}
 { The ANSI code page of Windows (not the Windows unit: its GetEnvironmentVariable
   would hide the one of SysUtils). }
@@ -131,6 +134,14 @@ const
 var
   /// Number format with '.' as the decimal separator.
   gDot: TFormatSettings;
+
+{ A setting as a double, the nearest one (RALParseDouble); text it does not
+  take goes to TryStrToFloat with '.'. }
+function TryDotFloat(const AText: string; out AValue: Double): Boolean;
+begin
+  Result := (RALParseDouble(StringRAL(AText), AValue) = rdpNumber) or
+    TryStrToFloat(AText, AValue, gDot);
+end;
 
 function RALIsSecretKey(const AKey: string): boolean;
 var
@@ -551,7 +562,8 @@ end;
 
 function TRALConfig.GetFloat(const AKey: string; ADefault: Double): Double;
 begin
-  Result := StrToFloatDef(Trim(Get(AKey)), ADefault, gDot);
+  if not TryDotFloat(Trim(Get(AKey)), Result) then
+    Result := ADefault;
 end;
 
 procedure TRALConfig.SetDefault(const AKey, AValue: string);
@@ -604,6 +616,7 @@ var
   vInfo: PPropInfo;
   vKey, vValue, vName: string;
   vSub: TObject;
+  vFloat: Double;
 begin
   if (AObject = nil) or (AObject.ClassInfo = nil) then
     Exit;
@@ -658,7 +671,12 @@ begin
         tkSet:
           SetSetProp(AObject, vInfo, vValue);
         tkFloat:
-          SetFloatProp(AObject, vInfo, StrToFloat(vValue, gDot));
+          begin
+            { StrToFloat raises what it always raised for no number }
+            if not TryDotFloat(vValue, vFloat) then
+              vFloat := StrToFloat(vValue, gDot);
+            SetFloatProp(AObject, vInfo, vFloat);
+          end;
         tkString, tkLString, tkWString{$IFNDEF FPC}{$IFDEF UNICODE}, tkUString{$ENDIF}{$ENDIF}
           {$IFDEF FPC}, tkAString, tkUString{$ENDIF}:
           SetStrProp(AObject, vInfo, Get(vKey));

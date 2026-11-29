@@ -95,6 +95,7 @@ contains
   RALSalsa20 in '..\..\src\crypto\RALSalsa20.pas',
   RALOTP in '..\..\src\crypto\RALOTP.pas',
   RALYAML in '..\..\src\common\RALYAML.pas',
+  RALFloatText in '..\..\src\common\RALFloatText.pas',
   RALUpgrade in '..\..\src\core\RALUpgrade.pas';
 
 end.

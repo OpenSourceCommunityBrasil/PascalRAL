@@ -126,6 +126,9 @@ type
 
 implementation
 
+uses
+  RALFloatText;
+
 type
   /// An exception of the channel that is not worth another attempt.
   ERALChatWhatsAppFinal = class(ERALChatError);
@@ -401,12 +404,18 @@ begin
       vPart := RALChatJObj(AItem, 'location');
       vMessage.Kind := ckLocation;
       vLocation.Valid := True;
-      Val(string(RALChatJStr(vPart, 'latitude')), vLocation.Latitude, vCode);
-      if vCode <> 0 then
-        vLocation.Latitude := 0;
-      Val(string(RALChatJStr(vPart, 'longitude')), vLocation.Longitude, vCode);
-      if vCode <> 0 then
-        vLocation.Longitude := 0;
+      if RALParseDouble(RALChatJStr(vPart, 'latitude'), vLocation.Latitude) <> rdpNumber then
+      begin
+        Val(string(RALChatJStr(vPart, 'latitude')), vLocation.Latitude, vCode);
+        if vCode <> 0 then
+          vLocation.Latitude := 0;
+      end;
+      if RALParseDouble(RALChatJStr(vPart, 'longitude'), vLocation.Longitude) <> rdpNumber then
+      begin
+        Val(string(RALChatJStr(vPart, 'longitude')), vLocation.Longitude, vCode);
+        if vCode <> 0 then
+          vLocation.Longitude := 0;
+      end;
       vLocation.Title := RALChatJStr(vPart, 'name');
       if vLocation.Title = '' then
         vLocation.Title := RALChatJStr(vPart, 'address');

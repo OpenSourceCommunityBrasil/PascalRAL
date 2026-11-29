@@ -417,7 +417,7 @@ type
 implementation
 
 uses
-  Math, RTLConsts;
+  RTLConsts, RALFloatText;
 
 type
   /// Grow geometrically rather than copying an entire container for each item.
@@ -904,23 +904,10 @@ begin
   end;
 end;
 
-/// Value read as a number, with '.'.
+/// Value read as a number, the double nearest to it.
 function ConversionDouble(const Value: StringRAL): Double;
-var
-  Text: StringRAL;
-  Settings: TFormatSettings;
 begin
-  Text := ConversionNumberText(Value);
-  {$IFDEF FPC}
-  Settings := DefaultFormatSettings;
-  {$ELSE}
-  Settings := TFormatSettings.Create;
-  {$ENDIF}
-  Settings.DecimalSeparator := '.';
-  Settings.ThousandSeparator := #0;
-  if not TryStrToFloat(Text, Result, Settings) then
-    raise ERALException.Create(ecJSONValueDoubleRange);
-  if IsNan(Result) or IsInfinite(Result) then
+  if RALParseDouble(ConversionNumberText(Value), Result) <> rdpNumber then
     raise ERALException.Create(ecJSONValueDoubleRange);
 end;
 
@@ -1755,19 +1742,8 @@ begin
 end;
 
 function TRALJSONNumber.GetAsNumber: Double;
-var
-  Settings: TFormatSettings;
 begin
-  {$IFDEF FPC}
-  Settings := DefaultFormatSettings;
-  {$ELSE}
-  Settings := TFormatSettings.Create;
-  {$ENDIF}
-  Settings.DecimalSeparator := '.';
-  Settings.ThousandSeparator := #0;
-  if not TryStrToFloat(FValue, Result, Settings) then
-    raise ERALException.Create(ecJSONNumberDoubleRange);
-  if IsNan(Result) or IsInfinite(Result) then
+  if RALParseDouble(FValue, Result) <> rdpNumber then
     raise ERALException.Create(ecJSONNumberDoubleRange);
 end;
 

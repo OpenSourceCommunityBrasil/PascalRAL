@@ -667,7 +667,7 @@ var
 implementation
 
 uses
-  RALServer;
+  RALServer, RALFloatText;
 
 { TRALBaseRoute }
 
@@ -2704,7 +2704,10 @@ begin
   end;
   if vInt <= vLen then
     Exit;
-  // Val reads '.' on every locale
+  // the nearest double; Val (a '.' on every locale) keeps an overflow as it was
+  Result := RALParseDouble(AValue, ANumber) = rdpNumber;
+  if Result then
+    Exit;
   Val(string(AValue), ANumber, vCode);
   Result := vCode = 0;
 end;
