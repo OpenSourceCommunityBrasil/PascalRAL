@@ -26,52 +26,107 @@ type
     procedure Unlock;
   end;
 
-  { A sorted string list whose every operation takes its lock. Items compare as
-    RALSameName does (ASCII case folded, no locale). }
+  { A map of text keys to objects, behind a lock. Keys compare as RALSameName
+    does (ASCII case folded, no locale) and are found through a keyed hash
+    (RALKeyedHash: keys a client picks cannot share one chain), so finding,
+    adding and removing a key cost the same however many keys there are.
+    Entries keep the order they were added or last touched (Touch): First is
+    the one left alone longest.
+
+    The methods that take a key (Add, AddObject, Exists, ObjectByItem,
+    Remove) and Clear take the lock themselves. The entry methods (Find,
+    Insert, First, Next, Delete, Touch, Keys, Objects) do not: call them
+    between Lock and Unlock, which is also how a check and a change are made
+    one step. An entry handle is valid only until the lock is released or the
+    entry deleted.
+
+    Upgrade note (2.0): this was a sorted TStringList handed out by Lock. Lock
+    now only takes the lock and returns nothing; Get, GetName, GetObject,
+    Remove by index and Values are gone (walk the entries with First and Next,
+    in the order above, not sorted). }
   TRALStringListSafe = class(TRALThreadSafe)
+  private type
+    /// One key with its object, in a bucket chain and in the order list.
+    TEntry = record
+      /// The key, as it was added.
+      Key: StringRAL;
+      /// The object of the key (owned only when Clear or Delete free it).
+      Obj: TObject;
+      /// RALKeyedHash of Key, folded.
+      Hash: Cardinal;
+      /// The next entry of the same bucket; in a free slot, the next free slot.
+      Chain: IntegerRAL;
+      /// The entry before this one in the order list, or -1.
+      Prev: IntegerRAL;
+      /// The entry after this one in the order list, or -1.
+      Next: IntegerRAL;
+    end;
   private
-    /// The list.
-    FValue: TStringList;
-  protected
-    function GetValue(const AName: StringRAL): StringRAL;
-    procedure SetValue(const AName: StringRAL; const AValue: StringRAL);
+    /// First entry of each bucket, or -1; a power of two long.
+    FBuckets: array of IntegerRAL;
+    /// Entries in use.
+    FCount: IntegerRAL;
+    /// The slots; free ones are chained from FFree.
+    FEntries: array of TEntry;
+    /// First free slot, or -1.
+    FFree: IntegerRAL;
+    /// Oldest entry of the order list, or -1.
+    FHead: IntegerRAL;
+    /// Newest entry of the order list, or -1.
+    FTail: IntegerRAL;
+    /// Slots of FEntries ever used: the ones past it were never handed out.
+    FUsed: IntegerRAL;
+
+    /// The entry of AItem whose hash is AHash, or -1.
+    function FindHashed(const AItem: StringRAL; AHash: Cardinal): IntegerRAL;
+    function GetKey(AEntry: IntegerRAL): StringRAL;
+    function GetObject(AEntry: IntegerRAL): TObject;
+    /// Puts AEntry at the newest end of the order list.
+    procedure LinkLast(AEntry: IntegerRAL);
+    /// Twice the buckets, every entry chained again.
+    procedure Rehash;
+    procedure SetObject(AEntry: IntegerRAL; AValue: TObject);
+    /// Takes AEntry off the order list.
+    procedure Unlink(AEntry: IntegerRAL);
   public
     constructor Create; override;
     destructor Destroy; override;
 
-    /// Adds AItem.
+    /// Adds AItem with no object; nothing when it is there.
     procedure Add(const AItem: StringRAL);
-    { Inserts AItem with AObject. Returns False when AItem was already there:
-      the list is sorted with dupIgnore, so nothing is inserted and AObject
-      stays with the caller, who must free it or it leaks. }
+    { Adds AItem with AObject. False when AItem was there: nothing is added
+      and AObject stays with the caller, who frees it or it leaks. }
     function AddObject(const AItem: StringRAL; AObject: TObject): boolean;
-    /// Removes every item, freeing the objects with AFreeObjects.
-    procedure Clear(AFreeObjects: boolean = false);
-    /// Number of items.
+    /// Removes every entry, freeing the objects with AFreeObjects.
+    procedure Clear(AFreeObjects: boolean = False);
+    /// Number of entries; read without the lock, exact while the caller holds it.
     function Count: IntegerRAL;
-    /// Whether AItem is in the list.
+    /// Under Lock: removes AEntry, freeing its object with AFreeObject.
+    procedure Delete(AEntry: IntegerRAL; AFreeObject: boolean = False);
+    /// Whether AItem is there.
     function Exists(const AItem: StringRAL): boolean;
-    /// The item at AIndex.
-    function Get(const AIndex: IntegerRAL): StringRAL;
-    /// The name of the name=value item at AIndex.
-    function GetName(const AIndex: IntegerRAL): StringRAL;
-    /// The object of the item at AIndex.
-    function GetObject(const AIndex: IntegerRAL): TObject;
-    /// Whether the list is empty; read without the lock.
+    /// Under Lock: the entry of AItem, or -1.
+    function Find(const AItem: StringRAL): IntegerRAL;
+    /// Under Lock: the oldest entry (added or touched longest ago), or -1.
+    function First: IntegerRAL;
+    { Under Lock: adds AItem with AObject as the newest entry and returns it;
+      when AItem is there, returns its entry and leaves its object alone. }
+    function Insert(const AItem: StringRAL; AObject: TObject): IntegerRAL;
+    /// Whether there is no entry; read without the lock.
     function IsEmpty: boolean;
-    /// Takes the lock and returns the list; call Unlock when done.
-    function Lock: TStringList; reintroduce;
+    /// Under Lock: the entry after AEntry in the order of First, or -1.
+    function Next(AEntry: IntegerRAL): IntegerRAL;
     /// The object of AItem, or nil.
     function ObjectByItem(const AItem: StringRAL): TObject;
     /// Removes AItem, freeing its object with AFreeObjects.
-    procedure Remove(const AItem: StringRAL; AFreeObjects: boolean = false); overload;
-    /// Removes the item at AItem, freeing its object with AFreeObjects.
-    procedure Remove(const AItem: IntegerRAL; AFreeObjects: boolean = false); overload;
-    /// Releases the lock Lock took.
-    procedure Unlock; reintroduce;
+    procedure Remove(const AItem: StringRAL; AFreeObjects: boolean = False);
+    /// Under Lock: makes AEntry the newest entry.
+    procedure Touch(AEntry: IntegerRAL);
 
-    /// The value of the name=value item AName.
-    property Values[const AName: StringRAL]: StringRAL read GetValue write SetValue;
+    /// Under Lock: the key of AEntry.
+    property Keys[AEntry: IntegerRAL]: StringRAL read GetKey;
+    /// Under Lock: the object of AEntry.
+    property Objects[AEntry: IntegerRAL]: TObject read GetObject write SetObject;
   end;
 
   { The current version of something every request reads while the
@@ -101,56 +156,12 @@ type
 
 implementation
 
-type
-  { A string list that compares as RALSameName does: ASCII letters folded,
-    every other character as it is. The locale comparison it replaces costs a
-    system call per comparison, and the security lists compare on every
-    request, under their lock }
-  TRALOrdinalStringList = class(TStringList)
-  protected
-    {$IFDEF FPC}
-    function DoCompareText(const s1, s2: string): PtrInt; override;
-    {$ELSE}
-    function CompareStrings(const S1, S2: string): Integer; override;
-    {$ENDIF}
-  end;
+uses
+  RALTools;
 
-/// S1 against S2 with only 'A'..'Z' folded: below 0, 0 or above 0.
-function OrdinalCompareText(const S1, S2: string): Integer;
-var
-  vInt, vLen, vChr1, vChr2: Integer;
-begin
-  vLen := Length(S1);
-  if Length(S2) < vLen then
-    vLen := Length(S2);
-  for vInt := 0 to vLen - 1 do
-  begin
-    vChr1 := Ord(S1[POSINISTR + vInt]);
-    vChr2 := Ord(S2[POSINISTR + vInt]);
-    if (vChr1 >= Ord('A')) and (vChr1 <= Ord('Z')) then
-      Inc(vChr1, 32);
-    if (vChr2 >= Ord('A')) and (vChr2 <= Ord('Z')) then
-      Inc(vChr2, 32);
-    if vChr1 <> vChr2 then
-    begin
-      Result := vChr1 - vChr2;
-      Exit;
-    end;
-  end;
-  Result := Length(S1) - Length(S2);
-end;
-
-{$IFDEF FPC}
-function TRALOrdinalStringList.DoCompareText(const s1, s2: string): PtrInt;
-begin
-  Result := OrdinalCompareText(s1, s2);
-end;
-{$ELSE}
-function TRALOrdinalStringList.CompareStrings(const S1, S2: string): Integer;
-begin
-  Result := OrdinalCompareText(S1, S2);
-end;
-{$ENDIF}
+const
+  /// Buckets of an empty map: grown by doubling as keys arrive.
+  cFirstBuckets = 16;
 
 { The pointer swapped with a full barrier, so a reader on another core that
   sees the new version also sees everything written into it before }
@@ -204,80 +215,98 @@ end;
 
 { TRALStringListSafe }
 
-procedure TRALStringListSafe.SetValue(const AName: StringRAL; const AValue: StringRAL);
-begin
-  Lock;
-  try
-    FValue.Values[AName] := AValue;
-  finally
-    Unlock;
-  end;
-end;
-
-function TRALStringListSafe.Get(const AIndex: IntegerRAL): StringRAL;
-begin
-  Lock;
-  try
-    Result := FValue.Strings[AIndex];
-  finally
-    Unlock;
-  end;
-end;
-
-function TRALStringListSafe.GetName(const AIndex: IntegerRAL): StringRAL;
-begin
-  Lock;
-  try
-    Result := FValue.Names[AIndex];
-  finally
-    Unlock;
-  end;
-end;
-
-function TRALStringListSafe.GetObject(const AIndex: IntegerRAL): TObject;
-begin
-  Lock;
-  try
-    Result := FValue.Objects[AIndex];
-  finally
-    Unlock;
-  end;
-end;
-
-function TRALStringListSafe.GetValue(const AName: StringRAL): StringRAL;
-begin
-  Lock;
-  try
-    Result := FValue.Values[AName];
-  finally
-    Unlock;
-  end;
-end;
-
 constructor TRALStringListSafe.Create;
+var
+  vInt: IntegerRAL;
 begin
   inherited Create;
-  FValue := TRALOrdinalStringList.Create;
-  FValue.Sorted := True;
+  SetLength(FBuckets, cFirstBuckets);
+  for vInt := 0 to High(FBuckets) do
+    FBuckets[vInt] := -1;
+  FFree := -1;
+  FHead := -1;
+  FTail := -1;
 end;
 
 destructor TRALStringListSafe.Destroy;
 begin
-  inherited Lock;
-  try
-    Clear(True);
-    FreeAndNil(FValue);
-  finally
-    inherited Unlock;
-  end;
+  Clear(True);
   inherited Destroy;
+end;
+
+function TRALStringListSafe.FindHashed(const AItem: StringRAL; AHash: Cardinal): IntegerRAL;
+begin
+  Result := FBuckets[AHash and Cardinal(High(FBuckets))];
+  while (Result >= 0) and ((FEntries[Result].Hash <> AHash) or
+        (not RALSameName(FEntries[Result].Key, AItem))) do
+    Result := FEntries[Result].Chain;
+end;
+
+function TRALStringListSafe.GetKey(AEntry: IntegerRAL): StringRAL;
+begin
+  Result := FEntries[AEntry].Key;
+end;
+
+function TRALStringListSafe.GetObject(AEntry: IntegerRAL): TObject;
+begin
+  Result := FEntries[AEntry].Obj;
+end;
+
+procedure TRALStringListSafe.SetObject(AEntry: IntegerRAL; AValue: TObject);
+begin
+  FEntries[AEntry].Obj := AValue;
+end;
+
+procedure TRALStringListSafe.Unlink(AEntry: IntegerRAL);
+var
+  vPrev, vNext: IntegerRAL;
+begin
+  vPrev := FEntries[AEntry].Prev;
+  vNext := FEntries[AEntry].Next;
+  if vPrev >= 0 then
+    FEntries[vPrev].Next := vNext
+  else
+    FHead := vNext;
+  if vNext >= 0 then
+    FEntries[vNext].Prev := vPrev
+  else
+    FTail := vPrev;
+end;
+
+procedure TRALStringListSafe.LinkLast(AEntry: IntegerRAL);
+begin
+  FEntries[AEntry].Prev := FTail;
+  FEntries[AEntry].Next := -1;
+  if FTail >= 0 then
+    FEntries[FTail].Next := AEntry
+  else
+    FHead := AEntry;
+  FTail := AEntry;
+end;
+
+procedure TRALStringListSafe.Rehash;
+var
+  vInt, vBucket: IntegerRAL;
+begin
+  SetLength(FBuckets, Length(FBuckets) * 2);
+  for vInt := 0 to High(FBuckets) do
+    FBuckets[vInt] := -1;
+  // the free slots keep their own chain; only the entries in use are rechained
+  vInt := FHead;
+  while vInt >= 0 do
+  begin
+    vBucket := FEntries[vInt].Hash and Cardinal(High(FBuckets));
+    FEntries[vInt].Chain := FBuckets[vBucket];
+    FBuckets[vBucket] := vInt;
+    vInt := FEntries[vInt].Next;
+  end;
 end;
 
 procedure TRALStringListSafe.Add(const AItem: StringRAL);
 begin
   Lock;
   try
-    FValue.Add(AItem);
+    Insert(AItem, nil);
   finally
     Unlock;
   end;
@@ -287,36 +316,39 @@ function TRALStringListSafe.AddObject(const AItem: StringRAL; AObject: TObject):
 begin
   Lock;
   try
-    { FValue is Sorted with Duplicates at its default, dupIgnore: AddObject on a
-      key that is already there inserts nothing and reports nothing, so AObject
-      is orphaned on the spot. Saying whether the insert happened is what lets a
-      caller free what it built for nothing - and a caller that has to check and
-      then insert should hold the lock across both through Lock/Unlock, not call
-      this after a separate lookup. }
-    Result := FValue.IndexOf(AItem) < 0;
+    Result := Find(AItem) < 0;
     if Result then
-      FValue.AddObject(AItem, AObject);
+      Insert(AItem, AObject);
   finally
     Unlock;
   end;
 end;
 
 procedure TRALStringListSafe.Clear(AFreeObjects: boolean);
+var
+  vInt: IntegerRAL;
 begin
   Lock;
   try
     if AFreeObjects then
     begin
-      while FValue.Count > 0 do
+      vInt := FHead;
+      while vInt >= 0 do
       begin
-        FValue.Objects[FValue.Count - 1].Free;
-        FValue.Delete(FValue.Count - 1);
+        FreeAndNil(FEntries[vInt].Obj);
+        vInt := FEntries[vInt].Next;
       end;
-    end
-    else
-    begin
-      FValue.Clear;
     end;
+    // the slots go with their keys; the buckets back to the first size
+    FEntries := nil;
+    SetLength(FBuckets, cFirstBuckets);
+    for vInt := 0 to High(FBuckets) do
+      FBuckets[vInt] := -1;
+    FCount := 0;
+    FUsed := 0;
+    FFree := -1;
+    FHead := -1;
+    FTail := -1;
   finally
     Unlock;
   end;
@@ -324,64 +356,116 @@ end;
 
 function TRALStringListSafe.Count: IntegerRAL;
 begin
-  Lock;
-  try
-    Result := FValue.Count;
-  finally
-    Unlock;
+  Result := FCount;
+end;
+
+procedure TRALStringListSafe.Delete(AEntry: IntegerRAL; AFreeObject: boolean);
+var
+  vPrev, vNext: IntegerRAL;
+  vBucket: Cardinal;
+begin
+  vBucket := FEntries[AEntry].Hash and Cardinal(High(FBuckets));
+  // off its bucket chain: the chains are a few entries long
+  vPrev := -1;
+  vNext := FBuckets[vBucket];
+  while vNext <> AEntry do
+  begin
+    vPrev := vNext;
+    vNext := FEntries[vNext].Chain;
   end;
-end;
-
-function TRALStringListSafe.IsEmpty: boolean;
-begin
-  { outside the lock: Count is a plain field read and stale the instant it
-    returns either way, so a caller takes it as a hint. The security lists,
-    empty on most servers, are asked this on every request }
-  Result := (FValue = nil) or (FValue.Count = 0);
-end;
-
-function TRALStringListSafe.Lock: TStringList;
-begin
-  inherited Lock;
-  Result := FValue;
+  if vPrev >= 0 then
+    FEntries[vPrev].Chain := FEntries[AEntry].Chain
+  else
+    FBuckets[vBucket] := FEntries[AEntry].Chain;
+  Unlink(AEntry);
+  if AFreeObject then
+    FEntries[AEntry].Obj.Free;
+  FEntries[AEntry].Obj := nil;
+  FEntries[AEntry].Key := '';
+  FEntries[AEntry].Chain := FFree;
+  FFree := AEntry;
+  Dec(FCount);
 end;
 
 function TRALStringListSafe.Exists(const AItem: StringRAL): boolean;
 begin
-  Result := false;
   Lock;
   try
-    Result := FValue.IndexOf(AItem) >= 0;
+    Result := Find(AItem) >= 0;
   finally
     Unlock;
   end;
+end;
+
+function TRALStringListSafe.Find(const AItem: StringRAL): IntegerRAL;
+begin
+  if FCount = 0 then
+    Result := -1
+  else
+    Result := FindHashed(AItem, RALKeyedHash(AItem, True));
+end;
+
+function TRALStringListSafe.First: IntegerRAL;
+begin
+  Result := FHead;
+end;
+
+function TRALStringListSafe.Insert(const AItem: StringRAL; AObject: TObject): IntegerRAL;
+var
+  vHash: Cardinal;
+  vBucket: IntegerRAL;
+begin
+  vHash := RALKeyedHash(AItem, True);
+  Result := FindHashed(AItem, vHash);
+  if Result >= 0 then
+    Exit;
+  if FCount >= Length(FBuckets) then
+    Rehash;
+  if FFree >= 0 then
+  begin
+    Result := FFree;
+    FFree := FEntries[Result].Chain;
+  end
+  else
+  begin
+    if FUsed = Length(FEntries) then
+      SetLength(FEntries, Length(FBuckets));
+    Result := FUsed;
+    Inc(FUsed);
+  end;
+  vBucket := vHash and Cardinal(High(FBuckets));
+  FEntries[Result].Key := AItem;
+  FEntries[Result].Obj := AObject;
+  FEntries[Result].Hash := vHash;
+  FEntries[Result].Chain := FBuckets[vBucket];
+  FBuckets[vBucket] := Result;
+  LinkLast(Result);
+  Inc(FCount);
+end;
+
+function TRALStringListSafe.IsEmpty: boolean;
+begin
+  { outside the lock: a plain field read, stale the instant it returns either
+    way, so a caller takes it as a hint. The security lists, empty on most
+    servers, are asked this on every request }
+  Result := FCount = 0;
+end;
+
+function TRALStringListSafe.Next(AEntry: IntegerRAL): IntegerRAL;
+begin
+  Result := FEntries[AEntry].Next;
 end;
 
 function TRALStringListSafe.ObjectByItem(const AItem: StringRAL): TObject;
 var
-  i: Integer;
+  vEntry: IntegerRAL;
 begin
   Result := nil;
   Lock;
   try
-    i := FValue.IndexOf(AItem);
-    if i > -1 then
-      Result := FValue.Objects[i];
-  finally
-    Unlock;
-  end;
-end;
-
-procedure TRALStringListSafe.Remove(const AItem: IntegerRAL; AFreeObjects: boolean);
-begin
-  Lock;
-  try
-    if (AItem > -1) and (AItem < FValue.Count) then
-    begin
-      if (AFreeObjects) then
-        FValue.Objects[AItem].Free;
-      FValue.Delete(AItem);
-    end;
+    vEntry := Find(AItem);
+    if vEntry >= 0 then
+      Result := FEntries[vEntry].Obj;
   finally
     Unlock;
   end;
@@ -389,25 +473,24 @@ end;
 
 procedure TRALStringListSafe.Remove(const AItem: StringRAL; AFreeObjects: boolean);
 var
-  i: Integer;
+  vEntry: IntegerRAL;
 begin
   Lock;
   try
-    i := FValue.IndexOf(AItem);
-    if i > -1 then
-    begin
-      if (AFreeObjects) then
-        FValue.Objects[i].Free;
-      FValue.Delete(i);
-    end;
+    vEntry := Find(AItem);
+    if vEntry >= 0 then
+      Delete(vEntry, AFreeObjects);
   finally
     Unlock;
   end;
 end;
 
-procedure TRALStringListSafe.Unlock;
+procedure TRALStringListSafe.Touch(AEntry: IntegerRAL);
 begin
-  inherited Unlock;
+  if AEntry = FTail then
+    Exit;
+  Unlink(AEntry);
+  LinkLast(AEntry);
 end;
 
 { TRALThreadSafe }

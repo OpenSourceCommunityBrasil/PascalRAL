@@ -201,7 +201,8 @@ Routing details (`RALRoutes`):
   its list at most once a second under one lock (`PruneOnRequest`, `PruneIdle`).
   Brute force, flood and the rate limit's `rkIP` count a client by prefix
   (`RALClientPrefix`, `IPv6Prefix` 64, `IPv4Prefix` 32); brute force and flood keep a
-  `TRALAddressTable` (16 locked lists, `MaxEntries` 100000, the oldest goes). Path
+  `TRALAddressTable` (16 locked maps, `MaxEntries` 100000, the one touched longest ago
+  goes, in O(1): every change of `LastAccess` touches its entry). Path
   traversal refuses what `FixRoute` cannot resolve (`RALHasDotSegment`: `%2e`, `\`).
 - **What brute force counts is the authenticator's to say** (`AttemptOf`: `raaFailed`
   when a secret was checked and refused, `raaPassed` when accepted, `raaNone`
@@ -841,9 +842,11 @@ without copies and transforms happen at the edge, writing into the stream that g
 ### Security
 
 - The security lists are on every request: ask a list only when it can answer yes
-  (`IsEmpty` without a lock); compound operations hold `TRALStringListSafe.Lock` across
-  check and insert; a sorted list ignores duplicates silently (`AddObject` says whether it
-  inserted). A new address is not a flood. A verb outside `AllowedMethods` is 405 and
+  (`IsEmpty` without a lock). `TRALStringListSafe` is a map by `RALKeyedHash` (keys as
+  `RALSameName`) in the order entries were added or touched, no longer a `TStringList`:
+  compound operations hold its `Lock` across the entry methods (`Find`, `Insert`,
+  `Touch`, `Delete`, `First`/`Next`); `AddObject` says whether it inserted. A new
+  address is not a flood. A verb outside `AllowedMethods` is 405 and
   counts nothing.
 - `TRALWebModule`: an empty `DocumentRoot` serves nothing; a relative one is taken from
   the executable's folder; paths with `:`, a byte below 32, a segment ending in a dot or

@@ -71,8 +71,8 @@ type
     /// The list (with its lock) that keeps AKey.
     function ListOf(const AKey: StringRAL): TRALStringListSafe;
     { Room for one more key in AList, which the caller holds locked: when it is
-      full, the key seen longest ago goes. }
-    procedure MakeRoom(AList: TStringList);
+      full, the key touched longest ago (TRALStringListSafe.First) goes. }
+    procedure MakeRoom(AList: TRALStringListSafe);
     /// Drops every key idle for AIdle ms or more.
     procedure PruneIdle(AIdle: Int64RAL; ANow: TDateTime);
 
@@ -491,18 +491,21 @@ end;
   single acquisition of the list's lock. }
 procedure PruneIdle(AList: TRALStringListSafe; AIdle: Int64RAL; ANow: TDateTime);
 var
-  vList: TStringList;
-  vInt: IntegerRAL;
+  vEntry, vNext: IntegerRAL;
 begin
-  vList := AList.Lock;
+  { every entry, not only the oldest ones: a clock set back puts a newer
+    LastAccess before an older one }
+  AList.Lock;
   try
-    for vInt := vList.Count - 1 downto 0 do
+    vEntry := AList.First;
+    while vEntry >= 0 do
+    begin
+      vNext := AList.Next(vEntry);
       if MilliSecondsBetween(ANow,
-           TRALClientList(vList.Objects[vInt]).LastAccess) >= AIdle then
-      begin
-        vList.Objects[vInt].Free;
-        vList.Delete(vInt);
-      end;
+           TRALClientList(AList.Objects[vEntry]).LastAccess) >= AIdle then
+        AList.Delete(vEntry, True);
+      vEntry := vNext;
+    end;
   finally
     AList.Unlock;
   end;
@@ -608,23 +611,17 @@ begin
   Result := FLists[vHash mod Cardinal(Length(FLists))];
 end;
 
-procedure TRALAddressTable.MakeRoom(AList: TStringList);
+procedure TRALAddressTable.MakeRoom(AList: TRALStringListSafe);
 var
-  vInt, vOldest, vCap: IntegerRAL;
+  vCap: IntegerRAL;
 begin
   if FMaxEntries <= 0 then
     Exit;
+  { the entries are in the order they were last touched, and every change of
+    LastAccess touches its entry: the first one is the oldest }
   vCap := (FMaxEntries + High(FLists)) div Length(FLists);
   while AList.Count >= vCap do
-  begin
-    vOldest := 0;
-    for vInt := 1 to AList.Count - 1 do
-      if TRALClientList(AList.Objects[vInt]).LastAccess <
-         TRALClientList(AList.Objects[vOldest]).LastAccess then
-        vOldest := vInt;
-    AList.Objects[vOldest].Free;
-    AList.Delete(vOldest);
-  end;
+    AList.Delete(AList.First, True);
 end;
 
 procedure TRALAddressTable.PruneIdle(AIdle: Int64RAL; ANow: TDateTime);
@@ -832,8 +829,7 @@ function TRALBruteForcePlugin.RegisterFailure(const AClientIP: StringRAL): boole
 var
   vBlock: TRALClientBlockList;
   vStripe: TRALStringListSafe;
-  vList: TStringList;
-  vIndex, vMax: IntegerRAL;
+  vEntry, vMax: IntegerRAL;
   vKey: StringRAL;
 begin
   vMax := FMaxTry;
@@ -842,16 +838,20 @@ begin
   vKey := RALClientPrefix(AClientIP, FIPv4Prefix, FIPv6Prefix);
   vStripe := FBlocked.ListOf(vKey);
   { the whole check-and-insert under one lock, or two threads lose a count }
-  vList := vStripe.Lock;
+  vStripe.Lock;
   try
-    vIndex := vList.IndexOf(vKey);
-    if vIndex >= 0 then
-      vBlock := TRALClientBlockList(vList.Objects[vIndex])
+    vEntry := vStripe.Find(vKey);
+    if vEntry >= 0 then
+    begin
+      vBlock := TRALClientBlockList(vStripe.Objects[vEntry]);
+      // LastAccess changes below: the entry moves to the newest end
+      vStripe.Touch(vEntry);
+    end
     else
     begin
-      FBlocked.MakeRoom(vList);
+      FBlocked.MakeRoom(vStripe);
       vBlock := TRALClientBlockList.Create;
-      vList.AddObject(vKey, vBlock);
+      vStripe.Insert(vKey, vBlock);
     end;
 
     vBlock.NumTry := vBlock.NumTry + 1;
@@ -867,8 +867,7 @@ end;
 function TRALBruteForcePlugin.Tries(const AClientIP: StringRAL): IntegerRAL;
 var
   vStripe: TRALStringListSafe;
-  vList: TStringList;
-  vIndex: IntegerRAL;
+  vEntry: IntegerRAL;
   vKey: StringRAL;
 begin
   Result := 0;
@@ -880,11 +879,11 @@ begin
     Exit;
   { NumTry read under the lock: the moment it is let go, the entry can be
     pruned or unblocked by another request - and its object freed }
-  vList := vStripe.Lock;
+  vStripe.Lock;
   try
-    vIndex := vList.IndexOf(vKey);
-    if vIndex >= 0 then
-      Result := TRALClientBlockList(vList.Objects[vIndex]).NumTry;
+    vEntry := vStripe.Find(vKey);
+    if vEntry >= 0 then
+      Result := TRALClientBlockList(vStripe.Objects[vEntry]).NumTry;
   finally
     vStripe.Unlock;
   end;
@@ -942,8 +941,7 @@ function TRALFloodPlugin.CheckFlood(const AClientIP: StringRAL): boolean;
 var
   vFlood: TRALClientList;
   vStripe: TRALStringListSafe;
-  vList: TStringList;
-  vIndex: IntegerRAL;
+  vEntry: IntegerRAL;
   vNow, vLastAccess: TDateTime;
   vKey: StringRAL;
 begin
@@ -953,19 +951,21 @@ begin
   vNow := Now;
   vKey := RALClientPrefix(AClientIP, FIPv4Prefix, FIPv6Prefix);
   vStripe := FFlood.ListOf(vKey);
-  vList := vStripe.Lock;
+  vStripe.Lock;
   try
-    vIndex := vList.IndexOf(vKey);
-    if vIndex >= 0 then
+    vEntry := vStripe.Find(vKey);
+    if vEntry >= 0 then
     begin
-      vFlood := TRALClientList(vList.Objects[vIndex]);
+      vFlood := TRALClientList(vStripe.Objects[vEntry]);
       vLastAccess := vFlood.LastAccess;
+      // LastAccess changes below: the entry moves to the newest end
+      vStripe.Touch(vEntry);
     end
     else
     begin
-      FFlood.MakeRoom(vList);
+      FFlood.MakeRoom(vStripe);
       vFlood := TRALClientList.Create;
-      vList.AddObject(vKey, vFlood);
+      vStripe.Insert(vKey, vFlood);
       { an address seen for the first time has no interval to measure }
       vLastAccess := 0;
     end;

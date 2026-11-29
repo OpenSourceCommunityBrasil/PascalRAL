@@ -204,7 +204,7 @@ type
     function EncodeSessionCookie(ASession: TRALWebSession): StringRAL;
     { the session named AName in the list, or nil; touches it. Must run with
       that list locked }
-    function FindSession(AList: TStringList; const AName: StringRAL): TRALWebSession;
+    function FindSession(AList: TRALStringListSafe; const AName: StringRAL): TRALWebSession;
     function GetBlockedExtensions: TStrings;
     function GetCacheControl: TStrings;
     function IsIndexFileStored: boolean;
@@ -1411,8 +1411,6 @@ begin
   FSessionCookieMaxSize := cRALSessionCookieMaxSize;
   FMaxSessions := cRALWebMaxSessions;
   FRequestSessions := TRALStringListSafe.Create;
-  FRequestSessions.Lock.Sorted := True;
-  FRequestSessions.Unlock;
 
   PublishSettings;
 end;
@@ -1942,8 +1940,8 @@ end;
 procedure TRALWebModule.SweepSessions;
 var
   vNow: TDateTime;
-  vTimeout, vShard, vInt: IntegerRAL;
-  vList: TStringList;
+  vTimeout, vShard, vInt, vNext: IntegerRAL;
+  vList: TRALStringListSafe;
   vGone: TList;
   vSession: TRALWebSession;
   vAge: Int64RAL;
@@ -1969,10 +1967,13 @@ begin
   try
     for vShard := Low(FSessions) to High(FSessions) do
     begin
-      vList := FSessions[vShard].Lock;
+      vList := FSessions[vShard];
+      vList.Lock;
       try
-        for vInt := Pred(vList.Count) downto 0 do
+        vInt := vList.First;
+        while vInt >= 0 do
         begin
+          vNext := vList.Next(vInt);
           vSession := TRALWebSession(vList.Objects[vInt]);
           vAge := MilliSecondsBetween(vNow, vSession.LastDate);
           if (vSession.FEnded and (vAge >= cRALEndedSessionGrace)) or
@@ -1982,9 +1983,10 @@ begin
             vList.Delete(vInt);
             RALAtomicDec(FSessionCount);
           end;
+          vInt := vNext;
         end;
       finally
-        FSessions[vShard].Unlock;
+        vList.Unlock;
       end;
     end;
     for vInt := 0 to Pred(vGone.Count) do
@@ -1994,14 +1996,14 @@ begin
   end;
 end;
 
-function TRALWebModule.FindSession(AList: TStringList; const AName: StringRAL): TRALWebSession;
+function TRALWebModule.FindSession(AList: TRALStringListSafe; const AName: StringRAL): TRALWebSession;
 var
   vInt: IntegerRAL;
 begin
   Result := nil;
   if AName = '' then
     Exit;
-  vInt := AList.IndexOf(AName);
+  vInt := AList.Find(AName);
   if vInt < 0 then
     Exit;
 
@@ -2017,21 +2019,10 @@ function TRALWebModule.GetWebSession(ARequest: TRALRequest): TRALWebSession;
 var
   vName: StringRAL;
   vShard: IntegerRAL;
-  vList: TStringList;
-  vInt: IntegerRAL;
 begin
   { the session this request already read, opened or renewed - the cookie it
     came with may name none, or an old one: the same object for every ask }
-  vList := FRequestSessions.Lock;
-  try
-    vInt := vList.IndexOf(RequestKey(ARequest));
-    if vInt >= 0 then
-      Result := TRALWebSession(vList.Objects[vInt])
-    else
-      Result := nil;
-  finally
-    FRequestSessions.Unlock;
-  end;
+  Result := TRALWebSession(FRequestSessions.ObjectByItem(RequestKey(ARequest)));
   if Result <> nil then
     Exit;
 
@@ -2044,9 +2035,9 @@ begin
   SweepSessions;
   vName := ARequest.Params.GetKind[RAL_SESSION, rpkCOOKIE].AsString;
   vShard := SessionShard(vName);
-  vList := FSessions[vShard].Lock;
+  FSessions[vShard].Lock;
   try
-    Result := FindSession(vList, vName);
+    Result := FindSession(FSessions[vShard], vName);
   finally
     FSessions[vShard].Unlock;
   end;
@@ -2070,7 +2061,7 @@ end;
 
 function TRALWebModule.OpenSession(ARequest: TRALRequest; AResponse: TRALResponse): TRALWebSession;
 var
-  vList: TStringList;
+  vList: TRALStringListSafe;
   vName: StringRAL;
   vShard: IntegerRAL;
 begin
@@ -2125,17 +2116,18 @@ begin
   repeat
     vName := NewSessionName;
     vShard := SessionShard(vName);
-    vList := FSessions[vShard].Lock;
+    vList := FSessions[vShard];
+    vList.Lock;
     try
-      if vList.IndexOf(vName) < 0 then
+      if vList.Find(vName) < 0 then
       begin
         Result := TRALWebSession.Create;
         Result.FModule := Self;
         Result.FName := vName;
-        vList.AddObject(vName, Result);
+        vList.Insert(vName, Result);
       end;
     finally
-      FSessions[vShard].Unlock;
+      vList.Unlock;
     end;
   until Result <> nil;
   AttachSession(ARequest, Result);
@@ -2149,8 +2141,7 @@ function TRALWebModule.RegenerateSession(ARequest: TRALRequest;
 var
   vOld, vName: StringRAL;
   vShard: IntegerRAL;
-  vList: TStringList;
-  vInt: IntegerRAL;
+  vList: TRALStringListSafe;
   vDone: boolean;
 begin
   Result := GetWebSession(ARequest);
@@ -2164,28 +2155,21 @@ begin
   case FSessionStorage of
     wssMemory:
       begin
-        vShard := SessionShard(vOld);
-        vList := FSessions[vShard].Lock;
-        try
-          vInt := vList.IndexOf(vOld);
-          if vInt >= 0 then
-            vList.Delete(vInt);
-        finally
-          FSessions[vShard].Unlock;
-        end;
+        FSessions[SessionShard(vOld)].Remove(vOld);
         repeat
           vName := NewSessionName;
           vShard := SessionShard(vName);
-          vList := FSessions[vShard].Lock;
+          vList := FSessions[vShard];
+          vList.Lock;
           try
-            vDone := vList.IndexOf(vName) < 0;
+            vDone := vList.Find(vName) < 0;
             if vDone then
             begin
               Result.FName := vName;
-              vList.AddObject(vName, Result);
+              vList.Insert(vName, Result);
             end;
           finally
-            FSessions[vShard].Unlock;
+            vList.Unlock;
           end;
         until vDone;
         AttachSession(ARequest, Result);
@@ -2260,19 +2244,10 @@ begin
 end;
 
 procedure TRALWebModule.AttachSession(ARequest: TRALRequest; ASession: TRALWebSession);
-var
-  vList: TStringList;
-  vKey: StringRAL;
 begin
-  vKey := RequestKey(ARequest);
-  vList := FRequestSessions.Lock;
-  try
-    if vList.IndexOf(vKey) >= 0 then
-      Exit;
-    vList.AddObject(vKey, ASession);
-  finally
-    FRequestSessions.Unlock;
-  end;
+  // a request attaches one session, once
+  if not FRequestSessions.AddObject(RequestKey(ARequest), ASession) then
+    Exit;
   // a wssMemory session outlives the request: only the link to it goes
   if ASession.FStorage = wssMemory then
     ARequest.AddFinishHandler({$IFDEF FPC}@{$ENDIF}DetachSession)
@@ -2323,18 +2298,8 @@ begin
 end;
 
 procedure TRALWebModule.DetachSession(ARequest: TRALRequest);
-var
-  vList: TStringList;
-  vInt: IntegerRAL;
 begin
-  vList := FRequestSessions.Lock;
-  try
-    vInt := vList.IndexOf(RequestKey(ARequest));
-    if vInt >= 0 then
-      vList.Delete(vInt);
-  finally
-    FRequestSessions.Unlock;
-  end;
+  FRequestSessions.Remove(RequestKey(ARequest));
 end;
 
 function TRALWebModule.EncodeSessionCookie(ASession: TRALWebSession): StringRAL;
