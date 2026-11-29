@@ -81,6 +81,12 @@ type
     class function SupportsMethod(AMethod: TRALMethod): boolean; override;
   end;
 
+{ True when fcl-net's OpenSSL binding (unit openssl: the TLS of fphttpclient
+  and fcl-web) is loaded or loads now. FPC 3.2's binding knows only the
+  OpenSSL 1.0 and 1.1 names on Windows: when neither loads, it is pointed at
+  the OpenSSL 3 libraries, which export what it binds }
+function RALfpOpenSSLAvailable: boolean;
+
 implementation
 
 uses
@@ -96,6 +102,37 @@ uses
   RALExceptions,
   // the peer certificate and X509_check_host, for the host name of svAlways
   openssl, dynlibs, RALNetwork;
+
+var
+  /// Serialises the first load of the OpenSSL binding (RALfpOpenSSLAvailable).
+  gOpenSSLLock: TRTLCriticalSection;
+
+function RALfpOpenSSLAvailable: boolean;
+begin
+  Result := IsSSLloaded;
+  if Result then
+    Exit;
+  EnterCriticalSection(gOpenSSLLock);
+  try
+    Result := InitSSLInterface;
+    {$IF Defined(RALWindows) and Declared(DLLSSLName3) and Declared(DLLUtilName2)}
+    if not Result then
+    begin
+      { every name of the binding at OpenSSL 3, so the two libraries it loads
+        are always one pair; literals, so a thread reading a name meanwhile
+        never sees a freed string }
+      DLLSSLName := {$IFDEF CPU64}'libssl-3-x64.dll'{$ELSE}'libssl-3.dll'{$ENDIF};
+      DLLSSLName2 := {$IFDEF CPU64}'libssl-3-x64.dll'{$ELSE}'libssl-3.dll'{$ENDIF};
+      DLLSSLName3 := {$IFDEF CPU64}'libssl-3-x64.dll'{$ELSE}'libssl-3.dll'{$ENDIF};
+      DLLUtilName := {$IFDEF CPU64}'libcrypto-3-x64.dll'{$ELSE}'libcrypto-3.dll'{$ENDIF};
+      DLLUtilName2 := {$IFDEF CPU64}'libcrypto-3-x64.dll'{$ELSE}'libcrypto-3.dll'{$ENDIF};
+      Result := InitSSLInterface;
+    end;
+    {$IFEND}
+  finally
+    LeaveCriticalSection(gOpenSSLLock);
+  end;
+end;
 
 /// Where fphttpclient connects for this URL, read the way it reads it.
 function FPAuthority(const AURL: String): String;
@@ -526,6 +563,8 @@ begin
     Exit;
   end;
 
+  // the OpenSSL 3 names where the binding knows only 1.x; else its own error
+  RALfpOpenSSLAvailable;
   AHandler := TRALfpNoDelaySSLHandler.Create;
   TRALfpNoDelaySSLHandler(AHandler).Engine := Self;
 
@@ -928,10 +967,12 @@ begin
 end;
 
 initialization
+  InitCriticalSection(gOpenSSLLock);
   RegisterClass(TRALfpHttpClientHTTP);
   RegisterEngine(TRALfpHttpClientHTTP);
 
 finalization
   UnregisterEngine(TRALfpHttpClientHTTP);
+  DoneCriticalSection(gOpenSSLLock);
 
 end.

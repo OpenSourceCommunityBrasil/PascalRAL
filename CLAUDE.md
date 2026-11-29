@@ -321,7 +321,13 @@ accept round runs with a 1 ms idle timeout, whose idle call (or the first connec
 asked about) sets `FListening` and puts the configured timeout back; a port that cannot
 be opened raises from `SetActive` and leaves the server stopped. Before that, a client
 connecting right after `Active` was refused at once on loopback (the thread polls every
-50 ms), which looked like an fcl-net 3.2.2 problem on Windows.
+50 ms), which looked like an fcl-net 3.2.2 problem on Windows. fcl-web frees its server
+socket only after an accept loop that returned: `TRALfpHttpServerCore.StartServerSocket`
+frees it when the loop raises, or `Active` stayed True on a port nobody accepted on and
+the `Port` of the stop raised. FPC 3.2's OpenSSL binding (unit `openssl`, fcl-net's TLS)
+knows only the 1.0/1.1 names on Windows: `RALfpOpenSSLAvailable` points it at OpenSSL 3
+when they do not load, and the server asks it in `SetActive` (`ecOpenSSLNotLoaded`)
+instead of loading at the first TLS connection, inside the accept loop.
 
 **fpHTTP client**: `KeepConnection` follows `KeepAlive` per request;
 `TRALfpHttpClientCore` replaces fphttpclient's broken resend (it read `Connection:

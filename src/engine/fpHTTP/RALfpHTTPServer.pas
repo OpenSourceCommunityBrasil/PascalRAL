@@ -125,6 +125,10 @@ type
       own (CreateSSLSocketHandler): under the lock, so a certificate replaced
       meanwhile is copied whole, never half }
     function GetSocketHandler(const AUseSSL: Boolean): TSocketHandler; override;
+    { the accept loop; when it raises (the port cannot be opened, a client's
+      socket handler cannot be built) the listening socket is freed, so the
+      server is inactive again instead of a port that accepts nothing }
+    procedure StartServerSocket; override;
   {$IFDEF RALFPHTTPHANDLER}
     /// Answers the handler that gives every connection to the pool.
     function CreateConnectionHandler: TFPHTTPServerConnectionHandler; override;
@@ -280,7 +284,9 @@ uses
   {$ENDIF}
   // CloseSocket for the handlers still open past the wait
   sockets,
-  RALMIMETypes, RALUpgrade, RALPlugin, RALContent;
+  RALMIMETypes, RALUpgrade, RALPlugin, RALContent, RALErrorCodes,
+  // RALfpOpenSSLAvailable
+  RALfpHTTPClient;
 
 {$IFNDEF RALFPHTTPBYTES}
 threadvar
@@ -839,6 +845,19 @@ begin
     Result := inherited GetSocketHandler(AUseSSL);
   finally
     FCertLock.Release;
+  end;
+end;
+
+procedure TRALfpHttpServerCore.StartServerSocket;
+begin
+  try
+    inherited StartServerSocket;
+  except
+    { fcl-web frees its server socket only after a loop that returned:
+      without this, Active stayed True with the port listening and nobody
+      accepting, clients hung, and the Port of the stop raised }
+    FreeServerSocket;
+    raise;
   end;
 end;
 
@@ -1899,6 +1918,15 @@ begin
 
   if AValue = vActive then
     Exit;
+
+  { checked after the plugins started (a certificate plugin turns TLS on
+    there) and before listening: fcl-web would load OpenSSL only at the first
+    connection, inside the accept loop }
+  if AValue and SSL.Enabled and not RALfpOpenSSLAvailable then
+  begin
+    Active := False;
+    raise ERALException.Create(ecOpenSSLNotLoaded);
+  end;
 
   FHttpThread.Active := AValue;
 
