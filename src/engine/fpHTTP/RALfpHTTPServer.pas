@@ -137,6 +137,10 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
+    { the limits of the request head where fcl-web reads it with limits of its own
+      (3.3: each line to ASize, ACount header lines); on 3.2 the connection reads
+      the head itself (TRALfpHttpConnection) }
+    procedure ApplyHeadLimits(ASize, ACount: Integer);
     { the ceiling on open connections, 0 for none, where fcl-web applies it
       itself instead of asking OnAllowConnect }
     procedure ApplyMaxConnections(AValue: Integer);
@@ -219,6 +223,8 @@ type
     /// Thread of the accept loop.
     FHttpThread: TRALfpHttpServerThread;
     FMaxConnections: IntegerRAL;
+    FMaxHeaderCount: IntegerRAL;
+    FMaxHeaderSize: IntegerRAL;
   protected
     function CreateRALSSL: TRALSSL; override;
     function GetQueueSize: Word;
@@ -247,6 +253,15 @@ type
       past it a new connection is refused, no open one is dropped. 0 is no limit. }
     property MaxConnections: IntegerRAL read FMaxConnections write SetMaxConnections
       default RALDefaultMaxConnections;
+    { Most header lines of a request, 1000 by default; past it the answer is 431.
+      0 is no limit. Read when the server starts }
+    property MaxHeaderCount: IntegerRAL read FMaxHeaderCount write FMaxHeaderCount
+      default DEFAULTREQUESTHEADLINES;
+    { Largest head of a request in bytes, request line and header lines, 64 KB by
+      default; past it the answer is 431. On fcl-web 3.3, which reads the head
+      itself, each line is held to it. 0 is no limit. Read when the server starts }
+    property MaxHeaderSize: IntegerRAL read FMaxHeaderSize write FMaxHeaderSize
+      default DEFAULTREQUESTHEADSIZE;
     /// Listen backlog (SOMAXCONN by default).
     property QueueSize : Word read GetQueueSize write SetQueueSize;
     /// TLS settings.
@@ -267,16 +282,41 @@ uses
   sockets,
   RALMIMETypes, RALUpgrade, RALPlugin, RALContent;
 
+{$IFNDEF RALFPHTTPBYTES}
+threadvar
+  { the status the head of the request this thread handles was refused with
+    (TRALfpHttpConnection.HandleRequest), 0 when it was not: fcl-web 3.2 calls
+    the request handler on the thread that read the head }
+  gfpHeadRefused: IntegerRAL;
+{$ENDIF}
+
 type
   { The connection fcl-web makes for each socket, reading the body as it
     arrives: a declared Content-Length reserves nothing ahead, and one above
     RALRequestBodyLimit (the limits plugin's MaxRequestSize, else
-    RALMaxRequestBody) is not read at all (the answer is 413). It has no field
-    of its own: CreateConnection turns
-    fcl-web's object into it. }
+    RALMaxRequestBody) is not read at all (the answer is 413). On fcl-web 3.2,
+    which reads a head line with no bound, it reads the head first, held to
+    the server's MaxHeaderSize and MaxHeaderCount. It has no field of its own:
+    CreateConnection turns fcl-web's object into it. }
   TRALfpHttpConnection = class(TFPHTTPConnection)
+  {$IFNDEF RALFPHTTPBYTES}
+  private
+    { Reads the head into fcl-web's buffer, where fcl-web takes it from. 0: read
+      (or the peer closed after part of it, which fcl-web reads as it did);
+      431: refused, the buffer holds a stand-in head the request handler answers
+      with that status; -1: nothing to answer (a failed read, or no byte) }
+    function ReadHead: IntegerRAL;
+    { After a refused head: reads what the client still sends, for a while, so
+      closing does not reset the connection before the answer is read }
+    procedure Linger;
+  {$ENDIF}
   protected
     procedure ReadRequestContent(ARequest: TFPHTTPConnectionRequest); override;
+  {$IFNDEF RALFPHTTPBYTES}
+  public
+    /// The head by ReadHead, then fcl-web's handling.
+    procedure HandleRequest; override;
+  {$ENDIF}
   end;
 
   /// Reaches the protected TRequest.InitContent.
@@ -691,20 +731,26 @@ begin
   FQueue := TList.Create;
   FActive := TList.Create;
   { of the limits fcl-web 3.3 added, the connection ceiling is MaxConnections
-    (ApplyMaxConnections), the time limit SessionTimeout (CreateConnection) and
-    the body's size the plugins'; the head keeps generous ones of its own.
-    KeepConnections stays off - one request per connection }
+    (ApplyMaxConnections), the time limit SessionTimeout (CreateConnection),
+    the head's the server's MaxHeaderSize and MaxHeaderCount (ApplyHeadLimits)
+    and the body's size the plugins'. KeepConnections stays off - one request
+    per connection }
   {$IF DECLARED(DefaultMaxLiveConnectionCount)}
   MaxLiveConnectionCount := 0;
   Send503OnMaxConnections := False;
   {$IFEND}
-  {$IF DECLARED(DefaultMaxHeaderCount)}
-  MaxHeaderCount := 1000;
-  MaxLineLength := 65536;
-  {$IFEND}
+  ApplyHeadLimits(DEFAULTREQUESTHEADSIZE, DEFAULTREQUESTHEADLINES);
   {$IF DECLARED(DefaultRequestReadTimeout)}
   RequestReadTimeout := 0;
   StrictASCIIURL := False;
+  {$IFEND}
+end;
+
+procedure TRALfpHttpServerCore.ApplyHeadLimits(ASize, ACount: Integer);
+begin
+  {$IF DECLARED(DefaultMaxHeaderCount)}
+  MaxLineLength := ASize;
+  MaxHeaderCount := ACount;
   {$IFEND}
 end;
 
@@ -896,6 +942,125 @@ begin
   {$ENDIF}
   inherited ReadRequestContent(ARequest);
 end;
+
+{$IFNDEF RALFPHTTPBYTES}
+procedure TRALfpHttpConnection.HandleRequest;
+var
+  vFields: TRALfpConnectionFields;
+  vStatus: IntegerRAL;
+begin
+  // only where the fields are where the mirror says, under a RAL server
+  vFields := TRALfpConnectionFields(Pointer(Self));
+  if (vFields.FSocket <> Socket) or (vFields.FServer <> Server) or
+     not (Server.Owner is TRALfpHttpServer) then
+  begin
+    inherited HandleRequest;
+    Exit;
+  end;
+  SetupSocket;
+  vStatus := ReadHead;
+  if vStatus < 0 then
+    Exit;
+  gfpHeadRefused := vStatus;
+  try
+    inherited HandleRequest;
+  finally
+    gfpHeadRefused := 0;
+  end;
+  if vStatus <> 0 then
+    Linger;
+end;
+
+function TRALfpHttpConnection.ReadHead: IntegerRAL;
+const
+  cReadSize = 4096;
+  // what fcl-web parses for a refused head: nothing of the real one reaches it
+  cStandIn: AnsiString = 'GET / HTTP/1.1'#13#10#13#10;
+var
+  vFields: TRALfpConnectionFields;
+  vServer: TRALfpHttpServer;
+  vHead: AnsiString;
+  vLen, vScan, vLineStart, vLines, vRead, vMaxSize, vMaxCount: IntegerRAL;
+  vEnd: boolean;
+begin
+  vFields := TRALfpConnectionFields(Pointer(Self));
+  vServer := TRALfpHttpServer(Server.Owner);
+  vMaxSize := vServer.MaxHeaderSize;
+  vMaxCount := vServer.MaxHeaderCount;
+  vHead := vFields.FBuffer;
+  vLen := Length(vHead);
+  vScan := 1;
+  vLineStart := 1;
+  vLines := 0;
+  vEnd := False;
+  Result := 0;
+  repeat
+    { the lines ended in what came since the last look, split at CRLF as
+      fcl-web splits them; a CR at the end waits for the next read }
+    while (vScan < vLen) and (Result = 0) and not vEnd do
+      if (vHead[vScan] = #13) and (vHead[vScan + 1] = #10) then
+      begin
+        // an empty line after the request line ends the head
+        if (vScan = vLineStart) and (vLines > 0) then
+          vEnd := True
+        else
+        begin
+          Inc(vLines);
+          // the request line is no header line
+          if (vMaxCount > 0) and (vLines - 1 > vMaxCount) then
+            Result := HTTP_HeaderFieldsTooLarge;
+          vLineStart := vScan + 2;
+        end;
+        Inc(vScan, 2);
+      end
+      else
+        Inc(vScan);
+    if (Result = 0) and (vMaxSize > 0) and
+       ((vEnd and (vScan - 1 > vMaxSize)) or ((not vEnd) and (vLen > vMaxSize))) then
+      Result := HTTP_HeaderFieldsTooLarge;
+    if (Result <> 0) or vEnd then
+      Break;
+    if Length(vHead) - vLen < cReadSize then
+      SetLength(vHead, 2 * Length(vHead) + cReadSize);
+    vRead := Socket.Read(vHead[vLen + 1], cReadSize);
+    if vRead <= 0 then
+    begin
+      { a failed read or no byte at all: nothing to answer. Part of a head and
+        the end of the connection: fcl-web reads that part, as it did }
+      if (vRead < 0) or (vLen = 0) then
+        Result := -1;
+      Break;
+    end;
+    Inc(vLen, vRead);
+  until False;
+  if Result = HTTP_HeaderFieldsTooLarge then
+    vFields.FBuffer := cStandIn
+  else if Result = 0 then
+  begin
+    // the head and what came after it (the start of the body): fcl-web's to read
+    SetLength(vHead, vLen);
+    vFields.FBuffer := vHead;
+  end;
+end;
+
+procedure TRALfpHttpConnection.Linger;
+var
+  vBuf: array[0..4095] of Byte;
+  vDeadline: QWord;
+begin
+  try
+    // a FIN after the answer, where TLS does not end the connection its own way
+    if not TRALfpHttpServer(Server.Owner).SSL.Enabled then
+      fpshutdown(Socket.Handle, 1);
+    Socket.IOTimeout := 500;
+    vDeadline := GetTickCount64 + 2000;
+    while (Socket.Read(vBuf, SizeOf(vBuf)) > 0) and (GetTickCount64 < vDeadline) do
+      ;
+  except
+    // the client is gone
+  end;
+end;
+{$ENDIF}
 
 function TRALfpHttpServerCore.CreateResponse(ARequest: TFPHTTPConnectionRequest): TFPHTTPConnectionResponse;
 begin
@@ -1122,6 +1287,16 @@ begin
   vResponse := FParent.CreateResponse;
   try
     try
+      {$IFNDEF RALFPHTTPBYTES}
+      { a head refused before fcl-web read it (TRALfpHttpConnection): what came
+        stands in for nothing, so nothing judges the request by it }
+      if gfpHeadRefused <> 0 then
+      begin
+        vRequest.ClientInfo.IP := ARequest.RemoteAddress;
+        vResponse.Answer(gfpHeadRefused);
+      end
+      else
+      {$ENDIF}
       with vRequest do
       begin
         AddHeader('RALEngine', ENGINEFPHTTP);
@@ -1388,6 +1563,7 @@ end;
 procedure TRALfpHttpServerThread.SetActive(AValue: boolean);
 begin
   if AValue then begin
+    FHttp.ApplyHeadLimits(FParent.MaxHeaderSize, FParent.MaxHeaderCount);
     FHttp.UseSSL := False;
     if FParent.SSL.Enabled then begin
       FHttp.UseSSL := True;
@@ -1598,6 +1774,8 @@ begin
   FHttpThread.Port := Port;
   // a ceiling by default: each connection holds a worker thread
   MaxConnections := RALDefaultMaxConnections;
+  FMaxHeaderCount := DEFAULTREQUESTHEADLINES;
+  FMaxHeaderSize := DEFAULTREQUESTHEADSIZE;
 end;
 
 procedure TRALfpHttpServer.SetMaxConnections(const AValue: IntegerRAL);

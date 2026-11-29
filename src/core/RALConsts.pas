@@ -115,6 +115,13 @@ const
   DEFAULTMAXRESPONSESIZE = 1073741824;
   /// Default largest header list of an HTTP/2 request (RFC 9113 size): 64 KB.
   DEFAULTMAXHEADERLISTSIZE = 65536;
+  { Default largest head of an HTTP/1.1 request an engine reads itself (fpHTTP):
+    request line and header lines, 64 KB. Not named DefaultMaxHeader*: fcl-web
+    3.3 declares DefaultMaxHeaderCount, and RALfpHTTPServer tells the versions
+    apart by it }
+  DEFAULTREQUESTHEADSIZE = 65536;
+  /// Default most header lines of an HTTP/1.1 request (fpHTTP).
+  DEFAULTREQUESTHEADLINES = 1000;
   /// Default TRALWebModule.SessionTimeout: 30 minutes, in milliseconds.
   DEFAULTWEBSESSIONTIMEOUT = 1800000;
   { Default TRALServer.StreamKeepAlive: milliseconds between SSE pings of a quiet

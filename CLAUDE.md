@@ -291,7 +291,13 @@ new limits are set off so it serves what 3.2 served. `MaxConnections` maps to
 the IOHandler's `ReadTimeout`, in `OnConnect`). The body is read by `TRALfpHttpConnection`
 (fcl-web's object turned into it, no field added): it grows as bytes arrive, and a
 declared length past `MaxRequestSize` is not read; on 3.2 it reaches fcl-web's private
-`FBuffer` through a mirror of the fields, checked first. The thread's destructor terminates and waits; `Active := False`
+`FBuffer` through a mirror of the fields, checked first. The head is held to
+`MaxHeaderSize` (64 KB) and `MaxHeaderCount` (1000 lines), 431 past them: 3.3 applies them
+as `MaxLineLength`/`MaxHeaderCount`; on 3.2 (whose line reader has no bound)
+`TRALfpHttpConnection.HandleRequest` reads the head into `FBuffer` first and hands a
+refused one to fcl-web as a stand-in that `OnCommandProcess` answers (a threadvar says
+so), then reads what the client still sends for a while. The constants are not named
+`DefaultMaxHeader*`: `DECLARED(DefaultMaxHeaderCount)` is the 3.3 marker. The thread's destructor terminates and waits; `Active := False`
 wakes `accept()` itself. fcl-web parses the headers it knows (Host, User-Agent,
 Referer...) into fields: they are filed as headers before `ValidateRequest`, as every
 engine does. `Active := True` returns only once the port listens: the thread's first
