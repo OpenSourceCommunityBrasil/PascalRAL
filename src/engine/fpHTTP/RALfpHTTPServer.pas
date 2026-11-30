@@ -23,6 +23,12 @@ uses
 {$IF DECLARED(DefaultMaxHeaderCount)}
   {$DEFINE RALFPHTTPBYTES}
 {$IFEND}
+{ fcl-web 3.2 (no connection handler) reads a head line with no bound, and its
+  HandleRequest is virtual: RAL reads the head itself there. A fcl-web with the
+  handler but without the 3.3 limits (FPC Unleashed) keeps its own reading }
+{$IF NOT DEFINED(RALFPHTTPBYTES) AND NOT DEFINED(RALFPHTTPHANDLER)}
+  {$DEFINE RALFPHTTPHEAD}
+{$IFEND}
 
 type
 
@@ -288,7 +294,7 @@ uses
   // RALfpOpenSSLAvailable
   RALfpHTTPClient;
 
-{$IFNDEF RALFPHTTPBYTES}
+{$IFDEF RALFPHTTPHEAD}
 threadvar
   { the status the head of the request this thread handles was refused with
     (TRALfpHttpConnection.HandleRequest), 0 when it was not: fcl-web 3.2 calls
@@ -305,7 +311,7 @@ type
     the server's MaxHeaderSize and MaxHeaderCount. It has no field of its own:
     CreateConnection turns fcl-web's object into it. }
   TRALfpHttpConnection = class(TFPHTTPConnection)
-  {$IFNDEF RALFPHTTPBYTES}
+  {$IFDEF RALFPHTTPHEAD}
   private
     { Reads the head into fcl-web's buffer, where fcl-web takes it from. 0: read
       (or the peer closed after part of it, which fcl-web reads as it did);
@@ -318,7 +324,7 @@ type
   {$ENDIF}
   protected
     procedure ReadRequestContent(ARequest: TFPHTTPConnectionRequest); override;
-  {$IFNDEF RALFPHTTPBYTES}
+  {$IFDEF RALFPHTTPHEAD}
   public
     /// The head by ReadHead, then fcl-web's handling.
     procedure HandleRequest; override;
@@ -962,7 +968,7 @@ begin
   inherited ReadRequestContent(ARequest);
 end;
 
-{$IFNDEF RALFPHTTPBYTES}
+{$IFDEF RALFPHTTPHEAD}
 procedure TRALfpHttpConnection.HandleRequest;
 var
   vFields: TRALfpConnectionFields;
@@ -1306,7 +1312,7 @@ begin
   vResponse := FParent.CreateResponse;
   try
     try
-      {$IFNDEF RALFPHTTPBYTES}
+      {$IFDEF RALFPHTTPHEAD}
       { a head refused before fcl-web read it (TRALfpHttpConnection): what came
         stands in for nothing, so nothing judges the request by it }
       if gfpHeadRefused <> 0 then
