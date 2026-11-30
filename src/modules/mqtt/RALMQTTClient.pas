@@ -506,7 +506,9 @@ type
     /// Fires OnDisconnect.
     procedure NotifyDisconnect(AReasonCode: Byte; const AReason: StringRAL);
     /// Fires OnError with a copy of AError.
-    procedure NotifyError(AError: Exception);
+    procedure NotifyError(AError: Exception); overload;
+    /// Fires OnError with an ERALMQTTError of AReasonCode and AMessage.
+    procedure NotifyError(AReasonCode: Byte; const AMessage: string); overload;
     /// Fires OnPublished.
     procedure NotifyPublished(APacketId: Word; AReasonCode: Byte);
     /// Fires OnSubscribed.
@@ -1917,16 +1919,21 @@ begin
 end;
 
 procedure TRALMQTTCustomClient.NotifyError(AError: Exception);
+begin
+  if AError is ERALMQTTError then
+    NotifyError(ERALMQTTError(AError).ReasonCode, AError.Message)
+  else
+    NotifyError(MQTTRC_UnspecifiedError, AError.Message);
+end;
+
+procedure TRALMQTTCustomClient.NotifyError(AReasonCode: Byte; const AMessage: string);
 var
   vItem: TRALMQTTQueuedEvent;
 begin
   vItem := TRALMQTTQueuedEvent.Create;
   vItem.FClient := Self;
   vItem.Kind := mqkError;
-  if AError is ERALMQTTError then
-    vItem.Error := ERALMQTTError.CreateReason(ERALMQTTError(AError).ReasonCode, AError.Message)
-  else
-    vItem.Error := ERALMQTTError.CreateReason(MQTTRC_UnspecifiedError, AError.Message);
+  vItem.Error := ERALMQTTError.CreateReason(AReasonCode, AMessage);
   Dispatch_(vItem);
 end;
 
@@ -3075,7 +3082,7 @@ begin
       FConnectDone.SetEvent;
     end;
     if not AThread.Stopping then
-      NotifyError(ERALMQTTError.CreateReason(vCode, vError));
+      NotifyError(vCode, vError);
     if (not AutoReconnect.Enabled) or AThread.Stopping then
       Break;
     Inc(vAttempt);
@@ -3446,9 +3453,9 @@ begin
         vItem.FSubscribed := APacket.ReasonCodes[vCode] < $80;
         NotifySubscribed(vItem.TopicFilter, APacket.ReasonCodes[vCode]);
         if APacket.ReasonCodes[vCode] >= $80 then
-          NotifyError(ERALMQTTError.CreateReason(APacket.ReasonCodes[vCode],
+          NotifyError(APacket.ReasonCodes[vCode],
             Format(emMQTTSubscribeRefused, [string(vItem.TopicFilter),
-            string(RALMQTTReasonText(APacket.ReasonCodes[vCode]))])));
+            string(RALMQTTReasonText(APacket.ReasonCodes[vCode]))]));
       end;
   finally
     vList.Free;

@@ -1034,7 +1034,7 @@ begin
     FConnectError := vError;
     FConnectDone.SetEvent;
     if not AThread.Stopping then
-      NotifyError(ERALMQTTError.CreateReason(MQTTRC_ServerUnavailable, vError));
+      NotifyError(MQTTRC_ServerUnavailable, vError);
     if (not AutoReconnect.Enabled) or AThread.Stopping then
       Break;
     Inc(vAttempt);
