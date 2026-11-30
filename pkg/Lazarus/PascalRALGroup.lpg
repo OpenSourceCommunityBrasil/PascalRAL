@@ -10,7 +10,6 @@
       <Target FileName="Engine\fastcgiral.lpk"/>
       <Target FileName="Engine\scgiral.lpk"/>
       <Target FileName="Engine\uwsgiral.lpk"/>
-      <Target FileName="Engine\advancedhttpral.lpk"/>
       <Target FileName="Engine\nghttp2ral.lpk"/>
       <Target FileName="Engine\inprocral.lpk"/>
       <Target FileName="Engine\webbrokerral.lpk"/>
