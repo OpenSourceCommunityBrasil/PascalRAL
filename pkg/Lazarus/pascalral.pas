@@ -19,7 +19,7 @@ uses
   RALOpenSSL, RALBigInt, RALASN1, RALRSA, RALX509, RALJWS, RALToken, 
   RALSecurity, RALCORS, RALContent, RALConcurrency, RALResponseStream, RALSSE, 
   RALRegex, RALRoutesAnon, RALKeyValueStore, RALSCRAM, RALBLAKE2, RALBlowfish, 
-  RALSalsa20, RALOTP, RALYAML, RALFloatText, RALUpgrade;
+  RALSalsa20, RALOTP, RALYAML, RALFloatText, RALUpgrade, RALCookieJar;
 
 implementation
 

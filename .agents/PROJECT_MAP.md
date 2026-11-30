@@ -121,6 +121,8 @@ unit. Design-time units live in a `design/` subfolder. Packages are `PascalRAL` 
 - `RALCustomObjects.pas` - `TRALComponent`, `TRALHTTPHeaderInfo` (the wire body API)
 - `RALParams.pas` - `TRALParams`/`TRALParam`: every param kind, body encode/decode
 - `RALRequest.pas`, `RALResponse.pas` - request and response
+- `RALCookieJar.pas` - `TRALCookieJar` (RFC 6265 storage and matching), the client's jar
+  for the engines whose library keeps none (`TRALClient.Cookies`)
 - `RALUpgrade.pas` - a connection that leaves HTTP (101): the transport an engine hands
   over (`TRALUpgradeTransport`, `TRALBlockingUpgradeTransport`) and the handler that
   takes it (`TRALUpgradeHandler`, the WebSocket package's connection)

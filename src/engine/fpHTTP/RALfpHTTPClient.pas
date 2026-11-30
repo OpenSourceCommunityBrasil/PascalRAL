@@ -631,6 +631,10 @@ end;
   there; SendUrl turns it back on for the next one. }
 procedure TRALfpHttpClientHTTP.DoRedirect(Sender: TObject; const ASrc: String;
   var ADest: String);
+var
+  vInt, vPos: IntegerRAL;
+  vCookies: StringRAL;
+  vJarOn: boolean;
 begin
   if TLSRequired and LeavesTLS(IsTLSURL(StringRAL(ASrc)), StringRAL(ADest)) then
   begin
@@ -648,8 +652,33 @@ begin
       every engine that keeps no jar; to another origin neither they nor the
       token go }
     FHttp.Cookies.Clear;
+    { the client's own jar: the 3xx's cookies go in, and the next hop carries the
+      ones that match it }
+    vJarOn := OwnCookieJar <> nil;
+    vCookies := '';
+    if vJarOn then
+      for vInt := 0 to FHttp.RequestHeaders.Count - 1 do
+      begin
+        vPos := Pos(':', FHttp.RequestHeaders[vInt]);
+        if (vPos > 0) and SameText(Trim(Copy(FHttp.RequestHeaders[vInt], 1, vPos - 1)),
+                                   'Cookie') then
+          vCookies := Trim(Copy(FHttp.RequestHeaders[vInt], vPos + 1, MaxInt));
+      end;
     if not SameOrigin(StringRAL(ASrc), StringRAL(ADest)) then
       DropCredentials(FHttp.RequestHeaders);
+    if vJarOn then
+    begin
+      vCookies := RedirectCookies(StringRAL(ADest), FHttp.ResponseHeaders, vCookies);
+      for vInt := FHttp.RequestHeaders.Count - 1 downto 0 do
+      begin
+        vPos := Pos(':', FHttp.RequestHeaders[vInt]);
+        if (vPos > 0) and SameText(Trim(Copy(FHttp.RequestHeaders[vInt], 1, vPos - 1)),
+                                   'Cookie') then
+          FHttp.RequestHeaders.Delete(vInt);
+      end;
+      if vCookies <> '' then
+        FHttp.RequestHeaders.Add('Cookie: ' + string(vCookies));
+    end;
   end;
 end;
 

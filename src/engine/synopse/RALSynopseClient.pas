@@ -179,8 +179,22 @@ var
   vUri: TUri;
   vHost: StringRAL;
   vPort: IntegerRAL;
+  vAnswer: TStringList;
 begin
   Result := not (TLSRequired and LeavesTLS(Sender.ServerTls, StringRAL(Context.Url)));
+  { the client's own jar: the 3xx's cookies are filed and the answer that follows
+    is filed under the new address (the Cookie header of the hops is fixed by
+    mORMot, so the next hop does not carry them) }
+  if Result and (OwnCookieJar <> nil) then
+  begin
+    vAnswer := TStringList.Create;
+    try
+      vAnswer.Text := string(Sender.Http.Headers);
+      RedirectCookies(StringRAL(Context.Url), vAnswer, '');
+    finally
+      vAnswer.Free;
+    end;
+  end;
   if Result and IsHttp(Context.Url) and vUri.From(Context.Url) and vUri.Https and
      ((hfConnectionClose in Sender.Http.HeaderFlags) or (vUri.Server <> Sender.Server) or
       (vUri.Port <> Sender.Port) or not Sender.ServerTls) then

@@ -128,7 +128,8 @@ FClient.Get('events', {$IFDEF FPC}@{$ENDIF}OnEvent, vResponse); // frees vRespon
 `OnValidateServerCert` (`ral-https`), `HTTPVersion` (`rhv2` on netHTTP/OkHttp),
 `MaxRedirects` (0 follows none: the 3xx is the answer), `UserAgent`, `SpoolAbove`
 (large answers to a temp file), `KeepCookies` (off for a client that calls on behalf of
-many users). `Execute(route, method, response, OnData)` sends any method;
+many users; on, the cookies are kept by the library's jar on Indy and netHTTP and by
+`Client.Cookies`, a `TRALCookieJar`, on the other engines). `Execute(route, method, response, OnData)` sends any method;
 `Response.Params.SetCookieLines` has each `Set-Cookie` whole.
 
 Delphi XE3+ forms: `TRALJSONBindSourceAdapter` (`RALClientLiveBindingsPackage`) loads a

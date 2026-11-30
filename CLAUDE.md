@@ -811,6 +811,22 @@ without copies and transforms happen at the edge, writing into the stream that g
   `TRALParams.CookieHeaderText`: the jar's cookies (one jar per `TRALClient`, engines
   lock it) then the application's, the application winning for a name; the libraries'
   own jars are off.
+- **The client's own jar** (`RALCookieJar`, `TRALClient.Cookies`): an engine whose
+  library keeps none (`NewCookieJar` nil: fpHTTP, InProc, mORMot2, NgHttp2, MsQuic...)
+  uses `TRALCookieJar` while `KeepCookies` is on; Indy and netHTTP keep their own and
+  leave it empty. It stores by RFC 6265 section 5 (host-only, `Domain` only when the
+  host matches it and is not a single label, `Path` and the default path, `Secure` -
+  https, wss, inproc and loopback count as secure -, `Max-Age` over `Expires`, a past
+  date or `Max-Age <= 0` deletes, 50 per domain and 3000 in all, oldest out; no public
+  suffix list). `SendAttempts` (the funnel) lends the jar's cookies for the URL to the
+  request as plain `rpkCOOKIE` params that the application has no cookie of, calls
+  `SendUrl`, takes them out again and files the answer's `SetCookieLines` under
+  `FJarURL`, the address the answer belongs to; so the engines need no code. An engine
+  that follows a redirect inside its library tells the funnel at each hop
+  (`RedirectCookies`: files the 3xx's `Set-Cookie`, gives the `Cookie` text of the next
+  hop, moves `FJarURL`): fpHTTP does all of it; mORMot2 fixes the header of its hops, so
+  it only files and moves. Jar text goes through `TStrings` of `name=value`, so a value
+  that is not UTF-8 does not survive. Test: `.agents/local/testes/cookies`.
 
 ### Authentication
 

@@ -166,7 +166,7 @@ Item_94=src\modules\chat\whatsappweb\design
 Item_95=src\engine\unigui\design
 
 [Files]
-Count=364
+Count=365
 Item_0=src\core\RALTypes.pas
 Item_1=src\core\RALConsts.pas
 Item_2=src\core\RALCustomObjects.pas
@@ -531,6 +531,7 @@ Item_360=src\modules\chat\whatsappweb\design\RALModuleChatWhatsAppWebReg.pas
 Item_361=src\modules\chat\whatsappweb\RALQRCode.pas
 Item_362=src\crypto\RALAESCore.pas
 Item_363=src\common\RALFloatText.pas
+Item_364=src\core\RALCookieJar.pas
 [AdditionalFiles]
 Count=0
 

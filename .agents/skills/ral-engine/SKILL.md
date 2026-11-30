@@ -96,7 +96,9 @@ hands the body over whole at the end.
 AResponse, AMethod)` (abstract); the capabilities `SupportsCertPin`, `SupportsHTTP2`,
 `SupportsHTTPVersion`, `SupportsKeepAliveInterval`, `SupportsSharedConnection` - class
 functions answered **outside** any `{$IFDEF}` (the IDE asks them on Windows) - and
-`NewCookieJar` when the library has one.
+`NewCookieJar` when the library has one (without it `TRALClient.Cookies`, the RAL jar,
+serves the engine: nothing to write, and a redirect the library follows calls
+`RedirectCookies` per hop).
 
 - Transport failures go through `SetTransportError` (`rteConnect`, `rteTimeout`,
   `rteCertificate`, `rteCancelled`, `rteOther`) with `StatusCode` 0. Never resend a

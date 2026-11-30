@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, SyncObjs, DateUtils,
   RALExceptions, RALErrorCodes, RALCustomObjects, RALTypes, RALAuthBase, RALRequest,
   RALResponse, RALCompress, RALCripto, RALConsts, RALTools, RALToken, RALJson, RALParams,
-  RALMIMETypes, RALStream, RALSSE;
+  RALMIMETypes, RALStream, RALSSE, RALCookieJar;
 
 type
   /// Event that receives the answer of a request, or the message of its failure.
@@ -149,6 +149,8 @@ type
     /// Host of the attempt in progress.
     FHost: StringRAL;
     FIndexUrl: IntegerRAL;
+    /// Address the answer being read belongs to, for the own cookie jar.
+    FJarURL: StringRAL;
     FParent: TRALClient;
     /// Code of the OnValidateServerCert handler FPolicyKey was built with.
     FPolicyCode: Pointer;
@@ -169,6 +171,13 @@ type
 
     /// After a send: raises ecCryptAnswerPlain for a body in clear while CriptoRequired.
     procedure CheckCripto(AResponse: TRALResponse);
+    { Files the Set-Cookie lines of AResponse in AJar, under the address the
+      answer came from (FJarURL). }
+    procedure FileJarCookies(AJar: TRALCookieJar; AResponse: TRALResponse);
+    { Puts in ARequest the cookies of AJar for AURL that the request does not
+      carry already; ANames receives their names, for TakeJarCookies. }
+    procedure LendJarCookies(AJar: TRALCookieJar; const AURL: StringRAL;
+                             ARequest: TRALRequest; ANames: TStrings);
     /// True when the client ciphers its bodies and requires the answers ciphered.
     function CriptoRequired: boolean;
     { Hands an answer read whole to the stream handlers: what an engine that
@@ -182,6 +191,8 @@ type
     /// The stream handlers of this call, else the client's.
     procedure StreamHandlers(out AOnData: TRALOnReceiveData;
                              out AOnEvent: TRALOnServerEvent);
+    /// Takes out of ARequest the cookies LendJarCookies put there.
+    procedure TakeJarCookies(ARequest: TRALRequest; ANames: TStrings);
   protected
     /// Accept-Encoding to send: the request's own, else AcceptEncoding, else all.
     function AcceptEncodingFor(ARequest: TRALRequest): StringRAL;
@@ -216,6 +227,10 @@ type
     procedure LockCookieJar;
     /// A new, empty cookie jar of the engine's library; nil when it keeps none.
     class function NewCookieJar: TObject; virtual;
+    { The client's own cookie jar (TRALClient.Cookies) when KeepCookies is on and
+      the engine's library keeps none, else nil. SendAttempts already puts its
+      cookies in the request and files the answer's Set-Cookie lines. }
+    function OwnCookieJar: TRALCookieJar;
     { What the engine receives the body of an answer into: memory, blocks or a
       file (SpoolAbove), and never past MaxResponseSize - a write past it
       raises ERALException (ecResponseTooLarge), which the engine reports as
@@ -233,6 +248,14 @@ type
       piece by TRALClientStreamSink. An engine that reads in pieces overrides
       it; the base leaves the response as it is }
     procedure ReadStreamHead(AResponse: TRALResponse); virtual;
+    { For an engine without a jar that follows a redirect inside its library: files
+      the Set-Cookie lines of the 3xx answer (AAnswer, "Name: value" lines, may
+      be nil) and returns the Cookie header text for ADest, a relative or
+      absolute address: ACurrent (the cookies the hop carried) when ADest has
+      the same origin, plus the jar's cookies it lacks. The answers that follow
+      are filed under ADest. Empty when the client has no own jar. }
+    function RedirectCookies(const ADest: StringRAL; AAnswer: TStrings;
+                             const ACurrent: StringRAL): StringRAL;
     /// Whether a pin applies to the host, and whether AFingerprint is one of them.
     procedure ResolvePin(const AFingerprint: StringRAL;
                          out AApplies, AMatches: boolean);
@@ -562,6 +585,8 @@ type
     FCookieJarEngine: TClass;
     /// Lock of the cookie jar.
     FCookieLock: TCriticalSection;
+    /// The client's own cookie jar, for the engines whose library keeps none.
+    FCookies: TRALCookieJar;
     FCriptoOptions: TRALCriptoOptions;
     /// Lock of the state the request threads share.
     FCritSession: TCriticalSection;
@@ -747,6 +772,12 @@ type
       too. }
     procedure WaitPendingRequests; virtual;
 
+    { The cookies the servers set, for the engines whose library keeps no jar
+      (every one but Indy and netHTTP; those leave it empty). The client sends
+      the ones that match each address and files the Set-Cookie lines of the
+      answers, while KeepCookies is on. The application may list it, add to it
+      (Store) or empty it (Clear). }
+    property Cookies: TRALCookieJar read FCookies;
     { Request of the calling thread; another thread's first read copies the
       request of the thread that created the client. }
     property Request: TRALRequest read GetRequest;
@@ -779,8 +810,8 @@ type
       engines with SupportsKeepAliveInterval, raised to their minimum. }
     property KeepAliveInterval: IntegerRAL read FKeepAliveInterval
                                            write SetKeepAliveInterval default 0;
-    { Keeps the cookies the servers set (Indy, netHTTP: the client's jar) and
-      sends them back. Off for a client that calls on behalf of many users,
+    { Keeps the cookies the servers set (Indy, netHTTP: the library's jar; the
+      other engines: Cookies) and sends them back. Off for a client that calls on behalf of many users,
       such as a proxy: a cookie of one would go out with the others' calls }
     property KeepCookies: boolean read FKeepCookies write FKeepCookies default True;
     { Keeps a body handed to OnReceiveData or OnServerEvent in ResponseStream
@@ -1926,6 +1957,7 @@ begin
   FEnginePool := TList.Create;
   FPoolConnection := TRALPoolConnection.Create(Self);
   FCookieLock := TCriticalSection.Create;
+  FCookies := TRALCookieJar.Create;
   FOldCookieJars := TList.Create;
 end;
 
@@ -1983,6 +2015,7 @@ begin
     FreeAndNil(FOldCookieJars);
   end;
   FreeAndNil(FCookieLock);
+  FreeAndNil(FCookies);
   { last, so everything above could still take it }
   FreeAndNil(FCritSession);
   inherited Destroy;
@@ -2969,6 +3002,139 @@ begin
   Result := FHeadRead;
 end;
 
+function TRALClientHTTP.OwnCookieJar: TRALCookieJar;
+begin
+  Result := nil;
+  if (FParent = nil) or (FParent.FCookies = nil) or (not FParent.KeepCookies) then
+    Exit;
+  LockCookieJar;
+  try
+    if CookieJar = nil then
+      Result := FParent.FCookies;
+  finally
+    UnlockCookieJar;
+  end;
+end;
+
+procedure TRALClientHTTP.FileJarCookies(AJar: TRALCookieJar; AResponse: TRALResponse);
+begin
+  if (AJar <> nil) and (AResponse.Params.SetCookieLines.Count > 0) then
+    AJar.StoreLines(FJarURL, AResponse.Params.SetCookieLines);
+end;
+
+procedure TRALClientHTTP.LendJarCookies(AJar: TRALCookieJar; const AURL: StringRAL;
+  ARequest: TRALRequest; ANames: TStrings);
+var
+  vList: TStringList;
+  vInt, vEq: IntegerRAL;
+  vName: StringRAL;
+begin
+  vList := TStringList.Create;
+  try
+    AJar.Match(AURL, vList);
+    for vInt := 0 to vList.Count - 1 do
+    begin
+      vEq := Pos('=', vList[vInt]);
+      if vEq < 2 then
+        Continue;
+      vName := StringRAL(Copy(vList[vInt], 1, vEq - 1));
+      // the application's cookie of the name wins, and so does the first (longest path)
+      if ARequest.Params.GetKind[vName, rpkCOOKIE] <> nil then
+        Continue;
+      ARequest.Params.AddParam(vName, StringRAL(Copy(vList[vInt], vEq + 1, MaxInt)),
+                               rpkCOOKIE);
+      ANames.Add(string(vName));
+    end;
+  finally
+    vList.Free;
+  end;
+end;
+
+procedure TRALClientHTTP.TakeJarCookies(ARequest: TRALRequest; ANames: TStrings);
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to ANames.Count - 1 do
+    ARequest.Params.DelParam(StringRAL(ANames[vInt]), rpkCOOKIE);
+  ANames.Clear;
+end;
+
+function TRALClientHTTP.RedirectCookies(const ADest: StringRAL; AAnswer: TStrings;
+  const ACurrent: StringRAL): StringRAL;
+var
+  vJar: TRALCookieJar;
+  vLines, vNow: TStringList;
+  vInt, vEq: IntegerRAL;
+  vDest, vText, vName: StringRAL;
+  vSame: boolean;
+
+  function Carries(const AName: StringRAL): boolean;
+  var
+    vI: IntegerRAL;
+  begin
+    Result := False;
+    for vI := 0 to vNow.Count - 1 do
+      if vNow[vI] = string(AName) then
+      begin
+        Result := True;
+        Exit;
+      end;
+  end;
+
+begin
+  Result := '';
+  vJar := OwnCookieJar;
+  if vJar = nil then
+    Exit;
+  if AAnswer <> nil then
+    for vInt := 0 to AAnswer.Count - 1 do
+    begin
+      vEq := Pos(':', AAnswer[vInt]);
+      if (vEq > 0) and RALSameName(StringRAL(Trim(Copy(AAnswer[vInt], 1, vEq - 1))),
+                                   'Set-Cookie') then
+        vJar.Store(FJarURL, StringRAL(Trim(Copy(AAnswer[vInt], vEq + 1, MaxInt))));
+    end;
+  vDest := RALCookieResolveURL(FJarURL, ADest);
+  vSame := SameOrigin(FJarURL, vDest);
+  FJarURL := vDest;
+
+  vNow := TStringList.Create;
+  vLines := TStringList.Create;
+  try
+    // the names the hop carries now
+    if vSame then
+    begin
+      vText := ACurrent;
+      while vText <> '' do
+      begin
+        vEq := Pos(StringRAL(';'), vText);
+        if vEq = 0 then
+          vEq := Length(vText) + 1;
+        vName := RALTrim(Copy(vText, 1, vEq - 1));
+        vText := Copy(vText, vEq + 1, MaxInt);
+        vEq := Pos(StringRAL('='), vName);
+        if vEq > 1 then
+          vNow.Add(string(Copy(vName, 1, vEq - 1)));
+      end;
+      Result := ACurrent;
+    end;
+    vJar.Match(vDest, vLines);
+    for vInt := 0 to vLines.Count - 1 do
+    begin
+      vEq := Pos('=', vLines[vInt]);
+      if (vEq < 2) or Carries(StringRAL(Copy(vLines[vInt], 1, vEq - 1))) then
+        Continue;
+      vNow.Add(Copy(vLines[vInt], 1, vEq - 1));
+      if Result <> '' then
+        Result := Result + '; ';
+      Result := Result + RALSafeHeaderText(StringRAL(vLines[vInt]));
+    end;
+  finally
+    vLines.Free;
+    vNow.Free;
+  end;
+end;
+
 function TRALClientHTTP.CookieJar: TObject;
 begin
   // KeepCookies off: no jar, as for an engine that keeps none
@@ -3020,6 +3186,8 @@ var
   vRepeat, vTriedToken, vCancel, vDone: boolean;
   vInfo: TRALExecInfo;
   vStart: TDateTime;
+  vJar: TRALCookieJar;
+  vLent: TStringList;
 begin
   vConta := 0;
   vTriedToken := False;
@@ -3179,7 +3347,24 @@ begin
         FHeadRead := False;
         FStreamCancelled := False;
         PrepareCripto(ARequest, AResponse, AMethod);
-        SendUrl(vURL, ARequest, AResponse, AMethod);
+        { an engine whose library keeps no jar: the client's own jar puts its
+          cookies in the request for this attempt and files the answer's }
+        FJarURL := vURL;
+        vJar := OwnCookieJar;
+        vLent := TStringList.Create;
+        try
+          if vJar <> nil then
+            LendJarCookies(vJar, vURL, ARequest, vLent);
+          try
+            SendUrl(vURL, ARequest, AResponse, AMethod);
+          finally
+            TakeJarCookies(ARequest, vLent);
+          end;
+        finally
+          FreeAndNil(vLent);
+        end;
+        if vJar <> nil then
+          FileJarCookies(vJar, AResponse);
         if (AResponse is TRALClientResponse) and
            TRALClientResponse(AResponse).WireTooLarge and
            (AResponse.TransportError = rteNone) then
