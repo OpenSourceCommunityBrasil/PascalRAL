@@ -152,6 +152,9 @@ type
     constructor Create(AOwner: TComponent; const AUser: StringRAL;
                        const APassword: StringRAL); overload;
 
+    { False: the user and the password are fixed, so sending them again after a
+      401 changes nothing, and a brute force plugin would count the refusal twice. }
+    function HandleChallenge(ARequest: TRALRequest; AResponse: TRALResponse): boolean; override;
     function IsAuthenticated: boolean; override;
     procedure SetAuthHeader(AVars: TStringList; AParams: TRALParams); override;
   published
@@ -1357,6 +1360,12 @@ begin
   Create(AOwner);
   Password := APassword;
   UserName := AUser;
+end;
+
+function TRALClientBasicAuth.HandleChallenge(ARequest: TRALRequest;
+  AResponse: TRALResponse): boolean;
+begin
+  Result := False;
 end;
 
 function TRALClientBasicAuth.IsAuthenticated: boolean;
