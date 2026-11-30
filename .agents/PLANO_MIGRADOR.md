@@ -649,3 +649,16 @@ testes de `migrador/tests` passam com `--testes` (o `traducao` sem argumento).
   compilam com `lazbuild -B` no Linux, e as duas GUIs também cruzadas para Win64.
 - Falta: o fluxo pela tela da VM (instalar a 2.0 e abrir o migrador no fim), que pede a tela da VM
   liberada; a página de relatório só foi capturada no estado "não aplicado".
+
+**28-29/11/2026 (gabarito completo, B12i item 2).** Exemplos 1.x do Samples `master` (`f5d2e11`)
+migrados contra os 2.0 do `dev` (`a170923`): os 50 projetos do `master` existem no `dev`; origem
+detectada 1.2, 76 arquivos, 422 alterações, 0 itens manuais; o que sobra são desvios aceitos,
+escolhas dos exemplos 2.0, exemplos do `dev` desatualizados (FMX/Basic Server `.fmx` 1.x, Cripto
+Sample do Lazarus com a unit `Windows`, `Console.lpi` com `src\base`; a F14 do `PLANO_EXEMPLOS` os
+reforma) e correções que só o `master` tem (`f30c41d`, `e39a01c`). Compilam: Lazarus 5.0L 17/19 (os
+dois DLL Module só no Windows), Delphi 13 25/25. `ral_restdw` (`6961fa7`) contra o `ral_restdw-2.0`:
+16 arquivos, 6 itens manuais, exatamente os trechos que a 2.0 reescreveu à mão. Seis defeitos do
+migrador corrigidos com teste (`023f2396`). Relatório: `PascalRAL-2.0/.agents/local/notas/
+GABARITO_MIGRADOR_2026-11.md`. Em aberto: objeto inteiro com receptor explícito
+(`AServer.CriptoOptions` como argumento) não vira item manual; `--forcar-de=1.1` sobre 2.0 escreve
+CORS `'*'`; textos das regras de `pacote-renomear` falam só em `.lpr`.
