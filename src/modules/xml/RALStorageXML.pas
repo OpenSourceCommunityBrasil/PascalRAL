@@ -740,7 +740,7 @@ end;
 
 procedure TRALStorageXML.OpenDefs(ADataset: TDataSet);
 begin
-  ADataset.Open;
+  RALStorageOpen(ADataset);
   MapFields(ADataset);
 end;
 

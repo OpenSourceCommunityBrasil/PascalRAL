@@ -162,6 +162,9 @@ type
 procedure RALStoragePosted(ADataset: TDataSet);
 /// Called once a storage load is over: what it brought is data, not changes to apply.
 procedure RALStorageLoaded(ADataset: TDataSet);
+{ Opens ADataset after a storage defined its fields: a plain FPC TBufDataset has
+  no data behind it and is created (CreateDataset), any other dataset is opened. }
+procedure RALStorageOpen(ADataset: TDataSet);
 /// Makes ALink the class of AFormat; each storage unit calls it in its initialization.
 procedure RegisterStorageLink(AFormat: TRALStorageFormat; ALink: TRALStorageLinkClass);
 { Forgets ALink wherever it is registered; each storage unit calls it in its
@@ -190,6 +193,19 @@ begin
   if (ADataset is TCustomBufDataset) and ADataset.Active then
     TCustomBufDataset(ADataset).MergeChangeLog;
   {$ENDIF}
+end;
+
+procedure RALStorageOpen(ADataset: TDataSet);
+begin
+  {$IFDEF FPC}
+  { only the class itself: a descendant (TRALDBBufDataset) opens its own way }
+  if ADataset.ClassType = TBufDataset then
+  begin
+    TBufDataset(ADataset).CreateDataset;
+    Exit;
+  end;
+  {$ENDIF}
+  ADataset.Open;
 end;
 
 var

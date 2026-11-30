@@ -392,7 +392,7 @@ begin
     FFoundFields[vInt] := nil;
   end;
 
-  ADataset.Open;
+  RALStorageOpen(ADataset);
 
   // the fields may be loaded already, and FieldDefs is not reliable then
   for vInt := 0 to Pred(ADataset.FieldCount) do

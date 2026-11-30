@@ -727,7 +727,7 @@ begin
     ADataset.FieldDefs.Add(vName, vType, vSize);
   end;
 
-  ADataset.Open;
+  RALStorageOpen(ADataset);
 
   for vInt := 0 to Pred(ADataset.FieldCount) do
   begin
