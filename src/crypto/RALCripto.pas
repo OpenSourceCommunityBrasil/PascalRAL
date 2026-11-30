@@ -141,8 +141,8 @@ begin
   SetLength(vRandom, 32);
   for vInt := 0 to 15 do
   begin
-    vRandom[POSINISTR + vInt * 2] := CharRAL(cHex[vBytes[vInt] shr 4]);
-    vRandom[POSINISTR + vInt * 2 + 1] := CharRAL(cHex[vBytes[vInt] and 15]);
+    vRandom[POSINISTR + vInt * 2] := cHex[vBytes[vInt] shr 4];
+    vRandom[POSINISTR + vInt * 2 + 1] := cHex[vBytes[vInt] and 15];
   end;
   Result := StringRAL(IntToStr(DateTimeToUnix(RALDateTimeToGMT(Now)))) + '.' + vRandom;
 end;
