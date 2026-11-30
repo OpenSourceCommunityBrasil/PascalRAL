@@ -13,7 +13,7 @@
         <DpiAware Value="True"/>
       </XPManifest>
       <Icon Value="0"/>
-      <Resources Count="21">
+      <Resources Count="22">
         <Resource_0 FileName="Assets/images/Background - Dark.png" Type="RCDATA" ResourceName="DARKBG"/>
         <Resource_1 FileName="Assets/images/Background - Light.png" Type="RCDATA" ResourceName="LIGHTBG"/>
         <Resource_2 FileName="Assets/images/Botão Verde.png" Type="RCDATA" ResourceName="LIGHTBTN"/>
@@ -35,6 +35,7 @@
         <Resource_18 FileName="receitas/zstd.json" Type="RCDATA" ResourceName="RECEITA_ZSTD"/>
         <Resource_19 FileName="receitas/crosssocket.json" Type="RCDATA" ResourceName="RECEITA_CROSSSOCKET"/>
         <Resource_20 FileName="receitas/cnvcl.json" Type="RCDATA" ResourceName="RECEITA_CNVCL"/>
+        <Resource_21 FileName="receitas/nghttp2.json" Type="RCDATA" ResourceName="RECEITA_NGHTTP2"/>
       </Resources>
     </General>
     <i18n>
