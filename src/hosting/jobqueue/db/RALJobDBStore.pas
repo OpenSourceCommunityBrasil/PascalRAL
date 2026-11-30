@@ -141,6 +141,16 @@ begin
   Result := TParams.Create(nil);
 end;
 
+/// Whether E is the answer of Firebird to two claims of one row at once
+function IsClaimConflict(E: Exception): boolean;
+var
+  vText: string;
+begin
+  vText := LowerCase(E.Message);
+  Result := (Pos('update conflicts with concurrent update', vText) > 0) or
+    (Pos('lock conflict', vText) > 0);
+end;
+
 function TRALJobDBStore.IsLockError(E: Exception): boolean;
 var
   vText: string;
@@ -388,10 +398,21 @@ begin
       SetText(vParams, 'id', StringRAL(vIds[vInt]));
       SetInt(vParams, 'now1', vNow);
       SetInt(vParams, 'now2', vNow);
-      if Exec('update ' + FTableName + ' set state = 1, attempts = attempts + 1, ' +
-        'lease_until = :until, token = :token where id = :id and ((state = 0 and ' +
-        'due <= :now1) or (state = 1 and lease_until < :now2))', vParams) <> 1 then
-        Continue;
+      try
+        if Exec('update ' + FTableName + ' set state = 1, attempts = attempts + 1, ' +
+          'lease_until = :until, token = :token where id = :id and ((state = 0 and ' +
+          'due <= :now1) or (state = 1 and lease_until < :now2))', vParams) <> 1 then
+          Continue;
+      except
+        { Firebird does not wait for the other claim of the row and re-read it, as
+          PostgreSQL and InnoDB do: it answers "update conflicts with concurrent
+          update". Another worker has the row: the claim moves to the next one }
+        on E: Exception do
+          if IsClaimConflict(E) then
+            Continue
+          else
+            raise;
+      end;
       if Read(StringRAL(vIds[vInt]), AJob) and (AJob.Tag = string(vToken)) then
       begin
         Result := True;

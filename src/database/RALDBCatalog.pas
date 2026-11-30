@@ -380,7 +380,7 @@ var
 begin
   vParams := NewParams(['pschema', 'ptable'], [AInfo.Schema, AInfo.Name]);
   try
-    vQuery := ADatabase.OpenCompatible('select column_name, data_type, ' +
+    vQuery := ADatabase.OpenCompatible('select column_name, data_type, column_type, ' +
       'character_maximum_length, numeric_precision, numeric_scale, is_nullable, ' +
       'column_default, column_key, extra from information_schema.columns ' +
       'where table_schema = coalesce(nullif(:pschema, ''''), database()) and ' +
@@ -394,6 +394,10 @@ begin
     begin
       vColumn := AInfo.AddColumn(FieldText(vQuery, 'column_name'));
       vColumn.DBType := FieldText(vQuery, 'data_type');
+      { BOOLEAN of MySQL is TINYINT(1): read as a boolean, as the drivers do, so
+        a filter takes true/false for it }
+      if Lower(FieldText(vQuery, 'column_type')) = 'tinyint(1)' then
+        vColumn.DBType := 'boolean';
       vColumn.Size := FieldInt(vQuery, 'character_maximum_length');
       vColumn.Precision := FieldInt(vQuery, 'numeric_precision');
       vColumn.Scale := FieldInt(vQuery, 'numeric_scale');
@@ -457,7 +461,11 @@ begin
       vColumn.Precision := FieldInt(vQuery, 'FIELD_PRECISION');
       vColumn.Scale := -vScale;
       vColumn.Nullable := FieldInt(vQuery, 'NOT_NULL') = 0;
-      vColumn.DefaultValue := FieldText(vQuery, 'DEFAULT_SOURCE');
+      { rdb$default_source keeps the clause as written ("default 1"); the other
+        catalogs give only the value }
+      vColumn.DefaultValue := Trim(FieldText(vQuery, 'DEFAULT_SOURCE'));
+      if SameText(Copy(string(vColumn.DefaultValue), 1, 8), 'default ') then
+        vColumn.DefaultValue := StringRAL(Trim(Copy(string(vColumn.DefaultValue), 9, MaxInt)));
       vColumn.KeyOrder := FieldInt(vQuery, 'KEY_ORDER');
       vColumn.AutoIncrement := FieldText(vQuery, 'IDENTITY_TYPE') <> '';
       vQuery.Next;

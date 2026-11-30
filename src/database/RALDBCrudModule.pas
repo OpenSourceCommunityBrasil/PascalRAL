@@ -1049,6 +1049,21 @@ begin
   end;
 end;
 
+{ The name of the column AName as the catalog spells it: a name the application
+  wrote (VersionField, TenantField) goes quoted into the SQL, and a quoted name is
+  case sensitive in Firebird ("versao" is not the column VERSAO) }
+function CatalogName(AInfo: TRALDBTableInfo; const AName: StringRAL): StringRAL;
+var
+  vColumn: TRALDBColumnInfo;
+begin
+  Result := AName;
+  if AInfo = nil then
+    Exit;
+  vColumn := AInfo.FindColumn(AName);
+  if vColumn <> nil then
+    Result := vColumn.Name;
+end;
+
 procedure TRALDBCrudModule.Reply(ARequest: TRALRequest; AResponse: TRALResponse);
 var
   vResource: TRALDBCrudResource;
@@ -1092,7 +1107,7 @@ var
     begin
       if AWhere <> '' then
         AWhere := AWhere + ' and ';
-      AWhere := AWhere + vDialect.Quote(vResource.TenantField) + ' = :ral_tenant';
+      AWhere := AWhere + vDialect.Quote(CatalogName(vInfo, vResource.TenantField)) + ' = :ral_tenant';
       vParamT := vParams.CreateParam(ftString, 'ral_tenant', ptInput);
       RALDBSetParamValue(vParamT, vInfo.FindColumn(vResource.TenantField), vTenant);
     end;
@@ -1539,7 +1554,7 @@ begin
                 vCols := vCols + ', ';
                 vValues := vValues + ', ';
               end;
-              vCols := vCols + vDialect.Quote(vResource.VersionField);
+              vCols := vCols + vDialect.Quote(CatalogName(vInfo, vResource.VersionField));
               vValues := vValues + '1';
             end;
             if (FTenantMode = tmColumn) and (vResource.TenantField <> '') then
@@ -1549,7 +1564,7 @@ begin
                 vCols := vCols + ', ';
                 vValues := vValues + ', ';
               end;
-              vCols := vCols + vDialect.Quote(vResource.TenantField);
+              vCols := vCols + vDialect.Quote(CatalogName(vInfo, vResource.TenantField));
               vValues := vValues + ':ral_tenantv';
               RALDBSetParamValue(vParams.CreateParam(ftString, 'ral_tenantv', ptInput),
                 vInfo.FindColumn(vResource.TenantField), vTenant);
@@ -1653,8 +1668,8 @@ begin
           begin
             if vSet <> '' then
               vSet := vSet + ', ';
-            vSet := vSet + vDialect.Quote(vResource.VersionField) + ' = ' +
-              vDialect.Quote(vResource.VersionField) + ' + 1';
+            vSet := vSet + vDialect.Quote(CatalogName(vInfo, vResource.VersionField)) + ' = ' +
+              vDialect.Quote(CatalogName(vInfo, vResource.VersionField)) + ' + 1';
           end;
           if vSet = '' then
             raise ERALDBFilterError.Create('Nothing to write');
@@ -1662,7 +1677,7 @@ begin
           AddFixedWhere(vWhere);
           if (vResource.VersionField <> '') and (vETag <> '') then
           begin
-            vWhere := vWhere + ' and ' + vDialect.Quote(vResource.VersionField) + ' = :ral_version';
+            vWhere := vWhere + ' and ' + vDialect.Quote(CatalogName(vInfo, vResource.VersionField)) + ' = :ral_version';
             RALDBSetParamValue(vParams.CreateParam(ftString, 'ral_version', ptInput),
               vInfo.FindColumn(vResource.VersionField), Copy(vETag, 2, Length(vETag) - 2));
           end;

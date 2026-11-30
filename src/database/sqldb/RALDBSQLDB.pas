@@ -7,7 +7,8 @@ interface
 
 uses
   Classes, SysUtils, DB,
-  SQLDB, SQLDBLib, PQConnection, SQLite3Conn, IBConnection, mysql51conn, BufDataset,
+  SQLDB, SQLDBLib, PQConnection, SQLite3Conn, IBConnection, mysql57conn,
+  {$IF FPC_FULLVERSION >= 30200}mysql80conn,{$IFEND} BufDataset,
   XMLDatapacketReader, ibase60dyn, sqlite3dyn, postgres3dyn, FmtBCD, SyncObjs,
   RALDBBase, RALTypes, RALMIMETypes;
 
@@ -176,7 +177,10 @@ begin
   case DatabaseType of
     dtFirebird   : Result := 'Firebird';
     dtSQLite     : Result := 'SQLite3';
-    dtMySQL      : Result := 'MySQL 5.1';
+    { the sqldb connector must match the client library (TMySQL51Connection
+      refuses libmysql 8.0: "can not work with the installed MySQL client
+      version"); MySQL 8 is the one supported today }
+    dtMySQL      : Result := {$IF FPC_FULLVERSION >= 30200}'MySQL 8.0'{$ELSE}'MySQL 5.7'{$IFEND};
     dtPostgreSQL : Result := 'PostgreSQL';
   end;
 end;
@@ -353,6 +357,9 @@ begin
     // the native answer is TBufDataset.SaveToStream, which needs the rows buffered
     vQuery.UniDirectional := False;
     vQuery.DataBase := FConnector;
+    { without params to bind, a :name is text of the statement (a Firebird PSQL
+      body: "into :id"); sqldb would turn it into a ? and the server refuses it }
+    vQuery.ParamCheck := (AParams <> nil) and (AParams.Count > 0);
     vQuery.Close;
     vQuery.SQL.Text := ASQL;
     BindParams(AParams, vQuery.Params);
@@ -525,6 +532,9 @@ begin
   try
     vQuery.UniDirectional := True;
     vQuery.DataBase := FConnector;
+    { without params to bind, a :name is text of the statement (a Firebird PSQL
+      body: "into :id"); sqldb would turn it into a ? and the server refuses it }
+    vQuery.ParamCheck := (AParams <> nil) and (AParams.Count > 0);
     vQuery.Close;
     vQuery.SQL.Text := ASQL;
     BindParams(AParams, vQuery.Params);
@@ -558,6 +568,9 @@ begin
   try
     try
       vQuery.DataBase := FConnector;
+      { without params to bind, a :name is text of the statement (a Firebird PSQL
+        body: "into :id"); sqldb would turn it into a ? and the server refuses it }
+      vQuery.ParamCheck := (AParams <> nil) and (AParams.Count > 0);
       vQuery.Close;
       vQuery.SQL.Text := ASQL;
       BindParams(AParams, vQuery.Params);

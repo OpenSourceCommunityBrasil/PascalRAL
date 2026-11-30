@@ -73,6 +73,8 @@ type
     function NextResultSet(ADataset: TDataSet): boolean; override;
     function OpenCompatible(ASQL: StringRAL; AParams: TParams): TDataset; override;
     function OpenNative(ASQL: StringRAL; AParams: TParams): TDataset; override;
+    function OpenOrExecSQL(ASQL: StringRAL; AParams: TParams;
+      var ARowsAffected: Int64RAL): TDataset; override;
     class function PackageDependency: StringRAL; override;
     procedure ResetSession; override;
     procedure Rollback; override;
@@ -345,6 +347,35 @@ begin
     raise;
   end;
   Result := vQuery;
+end;
+
+function TRALDBFireDAC.OpenOrExecSQL(ASQL: StringRAL; AParams: TParams;
+  var ARowsAffected: Int64RAL): TDataset;
+var
+  vQuery: {$IFDEF DELPHIXE4UP}TFDQuery{$ELSE}TADQuery{$ENDIF};
+begin
+  Conectar;
+  Result := nil;
+  ARowsAffected := 0;
+  vQuery := NewQuery(ASQL, AParams);
+  try
+    { every row now: the connection runs other statements (the outputs, the
+      commit) before the answer reads them }
+    vQuery.FetchOptions.Mode := fmAll;
+    if vQuery.OpenOrExecute then
+      Result := vQuery
+    else
+    begin
+      ARowsAffected := vQuery.RowsAffected;
+      ReadOutputs(vQuery, AParams);
+      if not FConnector.InTransaction then
+        FConnector.Commit;
+      FreeAndNil(vQuery);
+    end;
+  except
+    vQuery.Free;
+    raise;
+  end;
 end;
 
 function TRALDBFireDAC.OpenNative(ASQL: StringRAL; AParams: TParams): TDataset;

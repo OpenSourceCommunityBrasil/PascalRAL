@@ -184,6 +184,10 @@ type
       PostgreSQL CALL, a Firebird EXECUTE PROCEDURE); OpenNative, unless the
       library cannot read that row. The caller frees it. }
     function OpenProcCall(ASQL: StringRAL; AParams: TParams): TDataset; virtual;
+    { Runs ASQL, which may answer rows or not (a MySQL CALL whose procedure ends in
+      a SELECT): the rows when it did, nil when it did not. Base: ExecSQL, nil. }
+    function OpenOrExecSQL(ASQL: StringRAL; AParams: TParams;
+      var ARowsAffected: Int64RAL): TDataset; virtual;
     { The output params of AParams as a dataset of one row, a field each, which
       every storage writes; nil when there is none or the driver has no
       in-memory dataset. Freed by the caller }
@@ -799,6 +803,64 @@ begin
     Result.CreateParam(ftString, ANames[vInt], ptInput).AsString := string(AValues[vInt]);
 end;
 
+/// The stored function AName of Firebird 3 (rdb$functions, out of packages); nil when there is none
+function FirebirdFunctionInfo(ADB: TRALDBBase; const AName: StringRAL): TRALDBProcInfo;
+var
+  vParams: TParams;
+  vQuery: TDataSet;
+  vName: StringRAL;
+  vParamType: TParamType;
+begin
+  Result := nil;
+  vParams := CatalogParams(['pname1', 'pname2'], [AName, StringRAL(UpperCase(string(AName)))]);
+  try
+    vQuery := ADB.OpenCompatible('select rdb$function_name, rdb$return_argument ' +
+      'from rdb$functions where (rdb$function_name = :pname1 or ' +
+      'rdb$function_name = :pname2) and rdb$package_name is null and ' +
+      'coalesce(rdb$system_flag, 0) = 0', vParams);
+    try
+      if vQuery.Eof then
+        Exit;
+      Result := TRALDBProcInfo.Create;
+      Result.Name := StringRAL(Trim(vQuery.Fields[0].AsString));
+      Result.Kind := pkFunction;
+    finally
+      vQuery.Free;
+    end;
+    vParams.Clear;
+    vParams.CreateParam(ftString, 'pname', ptInput).AsString := string(Result.Name);
+    vQuery := ADB.OpenCompatible('select a.rdb$argument_name, a.rdb$argument_position, ' +
+      'f.rdb$field_type, f.rdb$field_sub_type, f.rdb$field_scale ' +
+      'from rdb$function_arguments a ' +
+      'inner join rdb$fields f on f.rdb$field_name = a.rdb$field_source ' +
+      'inner join rdb$functions fn on fn.rdb$function_name = a.rdb$function_name and ' +
+      'fn.rdb$package_name is null ' +
+      'where a.rdb$function_name = :pname and a.rdb$package_name is null ' +
+      'order by a.rdb$argument_position', vParams);
+    try
+      while not vQuery.Eof do
+      begin
+        vName := StringRAL(Trim(vQuery.Fields[0].AsString));
+        // the value returned has no name (position = rdb$return_argument, 0)
+        if vName = '' then
+        begin
+          vParamType := ptResult;
+          vName := 'result';
+        end
+        else
+          vParamType := ptInput;
+        AddProcParam(Result, vName, FirebirdFieldType(vQuery.Fields[2].AsInteger,
+          vQuery.Fields[3].AsInteger, vQuery.Fields[4].AsInteger), vParamType);
+        vQuery.Next;
+      end;
+    finally
+      vQuery.Free;
+    end;
+  finally
+    vParams.Free;
+  end;
+end;
+
 /// What the Firebird catalog says of procedure AName.
 function FirebirdProcInfo(ADB: TRALDBBase; const AName: StringRAL): TRALDBProcInfo;
 var
@@ -815,12 +877,20 @@ begin
       'rdb$procedure_name = :pname2', vParams);
     try
       if vQuery.Eof then
+      begin
+        vQuery.Free;
+        vQuery := nil;
+        Result := FirebirdFunctionInfo(ADB, AName);
         Exit;
+      end;
       Result := TRALDBProcInfo.Create;
       Result.Name := StringRAL(Trim(vQuery.Fields[0].AsString));
       // 1 selectable (SUSPEND), 2 executable; empty before Firebird 2.1
       if vQuery.Fields[1].AsInteger = 1 then
-        Result.Kind := pkSelectable
+      begin
+        Result.Kind := pkSelectable;
+        Result.ReturnsSet := True;
+      end
       else
         Result.Kind := pkExecutable;
     finally
@@ -844,6 +914,13 @@ begin
           vParamType := ptInput
         else
           vParamType := ptOutput;
+        { the outputs of a selectable procedure are the columns of its rows, as
+          the columns of a PostgreSQL RETURNS TABLE: not outputs of the call }
+        if (vParamType = ptOutput) and (Result.Kind = pkSelectable) then
+        begin
+          vQuery.Next;
+          Continue;
+        end;
         AddProcParam(Result, vName, FirebirdFieldType(vQuery.Fields[2].AsInteger,
           vQuery.Fields[3].AsInteger, vQuery.Fields[4].AsInteger), vParamType);
         vQuery.Next;
@@ -1299,6 +1376,12 @@ begin
       dtFirebird:
         if AProc.Kind = pkSelectable then
           vSQL := 'select * from ' + AProc.QualifiedName + vArgs
+        else if AProc.Kind = pkFunction then
+        begin
+          if vArgs = '' then
+            vArgs := '()';
+          vSQL := 'select ' + AProc.QualifiedName + vArgs + ' as result from rdb$database';
+        end
         else
           vSQL := 'execute procedure ' + AProc.QualifiedName + vArgs;
       dtPostgreSQL:
@@ -1322,7 +1405,8 @@ begin
       // one statement each: the session variables live on the same connection
       for vInt := 0 to Pred(vSetters.Count) do
         ExecSQL(StringRAL(vSetters[vInt]), TParams(vSetters.Objects[vInt]), vRows, vLastId);
-      ExecSQL(vSQL, vBind, ARowsAffected, vLastId);
+      // a MySQL procedure answers rows with a SELECT inside it: they are its data
+      Result := OpenOrExecSQL(vSQL, vBind, ARowsAffected);
       if vOutVars <> '' then
       begin
         vRow := OpenNative('select ' + vOutVars, nil);
@@ -1366,6 +1450,16 @@ begin
     vSetters.Free;
     vBind.Free;
   end;
+end;
+
+function TRALDBBase.OpenOrExecSQL(ASQL: StringRAL; AParams: TParams;
+  var ARowsAffected: Int64RAL): TDataset;
+var
+  vLastId: Int64RAL;
+begin
+  vLastId := 0;
+  ExecSQL(ASQL, AParams, ARowsAffected, vLastId);
+  Result := nil;
 end;
 
 function TRALDBBase.OpenProcCall(ASQL: StringRAL; AParams: TParams): TDataset;
