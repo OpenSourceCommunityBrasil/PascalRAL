@@ -501,6 +501,37 @@ end;
 
 { Escopo de um projeto }
 
+/// Adds the .pas files a .lpi/.lpk names in <Filename Value="..."/>, resolved
+/// from the folder of the project
+procedure ArquivosListadosNoXml(AConjunto: TConjuntoArquivos; AProjeto: TArquivoMigrado;
+  const ADir: string; ALista: TList);
+const
+  MARCA = '<Filename Value="';
+var
+  vTexto, vNome: string;
+  vPos, vFim: integer;
+  vArq: TArquivoMigrado;
+begin
+  vTexto := AProjeto.Atual;
+  vPos := Pos(MARCA, vTexto);
+  while vPos > 0 do
+  begin
+    Inc(vPos, Length(MARCA));
+    vFim := vPos;
+    while (vFim <= Length(vTexto)) and (vTexto[vFim] <> '"') do
+      Inc(vFim);
+    vNome := Copy(vTexto, vPos, vFim - vPos);
+    if SameText(ExtractFileExt(vNome), '.pas') or SameText(ExtractFileExt(vNome), '.pp') then
+    begin
+      vArq := AConjunto.Buscar(ADir + CaminhoDoSistema(vNome));
+      if (vArq <> nil) and (ALista.IndexOf(vArq) < 0) then
+        ALista.Add(vArq);
+    end;
+    vTexto := Copy(vTexto, vFim, MaxInt);
+    vPos := Pos(MARCA, vTexto);
+  end;
+end;
+
 procedure ArquivosDoProjeto(AConjunto: TConjuntoArquivos; AProjeto: TArquivoMigrado;
   ALista: TList);
 var
@@ -540,10 +571,22 @@ begin
       if not vFora then
         ALista.Add(vArq);
     end;
-    // units that the main source cites by path from outside the folder
-    vPrincipal := AConjunto.Buscar(ChangeFileExt(AProjeto.Caminho, '.dpr'));
-    if vPrincipal = nil then
-      vPrincipal := AConjunto.Buscar(ChangeFileExt(AProjeto.Caminho, '.lpr'));
+    // units that the main source cites by path from outside the folder; a
+    // package is its own main source (contains), and its .dproj points to the .dpk
+    if AProjeto.Tipo = taDpk then
+      vPrincipal := AProjeto
+    else
+    begin
+      vPrincipal := AConjunto.Buscar(ChangeFileExt(AProjeto.Caminho, '.dpr'));
+      if vPrincipal = nil then
+        vPrincipal := AConjunto.Buscar(ChangeFileExt(AProjeto.Caminho, '.lpr'));
+      if vPrincipal = nil then
+        vPrincipal := AConjunto.Buscar(ChangeFileExt(AProjeto.Caminho, '.dpk'));
+    end;
+    // the files a .lpi/.lpk lists (<Filename Value=".."/>) count too: a package
+    // in pkg/lazarus whose units live in ../../src uses what they use
+    if AProjeto.Tipo in [taLpi, taLpk] then
+      ArquivosListadosNoXml(AConjunto, AProjeto, vDir, ALista);
     if vPrincipal <> nil then
     begin
       vEd := TEditorUses.Create(vPrincipal.Texto);

@@ -1111,9 +1111,13 @@ var
   vInt: integer;
   vFrm: TFormulario;
 begin
-  Result := FNovos.IndexOf(ANome) >= 0;
-  if Result then
-    Exit;
+  // os nomes criados nesta rodada valem so no formulario e nos parentes dele:
+  // a IDE numera por formulario, e um projeto com 18 telas nao ganha RALCORSPlugin18
+  for vInt := 0 to FNovos.Count - 1 do
+    if SameText(FNovos[vInt], ANome) and
+       Parentes(AArq, TArquivoMigrado(FNovos.Objects[vInt])) then
+      Exit(True);
+  Result := False;
   vForms := TList.Create;
   try
     FCtx.Conjunto.Listar([taForm], vForms);
@@ -1383,7 +1387,7 @@ begin
       ASrv.Classe, '', vValor, vNome, '');
     Exit;
   end;
-  FNovos.Add(vNome);
+  FNovos.AddObject(vNome, AArq);
   vAnc := Ancora(ASrv);
   AForm.InserirObjeto(ASrv.Pai, vAnc, vTexto);
   RemoverPropriedades(ASrv, AForm, ANomesRemover);

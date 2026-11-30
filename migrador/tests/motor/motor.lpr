@@ -413,6 +413,31 @@ begin
   finally
     vMotor.Free;
   end;
+  // ConnectionLimit saiu do published na 1.2, mas a 1.2 e a 2.0 ainda o leem
+  // (DefineProperties): sozinho, nao faz o projeto da 1.2 virar 1.1
+  Gravar(GRaiz + 'leantigo' + PathDelim + 'unit1.pas',
+    'unit unit1; interface uses Forms, RALSaguiServer; type TForm1 = class(TForm)' +
+    ' server: TRALSaguiServer; end; implementation {$R *.lfm} end.');
+  Gravar(GRaiz + 'leantigo' + PathDelim + 'unit1.lfm',
+    'object Form1: TForm1' + LineEnding +
+    '  object server: TRALSaguiServer' + LineEnding +
+    '    ConnectionLimit = 100' + LineEnding +
+    '    CORSOptions.MaxAge = 86400' + LineEnding +
+    '  end' + LineEnding +
+    'end' + LineEnding);
+  vMotor := NovoMotor(GRaiz + 'leantigo', '', '');
+  try
+    vVersao := vMotor.Detectar(vEvid);
+    try
+      Conferir(vVersao = '1.2', 'nome lido por DefineProperties vale na 1.2: ' + vVersao);
+      Conferir(Pos('ConnectionLimit', vEvid.Text) = 0,
+        'ConnectionLimit nao e pista de versao: ' + vEvid.Text);
+    finally
+      vEvid.Free;
+    end;
+  finally
+    vMotor.Free;
+  end;
 end;
 
 begin

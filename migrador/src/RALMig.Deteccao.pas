@@ -153,6 +153,7 @@ type
     function MascaraDe(AListas: array of TStringList; const ANome: string): integer;
     function MascaraClasse(const AClasse: string): integer;
     function MascaraPropriedade(const AClasse, APropriedade: string): integer;
+    function LeAntigo(AVersao: integer; const AClasse, APropriedade: string): boolean;
     function Publicadas(AVersao: integer; const AClasse: string): TStringList;
     procedure Pista(const AChave, AArquivo, ANome: string; AMascara: integer);
     procedure PacotesDe(AArq: TArquivoMigrado);
@@ -305,14 +306,34 @@ begin
   FPublicadas.AddObject(vChave, Result);
 end;
 
+function TDetector.LeAntigo(AVersao: integer; const AClasse, APropriedade: string): boolean;
+var
+  vAtual: TApiClasse;
+  vPassos: integer;
+begin
+  Result := False;
+  vAtual := FApis[AVersao].BuscarClasse(AClasse);
+  vPassos := 0;
+  while (vAtual <> nil) and (vPassos < 60) do
+  begin
+    if vAtual.LeAntigos.IndexOf(APropriedade) >= 0 then
+      Exit(True);
+    vAtual := FApis[AVersao].BuscarClasse(vAtual.Ancestral);
+    Inc(vPassos);
+  end;
+end;
+
 function TDetector.MascaraPropriedade(const AClasse, APropriedade: string): integer;
 var
   vInt: integer;
 begin
   Result := 0;
+  // um nome que a versao ainda le (DefineProperties) tambem abre o formulario nela:
+  // ConnectionLimit num Sagui nao prova que o projeto e mais velho que a 1.2
   for vInt := Low(FApis) to High(FApis) do
     if (FApis[vInt] <> nil) and (FApis[vInt].BuscarClasse(AClasse) <> nil) and
-       (Publicadas(vInt, AClasse).IndexOf(APropriedade) >= 0) then
+       ((Publicadas(vInt, AClasse).IndexOf(APropriedade) >= 0) or
+        LeAntigo(vInt, AClasse, APropriedade)) then
       Result := Result or (1 shl vInt);
 end;
 

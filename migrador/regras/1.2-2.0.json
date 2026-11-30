@@ -140,6 +140,7 @@
       "nome-base": "RALCORSPlugin",
       "ligacao": "Server",
       "criar-quando": { "tipo": "valor-nao-vazio", "propriedade": "CORSOptions.AllowOrigin" },
+      "descartar": ["CORSOptions.AllowOrigin", "CORSOptions.AllowHeaders.Strings", "CORSOptions.MaxAge", "CORSOptions.AllowCredentials"],
       "descricao": {
         "pt-BR": "As opções de CORS saíram do servidor e viraram o plugin TRALCORSPlugin (as mesmas propriedades, dentro de Options). O plugin só é criado quando AllowOrigin tinha valor; é por isso que o passo anterior escreve AllowOrigin = '*' nos formulários que rodavam com CORS aberto.",
         "en-US": "The CORS options left the server and became the TRALCORSPlugin plugin (the same properties, inside Options). The plugin is only created when AllowOrigin had a value, which is why the previous step writes AllowOrigin = '*' into forms that ran with open CORS.",
@@ -823,7 +824,7 @@
     {
       "id": "2.0/pacote-dbzeos",
       "acao": "pacote-renomear",
-      "onde": ["dproj", "dpk", "lpi", "lpk", "lpr"],
+      "onde": ["dproj", "dpk", "lpi", "lpk", "lpr", "pas"],
       "ide": "ambos",
       "de": "RALDBZeosLink",
       "para": "RALDBZeosPackage",
@@ -846,7 +847,7 @@
     {
       "id": "2.0/pacote-dbsqldb",
       "acao": "pacote-renomear",
-      "onde": ["lpi", "lpk", "lpr"],
+      "onde": ["lpi", "lpk", "lpr", "pas"],
       "ide": "lazarus",
       "de": "raldbsqldblink",
       "para": "raldbsqldbpackage",
@@ -867,7 +868,7 @@
     {
       "id": "2.0/pacote-bson",
       "acao": "pacote-renomear",
-      "onde": ["dproj", "dpk", "lpi", "lpk", "lpr"],
+      "onde": ["dproj", "dpk", "lpi", "lpk", "lpr", "pas"],
       "ide": "ambos",
       "de": "RALBSONStorage",
       "para": "RALStorageBSONPackage",
@@ -889,7 +890,7 @@
     {
       "id": "2.0/pacote-zstd",
       "acao": "pacote-renomear",
-      "onde": ["dproj", "dpk", "lpi", "lpk", "lpr"],
+      "onde": ["dproj", "dpk", "lpi", "lpk", "lpr", "pas"],
       "ide": "ambos",
       "de": "RALZStdCompress",
       "para": "RALCompressZStdPackage",
@@ -911,7 +912,7 @@
     {
       "id": "2.0/pacote-brotli",
       "acao": "pacote-renomear",
-      "onde": ["dproj", "dpk", "lpi", "lpk", "lpr"],
+      "onde": ["dproj", "dpk", "lpi", "lpk", "lpr", "pas"],
       "ide": "ambos",
       "de": "RALBrotliCompress",
       "para": "RALCompressBrotliPackage",

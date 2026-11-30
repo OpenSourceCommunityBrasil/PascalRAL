@@ -502,6 +502,59 @@ begin
   end;
 end;
 
+procedure TesteCorsFechadoDoisForms;
+var
+  vPasta, vForm, vForm2, vPas2: string;
+  vConj: TConjuntoArquivos;
+  vRes: TResultadoMigracao;
+begin
+  WriteLn('CORS da 1.2 sem AllowOrigin e dois formularios');
+  vPasta := NovaPasta('corsfechado');
+  // unit1: CORS fechado na 1.2 (AllowHeaders e MaxAge, sem AllowOrigin), como o
+  // Basic Server/Sagui dos samples da 1.2
+  Escrever(vPasta + 'unit1.pas', PAS_BASE);
+  Escrever(vPasta + 'unit1.dfm', FormDfm(
+    '  object Server: TRALIndyServer'#13#10 +
+    '    CORSOptions.AllowHeaders.Strings = ('#13#10 +
+    '      ''Content-Type'''#13#10 +
+    '      ''Origin'')'#13#10 +
+    '    CORSOptions.MaxAge = 86400'#13#10 +
+    '    JSONBodyToParams = False'#13#10 +
+    '    MaxRequestSize = 0'#13#10 +
+    '    Port = 8000'#13#10 +
+    '    Left = 192'#13#10 +
+    '    Top = 8'#13#10 +
+    '  end'#13#10));
+  // unit2: outro formulario com CORS aberto; a numeracao e por formulario
+  Escrever(vPasta + 'unit2.pas', StringReplace(StringReplace(PAS_BASE, 'Unit1', 'Unit2',
+    [rfReplaceAll]), 'Form1', 'Form2', [rfReplaceAll]));
+  Escrever(vPasta + 'unit2.dfm', StringReplace(FormDfm(ServidorDfm('Server', True)),
+    'Form1', 'Form2', [rfReplaceAll]));
+  vConj := NovoConjunto(vPasta);
+  vRes := TResultadoMigracao.Create;
+  try
+    AplicarCadeia(vConj, vRes, False);
+    vForm := Atual(vConj, 'unit1.dfm');
+    vForm2 := Atual(vConj, 'unit2.dfm');
+    vPas2 := Atual(vConj, 'unit2.pas');
+    Conferir(FormularioOk(vForm) and FormularioOk(vForm2), 'formularios validos');
+    Conferir(not Tem(vForm, 'TRALCORSPlugin'), 'CORS fechado: sem plugin');
+    Conferir(not Tem(vForm, 'CORSOptions'), 'CORSOptions sem AllowOrigin sai do servidor');
+    Conferir(not Tem(vForm, 'JSONBodyToParams') and not Tem(vForm, 'MaxRequestSize'),
+      'JSONBodyToParams = False e MaxRequestSize = 0 saem sem plugin');
+    Conferir(not Tem(vForm, 'TRALJSONBodyPlugin') and not Tem(vForm, 'TRALLimitsPlugin'),
+      'nem plugin de JSONBody nem de limites');
+    Conferir(Tem(vForm2, 'object RALCORSPlugin1: TRALCORSPlugin') and
+      Tem(vForm2, 'object RALCompressPlugin1: TRALCompressPlugin'),
+      'o segundo formulario tambem comeca do 1');
+    Conferir(Tem(vPas2, 'RALCORSPlugin1: TRALCORSPlugin;'), 'campo do segundo com o 1');
+    Conferir(vRes.ManualCount = 0, 'nenhum item manual');
+  finally
+    vRes.Free;
+    vConj.Free;
+  end;
+end;
+
 procedure TesteLfm;
 var
   vPasta, vForm: string;
@@ -748,6 +801,7 @@ begin
   TesteSemCors;
   TesteCriptoComChave;
   TesteDoisServidoresENome;
+  TesteCorsFechadoDoisForms;
   TesteLfm;
   TesteHerdado;
   TesteFrameEDataModule;

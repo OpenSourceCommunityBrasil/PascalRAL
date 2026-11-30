@@ -195,6 +195,8 @@ type
     function FimDeLinhaDepois(i: integer): boolean;
     // semantic helpers
     function RotinaDe(ATok: integer): integer;
+    /// Class of the method that contains the token ('' outside a method)
+    function DonoDaRotina(ATok: integer): string;
     function BuscarDecl(const ANome: string; ATok: integer): TDecl;
     function BuscarClasseLocal(const ANome: string): TClasseLocal;
     function CampoDe(const AClasse, ANome: string): TDecl;
@@ -1077,6 +1079,16 @@ begin
     if Contem(vInt, ATok) then
       if (Result < 0) or (TRotina(FRotinas[vInt]).Ini > TRotina(FRotinas[Result]).Ini) then
         Result := vInt;
+end;
+
+function TAnalise.DonoDaRotina(ATok: integer): string;
+var
+  vRot: integer;
+begin
+  Result := '';
+  vRot := RotinaDe(ATok);
+  if vRot >= 0 then
+    Result := TRotina(FRotinas[vRot]).Dono;
 end;
 
 function TAnalise.BuscarClasseLocal(const ANome: string): TClasseLocal;
@@ -2596,6 +2608,7 @@ type
     function AlvoDeCriacao(ACreate: integer): integer;
     procedure ManualUm(AOc: TOcorrencia);
     procedure ColetarOcorrencias(AGrupos: TObjectList);
+    function ImplicitoDoServidor(i: integer; ATodas: TStrings): TOcorrencia;
     function GrupoDe(AGrupos: TObjectList; const AChave: string): TGrupoServidor;
     procedure TratarGrupo(AGrupo: TGrupoServidor);
     procedure Ambiente(AGrupo: TGrupoServidor; AAmb: TStringList);
@@ -2671,6 +2684,13 @@ begin
         vTodas.Add(Gatilhos[i]);
     for i := 0 to An.Toks.Count - 1 do
     begin
+      if An.EhId(i) and not An.EhSimb(An.Toks.Anterior(i), '.') then
+      begin
+        vOc := ImplicitoDoServidor(i, vTodas);
+        if vOc <> nil then
+          GrupoDe(AGrupos, 'self').Ocs.Add(vOc);
+        Continue;
+      end;
       if not (An.EhId(i) and An.EhSimb(An.Toks.Anterior(i), '.')) then
         Continue;
       vCam := CaminhoSemE(An, i, vFim);
@@ -2709,6 +2729,56 @@ begin
     end;
   finally
     vTodas.Free;
+  end;
+end;
+
+/// A property of the rule written without receiver (implicit Self) in a method
+/// of a class that descends from the server class of the rule, as in
+/// `RALRESTDWApplyCripto(FCriptOptions, CriptoOptions)` inside a pooler that
+/// inherits TRALIndyServer. There is no variable to create the plugin next to,
+/// so it is only ever a manual item (Preparar fails for Self); nil when the
+/// token is not that.
+function TPlugin.ImplicitoDoServidor(i: integer; ATodas: TStrings): TOcorrencia;
+var
+  vFim, vCob, vRhs, vInt: integer;
+  vCam, vMap, vLis, vDono: string;
+begin
+  Result := nil;
+  if An.EhSimb(An.Toks.Proximo(i), ':') or An.EhSimb(An.Toks.Proximo(i), '(') then
+    Exit;
+  vCam := CaminhoSemE(An, i, vFim);
+  vLis := AcharListado(vCam, ATodas, Mapa, vMap, vCob);
+  // o objeto inteiro (CriptoOptions passado como argumento) tambem nao existe mais
+  if vLis = '' then
+    for vInt := 0 to ATodas.Count - 1 do
+      if Pos(LowerCase(vCam) + '.', LowerCase(ATodas[vInt])) = 1 then
+      begin
+        vLis := ATodas[vInt];
+        Break;
+      end;
+  if vLis = '' then
+    Exit;
+  vDono := An.DonoDaRotina(i);
+  if (vDono = '') or not An.TipoCasa(vDono, Classes) then
+    Exit;
+  // a local, parameter or field of the class with the same name hides the property
+  if An.BuscarDecl(An.N(i), i) <> nil then
+    Exit;
+  Result := TOcorrencia.Create;
+  Result.Membro := i;
+  Result.Ini := i;
+  Result.Fim := vFim;
+  Result.Caminho := vCam;
+  Result.Listado := vLis;
+  Result.Servidor := 'Self';
+  Result.Verdito := vSim;
+  vRhs := An.Toks.Proximo(vFim);
+  Result.Atribuicao := An.EhSimb(vRhs, ':=');
+  Result.FimComando := vFim;
+  if Result.Atribuicao then
+  begin
+    Result.FimComando := An.FimDoComando(An.Toks.Proximo(vRhs));
+    Result.Rhs := An.Fatia(An.Toks.Proximo(vRhs), Result.FimComando);
   end;
 end;
 

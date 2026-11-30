@@ -245,6 +245,60 @@ begin
     'lista com Count: o item novo e <Item3> e o Count sobe');
 end;
 
+procedure TesteUnitDoPacote;
+var
+  vPasta, vUnit, vLpr: string;
+  vManuais: integer;
+begin
+  WriteLn('unit do pacote do Lazarus no uses de uma unit');
+  vPasta := GRaiz + 'unitpacote' + PathDelim;
+  Gravar(vPasta + 'p.lpi',
+    '<?xml version="1.0" encoding="UTF-8"?>'#10'<CONFIG>'#10'  <ProjectOptions>'#10 +
+    '    <RequiredPackages>'#10'      <Item>'#10'        <PackageName Value="LCL"/>'#10 +
+    '      </Item>'#10'      <Item>'#10'        <PackageName Value="raldbzeoslink"/>'#10 +
+    '      </Item>'#10'    </RequiredPackages>'#10'  </ProjectOptions>'#10'</CONFIG>'#10);
+  Gravar(vPasta + 'p.lpr', 'program p;'#10'uses Forms, raldbzeoslink, u;'#10'begin'#10'end.'#10);
+  // a IDE do Lazarus poe a unit do pacote no uses do formulario (mORMot2_Zeos da 1.2)
+  Gravar(vPasta + 'u.pas', 'unit u;'#10'interface'#10'uses RALDBZeos, raldbzeoslink, RALStorageBIN;'#10 +
+    'implementation'#10'end.'#10);
+  Conferir(Migrar(vPasta, '1.2', '2.0', vManuais), 'migra');
+  vUnit := Ler(vPasta + 'u.pas');
+  vLpr := Ler(vPasta + 'p.lpr');
+  Conferir((Pos('raldbzeospackage', vLpr) > 0) and (Pos('raldbzeoslink', vLpr) = 0),
+    '.lpr: raldbzeoslink -> raldbzeospackage');
+  Conferir((Pos('raldbzeospackage', vUnit) > 0) and (Pos('raldbzeoslink', vUnit) = 0),
+    'unit: raldbzeoslink -> raldbzeospackage');
+  Conferir(Pos('uses RALDBZeos,', vUnit) > 0, 'a unit RALDBZeos nao muda');
+end;
+
+procedure TesteUnitsForaDoPacote;
+var
+  vPasta, vLpk, vDpk: string;
+  vManuais: integer;
+begin
+  WriteLn('pacote com as units em ../../src (como o ral_restdw)');
+  vPasta := GRaiz + 'pacotefora' + PathDelim;
+  Gravar(vPasta + 'src' + PathDelim + 'u.pas', 'unit u;'#10'interface'#10 +
+    'uses RALServer, RALStorageBIN;'#10'implementation'#10'end.'#10);
+  Gravar(vPasta + 'pkg' + PathDelim + 'lazarus' + PathDelim + 'p.lpk',
+    '<?xml version="1.0" encoding="UTF-8"?>'#10'<CONFIG>'#10'  <Package Version="5">'#10 +
+    '    <Name Value="p"/>'#10'    <Files>'#10'      <Item>'#10 +
+    '        <Filename Value="..\..\src\u.pas"/>'#10'        <UnitName Value="u"/>'#10 +
+    '      </Item>'#10'    </Files>'#10'    <RequiredPkgs>'#10'      <Item>'#10 +
+    '        <PackageName Value="PascalRAL"/>'#10'      </Item>'#10'    </RequiredPkgs>'#10 +
+    '  </Package>'#10'</CONFIG>'#10);
+  Gravar(vPasta + 'pkg' + PathDelim + 'delphi' + PathDelim + 'p.dpk',
+    'package p;'#10#10'{$RUNONLY}'#10#10'requires'#10'  rtl,'#10'  PascalRAL;'#10#10 +
+    'contains'#10'  u in ''..\..\src\u.pas'';'#10#10'end.'#10);
+  Conferir(Migrar(vPasta, '1.2', '2.0', vManuais), 'migra');
+  vLpk := Ler(vPasta + 'pkg' + PathDelim + 'lazarus' + PathDelim + 'p.lpk');
+  vDpk := Ler(vPasta + 'pkg' + PathDelim + 'delphi' + PathDelim + 'p.dpk');
+  Conferir(Pos('ralstoragepackage', LowerCase(vLpk)) > 0,
+    '.lpk: a unit de ../../src usa RALStorageBIN, o pacote exige ralstoragepackage');
+  Conferir(Pos('RALStoragePackage', vDpk) > 0,
+    '.dpk: a unit do contains usa RALStorageBIN, o pacote exige RALStoragePackage');
+end;
+
 procedure TesteLocalizador;
 var
   vPasta, vFora: string;
@@ -652,6 +706,8 @@ begin
   try
     TesteDpk;
     TesteLpiItens;
+    TesteUnitDoPacote;
+    TesteUnitsForaDoPacote;
     TesteLocalizador;
     if TemFlag('gabarito') then
       TesteGabarito;
