@@ -107,8 +107,32 @@ var
   /// Serialises the first load of the OpenSSL binding (RALfpOpenSSLAvailable).
   gOpenSSLLock: TRTLCriticalSection;
 
+{$IFNDEF RALWindows}
+{ A TLS peer that closes makes OpenSSL's write raise SIGPIPE, whose default
+  ends the process (fcl-net does not ask MSG_NOSIGNAL): ignored, as RALTLS does,
+  unless the application installed a handler of its own }
+var
+  /// Set once SIGPIPE was looked at (a second look would undo nothing).
+  gSigPipeChecked: boolean = False;
+
+procedure IgnoreDefaultSIGPIPE;
+var
+  vOld: SignalHandler;
+begin
+  if gSigPipeChecked then
+    Exit;
+  gSigPipeChecked := True;
+  vOld := fpSignal(SIGPIPE, SignalHandler(SIG_IGN));
+  if (vOld <> SignalHandler(SIG_DFL)) and (vOld <> SignalHandler(SIG_IGN)) then
+    fpSignal(SIGPIPE, vOld);
+end;
+{$ENDIF}
+
 function RALfpOpenSSLAvailable: boolean;
 begin
+  {$IFNDEF RALWindows}
+  IgnoreDefaultSIGPIPE;
+  {$ENDIF}
   Result := IsSSLloaded;
   if Result then
     Exit;
