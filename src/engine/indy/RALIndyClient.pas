@@ -74,6 +74,8 @@ implementation
 type
   /// Reaches TIdHTTP.DoRequest, the protected method behind Get, Post and the rest.
   TIdHTTPAccess = class(TIdHTTP);
+  /// Reaches TIdX509.FX509, protected in every Indy (the Certificate property is newer).
+  TIdX509Access = class(TIdX509);
 
   /// OpenSSL's X509_check_host (1.0.2 and later).
   TRALX509CheckHost = function(x: Pointer; chk: PAnsiChar; chklen: NativeUInt;
@@ -84,6 +86,24 @@ type
 const
   /// OpenSSL's X509_V_ERR_HOSTNAME_MISMATCH, the error a name that does not match reports.
   cHostNameMismatch = 62;
+
+{$IF NOT DECLARED(LoadLibFunction)}
+/// The function AName of the library AHandle (older Indy has no LoadLibFunction).
+{$IFDEF MSWINDOWS}
+/// kernel32's GetProcAddress, declared here: the Windows unit would hide RegisterClass.
+function RALGetProcAddress(AModule: NativeUInt; AProcName: PAnsiChar): Pointer; stdcall;
+  external 'kernel32.dll' name 'GetProcAddress';
+{$ENDIF}
+
+function LoadLibFunction(AHandle: NativeUInt; const AName: string): Pointer;
+begin
+  {$IFDEF MSWINDOWS}
+  Result := RALGetProcAddress(AHandle, PAnsiChar(AnsiString(AName)));
+  {$ELSE}
+  Result := GetProcAddress(AHandle, PChar(AName));
+  {$ENDIF}
+end;
+{$IFEND}
 
 { True when the certificate ACert names AHost (an IP address in its own
   field), by the OpenSSL Indy loaded; False when that OpenSSL cannot tell. }
@@ -269,7 +289,7 @@ begin
   vCert.Trusted := AOk and (AError = 0);
   if not vCert.Trusted then
     vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [AError]))
-  else if not CertMatchesHost(ACertificate.Certificate, FHttp.URL.Host) then
+  else if not CertMatchesHost(TIdX509Access(ACertificate).FX509, FHttp.URL.Host) then
   begin
     vCert.Trusted := False;
     vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [cHostNameMismatch]));
