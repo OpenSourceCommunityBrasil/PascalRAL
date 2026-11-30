@@ -136,7 +136,11 @@ begin
   // no _exporter_id: it held the address of the server object, read by anyone
   Result := TRALJSONObject.Create;
   Result.Add('_postman_id', GUIDToString(vpGUID));
-  Result.Add('name', AServer.Name);
+  { a server created in code has no Name: the program's name says what it is }
+  if AServer.Name <> '' then
+    Result.Add('name', AServer.Name)
+  else
+    Result.Add('name', StringRAL(ChangeFileExt(ExtractFileName(ParamStr(0)), '')));
   Result.Add('schema', vSchema);
 end;
 
@@ -248,7 +252,13 @@ begin
 
       vRoute := TRALJSONObject.Create;
 
-      vRoute.Add('name', ARoute.Name);
+      { the automatic name (ralroute0) says nothing: the description, else the path }
+      if Pos('ralroute', string(ARoute.Name)) <> 1 then
+        vRoute.Add('name', ARoute.Name)
+      else if Trim(ARoute.Description.Text) <> '' then
+        vRoute.Add('name', StringRAL(Trim(ARoute.Description.Strings[0])))
+      else
+        vRoute.Add('name', ARoute.GetFullRoute);
 
       vAux1 := TRALJSONObject.Create;
       if ARoute.IsMethodSkipped(vMethod) then
