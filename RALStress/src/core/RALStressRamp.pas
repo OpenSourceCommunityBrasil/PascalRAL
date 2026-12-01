@@ -62,6 +62,10 @@ procedure StressFillEnvironment(var ASummary: TStressSummary);
 
 implementation
 
+var
+  /// Numbers with a dot whatever the locale.
+  cStressDot: TFormatSettings;
+
 procedure StressFillEnvironment(var ASummary: TStressSummary);
 begin
   ASummary.OSName := StressOSName;
@@ -155,7 +159,7 @@ var
   vT0, vTWin0, vTWin1, vWaitEnd: Int64;
   vCPU0, vCPU1: TStressCPUSample;
   vMessage: string;
-  vStopped: boolean;
+  vStopped, vOpenFailed: boolean;
 begin
   Finalize(vSummary);
   FillChar(vSummary, SizeOf(vSummary), 0);
@@ -234,6 +238,7 @@ begin
       end;
 
       // 2. the measured window
+      vOpenFailed := (vKind <> sekNone) or FInterrupted;
       vPhaseWin := NextPhase;
       vCPU0 := StressCPUSample;
       vTWin0 := StressNowUs;
@@ -273,6 +278,9 @@ begin
       vStep.Requests := vStats.Requests;
       vStep.Errors := vStats.Errors + vOpenStats.Errors;
       vStep.WindowUs := vTWin1 - vTWin0;
+      // failed while opening: there was no window, so no throughput either
+      if vOpenFailed then
+        vStep.WindowUs := 0;
       if vStep.WindowUs > 0 then
         vStep.RPS := vStats.Requests * 1e6 / vStep.WindowUs;
       vStep.AvgUs := vHist.Mean;
@@ -320,8 +328,8 @@ begin
       else if vStep.Hold then
       begin
         vSummary.StopReason := ssrCeiling;
-        vSummary.StopDetail := Format('held %d concurrent for %d s',
-          [vN, FConfig.HoldMs div 1000]);
+        vSummary.StopDetail := Format('held %d concurrent for %s s',
+          [vN, FloatToStr(FConfig.HoldMs / 1000, cStressDot)]);
         vStopped := True;
       end;
 
@@ -345,5 +353,9 @@ begin
   StressComputeSummary(vSummary);
   Result := vSummary;
 end;
+
+initialization
+  cStressDot := DefaultFormatSettings;
+  cStressDot.DecimalSeparator := '.';
 
 end.
