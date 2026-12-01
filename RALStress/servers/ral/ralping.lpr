@@ -18,7 +18,9 @@ uses
   {$IFDEF WINDOWS}Windows,{$ENDIF}
   Classes, SysUtils,
   RALServer, RALRequest, RALResponse, RALConsts, RALMIMETypes,
-  RALfpHTTPServer, RALSynopseServer, RALIndyServer, RALSaguiServer;
+  RALfpHTTPServer, RALSynopseServer, RALIndyServer, RALSaguiServer,
+  // TLS of the mORMot2 sockets on Linux is OpenSSL, linked only when named
+  mormot.lib.openssl11;
 
 type
   TPing = class

@@ -24,6 +24,7 @@ type
     FBodyKept: Integer;
     FBodyLength: Int64;
     FBodyLimit: Integer;
+    FReceived: Int64;
     FClose: boolean;
     FError: string;
     FHead: AnsiString;
@@ -67,6 +68,8 @@ type
     property BodyLength: Int64 read FBodyLength;
     /// The server closes the connection after this answer.
     property CloseAfter: boolean read FClose;
+    /// Bytes fed since Reset.
+    property Received: Int64 read FReceived;
     property Error: string read FError;
     { Keep the Server header and the version (the probe); off on the hot
       path }
@@ -97,6 +100,7 @@ begin
   FState := pstHead;
   FHeadLength := 0;
   FBodyKept := 0;
+  FReceived := 0;
   FBodyLength := 0;
   FBodyLimit := ABodyLimit;
   if Length(FBodyBuf) < ABodyLimit then
@@ -319,6 +323,7 @@ var
   vChar: AnsiChar;
 begin
   vUsed := 0;
+  Inc(FReceived, ACount);
   while (vUsed < ACount) and not (FState in [pstDone, pstError]) do
   begin
     case FState of

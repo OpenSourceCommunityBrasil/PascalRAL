@@ -26,6 +26,8 @@ type
   private
     FConnectStartUs: Int64;
     FCounted: boolean;
+    /// Requests answered on the current socket.
+    FServed: Integer;
     FDeadline: Int64RAL;
     FLoad: TStressHttp1Load;
     FOutPos: Integer;
@@ -100,6 +102,11 @@ function StressSocketErrorKind(ACode: Integer; AServerKind: TStressErrorKind): T
 function StressBuildRequest(const AConfig: TStressConfig): AnsiString;
 
 implementation
+
+{$IFDEF UNIX}
+uses
+  dynlibs;
+{$ENDIF}
 
 const
   {$IFDEF WINDOWS}
@@ -188,6 +195,7 @@ begin
   Result := False;
   FreeChannel;
   FConnectStartUs := StressNowUs;
+  FServed := 0;
   FSocket := TRALSocket.Create;
   FChannel := TRALSocketChannel.Create(FSocket, True);
   try
@@ -303,11 +311,17 @@ begin
 end;
 
 procedure TStressHttp1Conn.HandleError(AError: Exception);
+var
+  vText: string;
 begin
+  vText := AError.Message;
+  if FState = hsBusy then
+    vText := Format('%s (request %d of this connection, %d bytes of answer read, %d ms after sending)',
+      [vText, FServed + 1, FParser.Received, (StressNowUs - FSentUs) div 1000]);
   if AError is ERALSocketError then
-    Fail(StressSocketErrorKind(ERALSocketError(AError).Code, sekClosed), AError.Message)
+    Fail(StressSocketErrorKind(ERALSocketError(AError).Code, sekClosed), vText)
   else
-    Fail(sekProtocol, AError.Message);
+    Fail(sekProtocol, vText);
 end;
 
 function TStressHttp1Conn.PollEvents: Word;
@@ -344,6 +358,7 @@ begin
   end;
   vClose := FParser.CloseAfter;
   FLoad.EndRequest(FWorker, FPhase, StressNowUs - FSentUs, vKind, vText);
+  Inc(FServed);
   { a user is ready at its first answer, not at the connect: the client side
     of a connect completes while the server may not have accepted it yet (a
     full accept queue drops the last ACK and the request waits for TCP
@@ -380,7 +395,9 @@ begin
       if FParser.FeedClose then
         Answered
       else
-        Fail(sekClosed, 'connection closed by the server during a request');
+        Fail(sekClosed, Format('connection closed by the server during a request ' +
+          '(request %d of this connection, %d bytes of answer read, %d ms after sending)',
+          [FServed + 1, FParser.Received, (StressNowUs - FSentUs) div 1000]));
       Exit;
     end;
     FParser.Feed(@vBuffer[0], vRes);
@@ -666,5 +683,13 @@ begin
     FreeAndNil(FLoop);
   end;
 end;
+
+{$IFDEF UNIX}
+initialization
+  { glibc loads libgcc_s when a thread exits (pthread_exit unwinds): with every
+    descriptor taken by connections (EMFILE, the client limit) that load fails
+    and the process aborts. Loaded once here, while descriptors are free }
+  LoadLibrary('libgcc_s.so.1');
+{$ENDIF}
 
 end.
