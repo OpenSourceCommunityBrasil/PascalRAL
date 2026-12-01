@@ -28,6 +28,7 @@ package WebBrokerRAL;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | ISAPI and Apache module engine'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -35,7 +36,7 @@ requires
   PascalRAL;
 
 contains
-  RALWebBrokerServer in '..\..\..\src\engine\webbroker\RALWebBrokerServer.pas',
-  RALWebBrokerReg in '..\..\..\src\engine\webbroker\RALWebBrokerReg.pas';
+  RALWebBrokerServer in '..\..\..\..\src\engine\webbroker\RALWebBrokerServer.pas',
+  RALWebBrokerReg in '..\..\..\..\src\engine\webbroker\RALWebBrokerReg.pas';
 
 end.

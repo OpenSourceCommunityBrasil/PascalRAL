@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{1925C1DA-9CCF-474B-B024-33CF54B0DC81}</ProjectGuid>
         <MainSource>PascalRAL.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -79,7 +79,7 @@
         <DCC_Description>PascalRAL | Core</DCC_Description>
         <RuntimeOnlyPackage>true</RuntimeOnlyPackage>
         <DCC_UsePackage>rtl;$(DCC_UsePackage)</DCC_UsePackage>
-        <DCC_DcuOutput>..\..\compiled\delphi\$(Platform)\$(Config)\PascalRAL</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\compiled\D130\$(Platform)\$(Config)\PascalRAL</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -157,7 +157,7 @@
         <DCC_RemoteDebug>false</DCC_RemoteDebug>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_Locale>1033</VerInfo_Locale>
-        <DCC_DcuOutput>..\..\compiled\delphi\$(Platform)\$(Config)\PascalRAL</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\compiled\D130\$(Platform)\$(Config)\PascalRAL</DCC_DcuOutput>
         <DCC_UnitSearchPath>$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <DCC_MapFile>3</DCC_MapFile>
         <DCC_CBuilderOutput>None</DCC_CBuilderOutput>
@@ -173,71 +173,71 @@
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
         <DCCReference Include="rtl.dcp"/>
-        <DCCReference Include="..\..\src\core\RALTypes.pas"/>
-        <DCCReference Include="..\..\src\core\RALConsts.pas"/>
-        <DCCReference Include="..\..\src\core\RALCustomObjects.pas"/>
-        <DCCReference Include="..\..\src\core\RALParams.pas"/>
-        <DCCReference Include="..\..\src\core\RALRequest.pas"/>
-        <DCCReference Include="..\..\src\core\RALResponse.pas"/>
-        <DCCReference Include="..\..\src\core\RALResponseStream.pas"/>
-        <DCCReference Include="..\..\src\core\RALRoutes.pas"/>
-        <DCCReference Include="..\..\src\core\RALPlugin.pas"/>
-        <DCCReference Include="..\..\src\core\RALAuthBase.pas"/>
-        <DCCReference Include="..\..\src\core\RALServer.pas"/>
-        <DCCReference Include="..\..\src\core\RALClient.pas"/>
-        <DCCReference Include="..\..\src\common\RALTools.pas"/>
-        <DCCReference Include="..\..\src\common\RALStream.pas"/>
-        <DCCReference Include="..\..\src\common\RALThreadSafe.pas"/>
-        <DCCReference Include="..\..\src\common\RALJson.pas"/>
-        <DCCReference Include="..\..\src\common\RALMIMETypes.pas"/>
-        <DCCReference Include="..\..\src\common\RALSSE.pas"/>
-        <DCCReference Include="..\..\src\common\RALRegex.pas"/>
-        <DCCReference Include="..\..\src\core\RALRoutesAnon.pas"/>
-        <DCCReference Include="..\..\src\core\RALKeyValueStore.pas"/>
-        <DCCReference Include="..\..\src\common\RALUrlCoder.pas"/>
-        <DCCReference Include="..\..\src\common\RALMultipartCoder.pas"/>
-        <DCCReference Include="..\..\src\common\RALNetwork.pas"/>
-        <DCCReference Include="..\..\src\common\RALBase64.pas"/>
-        <DCCReference Include="..\..\src\common\RALHexadecimal.pas"/>
-        <DCCReference Include="..\..\src\common\RALResponsePages.pas"/>
-        <DCCReference Include="..\..\src\common\RALDynLibs.pas"/>
-        <DCCReference Include="..\..\src\common\RALErrorCodes.pas"/>
-        <DCCReference Include="..\..\src\common\RALExceptions.pas"/>
-        <DCCReference Include="..\..\src\common\RALBSON.pas"/>
-        <DCCReference Include="..\..\src\common\RALQuicFrame.pas"/>
-        <DCCReference Include="..\..\src\compress\RALCompress.pas"/>
-        <DCCReference Include="..\..\src\compress\RALCompressZLib.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALHashBase.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALHashes.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALMD5.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALSHA1.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALSHA2_32.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALSHA2_64.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALCRC32.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALCripto.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALAESCore.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALCriptoAES.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALCriptoOpenSSL.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALOpenSSL.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALBigInt.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALASN1.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALRSA.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALX509.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALJWS.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALSCRAM.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALToken.pas"/>
-        <DCCReference Include="..\..\src\plugins\RALSecurity.pas"/>
-        <DCCReference Include="..\..\src\plugins\RALCORS.pas"/>
-        <DCCReference Include="..\..\src\plugins\RALContent.pas"/>
-        <DCCReference Include="..\..\src\plugins\RALConcurrency.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALBLAKE2.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALBlowfish.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALSalsa20.pas"/>
-        <DCCReference Include="..\..\src\crypto\RALOTP.pas"/>
-        <DCCReference Include="..\..\src\common\RALYAML.pas"/>
-        <DCCReference Include="..\..\src\common\RALFloatText.pas"/>
-        <DCCReference Include="..\..\src\core\RALUpgrade.pas"/>
-        <DCCReference Include="..\..\src\core\RALCookieJar.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALTypes.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALConsts.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALCustomObjects.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALParams.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALRequest.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALResponse.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALResponseStream.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALRoutes.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALPlugin.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALAuthBase.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALServer.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALClient.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALTools.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALStream.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALThreadSafe.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALJson.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALMIMETypes.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALSSE.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALRegex.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALRoutesAnon.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALKeyValueStore.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALUrlCoder.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALMultipartCoder.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALNetwork.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALBase64.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALHexadecimal.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALResponsePages.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALDynLibs.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALErrorCodes.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALExceptions.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALBSON.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALQuicFrame.pas"/>
+        <DCCReference Include="..\..\..\src\compress\RALCompress.pas"/>
+        <DCCReference Include="..\..\..\src\compress\RALCompressZLib.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALHashBase.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALHashes.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALMD5.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALSHA1.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALSHA2_32.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALSHA2_64.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALCRC32.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALCripto.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALAESCore.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALCriptoAES.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALCriptoOpenSSL.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALOpenSSL.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALBigInt.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALASN1.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALRSA.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALX509.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALJWS.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALSCRAM.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALToken.pas"/>
+        <DCCReference Include="..\..\..\src\plugins\RALSecurity.pas"/>
+        <DCCReference Include="..\..\..\src\plugins\RALCORS.pas"/>
+        <DCCReference Include="..\..\..\src\plugins\RALContent.pas"/>
+        <DCCReference Include="..\..\..\src\plugins\RALConcurrency.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALBLAKE2.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALBlowfish.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALSalsa20.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALOTP.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALYAML.pas"/>
+        <DCCReference Include="..\..\..\src\common\RALFloatText.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALUpgrade.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALCookieJar.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -303,13 +303,6 @@
                 </DeployFile>
                 <DeployFile LocalName="$(BDS)\Redist\osx32\libcgunwind.1.0.dylib" Class="DependencyModule">
                     <Platform Name="OSX32">
-                        <Overwrite>true</Overwrite>
-                    </Platform>
-                </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\PascalRAL.bpl" Configuration="Debug" Class="ProjectOutput"/>
-                <DeployFile LocalName="C:\Users\Public\Documents\Embarcadero\Studio\23.0\Bpl\PascalRAL.bpl" Configuration="Debug" Class="ProjectOutput">
-                    <Platform Name="Win32">
-                        <RemoteName>PascalRAL.bpl</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>

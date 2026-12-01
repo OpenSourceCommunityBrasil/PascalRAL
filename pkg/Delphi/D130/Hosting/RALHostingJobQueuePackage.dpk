@@ -28,13 +28,14 @@ package RALHostingJobQueuePackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Hosting: background job queue'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALJobStore in '..\..\..\src\hosting\jobqueue\RALJobStore.pas',
-  RALJobQueue in '..\..\..\src\hosting\jobqueue\RALJobQueue.pas',
-  RALJobQueueReg in '..\..\..\src\hosting\jobqueue\RALJobQueueReg.pas';
+  RALJobStore in '..\..\..\..\src\hosting\jobqueue\RALJobStore.pas',
+  RALJobQueue in '..\..\..\..\src\hosting\jobqueue\RALJobQueue.pas',
+  RALJobQueueReg in '..\..\..\..\src\hosting\jobqueue\RALJobQueueReg.pas';
 
 end.

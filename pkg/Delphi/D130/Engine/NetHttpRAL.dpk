@@ -28,12 +28,13 @@ package NetHttpRAL;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | netHTTP engine'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALnetHTTPClient in '..\..\..\src\engine\netHTTP\RALnetHTTPClient.pas',
-  RALNetHTTPReg in '..\..\..\src\engine\netHTTP\RALNetHTTPReg.pas';
+  RALnetHTTPClient in '..\..\..\..\src\engine\netHTTP\RALnetHTTPClient.pas',
+  RALNetHTTPReg in '..\..\..\..\src\engine\netHTTP\RALNetHTTPReg.pas';
 
 end.

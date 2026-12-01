@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{1DD8CEF6-A32A-472C-800F-B0D1D3D7A586}</ProjectGuid>
         <MainSource>SCGIRAL.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -82,7 +82,7 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | SCGI engine</DCC_Description>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\SCGIRAL</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\SCGIRAL</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -171,7 +171,7 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1_Win32)'!=''">
         <DCC_RemoteDebug>false</DCC_RemoteDebug>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\SCGIRAL</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\SCGIRAL</DCC_DcuOutput>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_Locale>1033</VerInfo_Locale>
         <DCC_CBuilderOutput>None</DCC_CBuilderOutput>
@@ -189,9 +189,9 @@
         </DelphiCompile>
         <DCCReference Include="PascalRAL.dcp"/>
         <DCCReference Include="RALNetPackage.dcp"/>
-        <DCCReference Include="..\..\..\src\engine\scgi\RALGatewayServer.pas"/>
-        <DCCReference Include="..\..\..\src\engine\scgi\RALSCGIServer.pas"/>
-        <DCCReference Include="..\..\..\src\engine\scgi\RALSCGIReg.pas"/>
+        <DCCReference Include="..\..\..\..\src\engine\scgi\RALGatewayServer.pas"/>
+        <DCCReference Include="..\..\..\..\src\engine\scgi\RALSCGIServer.pas"/>
+        <DCCReference Include="..\..\..\..\src\engine\scgi\RALSCGIReg.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -233,7 +233,6 @@
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\SCGIRAL.bpl" Configuration="Debug" Class="ProjectOutput"/>
                 <DeployClass Name="AdditionalDebugSymbols">
                     <Platform Name="OSX32">
                         <Operation>1</Operation>

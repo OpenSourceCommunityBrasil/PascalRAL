@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{696BA634-CF32-43A9-B56D-EC42FA948453}</ProjectGuid>
         <MainSource>RALModuleMQTTDsgn.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -68,7 +68,7 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | MQTT (design time)</DCC_Description>
         <DesignOnlyPackage>true</DesignOnlyPackage>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALModuleMQTTDsgn</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALModuleMQTTDsgn</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -138,7 +138,7 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1_Win32)'!=''">
         <DCC_RemoteDebug>false</DCC_RemoteDebug>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALModuleMQTTDsgn</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALModuleMQTTDsgn</DCC_DcuOutput>
         <DCC_UnitSearchPath>$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_Locale>1033</VerInfo_Locale>
@@ -157,7 +157,7 @@
         <DCCReference Include="designide.dcp"/>
         <DCCReference Include="vcl.dcp"/>
         <DCCReference Include="RALModuleMQTTPackage.dcp"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\design\RALModuleMQTTReg.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\design\RALModuleMQTTReg.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -226,7 +226,6 @@
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\22.0\Bpl\RALModuleMQTTDsgn.bpl" Configuration="Debug" Class="ProjectOutput"/>
                 <DeployClass Name="AdditionalDebugSymbols">
                     <Platform Name="OSX32">
                         <Operation>1</Operation>

@@ -28,15 +28,16 @@ package RALModuleGrpcPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | gRPC and gRPC-Web module and client'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALModuleProtobufPackage;
 
 contains
-  RALGrpc in '..\..\..\src\modules\grpc\RALGrpc.pas',
-  RALGrpcModule in '..\..\..\src\modules\grpc\RALGrpcModule.pas',
-  RALGrpcClient in '..\..\..\src\modules\grpc\RALGrpcClient.pas',
-  RALModuleGrpcReg in '..\..\..\src\modules\grpc\RALModuleGrpcReg.pas';
+  RALGrpc in '..\..\..\..\src\modules\grpc\RALGrpc.pas',
+  RALGrpcModule in '..\..\..\..\src\modules\grpc\RALGrpcModule.pas',
+  RALGrpcClient in '..\..\..\..\src\modules\grpc\RALGrpcClient.pas',
+  RALModuleGrpcReg in '..\..\..\..\src\modules\grpc\RALModuleGrpcReg.pas';
 
 end.

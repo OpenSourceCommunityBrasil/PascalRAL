@@ -28,6 +28,7 @@ package RALDBFireDACPackage;
 {$DESCRIPTION 'PascalRAL | DBWare for FireDAC'}
 {$RUNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   RALDBPackage,
@@ -40,7 +41,7 @@ requires
   FireDACSqliteDriver;
 
 contains
-  RALDBFireDAC in '..\..\..\src\database\FireDAC\RALDBFireDAC.pas',
-  RALDBFiredacMemTable in '..\..\..\src\database\FireDAC\RALDBFiredacMemTable.pas';
+  RALDBFireDAC in '..\..\..\..\src\database\FireDAC\RALDBFireDAC.pas',
+  RALDBFiredacMemTable in '..\..\..\..\src\database\FireDAC\RALDBFiredacMemTable.pas';
 
 end.

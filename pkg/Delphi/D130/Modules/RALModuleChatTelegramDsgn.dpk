@@ -29,6 +29,7 @@ package RALModuleChatTelegramDsgn;
 {$DESCRIPTION 'PascalRAL | Chat channel: Telegram (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleChatTelegramPackage;
 
 contains
-  RALModuleChatTelegramReg in '..\..\..\src\modules\chat\telegram\design\RALModuleChatTelegramReg.pas';
+  RALModuleChatTelegramReg in '..\..\..\..\src\modules\chat\telegram\design\RALModuleChatTelegramReg.pas';
 end.

@@ -29,6 +29,7 @@ package RALModuleMailDsgn;
 {$DESCRIPTION 'PascalRAL | Mail module (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleMailPackage;
 
 contains
-  RALModuleMailReg in '..\..\..\src\modules\mail\design\RALModuleMailReg.pas';
+  RALModuleMailReg in '..\..\..\..\src\modules\mail\design\RALModuleMailReg.pas';
 end.

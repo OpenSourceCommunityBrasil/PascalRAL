@@ -29,6 +29,7 @@ package RALModuleChatTeamsDsgn;
 {$DESCRIPTION 'PascalRAL | Chat channel: Teams (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleChatTeamsPackage;
 
 contains
-  RALModuleChatTeamsReg in '..\..\..\src\modules\chat\teams\design\RALModuleChatTeamsReg.pas';
+  RALModuleChatTeamsReg in '..\..\..\..\src\modules\chat\teams\design\RALModuleChatTeamsReg.pas';
 end.

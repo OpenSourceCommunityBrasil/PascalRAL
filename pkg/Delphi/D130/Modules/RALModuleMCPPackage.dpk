@@ -28,16 +28,17 @@ package RALModuleMCPPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | MCP (Model Context Protocol) module'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALModuleJSONRPCPackage;
 
 contains
-  RALMCPServer in '..\..\..\src\modules\mcp\RALMCPServer.pas',
-  RALMCPModule in '..\..\..\src\modules\mcp\RALMCPModule.pas',
-  RALMCPStdio in '..\..\..\src\modules\mcp\RALMCPStdio.pas',
-  RALMCPClient in '..\..\..\src\modules\mcp\RALMCPClient.pas',
-  RALModuleMCPReg in '..\..\..\src\modules\mcp\RALModuleMCPReg.pas';
+  RALMCPServer in '..\..\..\..\src\modules\mcp\RALMCPServer.pas',
+  RALMCPModule in '..\..\..\..\src\modules\mcp\RALMCPModule.pas',
+  RALMCPStdio in '..\..\..\..\src\modules\mcp\RALMCPStdio.pas',
+  RALMCPClient in '..\..\..\..\src\modules\mcp\RALMCPClient.pas',
+  RALModuleMCPReg in '..\..\..\..\src\modules\mcp\RALModuleMCPReg.pas';
 
 end.

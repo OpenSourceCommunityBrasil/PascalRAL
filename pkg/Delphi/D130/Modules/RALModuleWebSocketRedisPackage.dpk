@@ -28,6 +28,7 @@ package RALModuleWebSocketRedisPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | WebSocket hubs over Redis'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
@@ -36,7 +37,7 @@ requires
   RALStoreRedisPackage;
 
 contains
-  RALWebSocketHubRedis in '..\..\..\src\modules\websocket\redis\RALWebSocketHubRedis.pas',
-  RALModuleWebSocketRedisReg in '..\..\..\src\modules\websocket\redis\RALModuleWebSocketRedisReg.pas';
+  RALWebSocketHubRedis in '..\..\..\..\src\modules\websocket\redis\RALWebSocketHubRedis.pas',
+  RALModuleWebSocketRedisReg in '..\..\..\..\src\modules\websocket\redis\RALModuleWebSocketRedisReg.pas';
 
 end.

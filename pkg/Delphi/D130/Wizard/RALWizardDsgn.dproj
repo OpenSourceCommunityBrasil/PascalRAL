@@ -7,7 +7,7 @@
         <TargetedPlatforms>1048579</TargetedPlatforms>
         <AppType>Package</AppType>
         <FrameworkType>VCL</FrameworkType>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <Platform Condition="'$(Platform)'==''">Win32</Platform>
         <ProjectName Condition="'$(ProjectName)'==''">RALWizardDsgn</ProjectName>
     </PropertyGroup>
@@ -61,7 +61,7 @@
         <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
         <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;$(DCC_Namespace)</DCC_Namespace>
         <DCC_UnitSearchPath>$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALWizardDsgn</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALWizardDsgn</DCC_DcuOutput>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win32)'!=''">
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;Bde;$(DCC_Namespace)</DCC_Namespace>
@@ -101,7 +101,7 @@
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_Locale>1033</VerInfo_Locale>
         <VerInfo_Keys>CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=;ProgramID=com.embarcadero.$(MSBuildProjectName)</VerInfo_Keys>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALWizardDsgn</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALWizardDsgn</DCC_DcuOutput>
     </PropertyGroup>
     <ItemGroup>
         <DelphiCompile Include="$(MainSource)">
@@ -110,18 +110,18 @@
         <DCCReference Include="designide.dcp"/>
         <DCCReference Include="vcl.dcp"/>
         <DCCReference Include="PascalRAL.dcp"/>
-        <DCCReference Include="..\..\..\src\wizard\delphi\RALWizard.pas"/>
-        <DCCReference Include="..\..\..\src\wizard\delphi\RALWizardForm.pas">
+        <DCCReference Include="..\..\..\..\src\wizard\delphi\RALWizard.pas"/>
+        <DCCReference Include="..\..\..\..\src\wizard\delphi\RALWizardForm.pas">
             <Form>fRALWizardForm</Form>
             <FormType>dfm</FormType>
         </DCCReference>
-        <DCCReference Include="..\..\..\src\wizard\delphi\RALWizardObjects.pas"/>
-        <DCCReference Include="..\..\..\src\wizard\delphi\RALWizardReg.pas"/>
-        <DCCReference Include="..\..\..\src\wizard\delphi\RALWizardTools.pas"/>
-        <DCCReference Include="..\..\..\src\wizard\delphi\console\RALWizardProjConsole.pas"/>
-        <DCCReference Include="..\..\..\src\wizard\delphi\standalone\RALWizardFormStandAlone.pas"/>
-        <DCCReference Include="..\..\..\src\wizard\delphi\standalone\RALWizardProjStandAlone.pas"/>
-        <DCCReference Include="..\..\..\src\wizard\delphi\cgi\RALWizardProjCGI.pas"/>
+        <DCCReference Include="..\..\..\..\src\wizard\delphi\RALWizardObjects.pas"/>
+        <DCCReference Include="..\..\..\..\src\wizard\delphi\RALWizardReg.pas"/>
+        <DCCReference Include="..\..\..\..\src\wizard\delphi\RALWizardTools.pas"/>
+        <DCCReference Include="..\..\..\..\src\wizard\delphi\console\RALWizardProjConsole.pas"/>
+        <DCCReference Include="..\..\..\..\src\wizard\delphi\standalone\RALWizardFormStandAlone.pas"/>
+        <DCCReference Include="..\..\..\..\src\wizard\delphi\standalone\RALWizardProjStandAlone.pas"/>
+        <DCCReference Include="..\..\..\..\src\wizard\delphi\cgi\RALWizardProjCGI.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -183,8 +183,6 @@
                 <DeployFile LocalName="$(BDS)\Redist\iossimulator\libcgunwind.1.0.dylib" Class="DependencyModule"/>
                 <DeployFile LocalName="$(BDS)\Redist\iossimulator\libpcre.dylib" Class="DependencyModule"/>
                 <DeployFile LocalName="$(BDS)\Redist\osx32\libcgunwind.1.0.dylib" Class="DependencyModule"/>
-                <DeployFile LocalName="..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALWizardDsgn.bpl" Configuration="Debug" Class="ProjectOutput"/>
-                <DeployFile LocalName="C:\Users\Public\Documents\Embarcadero\Studio\20.0\Bpl\RALWizardDsgn.bpl" Configuration="Debug" Class="ProjectOutput"/>
                 <DeployClass Name="AdditionalDebugSymbols">
                     <Platform Name="OSX32">
                         <Operation>1</Operation>

@@ -28,15 +28,16 @@ package RALModuleJSONRPCPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | JSON-RPC 2.0 module'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALJSONRPC in '..\..\..\src\modules\jsonrpc\RALJSONRPC.pas',
-  RALJSONRPCModule in '..\..\..\src\modules\jsonrpc\RALJSONRPCModule.pas',
-  RALJSONRPCClient in '..\..\..\src\modules\jsonrpc\RALJSONRPCClient.pas',
-  RALModuleJSONRPCReg in '..\..\..\src\modules\jsonrpc\RALModuleJSONRPCReg.pas',
-  RALJSONRPCObjects in '..\..\..\src\modules\jsonrpc\RALJSONRPCObjects.pas';
+  RALJSONRPC in '..\..\..\..\src\modules\jsonrpc\RALJSONRPC.pas',
+  RALJSONRPCModule in '..\..\..\..\src\modules\jsonrpc\RALJSONRPCModule.pas',
+  RALJSONRPCClient in '..\..\..\..\src\modules\jsonrpc\RALJSONRPCClient.pas',
+  RALModuleJSONRPCReg in '..\..\..\..\src\modules\jsonrpc\RALModuleJSONRPCReg.pas',
+  RALJSONRPCObjects in '..\..\..\..\src\modules\jsonrpc\RALJSONRPCObjects.pas';
 
 end.

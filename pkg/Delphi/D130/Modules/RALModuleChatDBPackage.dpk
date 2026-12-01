@@ -28,6 +28,7 @@ package RALModuleChatDBPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Chat: bot store in a database'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -36,7 +37,7 @@ requires
   RALDBPackage;
 
 contains
-  RALChatDBStore in '..\..\..\src\modules\chat\db\RALChatDBStore.pas',
-  RALChatDBReg in '..\..\..\src\modules\chat\db\RALChatDBReg.pas';
+  RALChatDBStore in '..\..\..\..\src\modules\chat\db\RALChatDBStore.pas',
+  RALChatDBReg in '..\..\..\..\src\modules\chat\db\RALChatDBReg.pas';
 
 end.

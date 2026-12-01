@@ -27,13 +27,14 @@ package RALCompressBrotliPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Brotli compression'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  brotlilib in '..\..\..\src\others\pascal_brotli\brotlilib.pas',
-  brotlistream in '..\..\..\src\others\pascal_brotli\brotlistream.pas',
-  RALCompressBrotli in '..\..\..\src\compress\brotli\RALCompressBrotli.pas';
+  brotlilib in '..\..\..\..\src\others\pascal_brotli\brotlilib.pas',
+  brotlistream in '..\..\..\..\src\others\pascal_brotli\brotlistream.pas',
+  RALCompressBrotli in '..\..\..\..\src\compress\brotli\RALCompressBrotli.pas';
 
 end.

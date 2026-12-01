@@ -28,14 +28,15 @@ package RALModuleControllersPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Controllers by attributes and the interface client (Delphi 2010 and later)'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALModuleObjectsPackage;
 
 contains
-  RALControllers in '..\..\..\src\modules\controllers\RALControllers.pas',
-  RALRestProxy in '..\..\..\src\modules\controllers\RALRestProxy.pas',
-  RALModuleControllersReg in '..\..\..\src\modules\controllers\RALModuleControllersReg.pas';
+  RALControllers in '..\..\..\..\src\modules\controllers\RALControllers.pas',
+  RALRestProxy in '..\..\..\..\src\modules\controllers\RALRestProxy.pas',
+  RALModuleControllersReg in '..\..\..\..\src\modules\controllers\RALModuleControllersReg.pas';
 
 end.

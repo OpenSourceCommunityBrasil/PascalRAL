@@ -28,6 +28,7 @@ package RALModuleXMLPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | XML module'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -35,11 +36,11 @@ requires
   RALStoragePackage;
 
 contains
-  RALXMLReader in '..\..\..\src\modules\xml\RALXMLReader.pas',
-  RALXMLWriter in '..\..\..\src\modules\xml\RALXMLWriter.pas',
-  RALXML in '..\..\..\src\modules\xml\RALXML.pas',
-  RALStorageXML in '..\..\..\src\modules\xml\RALStorageXML.pas',
-  RALXMLC14N in '..\..\..\src\modules\xml\RALXMLC14N.pas',
-  RALModuleXMLReg in '..\..\..\src\modules\xml\RALModuleXMLReg.pas';
+  RALXMLReader in '..\..\..\..\src\modules\xml\RALXMLReader.pas',
+  RALXMLWriter in '..\..\..\..\src\modules\xml\RALXMLWriter.pas',
+  RALXML in '..\..\..\..\src\modules\xml\RALXML.pas',
+  RALStorageXML in '..\..\..\..\src\modules\xml\RALStorageXML.pas',
+  RALXMLC14N in '..\..\..\..\src\modules\xml\RALXMLC14N.pas',
+  RALModuleXMLReg in '..\..\..\..\src\modules\xml\RALModuleXMLReg.pas';
 
 end.

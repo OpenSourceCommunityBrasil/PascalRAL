@@ -28,6 +28,7 @@ package RALModuleEventBusMQTTPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Event bus bridge to MQTT'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
@@ -35,7 +36,7 @@ requires
   RALModuleMQTTPackage;
 
 contains
-  RALEventBusMQTT in '..\..\..\src\modules\eventbus\mqtt\RALEventBusMQTT.pas',
-  RALEventBusMQTTReg in '..\..\..\src\modules\eventbus\mqtt\RALEventBusMQTTReg.pas';
+  RALEventBusMQTT in '..\..\..\..\src\modules\eventbus\mqtt\RALEventBusMQTT.pas',
+  RALEventBusMQTTReg in '..\..\..\..\src\modules\eventbus\mqtt\RALEventBusMQTTReg.pas';
 
 end.

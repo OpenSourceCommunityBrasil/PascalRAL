@@ -27,12 +27,13 @@ package RALModuleChatTelegramPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Chat channel: Telegram'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALModuleChatPackage;
 
 contains
-  RALChatTelegram in '..\..\..\src\modules\chat\telegram\RALChatTelegram.pas';
+  RALChatTelegram in '..\..\..\..\src\modules\chat\telegram\RALChatTelegram.pas';
 
 end.

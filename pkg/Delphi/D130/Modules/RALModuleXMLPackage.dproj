@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{CD4ECD26-E18A-408D-82FE-DABED98D735A}</ProjectGuid>
         <MainSource>RALModuleXMLPackage.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -82,7 +82,7 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | XML module</DCC_Description>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALModuleXMLPackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALModuleXMLPackage</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -190,12 +190,12 @@
         <DCCReference Include="rtl.dcp"/>
         <DCCReference Include="dbrtl.dcp"/>
         <DCCReference Include="RALStoragePackage.dcp"/>
-        <DCCReference Include="..\..\..\src\modules\xml\RALXMLReader.pas"/>
-        <DCCReference Include="..\..\..\src\modules\xml\RALXMLWriter.pas"/>
-        <DCCReference Include="..\..\..\src\modules\xml\RALXML.pas"/>
-        <DCCReference Include="..\..\..\src\modules\xml\RALStorageXML.pas"/>
-        <DCCReference Include="..\..\..\src\modules\xml\RALXMLC14N.pas"/>
-        <DCCReference Include="..\..\..\src\modules\xml\RALModuleXMLReg.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\xml\RALXMLReader.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\xml\RALXMLWriter.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\xml\RALXML.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\xml\RALStorageXML.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\xml\RALXMLC14N.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\xml\RALModuleXMLReg.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -234,12 +234,6 @@
                 </DeployFile>
                 <DeployFile LocalName="$(BDS)\Redist\osx32\libcgunwind.1.0.dylib" Class="DependencyModule">
                     <Platform Name="OSX32">
-                        <Overwrite>true</Overwrite>
-                    </Platform>
-                </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALModuleXMLPackage.bpl" Configuration="Debug" Class="ProjectOutput">
-                    <Platform Name="Win32">
-                        <RemoteName>RALModuleXMLPackage.bpl</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>

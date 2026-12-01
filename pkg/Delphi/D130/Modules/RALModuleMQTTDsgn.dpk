@@ -29,6 +29,7 @@ package RALModuleMQTTDsgn;
 {$DESCRIPTION 'PascalRAL | MQTT (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleMQTTPackage;
 
 contains
-  RALModuleMQTTReg in '..\..\..\src\modules\mqtt\design\RALModuleMQTTReg.pas';
+  RALModuleMQTTReg in '..\..\..\..\src\modules\mqtt\design\RALModuleMQTTReg.pas';
 end.

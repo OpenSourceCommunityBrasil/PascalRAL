@@ -28,12 +28,13 @@ package RALPluginCachePackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Response cache plugin'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALResponseCache in '..\..\..\src\plugins\cache\RALResponseCache.pas',
-  RALPluginCacheReg in '..\..\..\src\plugins\cache\RALPluginCacheReg.pas';
+  RALResponseCache in '..\..\..\..\src\plugins\cache\RALResponseCache.pas',
+  RALPluginCacheReg in '..\..\..\..\src\plugins\cache\RALPluginCacheReg.pas';
 
 end.

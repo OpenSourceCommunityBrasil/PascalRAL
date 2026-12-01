@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{EB0D4921-FBAB-4E16-A29A-3427AD12ABF8}</ProjectGuid>
         <MainSource>RALModuleEventBusPackage.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -78,7 +78,7 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | Event bus</DCC_Description>
         <DCC_UsePackage>rtl;PascalRAL;$(DCC_UsePackage)</DCC_UsePackage>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALModuleEventBusPackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALModuleEventBusPackage</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -156,7 +156,7 @@
         <DCC_RemoteDebug>false</DCC_RemoteDebug>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_Locale>1033</VerInfo_Locale>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALModuleEventBusPackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALModuleEventBusPackage</DCC_DcuOutput>
         <DCC_UnitSearchPath>$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <DCC_MapFile>3</DCC_MapFile>
         <DCC_CBuilderOutput>None</DCC_CBuilderOutput>
@@ -172,9 +172,9 @@
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
         <DCCReference Include="PascalRAL.dcp"/>
-        <DCCReference Include="..\..\..\src\modules\eventbus\RALEventBus.pas"/>
-        <DCCReference Include="..\..\..\src\modules\eventbus\RALEventBusAnon.pas"/>
-        <DCCReference Include="..\..\..\src\modules\eventbus\RALEventBusReg.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\eventbus\RALEventBus.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\eventbus\RALEventBusAnon.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\eventbus\RALEventBusReg.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -240,13 +240,6 @@
                 </DeployFile>
                 <DeployFile LocalName="$(BDS)\Redist\osx32\libcgunwind.1.0.dylib" Class="DependencyModule">
                     <Platform Name="OSX32">
-                        <Overwrite>true</Overwrite>
-                    </Platform>
-                </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALModuleEventBusPackage.bpl" Configuration="Debug" Class="ProjectOutput"/>
-                <DeployFile LocalName="C:\Users\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALModuleEventBusPackage.bpl" Configuration="Debug" Class="ProjectOutput">
-                    <Platform Name="Win32">
-                        <RemoteName>RALModuleEventBusPackage.bpl</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>

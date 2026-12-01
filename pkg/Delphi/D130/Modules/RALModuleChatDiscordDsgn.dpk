@@ -29,6 +29,7 @@ package RALModuleChatDiscordDsgn;
 {$DESCRIPTION 'PascalRAL | Chat channel: Discord (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleChatDiscordPackage;
 
 contains
-  RALModuleChatDiscordReg in '..\..\..\src\modules\chat\discord\design\RALModuleChatDiscordReg.pas';
+  RALModuleChatDiscordReg in '..\..\..\..\src\modules\chat\discord\design\RALModuleChatDiscordReg.pas';
 end.

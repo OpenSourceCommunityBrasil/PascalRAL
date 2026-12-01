@@ -28,12 +28,13 @@ package RALPluginForwardedPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Behind a proxy: the forwarded plugin'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALForwarded in '..\..\..\src\plugins\forwarded\RALForwarded.pas',
-  RALPluginForwardedReg in '..\..\..\src\plugins\forwarded\RALPluginForwardedReg.pas';
+  RALForwarded in '..\..\..\..\src\plugins\forwarded\RALForwarded.pas',
+  RALPluginForwardedReg in '..\..\..\..\src\plugins\forwarded\RALPluginForwardedReg.pas';
 
 end.

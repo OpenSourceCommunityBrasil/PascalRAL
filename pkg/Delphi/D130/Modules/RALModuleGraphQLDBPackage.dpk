@@ -28,6 +28,7 @@ package RALModuleGraphQLDBPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | GraphQL from DBWare tables'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
@@ -35,7 +36,7 @@ requires
   RALModuleGraphQLPackage;
 
 contains
-  RALGraphQLDB in '..\..\..\src\modules\graphql\db\RALGraphQLDB.pas',
-  RALModuleGraphQLDBReg in '..\..\..\src\modules\graphql\db\RALModuleGraphQLDBReg.pas';
+  RALGraphQLDB in '..\..\..\..\src\modules\graphql\db\RALGraphQLDB.pas',
+  RALModuleGraphQLDBReg in '..\..\..\..\src\modules\graphql\db\RALModuleGraphQLDBReg.pas';
 
 end.

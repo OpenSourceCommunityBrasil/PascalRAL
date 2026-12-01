@@ -28,15 +28,16 @@ package NgHttp2RAL;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | HTTP/2 server and client on nghttp2'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALNetPackage;
 
 contains
-  nghttp2 in '..\..\..\src\bindings\nghttp2.pas',
-  RALNgHttp2Server in '..\..\..\src\engine\nghttp2\RALNgHttp2Server.pas',
-  RALNgHttp2Client in '..\..\..\src\engine\nghttp2\RALNgHttp2Client.pas',
-  RALNgHttp2Reg in '..\..\..\src\engine\nghttp2\RALNgHttp2Reg.pas';
+  nghttp2 in '..\..\..\..\src\bindings\nghttp2.pas',
+  RALNgHttp2Server in '..\..\..\..\src\engine\nghttp2\RALNgHttp2Server.pas',
+  RALNgHttp2Client in '..\..\..\..\src\engine\nghttp2\RALNgHttp2Client.pas',
+  RALNgHttp2Reg in '..\..\..\..\src\engine\nghttp2\RALNgHttp2Reg.pas';
 
 end.

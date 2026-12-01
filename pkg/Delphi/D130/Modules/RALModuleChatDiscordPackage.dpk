@@ -27,6 +27,7 @@ package RALModuleChatDiscordPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Chat channel: Discord'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
@@ -36,6 +37,6 @@ requires
   RALModuleWebSocketPackage;
 
 contains
-  RALChatDiscord in '..\..\..\src\modules\chat\discord\RALChatDiscord.pas';
+  RALChatDiscord in '..\..\..\..\src\modules\chat\discord\RALChatDiscord.pas';
 
 end.

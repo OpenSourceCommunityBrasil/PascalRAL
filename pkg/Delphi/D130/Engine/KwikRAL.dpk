@@ -27,12 +27,13 @@ package KwikRAL;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Kwik engine (QUIC, Android)'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALKwikClient in '..\..\..\src\engine\kwik\RALKwikClient.pas',
-  RALKwikReg in '..\..\..\src\engine\kwik\RALKwikReg.pas';
+  RALKwikClient in '..\..\..\..\src\engine\kwik\RALKwikClient.pas',
+  RALKwikReg in '..\..\..\..\src\engine\kwik\RALKwikReg.pas';
 
 end.

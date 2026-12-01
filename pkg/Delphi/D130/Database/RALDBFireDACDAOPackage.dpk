@@ -28,6 +28,7 @@ package RALDBFireDACDAOPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | FireDAC DAO'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   vcl,
@@ -38,6 +39,6 @@ requires
   vclFireDAC;
 
 contains
-  RALDBFiredacDAO in '..\..\..\src\database\FireDAC\RALDBFiredacDAO.pas';
+  RALDBFiredacDAO in '..\..\..\..\src\database\FireDAC\RALDBFiredacDAO.pas';
 
 end.

@@ -27,14 +27,15 @@ package RALCryptoCurvesPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Curve25519, Ed25519, HKDF and AES-GCM'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALCurve25519 in '..\..\..\src\crypto\curves\RALCurve25519.pas',
-  RALEd25519 in '..\..\..\src\crypto\curves\RALEd25519.pas',
-  RALHKDF in '..\..\..\src\crypto\curves\RALHKDF.pas',
-  RALAESGCM in '..\..\..\src\crypto\curves\RALAESGCM.pas';
+  RALCurve25519 in '..\..\..\..\src\crypto\curves\RALCurve25519.pas',
+  RALEd25519 in '..\..\..\..\src\crypto\curves\RALEd25519.pas',
+  RALHKDF in '..\..\..\..\src\crypto\curves\RALHKDF.pas',
+  RALAESGCM in '..\..\..\..\src\crypto\curves\RALAESGCM.pas';
 
 end.

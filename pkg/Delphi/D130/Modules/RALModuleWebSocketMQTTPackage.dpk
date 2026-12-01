@@ -28,6 +28,7 @@ package RALModuleWebSocketMQTTPackage;
 {$R 'RALModuleWebSocketMQTTPackage.dcr'}
 {$DESCRIPTION 'PascalRAL | MQTT backplane of the WebSocket hubs'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -35,6 +36,6 @@ requires
   RALModuleWebSocketPackage;
 
 contains
-  RALWebSocketHubMQTT in '..\..\..\src\modules\websocket\mqtt\RALWebSocketHubMQTT.pas',
-  RALModuleWebSocketMQTTReg in '..\..\..\src\modules\websocket\mqtt\RALModuleWebSocketMQTTReg.pas';
+  RALWebSocketHubMQTT in '..\..\..\..\src\modules\websocket\mqtt\RALWebSocketHubMQTT.pas',
+  RALModuleWebSocketMQTTReg in '..\..\..\..\src\modules\websocket\mqtt\RALModuleWebSocketMQTTReg.pas';
 end.

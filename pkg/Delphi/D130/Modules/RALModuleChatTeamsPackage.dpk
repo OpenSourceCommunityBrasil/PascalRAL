@@ -27,12 +27,13 @@ package RALModuleChatTeamsPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Chat channel: Teams'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALModuleChatPackage;
 
 contains
-  RALChatTeams in '..\..\..\src\modules\chat\teams\RALChatTeams.pas';
+  RALChatTeams in '..\..\..\..\src\modules\chat\teams\RALChatTeams.pas';
 
 end.

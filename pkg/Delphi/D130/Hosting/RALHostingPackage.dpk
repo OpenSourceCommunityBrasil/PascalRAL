@@ -28,16 +28,17 @@ package RALHostingPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Hosting: service and daemon, system log, configuration, scheduler'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALPluginObservabilityPackage;
 
 contains
-  RALServiceHost in '..\..\..\src\hosting\RALServiceHost.pas',
-  RALSystemLog in '..\..\..\src\hosting\RALSystemLog.pas',
-  RALConfig in '..\..\..\src\hosting\RALConfig.pas',
-  RALScheduler in '..\..\..\src\hosting\RALScheduler.pas',
-  RALHostingReg in '..\..\..\src\hosting\RALHostingReg.pas';
+  RALServiceHost in '..\..\..\..\src\hosting\RALServiceHost.pas',
+  RALSystemLog in '..\..\..\..\src\hosting\RALSystemLog.pas',
+  RALConfig in '..\..\..\..\src\hosting\RALConfig.pas',
+  RALScheduler in '..\..\..\..\src\hosting\RALScheduler.pas',
+  RALHostingReg in '..\..\..\..\src\hosting\RALHostingReg.pas';
 
 end.

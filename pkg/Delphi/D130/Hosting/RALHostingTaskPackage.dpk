@@ -28,13 +28,14 @@ package RALHostingTaskPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Hosting: background tasks'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALTask in '..\..\..\src\hosting\task\RALTask.pas',
-  RALTaskAnon in '..\..\..\src\hosting\task\RALTaskAnon.pas',
-  RALTaskReg in '..\..\..\src\hosting\task\RALTaskReg.pas';
+  RALTask in '..\..\..\..\src\hosting\task\RALTask.pas',
+  RALTaskAnon in '..\..\..\..\src\hosting\task\RALTaskAnon.pas',
+  RALTaskReg in '..\..\..\..\src\hosting\task\RALTaskReg.pas';
 
 end.

@@ -28,12 +28,13 @@ package RALPluginObservabilityPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Observability plugins'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALObservability in '..\..\..\src\plugins\observability\RALObservability.pas',
-  RALPluginObservabilityReg in '..\..\..\src\plugins\observability\RALPluginObservabilityReg.pas';
+  RALObservability in '..\..\..\..\src\plugins\observability\RALObservability.pas',
+  RALPluginObservabilityReg in '..\..\..\..\src\plugins\observability\RALPluginObservabilityReg.pas';
 
 end.

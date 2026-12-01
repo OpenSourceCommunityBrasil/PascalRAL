@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{4C796725-0BBC-46E4-B380-0ECD7332CA7E}</ProjectGuid>
         <MainSource>XSocketRAL.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -79,7 +79,7 @@
         <DCC_Description>PascalRAL | XSocket engine (Delphi-Cross-Socket)</DCC_Description>
         <DCC_UnitSearchPath>$(crosssocket)\Net;$(crosssocket)\Utils;$(crosssocket);$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <DCC_UsePackage>rtl;PascalRAL;$(DCC_UsePackage)</DCC_UsePackage>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\XSocketRAL</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\XSocketRAL</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -157,7 +157,7 @@
         <DCC_RemoteDebug>false</DCC_RemoteDebug>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_Locale>1033</VerInfo_Locale>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\XSocketRAL</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\XSocketRAL</DCC_DcuOutput>
         <DCC_MapFile>3</DCC_MapFile>
         <DCC_CBuilderOutput>None</DCC_CBuilderOutput>
     </PropertyGroup>
@@ -172,9 +172,9 @@
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
         <DCCReference Include="PascalRAL.dcp"/>
-        <DCCReference Include="..\..\..\src\engine\xsocket\RALXSocketServer.pas"/>
-        <DCCReference Include="..\..\..\src\engine\xsocket\RALXSocketClient.pas"/>
-        <DCCReference Include="..\..\..\src\engine\xsocket\RALXSocketReg.pas"/>
+        <DCCReference Include="..\..\..\..\src\engine\xsocket\RALXSocketServer.pas"/>
+        <DCCReference Include="..\..\..\..\src\engine\xsocket\RALXSocketClient.pas"/>
+        <DCCReference Include="..\..\..\..\src\engine\xsocket\RALXSocketReg.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -240,13 +240,6 @@
                 </DeployFile>
                 <DeployFile LocalName="$(BDS)\Redist\osx32\libcgunwind.1.0.dylib" Class="DependencyModule">
                     <Platform Name="OSX32">
-                        <Overwrite>true</Overwrite>
-                    </Platform>
-                </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\XSocketRAL.bpl" Configuration="Debug" Class="ProjectOutput"/>
-                <DeployFile LocalName="C:\Users\Public\Documents\Embarcadero\Studio\23.0\Bpl\XSocketRAL.bpl" Configuration="Debug" Class="ProjectOutput">
-                    <Platform Name="Win32">
-                        <RemoteName>XSocketRAL.bpl</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>

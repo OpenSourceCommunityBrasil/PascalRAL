@@ -28,16 +28,17 @@ package RALModuleWebSocketPackage;
 {$R 'RALModuleWebSocketPackage.dcr'}
 {$DESCRIPTION 'PascalRAL | WebSocket routes, client and hubs'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALNetPackage;
 
 contains
-  RALWebSocketServer in '..\..\..\src\modules\websocket\RALWebSocketServer.pas',
-  RALWebSocketClient in '..\..\..\src\modules\websocket\RALWebSocketClient.pas',
-  RALWebSocketHub in '..\..\..\src\modules\websocket\RALWebSocketHub.pas',
-  RALWebSocketHubClient in '..\..\..\src\modules\websocket\RALWebSocketHubClient.pas',
-  RALModuleWebSocketReg in '..\..\..\src\modules\websocket\RALModuleWebSocketReg.pas';
+  RALWebSocketServer in '..\..\..\..\src\modules\websocket\RALWebSocketServer.pas',
+  RALWebSocketClient in '..\..\..\..\src\modules\websocket\RALWebSocketClient.pas',
+  RALWebSocketHub in '..\..\..\..\src\modules\websocket\RALWebSocketHub.pas',
+  RALWebSocketHubClient in '..\..\..\..\src\modules\websocket\RALWebSocketHubClient.pas',
+  RALModuleWebSocketReg in '..\..\..\..\src\modules\websocket\RALModuleWebSocketReg.pas';
 
 end.

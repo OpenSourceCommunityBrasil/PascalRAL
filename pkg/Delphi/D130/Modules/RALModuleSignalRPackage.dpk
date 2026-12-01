@@ -28,6 +28,7 @@ package RALModuleSignalRPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | SignalR module'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
@@ -35,7 +36,7 @@ requires
   RALModuleWebSocketPackage;
 
 contains
-  RALSignalR in '..\..\..\src\modules\signalr\RALSignalR.pas',
-  RALModuleSignalRReg in '..\..\..\src\modules\signalr\RALModuleSignalRReg.pas';
+  RALSignalR in '..\..\..\..\src\modules\signalr\RALSignalR.pas',
+  RALModuleSignalRReg in '..\..\..\..\src\modules\signalr\RALModuleSignalRReg.pas';
 
 end.

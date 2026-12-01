@@ -28,12 +28,13 @@ package RALPluginTLSPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Certificate plugins'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALSelfSigned in '..\..\..\src\plugins\tls\RALSelfSigned.pas',
-  RALPluginTLSReg in '..\..\..\src\plugins\tls\RALPluginTLSReg.pas';
+  RALSelfSigned in '..\..\..\..\src\plugins\tls\RALSelfSigned.pas',
+  RALPluginTLSReg in '..\..\..\..\src\plugins\tls\RALPluginTLSReg.pas';
 
 end.

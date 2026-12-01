@@ -28,6 +28,7 @@ package RALHostingJobQueueDBPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Hosting: job queue store in a database'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -36,7 +37,7 @@ requires
   RALDBPackage;
 
 contains
-  RALJobDBStore in '..\..\..\src\hosting\jobqueue\db\RALJobDBStore.pas',
-  RALJobQueueDBReg in '..\..\..\src\hosting\jobqueue\db\RALJobQueueDBReg.pas';
+  RALJobDBStore in '..\..\..\..\src\hosting\jobqueue\db\RALJobDBStore.pas',
+  RALJobQueueDBReg in '..\..\..\..\src\hosting\jobqueue\db\RALJobQueueDBReg.pas';
 
 end.

@@ -28,6 +28,7 @@ package UniGUIRAL;
 {$DESCRIPTION 'PascalRAL | UniGUI engine'}
 {$RUNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
@@ -35,6 +36,6 @@ requires
   uIndy29;
 
 contains
-  RALUniGUIServer in '..\..\..\src\engine\unigui\RALUniGUIServer.pas';
+  RALUniGUIServer in '..\..\..\..\src\engine\unigui\RALUniGUIServer.pas';
 
 end.

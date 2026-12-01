@@ -29,6 +29,7 @@ package RALModuleProxyDsgn;
 {$DESCRIPTION 'PascalRAL | Reverse proxy and load balancing (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleProxyPackage;
 
 contains
-  RALModuleProxyReg in '..\..\..\src\modules\proxy\design\RALModuleProxyReg.pas';
+  RALModuleProxyReg in '..\..\..\..\src\modules\proxy\design\RALModuleProxyReg.pas';
 end.

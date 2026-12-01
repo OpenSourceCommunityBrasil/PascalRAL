@@ -29,6 +29,7 @@ package RALModuleChatWhatsAppWebDsgn;
 {$DESCRIPTION 'PascalRAL | Chat channel: WhatsApp Web (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleChatWhatsAppWebPackage;
 
 contains
-  RALModuleChatWhatsAppWebReg in '..\..\..\src\modules\chat\whatsappweb\design\RALModuleChatWhatsAppWebReg.pas';
+  RALModuleChatWhatsAppWebReg in '..\..\..\..\src\modules\chat\whatsappweb\design\RALModuleChatWhatsAppWebReg.pas';
 end.

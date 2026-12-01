@@ -28,14 +28,15 @@ package RALModuleSwaggerPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Swagger module'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   RALPluginAuthPackage;
 
 contains
-  RALSwaggerExporter in '..\..\..\src\modules\swagger\RALSwaggerExporter.pas',
-  RALPostmanExporter in '..\..\..\src\modules\swagger\RALPostmanExporter.pas',
-  RALSwaggerModule in '..\..\..\src\modules\swagger\RALSwaggerModule.pas',
-  RALModuleSwaggerReg in '..\..\..\src\modules\swagger\RALModuleSwaggerReg.pas';
+  RALSwaggerExporter in '..\..\..\..\src\modules\swagger\RALSwaggerExporter.pas',
+  RALPostmanExporter in '..\..\..\..\src\modules\swagger\RALPostmanExporter.pas',
+  RALSwaggerModule in '..\..\..\..\src\modules\swagger\RALSwaggerModule.pas',
+  RALModuleSwaggerReg in '..\..\..\..\src\modules\swagger\RALModuleSwaggerReg.pas';
 
 end.

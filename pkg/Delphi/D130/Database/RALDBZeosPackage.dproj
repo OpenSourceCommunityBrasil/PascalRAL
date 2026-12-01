@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{9436AA0C-32B1-4768-A953-24440DACFFD1}</ProjectGuid>
         <MainSource>RALDBZeosPackage.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -80,7 +80,7 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | DBWare for Zeos</DCC_Description>
         <RuntimeOnlyPackage>true</RuntimeOnlyPackage>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALDBZeosPackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALDBZeosPackage</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -157,7 +157,7 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1_Win32)'!=''">
         <DCC_RemoteDebug>false</DCC_RemoteDebug>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALDBZeosPackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALDBZeosPackage</DCC_DcuOutput>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_Locale>1033</VerInfo_Locale>
         <DCC_CBuilderOutput>None</DCC_CBuilderOutput>
@@ -174,8 +174,8 @@
         </DelphiCompile>
         <DCCReference Include="RALDBPackage.dcp"/>
         <DCCReference Include="ZComponent.dcp"/>
-        <DCCReference Include="..\..\..\src\database\Zeos\RALDBZeos.pas"/>
-        <DCCReference Include="..\..\..\src\database\Zeos\RALDBZeosMemTable.pas"/>
+        <DCCReference Include="..\..\..\..\src\database\Zeos\RALDBZeos.pas"/>
+        <DCCReference Include="..\..\..\..\src\database\Zeos\RALDBZeosMemTable.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -244,7 +244,6 @@
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALDBZeosPackage.bpl" Configuration="Debug" Class="ProjectOutput"/>
                 <DeployClass Name="AdditionalDebugSymbols">
                     <Platform Name="OSX32">
                         <Operation>1</Operation>

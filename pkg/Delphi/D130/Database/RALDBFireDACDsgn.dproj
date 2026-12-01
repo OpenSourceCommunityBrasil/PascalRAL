@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{6B798A31-8B4C-4BAB-89B6-8E6E11B01226}</ProjectGuid>
         <MainSource>RALDBFireDACDsgn.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -68,7 +68,7 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | DBWare for FireDAC (design time)</DCC_Description>
         <DesignOnlyPackage>true</DesignOnlyPackage>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALDBFireDACDsgn</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALDBFireDACDsgn</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -138,7 +138,7 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1_Win32)'!=''">
         <DCC_RemoteDebug>false</DCC_RemoteDebug>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALDBFireDACDsgn</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALDBFireDACDsgn</DCC_DcuOutput>
         <DCC_UnitSearchPath>$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_Locale>1033</VerInfo_Locale>
@@ -157,7 +157,7 @@
         <DCCReference Include="designide.dcp"/>
         <DCCReference Include="dcldb.dcp"/>
         <DCCReference Include="RALDBFireDACPackage.dcp"/>
-        <DCCReference Include="..\..\..\src\database\FireDAC\design\RALDBFireDACReg.pas"/>
+        <DCCReference Include="..\..\..\..\src\database\FireDAC\design\RALDBFireDACReg.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -226,7 +226,6 @@
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\22.0\Bpl\RALDBFireDACDsgn.bpl" Configuration="Debug" Class="ProjectOutput"/>
                 <DeployClass Name="AdditionalDebugSymbols">
                     <Platform Name="OSX32">
                         <Operation>1</Operation>

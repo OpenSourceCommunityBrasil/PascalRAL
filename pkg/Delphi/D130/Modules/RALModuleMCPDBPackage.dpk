@@ -28,6 +28,7 @@ package RALModuleMCPDBPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | MCP DBWare bridge'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -36,7 +37,7 @@ requires
   RALDBPackage;
 
 contains
-  RALMCPDBTools in '..\..\..\src\modules\mcp\db\RALMCPDBTools.pas',
-  RALModuleMCPDBReg in '..\..\..\src\modules\mcp\db\RALModuleMCPDBReg.pas';
+  RALMCPDBTools in '..\..\..\..\src\modules\mcp\db\RALMCPDBTools.pas',
+  RALModuleMCPDBReg in '..\..\..\..\src\modules\mcp\db\RALModuleMCPDBReg.pas';
 
 end.

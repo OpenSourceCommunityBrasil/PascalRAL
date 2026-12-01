@@ -28,12 +28,13 @@ package RALPluginTrafficPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Traffic plugins'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALTraffic in '..\..\..\src\plugins\traffic\RALTraffic.pas',
-  RALPluginTrafficReg in '..\..\..\src\plugins\traffic\RALPluginTrafficReg.pas';
+  RALTraffic in '..\..\..\..\src\plugins\traffic\RALTraffic.pas',
+  RALPluginTrafficReg in '..\..\..\..\src\plugins\traffic\RALPluginTrafficReg.pas';
 
 end.

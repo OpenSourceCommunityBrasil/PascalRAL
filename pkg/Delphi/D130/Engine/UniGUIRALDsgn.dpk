@@ -29,11 +29,12 @@ package UniGUIRALDsgn;
 {$DESCRIPTION 'PascalRAL | UniGUI engine (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
   UniGUIRAL;
 
 contains
-  RALUniGUIReg in '..\..\..\src\engine\unigui\design\RALUniGUIReg.pas';
+  RALUniGUIReg in '..\..\..\..\src\engine\unigui\design\RALUniGUIReg.pas';
 end.

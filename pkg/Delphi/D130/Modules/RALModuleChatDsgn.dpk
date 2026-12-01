@@ -29,6 +29,7 @@ package RALModuleChatDsgn;
 {$DESCRIPTION 'PascalRAL | Chat module (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleChatPackage;
 
 contains
-  RALModuleChatReg in '..\..\..\src\modules\chat\design\RALModuleChatReg.pas';
+  RALModuleChatReg in '..\..\..\..\src\modules\chat\design\RALModuleChatReg.pas';
 end.

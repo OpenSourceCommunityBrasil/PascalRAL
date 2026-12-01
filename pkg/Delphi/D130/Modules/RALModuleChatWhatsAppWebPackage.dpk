@@ -27,6 +27,7 @@ package RALModuleChatWhatsAppWebPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Chat channel: WhatsApp Web (no official API)'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
@@ -37,13 +38,13 @@ requires
   RALModuleProtobufPackage;
 
 contains
-  RALWhatsAppCrypto in '..\..\..\src\modules\chat\whatsappweb\RALWhatsAppCrypto.pas',
-  RALWhatsAppProto in '..\..\..\src\modules\chat\whatsappweb\RALWhatsAppProto.pas',
-  RALWhatsAppBinary in '..\..\..\src\modules\chat\whatsappweb\RALWhatsAppBinary.pas',
-  RALWhatsAppMedia in '..\..\..\src\modules\chat\whatsappweb\RALWhatsAppMedia.pas',
-  RALWhatsAppNoise in '..\..\..\src\modules\chat\whatsappweb\RALWhatsAppNoise.pas',
-  RALWhatsAppSignal in '..\..\..\src\modules\chat\whatsappweb\RALWhatsAppSignal.pas',
-  RALQRCode in '..\..\..\src\modules\chat\whatsappweb\RALQRCode.pas',
-  RALChatWhatsAppWeb in '..\..\..\src\modules\chat\whatsappweb\RALChatWhatsAppWeb.pas';
+  RALWhatsAppCrypto in '..\..\..\..\src\modules\chat\whatsappweb\RALWhatsAppCrypto.pas',
+  RALWhatsAppProto in '..\..\..\..\src\modules\chat\whatsappweb\RALWhatsAppProto.pas',
+  RALWhatsAppBinary in '..\..\..\..\src\modules\chat\whatsappweb\RALWhatsAppBinary.pas',
+  RALWhatsAppMedia in '..\..\..\..\src\modules\chat\whatsappweb\RALWhatsAppMedia.pas',
+  RALWhatsAppNoise in '..\..\..\..\src\modules\chat\whatsappweb\RALWhatsAppNoise.pas',
+  RALWhatsAppSignal in '..\..\..\..\src\modules\chat\whatsappweb\RALWhatsAppSignal.pas',
+  RALQRCode in '..\..\..\..\src\modules\chat\whatsappweb\RALQRCode.pas',
+  RALChatWhatsAppWeb in '..\..\..\..\src\modules\chat\whatsappweb\RALChatWhatsAppWeb.pas';
 
 end.

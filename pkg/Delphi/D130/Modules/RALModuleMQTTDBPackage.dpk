@@ -27,6 +27,7 @@ package RALModuleMQTTDBPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | MQTT messages in a dataset'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -35,5 +36,5 @@ requires
   RALDBPackage;
 
 contains
-  RALMQTTDataSetLink in '..\..\..\src\modules\mqtt\db\RALMQTTDataSetLink.pas';
+  RALMQTTDataSetLink in '..\..\..\..\src\modules\mqtt\db\RALMQTTDataSetLink.pas';
 end.

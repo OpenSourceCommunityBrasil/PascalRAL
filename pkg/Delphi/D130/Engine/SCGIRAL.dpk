@@ -28,14 +28,15 @@ package SCGIRAL;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | SCGI engine'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALNetPackage;
 
 contains
-  RALGatewayServer in '..\..\..\src\engine\scgi\RALGatewayServer.pas',
-  RALSCGIServer in '..\..\..\src\engine\scgi\RALSCGIServer.pas',
-  RALSCGIReg in '..\..\..\src\engine\scgi\RALSCGIReg.pas';
+  RALGatewayServer in '..\..\..\..\src\engine\scgi\RALGatewayServer.pas',
+  RALSCGIServer in '..\..\..\..\src\engine\scgi\RALSCGIServer.pas',
+  RALSCGIReg in '..\..\..\..\src\engine\scgi\RALSCGIReg.pas';
 
 end.

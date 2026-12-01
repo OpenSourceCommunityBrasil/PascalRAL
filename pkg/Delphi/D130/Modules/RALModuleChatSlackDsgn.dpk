@@ -29,6 +29,7 @@ package RALModuleChatSlackDsgn;
 {$DESCRIPTION 'PascalRAL | Chat channel: Slack (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleChatSlackPackage;
 
 contains
-  RALModuleChatSlackReg in '..\..\..\src\modules\chat\slack\design\RALModuleChatSlackReg.pas';
+  RALModuleChatSlackReg in '..\..\..\..\src\modules\chat\slack\design\RALModuleChatSlackReg.pas';
 end.

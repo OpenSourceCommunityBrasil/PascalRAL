@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{FB8899D5-2A53-4427-B673-D47AF586F98B}</ProjectGuid>
         <MainSource>RALModuleMQTTPackage.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -83,7 +83,7 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | MQTT and MQTT-SN: client, broker, gateway</DCC_Description>
         <RuntimeOnlyPackage>true</RuntimeOnlyPackage>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALModuleMQTTPackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALModuleMQTTPackage</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -192,22 +192,22 @@
         <DCCReference Include="PascalRAL.dcp"/>
         <DCCReference Include="RALNetPackage.dcp"/>
         <DCCReference Include="RALPluginAuthPackage.dcp"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTTypes.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTPacket.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTTopic.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTAuth.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTStore.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTSession.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTClient.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTActions.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTSNTypes.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTSNPacket12.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTSNPacket20.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTSNClient.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTBrokerStore.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTBroker.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTSNGateway.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mqtt\RALMQTTRestModule.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTTypes.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTPacket.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTTopic.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTAuth.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTStore.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTSession.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTClient.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTActions.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTSNTypes.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTSNPacket12.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTSNPacket20.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTSNClient.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTBrokerStore.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTBroker.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTSNGateway.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mqtt\RALMQTTRestModule.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -246,12 +246,6 @@
                 </DeployFile>
                 <DeployFile LocalName="$(BDS)\Redist\osx32\libcgunwind.1.0.dylib" Class="DependencyModule">
                     <Platform Name="OSX32">
-                        <Overwrite>true</Overwrite>
-                    </Platform>
-                </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALModuleMQTTPackage.bpl" Configuration="Debug" Class="ProjectOutput">
-                    <Platform Name="Win32">
-                        <RemoteName>RALModuleMQTTPackage.bpl</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>

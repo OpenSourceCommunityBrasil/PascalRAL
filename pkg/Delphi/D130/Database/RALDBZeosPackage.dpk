@@ -28,13 +28,14 @@ package RALDBZeosPackage;
 {$DESCRIPTION 'PascalRAL | DBWare for Zeos'}
 {$RUNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   RALDBPackage,
   ZComponent;
 
 contains
-  RALDBZeos in '..\..\..\src\database\Zeos\RALDBZeos.pas',
-  RALDBZeosMemTable in '..\..\..\src\database\Zeos\RALDBZeosMemTable.pas';
+  RALDBZeos in '..\..\..\..\src\database\Zeos\RALDBZeos.pas',
+  RALDBZeosMemTable in '..\..\..\..\src\database\Zeos\RALDBZeosMemTable.pas';
 
 end.

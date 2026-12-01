@@ -28,12 +28,13 @@ package RALModuleStatefulPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Module: resources with state'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALStatefulModule in '..\..\..\src\modules\stateful\RALStatefulModule.pas',
-  RALStatefulReg in '..\..\..\src\modules\stateful\RALStatefulReg.pas';
+  RALStatefulModule in '..\..\..\..\src\modules\stateful\RALStatefulModule.pas',
+  RALStatefulReg in '..\..\..\..\src\modules\stateful\RALStatefulReg.pas';
 
 end.

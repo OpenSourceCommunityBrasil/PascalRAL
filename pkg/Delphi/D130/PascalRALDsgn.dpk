@@ -29,12 +29,13 @@ package PascalRALDsgn;
 {$DESCRIPTION 'PascalRAL | Core (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
   PascalRAL;
 
 contains
-  RALRegister in '..\..\src\design\RALRegister.pas';
+  RALRegister in '..\..\..\src\design\RALRegister.pas';
 
 end.

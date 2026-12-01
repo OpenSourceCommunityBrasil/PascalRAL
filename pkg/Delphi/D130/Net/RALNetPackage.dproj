@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{7F68ED66-E9A5-4A69-A2EA-C3CFC5E52580}</ProjectGuid>
         <MainSource>RALNetPackage.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -83,7 +83,7 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | Network: sockets, TLS and DTLS, WebSocket, proxies</DCC_Description>
         <RuntimeOnlyPackage>true</RuntimeOnlyPackage>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALNetPackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALNetPackage</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -190,11 +190,11 @@
         </DelphiCompile>
         <DCCReference Include="rtl.dcp"/>
         <DCCReference Include="PascalRAL.dcp"/>
-        <DCCReference Include="..\..\..\src\net\RALSocket.pas"/>
-        <DCCReference Include="..\..\..\src\net\RALTLS.pas"/>
-        <DCCReference Include="..\..\..\src\net\RALWebSocket.pas"/>
-        <DCCReference Include="..\..\..\src\net\RALSocketProxy.pas"/>
-        <DCCReference Include="..\..\..\src\net\RALSocketLoop.pas"/>
+        <DCCReference Include="..\..\..\..\src\net\RALSocket.pas"/>
+        <DCCReference Include="..\..\..\..\src\net\RALTLS.pas"/>
+        <DCCReference Include="..\..\..\..\src\net\RALWebSocket.pas"/>
+        <DCCReference Include="..\..\..\..\src\net\RALSocketProxy.pas"/>
+        <DCCReference Include="..\..\..\..\src\net\RALSocketLoop.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -233,12 +233,6 @@
                 </DeployFile>
                 <DeployFile LocalName="$(BDS)\Redist\osx32\libcgunwind.1.0.dylib" Class="DependencyModule">
                     <Platform Name="OSX32">
-                        <Overwrite>true</Overwrite>
-                    </Platform>
-                </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALNetPackage.bpl" Configuration="Debug" Class="ProjectOutput">
-                    <Platform Name="Win32">
-                        <RemoteName>RALNetPackage.bpl</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>

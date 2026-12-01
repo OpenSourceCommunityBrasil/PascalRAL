@@ -1,0 +1,1116 @@
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <PropertyGroup>
+        <ProjectGuid>{39844859-EE38-48FB-93E1-AD54794BBE71}</ProjectGuid>
+    </PropertyGroup>
+    <ItemGroup>
+        <Projects Include="PascalRAL.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="PascalRALDsgn.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Wizard\RALWizardDsgn.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\IndyRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\SynopseRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\SaguiRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\FastCGIRAL.dproj">
+            <Dependencies>Net\RALNetPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\SCGIRAL.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\UwsgiRAL.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Engine\SCGIRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\NgHttp2RAL.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\InProcRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\WebBrokerRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\MsQuicRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\NetHttpRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\OkHttpRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\KwikRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\UniGUIRAL.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Engine\UniGUIRALDsgn.dproj">
+            <Dependencies>Engine\UniGUIRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Storage\RALStoragePackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Storage\RALStorageBSONPackage.dproj">
+            <Dependencies>Storage\RALStoragePackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Database\RALDBPackage.dproj">
+            <Dependencies>Storage\RALStoragePackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Database\RALDBFireDACPackage.dproj">
+            <Dependencies>Database\RALDBPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Database\RALDBZeosPackage.dproj">
+            <Dependencies>Database\RALDBPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Database\RALDBDsgn.dproj">
+            <Dependencies>Database\RALDBPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Database\RALDBFireDACDsgn.dproj">
+            <Dependencies>Database\RALDBFireDACPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Database\RALDBFireDACDAOPackage.dproj">
+            <Dependencies>Database\RALDBPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Database\RALDBZeosDsgn.dproj">
+            <Dependencies>Database\RALDBZeosPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Plugins\RALPluginAuthPackage.dproj">
+            <Dependencies>Crypto\RALCryptoPasswordPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Plugins\RALPluginTLSPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Crypto\RALCryptoPasswordPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Crypto\RALCryptoCurvesPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Plugins\RALPluginObservabilityPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Hosting\RALHostingPackage.dproj">
+            <Dependencies>Plugins\RALPluginObservabilityPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Hosting\RALHostingJobQueuePackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Hosting\RALHostingJobQueueDBPackage.dproj">
+            <Dependencies>Hosting\RALHostingJobQueuePackage.dproj;Database\RALDBPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Hosting\RALHostingContainerPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Hosting\RALHostingTaskPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Plugins\RALPluginTrafficPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Plugins\RALPluginCachePackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Plugins\RALPluginForwardedPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Plugins\RALPluginFeatureFlagsPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Hosting\RALHostingPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleProxyPackage.dproj">
+            <Dependencies>Net\RALNetPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleProxyDsgn.dproj">
+            <Dependencies>Modules\RALModuleProxyPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleWebPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleJSONRPCPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleProtobufPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleGrpcPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleProtobufPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleWebSocketPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleWebSocketMQTTPackage.dproj">
+            <Dependencies>Modules\RALModuleMQTTPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleWebSocketRedisPackage.dproj">
+            <Dependencies>Modules\RALModuleWebSocketPackage.dproj;Store\RALStoreRedisPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleSignalRPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleGraphQLPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleGraphQLDBPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Database\RALDBPackage.dproj;Modules\RALModuleGraphQLPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Client\RALClientLiveBindingsPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleMCPPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleJSONRPCPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleMCPDBPackage.dproj">
+            <Dependencies>Modules\RALModuleMCPPackage.dproj;Database\RALDBPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleSwaggerPackage.dproj">
+            <Dependencies>Plugins\RALPluginAuthPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleObjectsPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleControllersPackage.dproj">
+            <Dependencies>Modules\RALModuleObjectsPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleXMLPackage.dproj">
+            <Dependencies>Storage\RALStoragePackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleSOAPPackage.dproj">
+            <Dependencies>Modules\RALModuleXMLPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleSOAPDsgn.dproj">
+            <Dependencies>Modules\RALModuleSOAPPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Net\RALNetPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Store\RALStoreRedisPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleMQTTPackage.dproj">
+            <Dependencies>Net\RALNetPackage.dproj;Plugins\RALPluginAuthPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleMQTTDsgn.dproj">
+            <Dependencies>Modules\RALModuleMQTTPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleMQTTDBPackage.dproj">
+            <Dependencies>Modules\RALModuleMQTTPackage.dproj;Database\RALDBPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleMQTTDBDsgn.dproj">
+            <Dependencies>Modules\RALModuleMQTTDBPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleMailPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Hosting\RALHostingJobQueuePackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleMailDsgn.dproj">
+            <Dependencies>Modules\RALModuleMailPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatDsgn.dproj">
+            <Dependencies>Modules\RALModuleChatPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatTelegramPackage.dproj">
+            <Dependencies>Modules\RALModuleChatPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatTelegramDsgn.dproj">
+            <Dependencies>Modules\RALModuleChatTelegramPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatDiscordPackage.dproj">
+            <Dependencies>Modules\RALModuleChatPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatDiscordDsgn.dproj">
+            <Dependencies>Modules\RALModuleChatDiscordPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatSlackPackage.dproj">
+            <Dependencies>Modules\RALModuleChatPackage.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatSlackDsgn.dproj">
+            <Dependencies>Modules\RALModuleChatSlackPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatTeamsPackage.dproj">
+            <Dependencies>Modules\RALModuleChatPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatTeamsDsgn.dproj">
+            <Dependencies>Modules\RALModuleChatTeamsPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatMetaPackage.dproj">
+            <Dependencies>Modules\RALModuleChatPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatMetaDsgn.dproj">
+            <Dependencies>Modules\RALModuleChatMetaPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatWhatsAppWebPackage.dproj">
+            <Dependencies>Modules\RALModuleChatPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj;Modules\RALModuleProtobufPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatWhatsAppWebDsgn.dproj">
+            <Dependencies>Modules\RALModuleChatWhatsAppWebPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleChatDBPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Database\RALDBPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleEventBusPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleEventBusMQTTPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleEventBusPackage.dproj;Modules\RALModuleMQTTPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleStatefulPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleHypermediaPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleWebPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Compression\RALCompressZStdPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Compression\RALCompressBrotliPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+    </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>Default.Personality.12</Borland.Personality>
+        <Borland.ProjectType/>
+        <BorlandProject>
+            <Default.Personality/>
+        </BorlandProject>
+    </ProjectExtensions>
+    <Target Name="PascalRAL">
+        <MSBuild Projects="PascalRAL.dproj"/>
+    </Target>
+    <Target Name="PascalRAL:Clean">
+        <MSBuild Projects="PascalRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="PascalRAL:Make">
+        <MSBuild Projects="PascalRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="PascalRALDsgn" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="PascalRALDsgn.dproj"/>
+    </Target>
+    <Target Name="PascalRALDsgn:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="PascalRALDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="PascalRALDsgn:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="PascalRALDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALWizardDsgn" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Wizard\RALWizardDsgn.dproj"/>
+    </Target>
+    <Target Name="RALWizardDsgn:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Wizard\RALWizardDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALWizardDsgn:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Wizard\RALWizardDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="IndyRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\IndyRAL.dproj"/>
+    </Target>
+    <Target Name="IndyRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\IndyRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="IndyRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\IndyRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="SynopseRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\SynopseRAL.dproj"/>
+    </Target>
+    <Target Name="SynopseRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\SynopseRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="SynopseRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\SynopseRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="SaguiRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\SaguiRAL.dproj"/>
+    </Target>
+    <Target Name="SaguiRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\SaguiRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="SaguiRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\SaguiRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="FastCGIRAL" DependsOnTargets="RALNetPackage">
+        <MSBuild Projects="Engine\FastCGIRAL.dproj"/>
+    </Target>
+    <Target Name="FastCGIRAL:Clean" DependsOnTargets="RALNetPackage:Clean">
+        <MSBuild Projects="Engine\FastCGIRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="FastCGIRAL:Make" DependsOnTargets="RALNetPackage:Make">
+        <MSBuild Projects="Engine\FastCGIRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="SCGIRAL" DependsOnTargets="PascalRAL;RALNetPackage">
+        <MSBuild Projects="Engine\SCGIRAL.dproj"/>
+    </Target>
+    <Target Name="SCGIRAL:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean">
+        <MSBuild Projects="Engine\SCGIRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="SCGIRAL:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
+        <MSBuild Projects="Engine\SCGIRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="UwsgiRAL" DependsOnTargets="PascalRAL;RALNetPackage;RALStoreRedisPackage;SCGIRAL">
+        <MSBuild Projects="Engine\UwsgiRAL.dproj"/>
+    </Target>
+    <Target Name="UwsgiRAL:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALStoreRedisPackage:Clean;SCGIRAL:Clean">
+        <MSBuild Projects="Engine\UwsgiRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="UwsgiRAL:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALStoreRedisPackage:Make;SCGIRAL:Make">
+        <MSBuild Projects="Engine\UwsgiRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="NgHttp2RAL" DependsOnTargets="PascalRAL;RALNetPackage">
+        <MSBuild Projects="Engine\NgHttp2RAL.dproj"/>
+    </Target>
+    <Target Name="NgHttp2RAL:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean">
+        <MSBuild Projects="Engine\NgHttp2RAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="NgHttp2RAL:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
+        <MSBuild Projects="Engine\NgHttp2RAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="InProcRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\InProcRAL.dproj"/>
+    </Target>
+    <Target Name="InProcRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\InProcRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="InProcRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\InProcRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="WebBrokerRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\WebBrokerRAL.dproj"/>
+    </Target>
+    <Target Name="WebBrokerRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\WebBrokerRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="WebBrokerRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\WebBrokerRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="MsQuicRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\MsQuicRAL.dproj"/>
+    </Target>
+    <Target Name="MsQuicRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\MsQuicRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="MsQuicRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\MsQuicRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="NetHttpRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\NetHttpRAL.dproj"/>
+    </Target>
+    <Target Name="NetHttpRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\NetHttpRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="NetHttpRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\NetHttpRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="OkHttpRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\OkHttpRAL.dproj"/>
+    </Target>
+    <Target Name="OkHttpRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\OkHttpRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="OkHttpRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\OkHttpRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="KwikRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\KwikRAL.dproj"/>
+    </Target>
+    <Target Name="KwikRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\KwikRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="KwikRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\KwikRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="UniGUIRAL" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Engine\UniGUIRAL.dproj"/>
+    </Target>
+    <Target Name="UniGUIRAL:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Engine\UniGUIRAL.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="UniGUIRAL:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Engine\UniGUIRAL.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="UniGUIRALDsgn" DependsOnTargets="UniGUIRAL">
+        <MSBuild Projects="Engine\UniGUIRALDsgn.dproj"/>
+    </Target>
+    <Target Name="UniGUIRALDsgn:Clean" DependsOnTargets="UniGUIRAL:Clean">
+        <MSBuild Projects="Engine\UniGUIRALDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="UniGUIRALDsgn:Make" DependsOnTargets="UniGUIRAL:Make">
+        <MSBuild Projects="Engine\UniGUIRALDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALStoragePackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Storage\RALStoragePackage.dproj"/>
+    </Target>
+    <Target Name="RALStoragePackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Storage\RALStoragePackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALStoragePackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Storage\RALStoragePackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALStorageBSONPackage" DependsOnTargets="RALStoragePackage">
+        <MSBuild Projects="Storage\RALStorageBSONPackage.dproj"/>
+    </Target>
+    <Target Name="RALStorageBSONPackage:Clean" DependsOnTargets="RALStoragePackage:Clean">
+        <MSBuild Projects="Storage\RALStorageBSONPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALStorageBSONPackage:Make" DependsOnTargets="RALStoragePackage:Make">
+        <MSBuild Projects="Storage\RALStorageBSONPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALDBPackage" DependsOnTargets="RALStoragePackage">
+        <MSBuild Projects="Database\RALDBPackage.dproj"/>
+    </Target>
+    <Target Name="RALDBPackage:Clean" DependsOnTargets="RALStoragePackage:Clean">
+        <MSBuild Projects="Database\RALDBPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALDBPackage:Make" DependsOnTargets="RALStoragePackage:Make">
+        <MSBuild Projects="Database\RALDBPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALDBFireDACPackage" DependsOnTargets="RALDBPackage">
+        <MSBuild Projects="Database\RALDBFireDACPackage.dproj"/>
+    </Target>
+    <Target Name="RALDBFireDACPackage:Clean" DependsOnTargets="RALDBPackage:Clean">
+        <MSBuild Projects="Database\RALDBFireDACPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALDBFireDACPackage:Make" DependsOnTargets="RALDBPackage:Make">
+        <MSBuild Projects="Database\RALDBFireDACPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALDBZeosPackage" DependsOnTargets="RALDBPackage">
+        <MSBuild Projects="Database\RALDBZeosPackage.dproj"/>
+    </Target>
+    <Target Name="RALDBZeosPackage:Clean" DependsOnTargets="RALDBPackage:Clean">
+        <MSBuild Projects="Database\RALDBZeosPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALDBZeosPackage:Make" DependsOnTargets="RALDBPackage:Make">
+        <MSBuild Projects="Database\RALDBZeosPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALDBDsgn" DependsOnTargets="RALDBPackage">
+        <MSBuild Projects="Database\RALDBDsgn.dproj"/>
+    </Target>
+    <Target Name="RALDBDsgn:Clean" DependsOnTargets="RALDBPackage:Clean">
+        <MSBuild Projects="Database\RALDBDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALDBDsgn:Make" DependsOnTargets="RALDBPackage:Make">
+        <MSBuild Projects="Database\RALDBDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALDBFireDACDsgn" DependsOnTargets="RALDBFireDACPackage">
+        <MSBuild Projects="Database\RALDBFireDACDsgn.dproj"/>
+    </Target>
+    <Target Name="RALDBFireDACDsgn:Clean" DependsOnTargets="RALDBFireDACPackage:Clean">
+        <MSBuild Projects="Database\RALDBFireDACDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALDBFireDACDsgn:Make" DependsOnTargets="RALDBFireDACPackage:Make">
+        <MSBuild Projects="Database\RALDBFireDACDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALDBFireDACDAOPackage" DependsOnTargets="RALDBPackage">
+        <MSBuild Projects="Database\RALDBFireDACDAOPackage.dproj"/>
+    </Target>
+    <Target Name="RALDBFireDACDAOPackage:Clean" DependsOnTargets="RALDBPackage:Clean">
+        <MSBuild Projects="Database\RALDBFireDACDAOPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALDBFireDACDAOPackage:Make" DependsOnTargets="RALDBPackage:Make">
+        <MSBuild Projects="Database\RALDBFireDACDAOPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALDBZeosDsgn" DependsOnTargets="RALDBZeosPackage">
+        <MSBuild Projects="Database\RALDBZeosDsgn.dproj"/>
+    </Target>
+    <Target Name="RALDBZeosDsgn:Clean" DependsOnTargets="RALDBZeosPackage:Clean">
+        <MSBuild Projects="Database\RALDBZeosDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALDBZeosDsgn:Make" DependsOnTargets="RALDBZeosPackage:Make">
+        <MSBuild Projects="Database\RALDBZeosDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALPluginAuthPackage" DependsOnTargets="RALCryptoPasswordPackage">
+        <MSBuild Projects="Plugins\RALPluginAuthPackage.dproj"/>
+    </Target>
+    <Target Name="RALPluginAuthPackage:Clean" DependsOnTargets="RALCryptoPasswordPackage:Clean">
+        <MSBuild Projects="Plugins\RALPluginAuthPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALPluginAuthPackage:Make" DependsOnTargets="RALCryptoPasswordPackage:Make">
+        <MSBuild Projects="Plugins\RALPluginAuthPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALPluginTLSPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Plugins\RALPluginTLSPackage.dproj"/>
+    </Target>
+    <Target Name="RALPluginTLSPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Plugins\RALPluginTLSPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALPluginTLSPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Plugins\RALPluginTLSPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALCryptoPasswordPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Crypto\RALCryptoPasswordPackage.dproj"/>
+    </Target>
+    <Target Name="RALCryptoPasswordPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Crypto\RALCryptoPasswordPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALCryptoPasswordPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Crypto\RALCryptoPasswordPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALCryptoCurvesPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Crypto\RALCryptoCurvesPackage.dproj"/>
+    </Target>
+    <Target Name="RALCryptoCurvesPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Crypto\RALCryptoCurvesPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALCryptoCurvesPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Crypto\RALCryptoCurvesPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALPluginObservabilityPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Plugins\RALPluginObservabilityPackage.dproj"/>
+    </Target>
+    <Target Name="RALPluginObservabilityPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Plugins\RALPluginObservabilityPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALPluginObservabilityPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Plugins\RALPluginObservabilityPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALHostingPackage" DependsOnTargets="RALPluginObservabilityPackage">
+        <MSBuild Projects="Hosting\RALHostingPackage.dproj"/>
+    </Target>
+    <Target Name="RALHostingPackage:Clean" DependsOnTargets="RALPluginObservabilityPackage:Clean">
+        <MSBuild Projects="Hosting\RALHostingPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALHostingPackage:Make" DependsOnTargets="RALPluginObservabilityPackage:Make">
+        <MSBuild Projects="Hosting\RALHostingPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALHostingJobQueuePackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Hosting\RALHostingJobQueuePackage.dproj"/>
+    </Target>
+    <Target Name="RALHostingJobQueuePackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Hosting\RALHostingJobQueuePackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALHostingJobQueuePackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Hosting\RALHostingJobQueuePackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALHostingJobQueueDBPackage" DependsOnTargets="RALHostingJobQueuePackage;RALDBPackage">
+        <MSBuild Projects="Hosting\RALHostingJobQueueDBPackage.dproj"/>
+    </Target>
+    <Target Name="RALHostingJobQueueDBPackage:Clean" DependsOnTargets="RALHostingJobQueuePackage:Clean;RALDBPackage:Clean">
+        <MSBuild Projects="Hosting\RALHostingJobQueueDBPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALHostingJobQueueDBPackage:Make" DependsOnTargets="RALHostingJobQueuePackage:Make;RALDBPackage:Make">
+        <MSBuild Projects="Hosting\RALHostingJobQueueDBPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALHostingContainerPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Hosting\RALHostingContainerPackage.dproj"/>
+    </Target>
+    <Target Name="RALHostingContainerPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Hosting\RALHostingContainerPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALHostingContainerPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Hosting\RALHostingContainerPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALHostingTaskPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Hosting\RALHostingTaskPackage.dproj"/>
+    </Target>
+    <Target Name="RALHostingTaskPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Hosting\RALHostingTaskPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALHostingTaskPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Hosting\RALHostingTaskPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALPluginTrafficPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Plugins\RALPluginTrafficPackage.dproj"/>
+    </Target>
+    <Target Name="RALPluginTrafficPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Plugins\RALPluginTrafficPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALPluginTrafficPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Plugins\RALPluginTrafficPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALPluginCachePackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Plugins\RALPluginCachePackage.dproj"/>
+    </Target>
+    <Target Name="RALPluginCachePackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Plugins\RALPluginCachePackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALPluginCachePackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Plugins\RALPluginCachePackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALPluginForwardedPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Plugins\RALPluginForwardedPackage.dproj"/>
+    </Target>
+    <Target Name="RALPluginForwardedPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Plugins\RALPluginForwardedPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALPluginForwardedPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Plugins\RALPluginForwardedPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALPluginFeatureFlagsPackage" DependsOnTargets="PascalRAL;RALHostingPackage">
+        <MSBuild Projects="Plugins\RALPluginFeatureFlagsPackage.dproj"/>
+    </Target>
+    <Target Name="RALPluginFeatureFlagsPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALHostingPackage:Clean">
+        <MSBuild Projects="Plugins\RALPluginFeatureFlagsPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALPluginFeatureFlagsPackage:Make" DependsOnTargets="PascalRAL:Make;RALHostingPackage:Make">
+        <MSBuild Projects="Plugins\RALPluginFeatureFlagsPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleProxyPackage" DependsOnTargets="RALNetPackage">
+        <MSBuild Projects="Modules\RALModuleProxyPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleProxyPackage:Clean" DependsOnTargets="RALNetPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleProxyPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleProxyPackage:Make" DependsOnTargets="RALNetPackage:Make">
+        <MSBuild Projects="Modules\RALModuleProxyPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleProxyDsgn" DependsOnTargets="RALModuleProxyPackage">
+        <MSBuild Projects="Modules\RALModuleProxyDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleProxyDsgn:Clean" DependsOnTargets="RALModuleProxyPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleProxyDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleProxyDsgn:Make" DependsOnTargets="RALModuleProxyPackage:Make">
+        <MSBuild Projects="Modules\RALModuleProxyDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleWebPackage" DependsOnTargets="PascalRAL;RALNetPackage">
+        <MSBuild Projects="Modules\RALModuleWebPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleWebPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleWebPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleWebPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
+        <MSBuild Projects="Modules\RALModuleWebPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleJSONRPCPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Modules\RALModuleJSONRPCPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleJSONRPCPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Modules\RALModuleJSONRPCPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleJSONRPCPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Modules\RALModuleJSONRPCPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleProtobufPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Modules\RALModuleProtobufPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleProtobufPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Modules\RALModuleProtobufPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleProtobufPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Modules\RALModuleProtobufPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleGrpcPackage" DependsOnTargets="PascalRAL;RALModuleProtobufPackage">
+        <MSBuild Projects="Modules\RALModuleGrpcPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleGrpcPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleProtobufPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleGrpcPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleGrpcPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleProtobufPackage:Make">
+        <MSBuild Projects="Modules\RALModuleGrpcPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleWebSocketPackage" DependsOnTargets="PascalRAL;RALNetPackage">
+        <MSBuild Projects="Modules\RALModuleWebSocketPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleWebSocketPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleWebSocketPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleWebSocketPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
+        <MSBuild Projects="Modules\RALModuleWebSocketPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleWebSocketMQTTPackage" DependsOnTargets="RALModuleMQTTPackage;RALModuleWebSocketPackage">
+        <MSBuild Projects="Modules\RALModuleWebSocketMQTTPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleWebSocketMQTTPackage:Clean" DependsOnTargets="RALModuleMQTTPackage:Clean;RALModuleWebSocketPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleWebSocketMQTTPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleWebSocketMQTTPackage:Make" DependsOnTargets="RALModuleMQTTPackage:Make;RALModuleWebSocketPackage:Make">
+        <MSBuild Projects="Modules\RALModuleWebSocketMQTTPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleWebSocketRedisPackage" DependsOnTargets="RALModuleWebSocketPackage;RALStoreRedisPackage">
+        <MSBuild Projects="Modules\RALModuleWebSocketRedisPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleWebSocketRedisPackage:Clean" DependsOnTargets="RALModuleWebSocketPackage:Clean;RALStoreRedisPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleWebSocketRedisPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleWebSocketRedisPackage:Make" DependsOnTargets="RALModuleWebSocketPackage:Make;RALStoreRedisPackage:Make">
+        <MSBuild Projects="Modules\RALModuleWebSocketRedisPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleSignalRPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALModuleWebSocketPackage">
+        <MSBuild Projects="Modules\RALModuleSignalRPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleSignalRPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleSignalRPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleSignalRPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make">
+        <MSBuild Projects="Modules\RALModuleSignalRPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleGraphQLPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Modules\RALModuleGraphQLPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleGraphQLPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Modules\RALModuleGraphQLPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleGraphQLPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Modules\RALModuleGraphQLPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleGraphQLDBPackage" DependsOnTargets="PascalRAL;RALDBPackage;RALModuleGraphQLPackage">
+        <MSBuild Projects="Modules\RALModuleGraphQLDBPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleGraphQLDBPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALDBPackage:Clean;RALModuleGraphQLPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleGraphQLDBPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleGraphQLDBPackage:Make" DependsOnTargets="PascalRAL:Make;RALDBPackage:Make;RALModuleGraphQLPackage:Make">
+        <MSBuild Projects="Modules\RALModuleGraphQLDBPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALClientLiveBindingsPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Client\RALClientLiveBindingsPackage.dproj"/>
+    </Target>
+    <Target Name="RALClientLiveBindingsPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Client\RALClientLiveBindingsPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALClientLiveBindingsPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Client\RALClientLiveBindingsPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleMCPPackage" DependsOnTargets="PascalRAL;RALModuleJSONRPCPackage">
+        <MSBuild Projects="Modules\RALModuleMCPPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleMCPPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleJSONRPCPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleMCPPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleMCPPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleJSONRPCPackage:Make">
+        <MSBuild Projects="Modules\RALModuleMCPPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleMCPDBPackage" DependsOnTargets="RALModuleMCPPackage;RALDBPackage">
+        <MSBuild Projects="Modules\RALModuleMCPDBPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleMCPDBPackage:Clean" DependsOnTargets="RALModuleMCPPackage:Clean;RALDBPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleMCPDBPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleMCPDBPackage:Make" DependsOnTargets="RALModuleMCPPackage:Make;RALDBPackage:Make">
+        <MSBuild Projects="Modules\RALModuleMCPDBPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleSwaggerPackage" DependsOnTargets="RALPluginAuthPackage">
+        <MSBuild Projects="Modules\RALModuleSwaggerPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleSwaggerPackage:Clean" DependsOnTargets="RALPluginAuthPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleSwaggerPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleSwaggerPackage:Make" DependsOnTargets="RALPluginAuthPackage:Make">
+        <MSBuild Projects="Modules\RALModuleSwaggerPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleObjectsPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Modules\RALModuleObjectsPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleObjectsPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Modules\RALModuleObjectsPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleObjectsPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Modules\RALModuleObjectsPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleControllersPackage" DependsOnTargets="RALModuleObjectsPackage">
+        <MSBuild Projects="Modules\RALModuleControllersPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleControllersPackage:Clean" DependsOnTargets="RALModuleObjectsPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleControllersPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleControllersPackage:Make" DependsOnTargets="RALModuleObjectsPackage:Make">
+        <MSBuild Projects="Modules\RALModuleControllersPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleXMLPackage" DependsOnTargets="RALStoragePackage">
+        <MSBuild Projects="Modules\RALModuleXMLPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleXMLPackage:Clean" DependsOnTargets="RALStoragePackage:Clean">
+        <MSBuild Projects="Modules\RALModuleXMLPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleXMLPackage:Make" DependsOnTargets="RALStoragePackage:Make">
+        <MSBuild Projects="Modules\RALModuleXMLPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleSOAPPackage" DependsOnTargets="RALModuleXMLPackage">
+        <MSBuild Projects="Modules\RALModuleSOAPPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleSOAPPackage:Clean" DependsOnTargets="RALModuleXMLPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleSOAPPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleSOAPPackage:Make" DependsOnTargets="RALModuleXMLPackage:Make">
+        <MSBuild Projects="Modules\RALModuleSOAPPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleSOAPDsgn" DependsOnTargets="RALModuleSOAPPackage">
+        <MSBuild Projects="Modules\RALModuleSOAPDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleSOAPDsgn:Clean" DependsOnTargets="RALModuleSOAPPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleSOAPDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleSOAPDsgn:Make" DependsOnTargets="RALModuleSOAPPackage:Make">
+        <MSBuild Projects="Modules\RALModuleSOAPDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALNetPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Net\RALNetPackage.dproj"/>
+    </Target>
+    <Target Name="RALNetPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Net\RALNetPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALNetPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Net\RALNetPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALStoreRedisPackage" DependsOnTargets="PascalRAL;RALNetPackage">
+        <MSBuild Projects="Store\RALStoreRedisPackage.dproj"/>
+    </Target>
+    <Target Name="RALStoreRedisPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean">
+        <MSBuild Projects="Store\RALStoreRedisPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALStoreRedisPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
+        <MSBuild Projects="Store\RALStoreRedisPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleMQTTPackage" DependsOnTargets="RALNetPackage;RALPluginAuthPackage">
+        <MSBuild Projects="Modules\RALModuleMQTTPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleMQTTPackage:Clean" DependsOnTargets="RALNetPackage:Clean;RALPluginAuthPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleMQTTPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleMQTTPackage:Make" DependsOnTargets="RALNetPackage:Make;RALPluginAuthPackage:Make">
+        <MSBuild Projects="Modules\RALModuleMQTTPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleMQTTDsgn" DependsOnTargets="RALModuleMQTTPackage">
+        <MSBuild Projects="Modules\RALModuleMQTTDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleMQTTDsgn:Clean" DependsOnTargets="RALModuleMQTTPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleMQTTDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleMQTTDsgn:Make" DependsOnTargets="RALModuleMQTTPackage:Make">
+        <MSBuild Projects="Modules\RALModuleMQTTDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleMQTTDBPackage" DependsOnTargets="RALNetPackage;RALModuleMQTTPackage;RALDBPackage">
+        <MSBuild Projects="Modules\RALModuleMQTTDBPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleMQTTDBPackage:Clean" DependsOnTargets="RALNetPackage:Clean;RALModuleMQTTPackage:Clean;RALDBPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleMQTTDBPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleMQTTDBPackage:Make" DependsOnTargets="RALNetPackage:Make;RALModuleMQTTPackage:Make;RALDBPackage:Make">
+        <MSBuild Projects="Modules\RALModuleMQTTDBPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleMQTTDBDsgn" DependsOnTargets="RALModuleMQTTDBPackage">
+        <MSBuild Projects="Modules\RALModuleMQTTDBDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleMQTTDBDsgn:Clean" DependsOnTargets="RALModuleMQTTDBPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleMQTTDBDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleMQTTDBDsgn:Make" DependsOnTargets="RALModuleMQTTDBPackage:Make">
+        <MSBuild Projects="Modules\RALModuleMQTTDBDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleMailPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALCryptoCurvesPackage;RALHostingJobQueuePackage">
+        <MSBuild Projects="Modules\RALModuleMailPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleMailPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALCryptoCurvesPackage:Clean;RALHostingJobQueuePackage:Clean">
+        <MSBuild Projects="Modules\RALModuleMailPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleMailPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALCryptoCurvesPackage:Make;RALHostingJobQueuePackage:Make">
+        <MSBuild Projects="Modules\RALModuleMailPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleMailDsgn" DependsOnTargets="RALModuleMailPackage">
+        <MSBuild Projects="Modules\RALModuleMailDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleMailDsgn:Clean" DependsOnTargets="RALModuleMailPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleMailDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleMailDsgn:Make" DependsOnTargets="RALModuleMailPackage:Make">
+        <MSBuild Projects="Modules\RALModuleMailDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Modules\RALModuleChatPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Modules\RALModuleChatPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Modules\RALModuleChatPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatDsgn" DependsOnTargets="RALModuleChatPackage">
+        <MSBuild Projects="Modules\RALModuleChatDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatDsgn:Clean" DependsOnTargets="RALModuleChatPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatDsgn:Make" DependsOnTargets="RALModuleChatPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatTelegramPackage" DependsOnTargets="RALModuleChatPackage">
+        <MSBuild Projects="Modules\RALModuleChatTelegramPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatTelegramPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatTelegramPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatTelegramPackage:Make" DependsOnTargets="RALModuleChatPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatTelegramPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatTelegramDsgn" DependsOnTargets="RALModuleChatTelegramPackage">
+        <MSBuild Projects="Modules\RALModuleChatTelegramDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatTelegramDsgn:Clean" DependsOnTargets="RALModuleChatTelegramPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatTelegramDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatTelegramDsgn:Make" DependsOnTargets="RALModuleChatTelegramPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatTelegramDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatDiscordPackage" DependsOnTargets="RALModuleChatPackage;RALCryptoCurvesPackage;RALNetPackage;RALModuleWebSocketPackage">
+        <MSBuild Projects="Modules\RALModuleChatDiscordPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatDiscordPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean;RALCryptoCurvesPackage:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatDiscordPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatDiscordPackage:Make" DependsOnTargets="RALModuleChatPackage:Make;RALCryptoCurvesPackage:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatDiscordPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatDiscordDsgn" DependsOnTargets="RALModuleChatDiscordPackage">
+        <MSBuild Projects="Modules\RALModuleChatDiscordDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatDiscordDsgn:Clean" DependsOnTargets="RALModuleChatDiscordPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatDiscordDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatDiscordDsgn:Make" DependsOnTargets="RALModuleChatDiscordPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatDiscordDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatSlackPackage" DependsOnTargets="RALModuleChatPackage;RALNetPackage;RALModuleWebSocketPackage">
+        <MSBuild Projects="Modules\RALModuleChatSlackPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatSlackPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatSlackPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatSlackPackage:Make" DependsOnTargets="RALModuleChatPackage:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatSlackPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatSlackDsgn" DependsOnTargets="RALModuleChatSlackPackage">
+        <MSBuild Projects="Modules\RALModuleChatSlackDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatSlackDsgn:Clean" DependsOnTargets="RALModuleChatSlackPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatSlackDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatSlackDsgn:Make" DependsOnTargets="RALModuleChatSlackPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatSlackDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatTeamsPackage" DependsOnTargets="RALModuleChatPackage">
+        <MSBuild Projects="Modules\RALModuleChatTeamsPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatTeamsPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatTeamsPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatTeamsPackage:Make" DependsOnTargets="RALModuleChatPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatTeamsPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatTeamsDsgn" DependsOnTargets="RALModuleChatTeamsPackage">
+        <MSBuild Projects="Modules\RALModuleChatTeamsDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatTeamsDsgn:Clean" DependsOnTargets="RALModuleChatTeamsPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatTeamsDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatTeamsDsgn:Make" DependsOnTargets="RALModuleChatTeamsPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatTeamsDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatMetaPackage" DependsOnTargets="RALModuleChatPackage">
+        <MSBuild Projects="Modules\RALModuleChatMetaPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatMetaPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatMetaPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatMetaPackage:Make" DependsOnTargets="RALModuleChatPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatMetaPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatMetaDsgn" DependsOnTargets="RALModuleChatMetaPackage">
+        <MSBuild Projects="Modules\RALModuleChatMetaDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatMetaDsgn:Clean" DependsOnTargets="RALModuleChatMetaPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatMetaDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatMetaDsgn:Make" DependsOnTargets="RALModuleChatMetaPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatMetaDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatWhatsAppWebPackage" DependsOnTargets="RALModuleChatPackage;RALCryptoCurvesPackage;RALNetPackage;RALModuleWebSocketPackage;RALModuleProtobufPackage">
+        <MSBuild Projects="Modules\RALModuleChatWhatsAppWebPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatWhatsAppWebPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean;RALCryptoCurvesPackage:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean;RALModuleProtobufPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatWhatsAppWebPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatWhatsAppWebPackage:Make" DependsOnTargets="RALModuleChatPackage:Make;RALCryptoCurvesPackage:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make;RALModuleProtobufPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatWhatsAppWebPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatWhatsAppWebDsgn" DependsOnTargets="RALModuleChatWhatsAppWebPackage">
+        <MSBuild Projects="Modules\RALModuleChatWhatsAppWebDsgn.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatWhatsAppWebDsgn:Clean" DependsOnTargets="RALModuleChatWhatsAppWebPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatWhatsAppWebDsgn.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatWhatsAppWebDsgn:Make" DependsOnTargets="RALModuleChatWhatsAppWebPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatWhatsAppWebDsgn.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleChatDBPackage" DependsOnTargets="PascalRAL;RALDBPackage">
+        <MSBuild Projects="Modules\RALModuleChatDBPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleChatDBPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALDBPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleChatDBPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleChatDBPackage:Make" DependsOnTargets="PascalRAL:Make;RALDBPackage:Make">
+        <MSBuild Projects="Modules\RALModuleChatDBPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleEventBusPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Modules\RALModuleEventBusPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleEventBusPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Modules\RALModuleEventBusPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleEventBusPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Modules\RALModuleEventBusPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleEventBusMQTTPackage" DependsOnTargets="PascalRAL;RALModuleEventBusPackage;RALModuleEventBusMQTTPackage;RALModuleStatefulPackage;RALModuleHypermediaPackage;RALModuleMQTTPackage">
+        <MSBuild Projects="Modules\RALModuleEventBusMQTTPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleEventBusMQTTPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleEventBusPackage:Clean;RALModuleEventBusMQTTPackage:Clean;RALModuleStatefulPackage:Clean;RALModuleHypermediaPackage:Clean;RALModuleMQTTPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleEventBusMQTTPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleEventBusMQTTPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleEventBusPackage:Make;RALModuleEventBusMQTTPackage:Make;RALModuleStatefulPackage:Make;RALModuleHypermediaPackage:Make;RALModuleMQTTPackage:Make">
+        <MSBuild Projects="Modules\RALModuleEventBusMQTTPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleStatefulPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Modules\RALModuleStatefulPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleStatefulPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Modules\RALModuleStatefulPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleStatefulPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Modules\RALModuleStatefulPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleHypermediaPackage" DependsOnTargets="PascalRAL;RALModuleWebPackage">
+        <MSBuild Projects="Modules\RALModuleHypermediaPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleHypermediaPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleWebPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleHypermediaPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleHypermediaPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleWebPackage:Make">
+        <MSBuild Projects="Modules\RALModuleHypermediaPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALCompressZStdPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Compression\RALCompressZStdPackage.dproj"/>
+    </Target>
+    <Target Name="RALCompressZStdPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Compression\RALCompressZStdPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALCompressZStdPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Compression\RALCompressZStdPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALCompressBrotliPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Compression\RALCompressBrotliPackage.dproj"/>
+    </Target>
+    <Target Name="RALCompressBrotliPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Compression\RALCompressBrotliPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALCompressBrotliPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Compression\RALCompressBrotliPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Build">
+        <CallTarget Targets="PascalRAL;PascalRALDsgn;RALWizardDsgn;IndyRAL;SynopseRAL;SaguiRAL;FastCGIRAL;SCGIRAL;UwsgiRAL;NgHttp2RAL;InProcRAL;WebBrokerRAL;MsQuicRAL;NetHttpRAL;OkHttpRAL;KwikRAL;UniGUIRAL;UniGUIRALDsgn;RALStoragePackage;RALStorageBSONPackage;RALDBPackage;RALDBFireDACPackage;RALDBZeosPackage;RALDBDsgn;RALDBFireDACDsgn;RALDBFireDACDAOPackage;RALDBZeosDsgn;RALPluginAuthPackage;RALPluginTLSPackage;RALCryptoPasswordPackage;RALCryptoCurvesPackage;RALPluginObservabilityPackage;RALHostingPackage;RALHostingJobQueuePackage;RALHostingJobQueueDBPackage;RALHostingContainerPackage;RALHostingTaskPackage;RALPluginTrafficPackage;RALPluginCachePackage;RALPluginForwardedPackage;RALPluginFeatureFlagsPackage;RALModuleProxyPackage;RALModuleProxyDsgn;RALModuleWebPackage;RALModuleJSONRPCPackage;RALModuleProtobufPackage;RALModuleGrpcPackage;RALModuleWebSocketPackage;RALModuleWebSocketMQTTPackage;RALModuleWebSocketRedisPackage;RALModuleSignalRPackage;RALModuleGraphQLPackage;RALModuleGraphQLDBPackage;RALClientLiveBindingsPackage;RALModuleMCPPackage;RALModuleMCPDBPackage;RALModuleSwaggerPackage;RALModuleObjectsPackage;RALModuleControllersPackage;RALModuleXMLPackage;RALModuleSOAPPackage;RALModuleSOAPDsgn;RALModuleMQTTPackage;RALModuleMQTTDsgn;RALModuleMQTTDBPackage;RALModuleMQTTDBDsgn;RALModuleMailPackage;RALModuleMailDsgn;RALModuleChatPackage;RALModuleChatDsgn;RALModuleChatTelegramPackage;RALModuleChatTelegramDsgn;RALModuleChatDiscordPackage;RALModuleChatDiscordDsgn;RALModuleChatSlackPackage;RALModuleChatSlackDsgn;RALModuleChatTeamsPackage;RALModuleChatTeamsDsgn;RALModuleChatMetaPackage;RALModuleChatMetaDsgn;RALModuleChatWhatsAppWebPackage;RALModuleChatWhatsAppWebDsgn;RALModuleChatDBPackage;RALModuleEventBusPackage;RALCompressZStdPackage;RALCompressBrotliPackage"/>
+    </Target>
+    <Target Name="Clean">
+        <CallTarget Targets="PascalRAL:Clean;PascalRALDsgn:Clean;RALWizardDsgn:Clean;IndyRAL:Clean;SynopseRAL:Clean;SaguiRAL:Clean;FastCGIRAL:Clean;SCGIRAL:Clean;UwsgiRAL:Clean;NgHttp2RAL:Clean;InProcRAL:Clean;WebBrokerRAL:Clean;MsQuicRAL:Clean;NetHttpRAL:Clean;OkHttpRAL:Clean;KwikRAL:Clean;UniGUIRAL:Clean;UniGUIRALDsgn:Clean;RALStoragePackage:Clean;RALStorageBSONPackage:Clean;RALDBPackage:Clean;RALDBFireDACPackage:Clean;RALDBZeosPackage:Clean;RALDBDsgn:Clean;RALDBFireDACDsgn:Clean;RALDBFireDACDAOPackage:Clean;RALDBZeosDsgn:Clean;RALPluginAuthPackage:Clean;RALPluginTLSPackage:Clean;RALCryptoPasswordPackage:Clean;RALCryptoCurvesPackage:Clean;RALPluginObservabilityPackage:Clean;RALHostingPackage:Clean;RALHostingJobQueuePackage:Clean;RALHostingJobQueueDBPackage:Clean;RALHostingContainerPackage:Clean;RALHostingTaskPackage:Clean;RALPluginTrafficPackage:Clean;RALPluginCachePackage:Clean;RALPluginForwardedPackage:Clean;RALPluginFeatureFlagsPackage:Clean;RALModuleProxyPackage:Clean;RALModuleProxyDsgn:Clean;RALModuleWebPackage:Clean;RALModuleJSONRPCPackage:Clean;RALModuleProtobufPackage:Clean;RALModuleGrpcPackage:Clean;RALModuleWebSocketPackage:Clean;RALModuleWebSocketMQTTPackage:Clean;RALModuleWebSocketRedisPackage:Clean;RALModuleSignalRPackage:Clean;RALModuleGraphQLPackage:Clean;RALModuleGraphQLDBPackage:Clean;RALClientLiveBindingsPackage:Clean;RALModuleMCPPackage:Clean;RALModuleMCPDBPackage:Clean;RALModuleSwaggerPackage:Clean;RALModuleObjectsPackage:Clean;RALModuleControllersPackage:Clean;RALModuleXMLPackage:Clean;RALModuleSOAPPackage:Clean;RALModuleSOAPDsgn:Clean;RALModuleMQTTPackage:Clean;RALModuleMQTTDsgn:Clean;RALModuleMQTTDBPackage:Clean;RALModuleMQTTDBDsgn:Clean;RALModuleMailPackage:Clean;RALModuleMailDsgn:Clean;RALModuleChatPackage:Clean;RALModuleChatDsgn:Clean;RALModuleChatTelegramPackage:Clean;RALModuleChatTelegramDsgn:Clean;RALModuleChatDiscordPackage:Clean;RALModuleChatDiscordDsgn:Clean;RALModuleChatSlackPackage:Clean;RALModuleChatSlackDsgn:Clean;RALModuleChatTeamsPackage:Clean;RALModuleChatTeamsDsgn:Clean;RALModuleChatMetaPackage:Clean;RALModuleChatMetaDsgn:Clean;RALModuleChatWhatsAppWebPackage:Clean;RALModuleChatWhatsAppWebDsgn:Clean;RALModuleChatDBPackage:Clean;RALModuleEventBusPackage:Clean;RALCompressZStdPackage:Clean;RALCompressBrotliPackage:Clean"/>
+    </Target>
+    <Target Name="Make">
+        <CallTarget Targets="PascalRAL:Make;PascalRALDsgn:Make;RALWizardDsgn:Make;IndyRAL:Make;SynopseRAL:Make;SaguiRAL:Make;FastCGIRAL:Make;SCGIRAL:Make;UwsgiRAL:Make;NgHttp2RAL:Make;InProcRAL:Make;WebBrokerRAL:Make;MsQuicRAL:Make;NetHttpRAL:Make;OkHttpRAL:Make;KwikRAL:Make;UniGUIRAL:Make;UniGUIRALDsgn:Make;RALStoragePackage:Make;RALStorageBSONPackage:Make;RALDBPackage:Make;RALDBFireDACPackage:Make;RALDBZeosPackage:Make;RALDBDsgn:Make;RALDBFireDACDsgn:Make;RALDBFireDACDAOPackage:Make;RALDBZeosDsgn:Make;RALPluginAuthPackage:Make;RALPluginTLSPackage:Make;RALCryptoPasswordPackage:Make;RALCryptoCurvesPackage:Make;RALPluginObservabilityPackage:Make;RALHostingPackage:Make;RALHostingJobQueuePackage:Make;RALHostingJobQueueDBPackage:Make;RALHostingContainerPackage:Make;RALHostingTaskPackage:Make;RALPluginTrafficPackage:Make;RALPluginCachePackage:Make;RALPluginForwardedPackage:Make;RALPluginFeatureFlagsPackage:Make;RALModuleProxyPackage:Make;RALModuleProxyDsgn:Make;RALModuleWebPackage:Make;RALModuleJSONRPCPackage:Make;RALModuleProtobufPackage:Make;RALModuleGrpcPackage:Make;RALModuleWebSocketPackage:Make;RALModuleWebSocketMQTTPackage:Make;RALModuleWebSocketRedisPackage:Make;RALModuleSignalRPackage:Make;RALModuleGraphQLPackage:Make;RALModuleGraphQLDBPackage:Make;RALClientLiveBindingsPackage:Make;RALModuleMCPPackage:Make;RALModuleMCPDBPackage:Make;RALModuleSwaggerPackage:Make;RALModuleObjectsPackage:Make;RALModuleControllersPackage:Make;RALModuleXMLPackage:Make;RALModuleSOAPPackage:Make;RALModuleSOAPDsgn:Make;RALModuleMQTTPackage:Make;RALModuleMQTTDsgn:Make;RALModuleMQTTDBPackage:Make;RALModuleMQTTDBDsgn:Make;RALModuleMailPackage:Make;RALModuleMailDsgn:Make;RALModuleChatPackage:Make;RALModuleChatDsgn:Make;RALModuleChatTelegramPackage:Make;RALModuleChatTelegramDsgn:Make;RALModuleChatDiscordPackage:Make;RALModuleChatDiscordDsgn:Make;RALModuleChatSlackPackage:Make;RALModuleChatSlackDsgn:Make;RALModuleChatTeamsPackage:Make;RALModuleChatTeamsDsgn:Make;RALModuleChatMetaPackage:Make;RALModuleChatMetaDsgn:Make;RALModuleChatWhatsAppWebPackage:Make;RALModuleChatWhatsAppWebDsgn:Make;RALModuleChatDBPackage:Make;RALModuleEventBusPackage:Make;RALCompressZStdPackage:Make;RALCompressBrotliPackage:Make"/>
+    </Target>
+    <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
+</Project>

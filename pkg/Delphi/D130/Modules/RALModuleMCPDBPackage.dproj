@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{C69696F8-3856-456A-89FD-DCDB417432BF}</ProjectGuid>
         <MainSource>RALModuleMCPDBPackage.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -82,7 +82,7 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | MCP DBWare bridge</DCC_Description>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALModuleMCPDBPackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALModuleMCPDBPackage</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -191,8 +191,8 @@
         <DCCReference Include="dbrtl.dcp"/>
         <DCCReference Include="RALModuleMCPPackage.dcp"/>
         <DCCReference Include="RALDBPackage.dcp"/>
-        <DCCReference Include="..\..\..\src\modules\mcp\db\RALMCPDBTools.pas"/>
-        <DCCReference Include="..\..\..\src\modules\mcp\db\RALModuleMCPDBReg.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mcp\db\RALMCPDBTools.pas"/>
+        <DCCReference Include="..\..\..\..\src\modules\mcp\db\RALModuleMCPDBReg.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -231,12 +231,6 @@
                 </DeployFile>
                 <DeployFile LocalName="$(BDS)\Redist\osx32\libcgunwind.1.0.dylib" Class="DependencyModule">
                     <Platform Name="OSX32">
-                        <Overwrite>true</Overwrite>
-                    </Platform>
-                </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALModuleMCPDBPackage.bpl" Configuration="Debug" Class="ProjectOutput">
-                    <Platform Name="Win32">
-                        <RemoteName>RALModuleMCPDBPackage.bpl</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>

@@ -28,13 +28,14 @@ package FastCGIRAL;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | FastCGI engine'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALNetPackage;
 
 contains
-  RALFastCGIServer in '..\..\..\src\engine\fastcgi\RALFastCGIServer.pas',
-  RALFastCGIReg in '..\..\..\src\engine\fastcgi\RALFastCGIReg.pas';
+  RALFastCGIServer in '..\..\..\..\src\engine\fastcgi\RALFastCGIServer.pas',
+  RALFastCGIReg in '..\..\..\..\src\engine\fastcgi\RALFastCGIReg.pas';
 
 end.

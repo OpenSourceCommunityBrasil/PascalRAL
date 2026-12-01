@@ -28,6 +28,7 @@ package RALModuleObjectsPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Objects: serializer, formatters, binding, validation, typed client, OpenAPI import'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -35,12 +36,12 @@ requires
   PascalRAL;
 
 contains
-  RALObjectJSON in '..\..\..\src\modules\objects\RALObjectJSON.pas',
-  RALObjectFormat in '..\..\..\src\modules\objects\RALObjectFormat.pas',
-  RALObjectBinding in '..\..\..\src\modules\objects\RALObjectBinding.pas',
-  RALObjectClient in '..\..\..\src\modules\objects\RALObjectClient.pas',
-  RALObjectRTTI in '..\..\..\src\modules\objects\RALObjectRTTI.pas',
-  RALOpenAPIImport in '..\..\..\src\modules\objects\RALOpenAPIImport.pas',
-  RALModuleObjectsReg in '..\..\..\src\modules\objects\RALModuleObjectsReg.pas';
+  RALObjectJSON in '..\..\..\..\src\modules\objects\RALObjectJSON.pas',
+  RALObjectFormat in '..\..\..\..\src\modules\objects\RALObjectFormat.pas',
+  RALObjectBinding in '..\..\..\..\src\modules\objects\RALObjectBinding.pas',
+  RALObjectClient in '..\..\..\..\src\modules\objects\RALObjectClient.pas',
+  RALObjectRTTI in '..\..\..\..\src\modules\objects\RALObjectRTTI.pas',
+  RALOpenAPIImport in '..\..\..\..\src\modules\objects\RALOpenAPIImport.pas',
+  RALModuleObjectsReg in '..\..\..\..\src\modules\objects\RALModuleObjectsReg.pas';
 
 end.

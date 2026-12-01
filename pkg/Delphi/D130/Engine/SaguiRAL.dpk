@@ -28,13 +28,14 @@ package SaguiRAL;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Sagui engine'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  libsagui in '..\..\..\src\bindings\libsagui.pas',
-  RALSaguiServer in '..\..\..\src\engine\sagui\RALSaguiServer.pas',
-  RALSaguiReg in '..\..\..\src\engine\sagui\RALSaguiReg.pas';
+  libsagui in '..\..\..\..\src\bindings\libsagui.pas',
+  RALSaguiServer in '..\..\..\..\src\engine\sagui\RALSaguiServer.pas',
+  RALSaguiReg in '..\..\..\..\src\engine\sagui\RALSaguiReg.pas';
 
 end.

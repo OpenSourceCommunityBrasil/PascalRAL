@@ -28,13 +28,14 @@ package RALHostingContainerPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Hosting: service container'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALServiceContainer in '..\..\..\src\hosting\container\RALServiceContainer.pas',
-  RALServiceInject in '..\..\..\src\hosting\container\RALServiceInject.pas',
-  RALContainerReg in '..\..\..\src\hosting\container\RALContainerReg.pas';
+  RALServiceContainer in '..\..\..\..\src\hosting\container\RALServiceContainer.pas',
+  RALServiceInject in '..\..\..\..\src\hosting\container\RALServiceInject.pas',
+  RALContainerReg in '..\..\..\..\src\hosting\container\RALContainerReg.pas';
 
 end.

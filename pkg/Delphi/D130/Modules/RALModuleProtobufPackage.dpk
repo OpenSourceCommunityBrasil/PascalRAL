@@ -27,14 +27,15 @@ package RALModuleProtobufPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Protocol Buffers'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALProtobuf in '..\..\..\src\modules\protobuf\RALProtobuf.pas',
-  RALProtobufWKT in '..\..\..\src\modules\protobuf\RALProtobufWKT.pas',
-  RALProtoSchema in '..\..\..\src\modules\protobuf\RALProtoSchema.pas',
-  RALProtoCodeGen in '..\..\..\src\modules\protobuf\RALProtoCodeGen.pas';
+  RALProtobuf in '..\..\..\..\src\modules\protobuf\RALProtobuf.pas',
+  RALProtobufWKT in '..\..\..\..\src\modules\protobuf\RALProtobufWKT.pas',
+  RALProtoSchema in '..\..\..\..\src\modules\protobuf\RALProtoSchema.pas',
+  RALProtoCodeGen in '..\..\..\..\src\modules\protobuf\RALProtoCodeGen.pas';
 
 end.

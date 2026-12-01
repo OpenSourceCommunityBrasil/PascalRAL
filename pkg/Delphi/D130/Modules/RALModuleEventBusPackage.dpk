@@ -28,13 +28,14 @@ package RALModuleEventBusPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Event bus'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALEventBus in '..\..\..\src\modules\eventbus\RALEventBus.pas',
-  RALEventBusAnon in '..\..\..\src\modules\eventbus\RALEventBusAnon.pas',
-  RALEventBusReg in '..\..\..\src\modules\eventbus\RALEventBusReg.pas';
+  RALEventBus in '..\..\..\..\src\modules\eventbus\RALEventBus.pas',
+  RALEventBusAnon in '..\..\..\..\src\modules\eventbus\RALEventBusAnon.pas',
+  RALEventBusReg in '..\..\..\..\src\modules\eventbus\RALEventBusReg.pas';
 
 end.

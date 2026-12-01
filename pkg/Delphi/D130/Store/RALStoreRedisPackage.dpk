@@ -28,15 +28,16 @@ package RALStoreRedisPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Redis client and store'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALNetPackage;
 
 contains
-  RALRedisClient in '..\..\..\src\store\redis\RALRedisClient.pas',
-  RALRedisSubscriber in '..\..\..\src\store\redis\RALRedisSubscriber.pas',
-  RALRedisStore in '..\..\..\src\store\redis\RALRedisStore.pas',
-  RALStoreRedisReg in '..\..\..\src\store\redis\RALStoreRedisReg.pas';
+  RALRedisClient in '..\..\..\..\src\store\redis\RALRedisClient.pas',
+  RALRedisSubscriber in '..\..\..\..\src\store\redis\RALRedisSubscriber.pas',
+  RALRedisStore in '..\..\..\..\src\store\redis\RALRedisStore.pas',
+  RALStoreRedisReg in '..\..\..\..\src\store\redis\RALStoreRedisReg.pas';
 
 end.

@@ -29,6 +29,7 @@ package RALDBDsgn;
 {$DESCRIPTION 'PascalRAL | DBWare (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,6 +37,6 @@ requires
   RALDBPackage;
 
 contains
-  RALDBReg in '..\..\..\src\database\design\RALDBReg.pas';
+  RALDBReg in '..\..\..\..\src\database\design\RALDBReg.pas';
 
 end.

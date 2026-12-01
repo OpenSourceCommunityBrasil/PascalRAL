@@ -28,16 +28,17 @@ package RALNetPackage;
 {$DESCRIPTION 'PascalRAL | Network: sockets, TLS and DTLS, WebSocket, proxies'}
 {$RUNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
   PascalRAL;
 
 contains
-  RALSocket in '..\..\..\src\net\RALSocket.pas',
-  RALTLS in '..\..\..\src\net\RALTLS.pas',
-  RALWebSocket in '..\..\..\src\net\RALWebSocket.pas',
-  RALSocketProxy in '..\..\..\src\net\RALSocketProxy.pas',
-  RALSocketLoop in '..\..\..\src\net\RALSocketLoop.pas';
+  RALSocket in '..\..\..\..\src\net\RALSocket.pas',
+  RALTLS in '..\..\..\..\src\net\RALTLS.pas',
+  RALWebSocket in '..\..\..\..\src\net\RALWebSocket.pas',
+  RALSocketProxy in '..\..\..\..\src\net\RALSocketProxy.pas',
+  RALSocketLoop in '..\..\..\..\src\net\RALSocketLoop.pas';
 
 end.

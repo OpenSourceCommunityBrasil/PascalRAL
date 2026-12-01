@@ -29,6 +29,7 @@ package RALDBZeosDsgn;
 {$DESCRIPTION 'PascalRAL | DBWare for Zeos (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,6 +37,6 @@ requires
   RALDBZeosPackage;
 
 contains
-  RALDBZeosReg in '..\..\..\src\database\Zeos\design\RALDBZeosReg.pas';
+  RALDBZeosReg in '..\..\..\..\src\database\Zeos\design\RALDBZeosReg.pas';
 
 end.

@@ -28,6 +28,7 @@ package RALClientLiveBindingsPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | LiveBindings over JSON'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
@@ -35,7 +36,7 @@ requires
   bindcomp;
 
 contains
-  RALLiveBindings in '..\..\..\src\client\livebindings\RALLiveBindings.pas',
-  RALClientLiveBindingsReg in '..\..\..\src\client\livebindings\RALClientLiveBindingsReg.pas';
+  RALLiveBindings in '..\..\..\..\src\client\livebindings\RALLiveBindings.pas',
+  RALClientLiveBindingsReg in '..\..\..\..\src\client\livebindings\RALClientLiveBindingsReg.pas';
 
 end.

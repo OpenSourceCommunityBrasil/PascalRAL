@@ -27,14 +27,15 @@ package RALModuleChatMetaPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Chat channels: Meta (WhatsApp Cloud API, Messenger, Instagram)'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALModuleChatPackage;
 
 contains
-  RALChatGraph in '..\..\..\src\modules\chat\meta\RALChatGraph.pas',
-  RALChatWhatsApp in '..\..\..\src\modules\chat\meta\RALChatWhatsApp.pas',
-  RALChatMeta in '..\..\..\src\modules\chat\meta\RALChatMeta.pas';
+  RALChatGraph in '..\..\..\..\src\modules\chat\meta\RALChatGraph.pas',
+  RALChatWhatsApp in '..\..\..\..\src\modules\chat\meta\RALChatWhatsApp.pas',
+  RALChatMeta in '..\..\..\..\src\modules\chat\meta\RALChatMeta.pas';
 
 end.

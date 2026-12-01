@@ -29,6 +29,7 @@ package RALModuleSOAPDsgn;
 {$DESCRIPTION 'PascalRAL | SOAP module (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,6 +37,6 @@ requires
   RALModuleSOAPPackage;
 
 contains
-  RALModuleSOAPReg in '..\..\..\src\modules\soap\design\RALModuleSOAPReg.pas';
+  RALModuleSOAPReg in '..\..\..\..\src\modules\soap\design\RALModuleSOAPReg.pas';
 
 end.

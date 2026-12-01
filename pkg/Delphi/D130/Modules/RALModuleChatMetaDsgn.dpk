@@ -29,6 +29,7 @@ package RALModuleChatMetaDsgn;
 {$DESCRIPTION 'PascalRAL | Chat channels: Meta (WhatsApp Cloud API, Messenger, Instagram) (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,5 +37,5 @@ requires
   RALModuleChatMetaPackage;
 
 contains
-  RALModuleChatMetaReg in '..\..\..\src\modules\chat\meta\design\RALModuleChatMetaReg.pas';
+  RALModuleChatMetaReg in '..\..\..\..\src\modules\chat\meta\design\RALModuleChatMetaReg.pas';
 end.

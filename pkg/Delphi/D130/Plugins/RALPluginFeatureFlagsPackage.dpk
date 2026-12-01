@@ -28,13 +28,14 @@ package RALPluginFeatureFlagsPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Plugin: feature flags'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALHostingPackage;
 
 contains
-  RALFeatureFlags in '..\..\..\src\plugins\flags\RALFeatureFlags.pas',
-  RALFeatureFlagsReg in '..\..\..\src\plugins\flags\RALFeatureFlagsReg.pas';
+  RALFeatureFlags in '..\..\..\..\src\plugins\flags\RALFeatureFlags.pas',
+  RALFeatureFlagsReg in '..\..\..\..\src\plugins\flags\RALFeatureFlagsReg.pas';
 
 end.

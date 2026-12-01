@@ -2,7 +2,7 @@
     <PropertyGroup>
         <ProjectGuid>{F2279D94-2F33-45B4-8BF5-5701DBCC096E}</ProjectGuid>
         <MainSource>RALStoragePackage.dpk</MainSource>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Debug</Config>
@@ -78,7 +78,7 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_Description>PascalRAL | Dataset storage (BIN, JSON, CSV)</DCC_Description>
         <DCC_UsePackage>rtl;dbrtl;PascalRAL;$(DCC_UsePackage)</DCC_UsePackage>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALStoragePackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALStoragePackage</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
         <DCC_N>false</DCC_N>
@@ -156,7 +156,7 @@
         <DCC_RemoteDebug>false</DCC_RemoteDebug>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_Locale>1033</VerInfo_Locale>
-        <DCC_DcuOutput>..\..\..\compiled\delphi\$(Platform)\$(Config)\RALStoragePackage</DCC_DcuOutput>
+        <DCC_DcuOutput>..\..\..\..\compiled\D130\$(Platform)\$(Config)\RALStoragePackage</DCC_DcuOutput>
         <DCC_UnitSearchPath>$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <DCC_MapFile>3</DCC_MapFile>
         <DCC_CBuilderOutput>None</DCC_CBuilderOutput>
@@ -174,13 +174,13 @@
         <DCCReference Include="rtl.dcp"/>
         <DCCReference Include="dbrtl.dcp"/>
         <DCCReference Include="PascalRAL.dcp"/>
-        <DCCReference Include="..\..\..\src\storage\RALStorageTypes.pas"/>
-        <DCCReference Include="..\..\..\src\storage\RALDBTypes.pas"/>
-        <DCCReference Include="..\..\..\src\storage\RALStorage.pas"/>
-        <DCCReference Include="..\..\..\src\storage\RALStorageBIN.pas"/>
-        <DCCReference Include="..\..\..\src\storage\RALStorageJSON.pas"/>
-        <DCCReference Include="..\..\..\src\storage\RALStorageCSV.pas"/>
-        <DCCReference Include="..\..\..\src\storage\RALStorageReg.pas"/>
+        <DCCReference Include="..\..\..\..\src\storage\RALStorageTypes.pas"/>
+        <DCCReference Include="..\..\..\..\src\storage\RALDBTypes.pas"/>
+        <DCCReference Include="..\..\..\..\src\storage\RALStorage.pas"/>
+        <DCCReference Include="..\..\..\..\src\storage\RALStorageBIN.pas"/>
+        <DCCReference Include="..\..\..\..\src\storage\RALStorageJSON.pas"/>
+        <DCCReference Include="..\..\..\..\src\storage\RALStorageCSV.pas"/>
+        <DCCReference Include="..\..\..\..\src\storage\RALStorageReg.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -246,13 +246,6 @@
                 </DeployFile>
                 <DeployFile LocalName="$(BDS)\Redist\osx32\libcgunwind.1.0.dylib" Class="DependencyModule">
                     <Platform Name="OSX32">
-                        <Overwrite>true</Overwrite>
-                    </Platform>
-                </DeployFile>
-                <DeployFile LocalName="..\..\..\..\..\..\..\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALStoragePackage.bpl" Configuration="Debug" Class="ProjectOutput"/>
-                <DeployFile LocalName="C:\Users\Public\Documents\Embarcadero\Studio\23.0\Bpl\RALStoragePackage.bpl" Configuration="Debug" Class="ProjectOutput">
-                    <Platform Name="Win32">
-                        <RemoteName>RALStoragePackage.bpl</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>

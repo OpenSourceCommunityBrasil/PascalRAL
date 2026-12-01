@@ -28,6 +28,7 @@ package RALStoragePackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Dataset storage (BIN, JSON, CSV)'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -35,12 +36,12 @@ requires
   PascalRAL;
 
 contains
-  RALStorageTypes in '..\..\..\src\storage\RALStorageTypes.pas',
-  RALDBTypes in '..\..\..\src\storage\RALDBTypes.pas',
-  RALStorage in '..\..\..\src\storage\RALStorage.pas',
-  RALStorageBIN in '..\..\..\src\storage\RALStorageBIN.pas',
-  RALStorageJSON in '..\..\..\src\storage\RALStorageJSON.pas',
-  RALStorageCSV in '..\..\..\src\storage\RALStorageCSV.pas',
-  RALStorageReg in '..\..\..\src\storage\RALStorageReg.pas';
+  RALStorageTypes in '..\..\..\..\src\storage\RALStorageTypes.pas',
+  RALDBTypes in '..\..\..\..\src\storage\RALDBTypes.pas',
+  RALStorage in '..\..\..\..\src\storage\RALStorage.pas',
+  RALStorageBIN in '..\..\..\..\src\storage\RALStorageBIN.pas',
+  RALStorageJSON in '..\..\..\..\src\storage\RALStorageJSON.pas',
+  RALStorageCSV in '..\..\..\..\src\storage\RALStorageCSV.pas',
+  RALStorageReg in '..\..\..\..\src\storage\RALStorageReg.pas';
 
 end.

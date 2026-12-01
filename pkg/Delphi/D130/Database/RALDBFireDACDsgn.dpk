@@ -29,6 +29,7 @@ package RALDBFireDACDsgn;
 {$DESCRIPTION 'PascalRAL | DBWare for FireDAC (design time)'}
 {$DESIGNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   designide,
@@ -36,6 +37,6 @@ requires
   RALDBFireDACPackage;
 
 contains
-  RALDBFireDACReg in '..\..\..\src\database\FireDAC\design\RALDBFireDACReg.pas';
+  RALDBFireDACReg in '..\..\..\..\src\database\FireDAC\design\RALDBFireDACReg.pas';
 
 end.

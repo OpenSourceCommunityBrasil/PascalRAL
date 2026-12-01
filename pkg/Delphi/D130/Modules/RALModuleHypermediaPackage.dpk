@@ -28,13 +28,14 @@ package RALModuleHypermediaPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Module: hypermedia (HAL, JSON:API, HTML)'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL,
   RALModuleWebPackage;
 
 contains
-  RALHypermedia in '..\..\..\src\modules\hypermedia\RALHypermedia.pas',
-  RALHypermediaReg in '..\..\..\src\modules\hypermedia\RALHypermediaReg.pas';
+  RALHypermedia in '..\..\..\..\src\modules\hypermedia\RALHypermedia.pas',
+  RALHypermediaReg in '..\..\..\..\src\modules\hypermedia\RALHypermediaReg.pas';
 
 end.

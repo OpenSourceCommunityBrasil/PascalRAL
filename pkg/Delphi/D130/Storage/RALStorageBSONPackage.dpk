@@ -28,12 +28,13 @@ package RALStorageBSONPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | BSON storage'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   RALStoragePackage;
 
 contains
-  RALStorageBSON in '..\..\..\src\storage\bson\RALStorageBSON.pas',
-  RALStorageBSONReg in '..\..\..\src\storage\bson\RALStorageBSONReg.pas';
+  RALStorageBSON in '..\..\..\..\src\storage\bson\RALStorageBSON.pas',
+  RALStorageBSONReg in '..\..\..\..\src\storage\bson\RALStorageBSONReg.pas';
 
 end.

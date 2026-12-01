@@ -28,12 +28,13 @@ package InProcRAL;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | In-memory engine (tests without a port)'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  RALInProc in '..\..\..\src\engine\inproc\RALInProc.pas',
-  RALInProcReg in '..\..\..\src\engine\inproc\RALInProcReg.pas';
+  RALInProc in '..\..\..\..\src\engine\inproc\RALInProc.pas',
+  RALInProcReg in '..\..\..\..\src\engine\inproc\RALInProcReg.pas';
 
 end.

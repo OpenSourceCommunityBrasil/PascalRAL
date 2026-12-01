@@ -28,6 +28,7 @@ package RALModuleMQTTPackage;
 {$DESCRIPTION 'PascalRAL | MQTT and MQTT-SN: client, broker, gateway'}
 {$RUNONLY}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   rtl,
@@ -36,20 +37,20 @@ requires
   RALPluginAuthPackage;
 
 contains
-  RALMQTTTypes in '..\..\..\src\modules\mqtt\RALMQTTTypes.pas',
-  RALMQTTPacket in '..\..\..\src\modules\mqtt\RALMQTTPacket.pas',
-  RALMQTTTopic in '..\..\..\src\modules\mqtt\RALMQTTTopic.pas',
-  RALMQTTAuth in '..\..\..\src\modules\mqtt\RALMQTTAuth.pas',
-  RALMQTTStore in '..\..\..\src\modules\mqtt\RALMQTTStore.pas',
-  RALMQTTSession in '..\..\..\src\modules\mqtt\RALMQTTSession.pas',
-  RALMQTTClient in '..\..\..\src\modules\mqtt\RALMQTTClient.pas',
-  RALMQTTActions in '..\..\..\src\modules\mqtt\RALMQTTActions.pas',
-  RALMQTTSNTypes in '..\..\..\src\modules\mqtt\RALMQTTSNTypes.pas',
-  RALMQTTSNPacket12 in '..\..\..\src\modules\mqtt\RALMQTTSNPacket12.pas',
-  RALMQTTSNPacket20 in '..\..\..\src\modules\mqtt\RALMQTTSNPacket20.pas',
-  RALMQTTSNClient in '..\..\..\src\modules\mqtt\RALMQTTSNClient.pas',
-  RALMQTTBrokerStore in '..\..\..\src\modules\mqtt\RALMQTTBrokerStore.pas',
-  RALMQTTBroker in '..\..\..\src\modules\mqtt\RALMQTTBroker.pas',
-  RALMQTTSNGateway in '..\..\..\src\modules\mqtt\RALMQTTSNGateway.pas',
-  RALMQTTRestModule in '..\..\..\src\modules\mqtt\RALMQTTRestModule.pas';
+  RALMQTTTypes in '..\..\..\..\src\modules\mqtt\RALMQTTTypes.pas',
+  RALMQTTPacket in '..\..\..\..\src\modules\mqtt\RALMQTTPacket.pas',
+  RALMQTTTopic in '..\..\..\..\src\modules\mqtt\RALMQTTTopic.pas',
+  RALMQTTAuth in '..\..\..\..\src\modules\mqtt\RALMQTTAuth.pas',
+  RALMQTTStore in '..\..\..\..\src\modules\mqtt\RALMQTTStore.pas',
+  RALMQTTSession in '..\..\..\..\src\modules\mqtt\RALMQTTSession.pas',
+  RALMQTTClient in '..\..\..\..\src\modules\mqtt\RALMQTTClient.pas',
+  RALMQTTActions in '..\..\..\..\src\modules\mqtt\RALMQTTActions.pas',
+  RALMQTTSNTypes in '..\..\..\..\src\modules\mqtt\RALMQTTSNTypes.pas',
+  RALMQTTSNPacket12 in '..\..\..\..\src\modules\mqtt\RALMQTTSNPacket12.pas',
+  RALMQTTSNPacket20 in '..\..\..\..\src\modules\mqtt\RALMQTTSNPacket20.pas',
+  RALMQTTSNClient in '..\..\..\..\src\modules\mqtt\RALMQTTSNClient.pas',
+  RALMQTTBrokerStore in '..\..\..\..\src\modules\mqtt\RALMQTTBrokerStore.pas',
+  RALMQTTBroker in '..\..\..\..\src\modules\mqtt\RALMQTTBroker.pas',
+  RALMQTTSNGateway in '..\..\..\..\src\modules\mqtt\RALMQTTSNGateway.pas',
+  RALMQTTRestModule in '..\..\..\..\src\modules\mqtt\RALMQTTRestModule.pas';
 end.

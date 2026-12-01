@@ -27,13 +27,14 @@ package RALCompressZStdPackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | ZStd compression'}
 {$IMPLICITBUILD ON}
+{$LIBSUFFIX '370'}
 
 requires
   PascalRAL;
 
 contains
-  ZSTDLib in '..\..\..\src\others\ZSTD\ZSTDLib.pas',
-  ZSTD in '..\..\..\src\others\ZSTD\ZSTD.pas',
-  RALCompressZStd in '..\..\..\src\compress\zstd\RALCompressZStd.pas';
+  ZSTDLib in '..\..\..\..\src\others\ZSTD\ZSTDLib.pas',
+  ZSTD in '..\..\..\..\src\others\ZSTD\ZSTD.pas',
+  RALCompressZStd in '..\..\..\..\src\compress\zstd\RALCompressZStd.pas';
 
 end.
