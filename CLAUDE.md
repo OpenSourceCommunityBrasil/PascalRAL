@@ -1238,8 +1238,7 @@ authenticators never read the `access_token` query: `AccessTokenFromQuery` (defa
 False) links an internal `TRALSignalRTokenPlugin` (`ppValidate`, priority above the
 authentication) that, for the module's WebSocket route only and with no `Authorization`
 header, makes `Bearer <access_token>` of the query param, and drops the param. It reads
-the params at validation, so it works only on engines that parse the query before
-`ValidateRequest` (not Indy, Sagui, uniGUI). What goes to many
+the query params at validation: every engine files them before `ValidateRequest`. What goes to many
 (`Send`, `SendOthers`, pings, the stop's close record) is queued by
 `TRALWebSocketHub.SendToList`: one frame shared, never waited for, 1008 past
 `MaxQueued`; a reply to the caller (`SendRecord`) waits for room up to `SendTimeout`.

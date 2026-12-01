@@ -112,15 +112,15 @@ begin
       ContentEncription := ParamByName('Content-Encription').AsString;
       AcceptEncription := ParamByName('Accept-Encription').AsString;;
 
+      { the query, decoded once, before the validation: a ppValidate plugin reads it.
+        Indy's Params mixes the query string with a urlencoded form, both already
+        decoded - and AppendParamLine decoded them again, so a '%2B' turned into a
+        space: the raw text goes through the one parser }
+      Params.AppendParamsText(ARequestInfo.QueryParams, rpkQUERY);
+
       ValidateRequest(vRequest, vResponse);
       if vResponse.StatusCode < HTTP_BadRequest then
       begin
-        { each param with the kind of where it came from, decoded once.
-          Indy's Params mixes the query string with a urlencoded form, both already
-          decoded - and AppendParamLine decoded them again, so a '%2B' turned into a
-          space. The raw texts go through the one parser; the cookies come from
-          their header, as on every engine }
-        Params.AppendParamsText(ARequestInfo.QueryParams, rpkQUERY);
         Params.AppendParamsText(ARequestInfo.FormParams, rpkFIELD);
         AddCookies(Params.GetKind['Cookie', rpkHEADER].AsString);
 

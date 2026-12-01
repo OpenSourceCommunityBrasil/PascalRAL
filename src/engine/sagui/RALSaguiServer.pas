@@ -643,6 +643,14 @@ begin
         if ContentSize = 0 then
           ContentSize := StrToInt64Def(string(ParamByName('Content-Length').AsString), 0);
 
+        // query, before the validation: a ppValidate plugin reads it
+        vStrMap := TRALSaguiStringMap.Create(sg_httpreq_params(Areq));
+        try
+          vStrMap.AppendToParams(Params, rpkQUERY);
+        finally
+          FreeAndNil(vStrMap);
+        end;
+
         vServer.ValidateRequest(vRequest, vResponse);
         if vResponse.StatusCode < HTTP_BadRequest then
         begin
@@ -658,14 +666,6 @@ begin
           vStrMap := TRALSaguiStringMap.Create(sg_httpreq_cookies(Areq));
           try
             vStrMap.AppendToParams(Params, rpkCOOKIE);
-          finally
-            FreeAndNil(vStrMap);
-          end;
-
-          // query
-          vStrMap := TRALSaguiStringMap.Create(sg_httpreq_params(Areq));
-          try
-            vStrMap.AppendToParams(Params, rpkQUERY);
           finally
             FreeAndNil(vStrMap);
           end;
