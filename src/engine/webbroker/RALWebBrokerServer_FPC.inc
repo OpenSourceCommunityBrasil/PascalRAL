@@ -1,7 +1,15 @@
 /// FPC part of RALWebBrokerServer: an Apache 2.4 module through fcl-web.
+
+{ fcl-web before FPC 3.3.1: TApacheRequest answers only the old GetFieldValue, so
+  Method, PathInfo, Query, Host... stay empty and InitRequestVars raises "No
+  REQUEST_METHOD" (the Apache child dies on every request). }
+{$IF Defined(VER3_0) or Defined(VER3_2)}
+  {$DEFINE RALApacheFillRequest}
+{$IFEND}
+
 uses
   Classes, SysUtils, DateUtils,
-  custweb, httpDefs, custapache24, httpd24, apr24,
+  custweb, httpDefs, {$IFDEF RALApacheFillRequest}httpProtocol,{$ENDIF} custapache24, httpd24, apr24,
   RALServer, RALRequest, RALResponse, RALTools, RALTypes, RALParams, RALConsts,
   RALMIMETypes, RALStream;
 
@@ -26,9 +34,21 @@ type
     property ExtraHeaders: TStrings read FExtraHeaders write SetExtraHeaders;
   end;
 
+{$IFDEF RALApacheFillRequest}
+  /// fcl-web's Apache request with its headers and variables filled from Apache.
+  TRALApacheRequest = class(TApacheRequest)
+  public
+    /// Copies the known headers and the variables (method, URL, query...) of the request.
+    procedure FillFromApache;
+  end;
+{$ENDIF}
+
   /// fcl-web's Apache handler, answering through the active server.
   TRALApacheHandler = class(TApacheHandler)
   public
+    {$IFDEF RALApacheFillRequest}
+    function ProcessRequest(P: PRequest_Rec): Integer; override;
+    {$ENDIF}
     procedure HandleRequest(ARequest: TRequest; AResponse: TResponse); override;
   end;
 
@@ -205,7 +225,93 @@ begin
   end;
 end;
 
+{$IFDEF RALApacheFillRequest}
+
+{ TRALApacheRequest }
+
+procedure TRALApacheRequest.FillFromApache;
+var
+  vRec: PRequest_rec;
+  vHeader: THeader;
+  vValue: string;
+  vInt: IntegerRAL;
+
+  function ToStr(AValue: PChar): string;
+  begin
+    if AValue = nil then
+      Result := ''
+    else
+      Result := StrPas(AValue);
+  end;
+
+  procedure SetVar(AVariable: THTTPVariableType; const AValue: string);
+  begin
+    if AValue <> '' then
+      SetHTTPVariable(AVariable, AValue);
+  end;
+
+begin
+  // what TApacheRequest of FPC 3.3.1 reads from request_rec (the old field indexes
+  // of FPC 3.2 do not map: 25, PathInfo, is also the Host header's)
+  vRec := ApacheRequest;
+  if vRec = nil then
+    Exit;
+  for vHeader := Succ(hhUnknown) to High(THeader) do
+    if hdRequest in HTTPHeaderDirections[vHeader] then
+    begin
+      vValue := ToStr(apr_table_get(vRec^.headers_in, PChar(HeaderName(vHeader))));
+      if (vValue = '') and (vHeader = hhHost) then
+        vValue := ToStr(vRec^.hostname);
+      if vValue <> '' then
+        SetHeader(vHeader, vValue);
+    end;
+  SetVar(hvHTTPVersion, ToStr(vRec^.protocol));
+  SetVar(hvMethod, ToStr(vRec^.method));
+  SetVar(hvPathInfo, ToStr(vRec^.path_info));
+  SetVar(hvPathTranslated, ToStr(vRec^.filename));
+  SetVar(hvURL, ToStr(vRec^.unparsed_uri));
+  SetVar(hvQuery, ToStr(vRec^.args));
+  SetVar(hvServerPort, IntToStr(ap_get_server_port(vRec)));
+  if vRec^.connection <> nil then
+    SetVar(hvRemoteAddress, ToStr(vRec^.connection^.remote_ip));
+  vValue := ToStr(vRec^.unparsed_uri);
+  vInt := Pos('?', vValue) - 1;
+  if vInt < 0 then
+    vInt := Length(vValue);
+  SetVar(hvScriptName, Copy(vValue, 1, vInt - Length(PathInfo)));
+end;
+
+{$ENDIF}
+
 { TRALApacheHandler }
+
+{$IFDEF RALApacheFillRequest}
+function TRALApacheHandler.ProcessRequest(P: PRequest_Rec): Integer;
+var
+  vRequest: TRALApacheRequest;
+  vResponse: TApacheResponse;
+begin
+  // TApacheHandler.ProcessRequest with the request filled before InitRequestVars
+  vRequest := TRALApacheRequest.CreateReq(Self, P);
+  try
+    vRequest.FillFromApache;
+    InitRequest(vRequest);
+    vRequest.InitRequestVars;
+    vResponse := TApacheResponse.CreateApache(vRequest);
+    try
+      InitResponse(vResponse);
+      HandleRequest(vRequest, vResponse);
+      if not vResponse.ContentSent then
+        vResponse.SendContent;
+    finally
+      Result := OK;
+      vResponse.Free;
+    end;
+  finally
+    vRequest.Free;
+  end;
+end;
+{$ENDIF}
 
 procedure TRALApacheHandler.HandleRequest(ARequest: TRequest; AResponse: TResponse);
 begin

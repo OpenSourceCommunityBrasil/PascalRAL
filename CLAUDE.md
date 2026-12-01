@@ -386,7 +386,10 @@ class. Delphi reads the headers from `ExtractAllHeaders` (13), IIS's `ALL_RAW`, 
 known names plus `ExtraHeaders` (Apache before 13); the body is `ReadTotalContent`
 (10 Seattle+) plus `ReadClient`, since IIS hands over only the first piece. FPC is
 Apache 2.4 only (`custapache24`, `RALApacheStart` in the library's main block; headers
-from Apache's table). Apache on Delphi needs `Web.HTTPD24Impl` (not in XE2 here).
+from Apache's table). On FPC 3.0/3.2 `TApacheRequest` leaves method, path and query
+empty (every request died with "No REQUEST_METHOD"): `TRALApacheHandler.ProcessRequest`
+builds a `TRALApacheRequest` that fills them from `request_rec` (FPC 3.3.1 does it
+itself). Apache on Delphi needs `Web.HTTPD24Impl` (not in XE2 here).
 
 **Hosting** (`src/hosting`, `RALHostingPackage`): `TRALServiceHost` speaks the SCM API
 itself (no `SvcMgr`), and on Linux is the foreground process of a `Type=notify` unit
