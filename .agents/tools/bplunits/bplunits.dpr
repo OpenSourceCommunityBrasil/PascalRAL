@@ -294,6 +294,17 @@ begin
       Exit(True);
 end;
 
+/// Finds AName in the master package folder pkg\Delphi\D130, else anywhere below pkg\Delphi.
+function FindPackage(const AName: string): string;
+var
+  vBase: string;
+begin
+  vBase := IncludeTrailingPathDelimiter(vRepo) + 'pkg' + PathDelim + 'Delphi';
+  Result := FindFileBelow(vBase + PathDelim + 'D130', AName);
+  if Result = '' then
+    Result := FindFileBelow(vBase, AName);
+end;
+
 /// Checks one package; answers the number of problems found.
 function CheckPackage(const ABpl: string): Integer;
 var
@@ -313,8 +324,11 @@ begin
     Exit(1);
   end;
   vInfo := ParsePackageInfo(vData);
-  vDpk := FindFileBelow(IncludeTrailingPathDelimiter(vRepo) + 'pkg' + PathDelim + 'Delphi',
-    vName + '.dpk');
+  // a .bpl carries the version suffix of its {$LIBSUFFIX} (IndyRAL370.bpl), the .dpk does not
+  while (vName <> '') and CharInSet(vName[Length(vName)], ['0'..'9']) and
+    (FindPackage(vName + '.dpk') = '') do
+    SetLength(vName, Length(vName) - 1);
+  vDpk := FindPackage(vName + '.dpk');
   if vDpk <> '' then
     vOwn := DpkContains(vDpk)
   else
@@ -367,6 +381,7 @@ begin
   WriteLn('usage: bplunits [--repo=<RAL root>] [--allow=prefix,...] <file.bpl | folder> ...');
   WriteLn('  Lists the units each package contains and flags any unit of another RAL');
   WriteLn('  package or third-party unit linked in. Exit code 1 when one is found.');
+  WriteLn('  A version suffix in the file name (IndyRAL370.bpl) is ignored.');
   WriteLn('  --allow  unit name prefixes linked in on purpose (SynopseRAL: --allow=mormot.)');
 end;
 

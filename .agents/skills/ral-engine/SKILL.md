@@ -20,8 +20,9 @@ client, both compilers) is the most complete reference.
 - `src/engine/<name>/RAL<Name>Server.pas`, `RAL<Name>Client.pas`, `RAL<Name>Reg.pas`.
 - A binding to a C library goes in `src/bindings/<Lib>.pas` and uses **no** RAL unit
   (`MsQuic.pas`, `libsagui.pas`, `nghttp2.pas` are shared with other projects).
-- Package `<Name>RAL` in `pkg/Delphi/Engine` and `pkg/Lazarus/Engine`, requiring
-  `PascalRAL` (`ral-packages`), with its icon (`.rc` line + `Assets/src/_gerardcr.bat`,
+- Package `<Name>RAL` in `pkg/Delphi/D130/Engine` (then `pkgversions` for the other
+  Delphi folders) and `pkg/Lazarus/Engine`, requiring `PascalRAL` and every runtime
+  package of the IDE or library it uses (`ral-packages`), with its icon (`.rc` line + `Assets/src/_gerardcr.bat`,
   `.lrs`).
 
 ## Server: what to override

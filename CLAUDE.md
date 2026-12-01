@@ -12,7 +12,8 @@ that are still true; procedures live in the skills.
 PascalRAL (Pascal Rapid API Library) is an Object Pascal component suite for building
 and consuming APIs (HTTP/REST and the protocols below): a library installed into the IDE,
 with no `main`, no runnable binary and no test runner here. One `src/` tree targets Delphi XE+ and Lazarus/FPC; packages are
-in `pkg/Delphi` (`.dpk`/`.dproj`) and `pkg/Lazarus` (`.lpk`).
+in `pkg/Delphi/D<version>` (`.dpk`/`.dproj`, one folder per Delphi, `D130` the master the
+others are generated from by `.agents/tools/pkgversions`) and `pkg/Lazarus` (`.lpk`).
 
 ### Folders and packages (2.0)
 
@@ -26,7 +27,7 @@ in `pkg/Delphi` (`.dpk`/`.dproj`) and `pkg/Lazarus` (`.lpk`).
 - **Design-time units live in a `design/` subfolder**: `lazbuild -B` recompiles, inside
   the design package, every runtime unit it finds in the same folder.
 - **Names**: `PascalRAL` + `PascalRALDsgn` (mandatory, the only packages at the root of
-  `pkg/<IDE>`); engines `<Engine>RAL` on purpose (an engine must be installed), and
+  `pkg/Lazarus` and of each `pkg/Delphi/D<version>`); engines `<Engine>RAL` on purpose (an engine must be installed), and
   `UniGUIRALDsgn` for the one whose registration needs `designide`; everything else `RAL<Category><Item>Package` / `...Dsgn`. No unit ends in `Package`,
   `Dsgn` or `RAL`. Registration units are `RAL<item>Reg` (the core's is `RALRegister`).
 - **Runtime and design apart**: `...Dsgn` are `{$DESIGNONLY}`; a package whose
@@ -37,7 +38,11 @@ in `pkg/Delphi` (`.dpk`/`.dproj`) and `pkg/Lazarus` (`.lpk`).
   `RALDBTypes` is the deprecated name of `RALStorageTypes`), Web and Swagger.
 - `PascalRAL.inc` is included by relative path (`{$I ..\core\PascalRAL.inc}`).
 - The files in `pkg/` are the source of truth, edited by hand or by the IDE (skill
-  `ral-packages`); `Assets/src/_gerardcr.bat` rebuilds the Delphi `.dcr` from one `.rc`
+  `ral-packages`); in Delphi only the master `pkg/Delphi/D130`, then `pkgversions`
+  regenerates the other version folders (`{$LIBSUFFIX}` with the Embarcadero suffix,
+  `ProjectVersion`, `compiled\D<version>`, packages the version lacks left out), and
+  every runtime package a `.dpk` uses is in its `requires` (the DPM ignores
+  `DCC_UsePackage`); `Assets/src/_gerardcr.bat` rebuilds the Delphi `.dcr` from one `.rc`
   per package.
 
 ## Build / verify

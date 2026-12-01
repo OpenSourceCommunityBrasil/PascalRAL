@@ -42,7 +42,7 @@ replicated as `-LU`, or Indy and FireDAC are linked in statically:
 dcc32 --no-config -B -Q -NS"System;System.Win;Winapi;Vcl;Data;Data.Win;Xml;Web;Soap;Datasnap" ^
   -U"<BDS>\lib\win32\release;<BDSCOMMONDIR>\Dcp" -I"<repo>\src\core;<repo>\src\languages" ^
   -LU"rtl;IndySystem;IndyProtocols;IndyCore;PascalRAL" ^
-  -LE"<out>" -LN"<out>" pkg\Delphi\Engine\IndyRAL.dpk
+  -LE"<out>" -LN"<out>" pkg\Delphi\D130\Engine\IndyRAL.dpk
 ```
 
 A `.dpk` from a clean checkout stops at `E1026 File not found: 'PascalRAL.res'`: the

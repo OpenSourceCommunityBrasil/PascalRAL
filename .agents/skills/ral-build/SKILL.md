@@ -23,8 +23,14 @@ Machine paths (the Delphi root, `mormot2`, Lazarus) come from `ENVIRONMENT.md` (
 - Optional: everything else; each needs its third-party library on the compiler path
   (Indy, mORMot2, libsagui, UniGUI, FireDAC, Zeos, zstd, brotli). A unit "not found"
   in an optional package usually means the library is missing, not a broken package.
-- Build order: the group files, `pkg/Delphi/PascalRALComponents.groupproj` and
-  `pkg/Lazarus/PascalRALGroup.lpg`.
+- **Each Delphi builds its own folder**: `pkg/Delphi/D<version>` (`DXE2`, `D104`, `D120`,
+  `D130`...; the master is `D130`, the others are generated, `ral-packages`). The `.bpl`
+  carries the version suffix (`IndyRAL290.bpl` in Delphi 12, `bplIndyRAL370.so` on
+  Linux64); the `.dcp` and the package name do not. `.dcu` go to
+  `compiled\D<version>\$(Platform)\$(Config)\<package>`, so two IDEs on one machine never
+  share them.
+- Build order: the group files, `pkg/Delphi/D<version>/PascalRALComponents.groupproj`
+  and `pkg/Lazarus/PascalRALGroup.lpg`.
 - Compression and BSON packages need the submodules:
   `git submodule update --init --recursive`.
 - Delphi has no CGI package (`Web.CGIApp` is `$DENYPACKAGEUNIT`); a Delphi CGI
@@ -38,12 +44,13 @@ package linking on. In a `cmd` shell:
 
 ```bat
 call "<BDS>\bin\rsvars.bat"
-msbuild pkg\Delphi\Engine\IndyRAL.dproj /t:Build /p:Config=Release /p:Platform=Win32 ^
+msbuild pkg\Delphi\D130\Engine\IndyRAL.dproj /t:Build /p:Config=Release /p:Platform=Win32 ^
   /p:DelphiLibraryPath="%BDS%\lib\Win32\release%3B%BDSCOMMONDIR%\Dcp" ^
   /p:UsePackages=true /p:DCC_CBuilderOutput=None ^
   /p:DCC_UsePackage="rtl%3BIndySystem%3BIndyProtocols%3BIndyCore%3BPascalRAL"
 ```
 
+- Take the folder of the Delphi you build with (`D130` above is Delphi 13).
 - `rsvars.bat` sets `BDS` and `BDSCOMMONDIR`, **not** `BDSLIB`: write `%BDS%\lib`.
 - `%3B` is the `;` inside a `/p:` value. Inside a `.bat` file write `%%3B`.
 - `DCC_UsePackage` = the `<DCC_UsePackage>` entries of that `.dproj`, **keeping only
@@ -83,6 +90,9 @@ Size is a hint; the proof is the list of units inside each `.bpl`:
 ```bat
 .agents\local\bin\bplunits.exe --repo=. --allow=mormot. <dir with the .bpl>
 ```
+
+The version suffix of the file name (`IndyRAL370.bpl`) is ignored when it looks for the
+`.dpk`.
 
 (Build the tool once: see `.agents/tools/` in `AGENTS.md`.) It fails when a `.bpl`
 contains a unit of another RAL package or a third-party unit linked in statically -
