@@ -404,7 +404,7 @@ begin
   Result := AName;
   for vInt := 1 to Length(Result) do
     if Result[vInt] in ['A'..'Z'] then
-      Result[vInt] := CharRAL(Ord(Result[vInt]) + 32);
+      Result[vInt] := AnsiChar(Ord(Result[vInt]) + 32);
 end;
 
 /// Adds a field to APairs, doubling the room when it is full.

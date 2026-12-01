@@ -1547,8 +1547,13 @@ end;
 
 function RALOAuth2Fetch(const AURL: StringRAL; AFields: TStrings;
   const AUser, APassword, AEngine: StringRAL; out AStatus: IntegerRAL): StringRAL;
+var
+  vNoCert: TRALOnValidateCert;
 begin
-  Result := RALOAuth2Fetch(AURL, AFields, AUser, APassword, AEngine, nil, nil, AStatus);
+  // a typed nil: Delphi XE2 to 10 Seattle match no overload with a bare nil method pointer
+  vNoCert := nil;
+  Result := RALOAuth2Fetch(AURL, AFields, AUser, APassword, AEngine, TRALClientSSL(nil),
+    vNoCert, AStatus);
 end;
 
 function RALOAuth2Fetch(const AURL: StringRAL; AFields: TStrings;

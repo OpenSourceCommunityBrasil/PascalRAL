@@ -675,8 +675,8 @@ begin
   SetLength(Result, Length(vMac) * 2);
   for vInt := 0 to High(vMac) do
   begin
-    Result[POSINISTR + vInt * 2] := CharRAL(cHex[vMac[vInt] shr 4]);
-    Result[POSINISTR + vInt * 2 + 1] := CharRAL(cHex[vMac[vInt] and 15]);
+    Result[POSINISTR + vInt * 2] := cHex[vMac[vInt] shr 4];
+    Result[POSINISTR + vInt * 2 + 1] := cHex[vMac[vInt] and 15];
   end;
 end;
 

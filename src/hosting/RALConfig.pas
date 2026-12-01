@@ -128,6 +128,8 @@ function GetACP: Cardinal; stdcall; external 'kernel32.dll';
 {$ENDIF}
 
 const
+  /// UTF-8's code page: CP_UTF8 is declared only in Windows on Delphi XE2 to 10 Seattle.
+  cUTF8Page = 65001;
   /// Default prefix of the environment variables read.
   cDefaultEnvPrefix = 'RAL_';
 
@@ -222,12 +224,12 @@ begin
     (Ord(vRaw[3]) = $BF) then
   begin
     Delete(vRaw, 1, 3);
-    SetCodePage(vRaw, CP_UTF8, False);
+    SetCodePage(vRaw, cUTF8Page, False);
   end
   else if AANSI then
     SetCodePage(vRaw, {$IFDEF RALWindows}GetACP{$ELSE}DefaultSystemCodePage{$ENDIF}, False)
   else
-    SetCodePage(vRaw, CP_UTF8, False);
+    SetCodePage(vRaw, cUTF8Page, False);
   {$IFDEF FPC}
   // FPC only relabels the bytes on the way to string: they go to its page first
   SetCodePage(vRaw, DefaultSystemCodePage, True);
