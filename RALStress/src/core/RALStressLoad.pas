@@ -114,7 +114,7 @@ type
       AKind: TStressErrorKind; const AText: string);
     /// A connection opened in AUs microseconds (connect + TLS).
     procedure ConnectDone(AWorker: TStressWorker; AUs: Int64);
-    /// A user became ready (its first connection is open).
+    /// A user became ready (open, and served once: it really takes part).
     procedure UserReady;
     /// An error outside a request (a connection that failed): counted and kept if first.
     procedure ReportError(AKind: TStressErrorKind; const AText: string);

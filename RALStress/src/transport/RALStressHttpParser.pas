@@ -19,7 +19,9 @@ type
 
   TStressHttpParser = class
   private
-    FBody: AnsiString;
+    /// The first bytes of the body, FBodyKept of them.
+    FBodyBuf: array of AnsiChar;
+    FBodyKept: Integer;
     FBodyLength: Int64;
     FBodyLimit: Integer;
     FClose: boolean;
@@ -56,9 +58,11 @@ type
     function Done: boolean;
     /// The answer is invalid (Error says why).
     function Failed: boolean;
-
+    /// The body kept is exactly AText (and the body is no longer).
+    function BodyIs(const AText: AnsiString): boolean;
     /// The first bytes of the body (up to the limit of Reset).
-    property Body: AnsiString read FBody;
+    function Body: AnsiString;
+
     /// Bytes of the body.
     property BodyLength: Int64 read FBodyLength;
     /// The server closes the connection after this answer.
@@ -92,9 +96,11 @@ procedure TStressHttpParser.Reset(ABodyLimit: Integer; AHeadRequest: boolean);
 begin
   FState := pstHead;
   FHeadLength := 0;
-  FBody := '';
+  FBodyKept := 0;
   FBodyLength := 0;
   FBodyLimit := ABodyLimit;
+  if Length(FBodyBuf) < ABodyLimit then
+    SetLength(FBodyBuf, ABodyLimit);
   FHeadRequest := AHeadRequest;
   FClose := False;
   FStatus := 0;
@@ -121,17 +127,29 @@ end;
 
 procedure TStressHttpParser.KeepBody(AData: PAnsiChar; ACount: Integer);
 var
-  vKeep, vOld: Integer;
+  vKeep: Integer;
 begin
   Inc(FBodyLength, ACount);
-  vKeep := FBodyLimit - Length(FBody);
+  vKeep := FBodyLimit - FBodyKept;
   if vKeep <= 0 then
     Exit;
   if vKeep > ACount then
     vKeep := ACount;
-  vOld := Length(FBody);
-  SetLength(FBody, vOld + vKeep);
-  Move(AData^, FBody[vOld + 1], vKeep);
+  Move(AData^, FBodyBuf[FBodyKept], vKeep);
+  Inc(FBodyKept, vKeep);
+end;
+
+function TStressHttpParser.BodyIs(const AText: AnsiString): boolean;
+begin
+  Result := (FBodyKept = Length(AText)) and
+    ((FBodyKept = 0) or CompareMem(@FBodyBuf[0], @AText[1], FBodyKept));
+end;
+
+function TStressHttpParser.Body: AnsiString;
+begin
+  SetLength(Result, FBodyKept);
+  if FBodyKept > 0 then
+    Move(FBodyBuf[0], Result[1], FBodyKept);
 end;
 
 { ASCII lower case of a header name, compared with a lower case constant }
@@ -154,17 +172,26 @@ begin
   Result := True;
 end;
 
-function ContainsToken(const AValue, AToken: AnsiString): boolean;
+{ AToken (lower case) appears in the ACount bytes at AData, any case }
+function HasToken(AData: PAnsiChar; ACount: Integer; const AToken: AnsiString): boolean;
+var
+  vInt, vLen: Integer;
 begin
-  Result := Pos(AToken, LowerCase(AValue)) > 0;
+  vLen := Length(AToken);
+  for vInt := 0 to ACount - vLen do
+    if SameName(@AData[vInt], vLen, AToken) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  Result := False;
 end;
 
 function TStressHttpParser.ParseHead: boolean;
 var
   vPos, vEnd, vLineEnd, vColon, vInt: Integer;
   vName: PAnsiChar;
-  vNameLen: Integer;
-  vValue: AnsiString;
+  vNameLen, vStart, vDigit: Integer;
   vLength: Int64;
   vHasLength, vChunked, vKeepAlive, vClose: boolean;
   vMinor: Integer;
@@ -217,37 +244,42 @@ begin
     begin
       vName := @FHead[vPos];
       vNameLen := vColon - vPos;
-      if SameName(vName, vNameLen, 'content-length') or
-        SameName(vName, vNameLen, 'transfer-encoding') or
-        SameName(vName, vNameLen, 'connection') or
-        (FKeepHeaders and SameName(vName, vNameLen, 'server')) then
+      // the value without the spaces around it: FHead[vStart..vInt]
+      vStart := vColon + 1;
+      while (vStart <= vInt) and (FHead[vStart] in [' ', #9]) do
+        Inc(vStart);
+      while (vInt >= vStart) and (FHead[vInt] in [' ', #9]) do
+        Dec(vInt);
+      if SameName(vName, vNameLen, 'content-length') then
       begin
-        vValue := Trim(Copy(FHead, vColon + 1, vInt - vColon));
-        case vName^ of
-          'c', 'C':
-            if vNameLen = 14 then
-            begin
-              vLength := StrToInt64Def(string(vValue), -1);
-              if vLength < 0 then
-              begin
-                Fail('invalid Content-Length');
-                Exit;
-              end;
-              vHasLength := True;
-            end
-            else
-            begin
-              if ContainsToken(vValue, 'close') then
-                vClose := True;
-              if ContainsToken(vValue, 'keep-alive') then
-                vKeepAlive := True;
-            end;
-          't', 'T':
-            vChunked := ContainsToken(vValue, 'chunked');
-          's', 'S':
-            FServer := string(vValue);
+        if vStart > vInt then
+        begin
+          Fail('invalid Content-Length');
+          Exit;
         end;
-      end;
+        vLength := 0;
+        for vDigit := vStart to vInt do
+        begin
+          if not (FHead[vDigit] in ['0'..'9']) or (vLength > 100000000000000) then
+          begin
+            Fail('invalid Content-Length');
+            Exit;
+          end;
+          vLength := vLength * 10 + Ord(FHead[vDigit]) - Ord('0');
+        end;
+        vHasLength := True;
+      end
+      else if SameName(vName, vNameLen, 'connection') then
+      begin
+        if HasToken(@FHead[vStart], vInt - vStart + 1, 'close') then
+          vClose := True;
+        if HasToken(@FHead[vStart], vInt - vStart + 1, 'keep-alive') then
+          vKeepAlive := True;
+      end
+      else if SameName(vName, vNameLen, 'transfer-encoding') then
+        vChunked := HasToken(@FHead[vStart], vInt - vStart + 1, 'chunked')
+      else if FKeepHeaders and SameName(vName, vNameLen, 'server') then
+        FServer := string(Copy(FHead, vStart, vInt - vStart + 1));
     end;
     vPos := vLineEnd + 1;
   end;

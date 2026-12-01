@@ -122,6 +122,10 @@ const
   cCLOCK_MONOTONIC = 1;
   cCLOCK_PROCESS_CPUTIME_ID = 2;
 
+const
+  cSC_NPROCESSORS_ONLN = 84;
+
+function sysconf(AName: Integer): Integer; cdecl; external 'c' name 'sysconf';
 function clock_gettime(AClock: Integer; ATime: Pointer): Integer; cdecl;
   external 'c' name 'clock_gettime';
 
@@ -254,7 +258,12 @@ end;
 
 function StressCPUCount: Integer;
 begin
+  {$IFDEF WINDOWS}
   Result := TThread.ProcessorCount;
+  {$ELSE}
+  // TThread.ProcessorCount and GetCPUCount answer 1 on FPC 3.2/Linux
+  Result := sysconf(cSC_NPROCESSORS_ONLN);
+  {$ENDIF}
   if Result < 1 then
     Result := 1;
 end;
