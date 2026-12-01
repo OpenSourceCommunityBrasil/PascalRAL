@@ -22,7 +22,7 @@ uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALCustomObjects, RALServer, RALRoutes, RALRequest,
   RALResponse, RALParams, RALMIMETypes, RALJson, RALWebSocket, RALWebSocketServer,
-  RALWebSocketHub;
+  RALWebSocketHub, RALPlugin;
 
 const
   /// TRALSignalRModule.Path when nobody says otherwise.
@@ -140,6 +140,7 @@ type
     user or a group). Only clients that finished the handshake get anything }
   TRALSignalRModule = class(TRALModuleRoutes)
   private
+    FAccessTokenFromQuery: boolean;
     FAllowSkipNegotiation: boolean;
     FDetailedErrors: boolean;
     FKeepAliveInterval: IntegerRAL;
@@ -152,6 +153,8 @@ type
     /// Sends the keep-alive pings.
     FPinger: TThread;
     FSocket: TRALWebSocketRoute;
+    /// The validation plugin of AccessTokenFromQuery, linked to the server while the module runs.
+    FTokenPlugin: TRALServerPlugin;
     FMaxPendingTokens: IntegerRAL;
     FTokenLifetime: IntegerRAL;
     /// Guards FTokens, FTokenQueue and FTokenHead.
@@ -187,6 +190,7 @@ type
       client that reads nothing holds up nobody. The count queued }
     function QueueRecord(var ATargets: TRALWebSocketConnections; ACount: IntegerRAL;
       const AFrame: StringRAL): IntegerRAL;
+    procedure SetAccessTokenFromQuery(AValue: boolean);
     procedure SetAllowedOrigins(const AValue: StringRAL);
     procedure SetMaxMessageSize(const AValue: Int64RAL);
     procedure SetMethods(const AValue: TRALSignalRMethods);
@@ -235,6 +239,15 @@ type
     /// The WebSocket route (its other settings).
     property SocketRoute: TRALWebSocketRoute read FSocket;
   published
+    { The browser cannot send a header on a WebSocket, and the official client
+      sends the token in ?access_token=: on, a request to the WebSocket route of
+      this module (and no other path) that has no Authorization header and has
+      that query param gets 'Authorization: Bearer <token>' before the
+      authentication, and the param is dropped so the token reaches no log of the
+      application. The token is in the URL, so a proxy may log it: leave it off
+      unless the clients need it. An Authorization header that came wins }
+    property AccessTokenFromQuery: boolean read FAccessTokenFromQuery
+      write SetAccessTokenFromQuery default False;
     /// See TRALWebSocketRoute.AllowedOrigins.
     property AllowedOrigins: StringRAL read GetAllowedOrigins write SetAllowedOrigins;
     { Takes a WebSocket without the token of negotiate (the clients' option
@@ -283,6 +296,23 @@ type
     LastSent: Int64RAL;
     /// The handshake was answered.
     Ready: boolean;
+  end;
+
+  { The plugin of AccessTokenFromQuery: turns the access_token of the query of
+    the module's WebSocket route into an Authorization header, in the validation }
+  TRALSignalRTokenPlugin = class(TRALServerPlugin)
+  private
+    FModule: TRALSignalRModule;
+  protected
+    class function DefaultPriority: IntegerRAL; override;
+    function Phases: TRALPluginPhases; override;
+  public
+    /// The plugin of AModule.
+    constructor Create(AModule: TRALSignalRModule); reintroduce;
+
+    /// Applies the module's AccessTokenFromQuery to the phases.
+    procedure Refresh;
+    procedure ValidateRequest(ARequest: TRALRequest; AResponse: TRALResponse); override;
   end;
 
   /// The thread that sends the keep-alive pings.
@@ -534,6 +564,67 @@ type
     Used: boolean;
   end;
 
+{ TRALSignalRTokenPlugin }
+
+constructor TRALSignalRTokenPlugin.Create(AModule: TRALSignalRModule);
+begin
+  inherited Create(nil);
+  FModule := AModule;
+end;
+
+class function TRALSignalRTokenPlugin.DefaultPriority: IntegerRAL;
+begin
+  // above the authentication, so the header is there when it decides
+  Result := RALPriorityAuthentication + 100;
+end;
+
+function TRALSignalRTokenPlugin.Phases: TRALPluginPhases;
+begin
+  if FModule.FAccessTokenFromQuery then
+    Result := [ppValidate]
+  else
+    Result := [];
+end;
+
+procedure TRALSignalRTokenPlugin.Refresh;
+begin
+  Changed;
+end;
+
+procedure TRALSignalRTokenPlugin.ValidateRequest(ARequest: TRALRequest;
+  AResponse: TRALResponse);
+var
+  vParam: TRALParam;
+  vToken: StringRAL;
+  vRaw, vPath, vRoute: TRALRouteSegments;
+  vInt: IntegerRAL;
+begin
+  if not FModule.FAccessTokenFromQuery then
+    Exit;
+  // a header that came wins
+  if not ARequest.Params.GetKind['Authorization', rpkHEADER].IsNilOrEmpty then
+    Exit;
+  vParam := ARequest.Params.GetKind['access_token', rpkQUERY];
+  if vParam.IsNilOrEmpty then
+    Exit;
+  // only the WebSocket route of the module
+  RALSplitRequestPath(ARequest, vRaw, vPath);
+  vRoute := RALPathSegments(FModule.FSocket.GetFullRoute);
+  if (Length(vPath) <> Length(vRoute)) or not RALPathUnder(vPath, vRoute) then
+    Exit;
+  vToken := RALTrim(vParam.AsString);
+  // the token leaves the params: nothing logs it from there
+  ARequest.Params.DelParam('access_token', rpkQUERY);
+  if vToken = '' then
+    Exit;
+  for vInt := POSINISTR to Length(vToken) - 1 + POSINISTR do
+    if (vToken[vInt] < ' ') or (vToken[vInt] = #127) then
+      Exit;
+  ARequest.AddHeader('Authorization', 'Bearer ' + vToken);
+  ARequest.Authorization.AuthType := ratBearer;
+  ARequest.Authorization.AuthString := vToken;
+end;
+
 { TRALSignalRModule }
 
 constructor TRALSignalRModule.Create(AOwner: TComponent);
@@ -571,6 +662,7 @@ begin
     FPinger.WaitFor;
     FreeAndNil(FPinger);
   end;
+  FreeAndNil(FTokenPlugin);
   FreeAndNil(FMethods);
   for vInt := FTokenHead to FTokenQueue.Count - 1 do
     TObject(FTokenQueue[vInt]).Free;
@@ -598,6 +690,15 @@ end;
 function TRALSignalRModule.GetPath: StringRAL;
 begin
   Result := FSocket.Route;
+end;
+
+procedure TRALSignalRModule.SetAccessTokenFromQuery(AValue: boolean);
+begin
+  if AValue = FAccessTokenFromQuery then
+    Exit;
+  FAccessTokenFromQuery := AValue;
+  if FTokenPlugin <> nil then
+    TRALSignalRTokenPlugin(FTokenPlugin).Refresh;
 end;
 
 procedure TRALSignalRModule.SetAllowedOrigins(const AValue: StringRAL);
@@ -629,6 +730,10 @@ end;
 procedure TRALSignalRModule.ServerActivating;
 begin
   inherited ServerActivating;
+  if (FTokenPlugin = nil) and (Server <> nil) then
+    FTokenPlugin := TRALSignalRTokenPlugin.Create(Self);
+  if (FTokenPlugin <> nil) and (Server <> nil) then
+    Server.AddPlugin(FTokenPlugin);
   if FPinger = nil then
     FPinger := TRALSignalRPinger.Create(Self);
 end;
@@ -639,6 +744,8 @@ var
   vInt, vCount: IntegerRAL;
 begin
   inherited ServerDeactivating;
+  if (FTokenPlugin <> nil) and (FTokenPlugin.Host <> nil) then
+    FTokenPlugin.Host.RemovePlugin(FTokenPlugin);
   if FPinger <> nil then
   begin
     TRALSignalRPinger(FPinger).Stop;
