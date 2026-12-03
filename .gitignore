@@ -75,8 +75,10 @@ lib/
 link*.res
 backup/
 # os .res que o lazbuild gera para cada programa (o migrador e as ferramentas)
-migrador/ralmigra.res
-migrador/ralmigrador.res
-migrador/ralmigra
-migrador/ferramentas/apidiff/apidiff.res
-migrador/ferramentas/apidiff/apidiff
+ralmigra.res
+ralmigrador.res
+/ralmigra
+# os executaveis do ralmigrador (um por sistema: _w64.exe, _l64, _m64...)
+ralmigrador_*
+ferramentas/apidiff/apidiff.res
+ferramentas/apidiff/apidiff

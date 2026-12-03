@@ -673,3 +673,8 @@ o `ralmigrador.lpi` embute. Mudança numa dessas units vale para os dois branche
 mão. O release continua saindo da tag `instalador-v*` do `installer`, cujo workflow faz checkout deste
 branch para compilar o `ralmigrador_*` e a `ralmigra_*`; os testes sem IDE e o apidiff do migrador
 rodam aqui, no `.github/workflows/migrador.yml`.
+Ainda em 03/12, a pasta `migrador/` sumiu: os projetos `ralmigrador.lpi`/`ralmigra.lpi` ficam na
+raiz, as units sem tela em `src/classes` (com as `RALInst.*`), as telas em `src/telas`, os `.po` em
+`src/languages`, os dados em `src/api` e `src/regras`, os testes em `tests/` e o apidiff em
+`ferramentas/apidiff`. `AcharPastaMigrador` devolve agora essa `src` (a que tem `api/` e `regras/`);
+os testes e o `--raiz=` apontam para ela, e tudo roda da raiz do branch.

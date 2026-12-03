@@ -4,13 +4,14 @@ Divisão do `PLANO_MIGRADOR.md` em units, com dono e ordem. O plano manda; isto
 só diz **onde** cada coisa mora, para que várias pessoas (ou agentes) trabalhem
 em paralelo sem tocar no mesmo arquivo. Levantamento das quebras (as tabelas
 de→para das regras): `.agents/MIGRADOR_QUEBRAS.md`. Inventário (M0):
-`migrador/regras/INVENTARIO.md`, `cobertura.json`.
+`src/regras/INVENTARIO.md`, `cobertura.json`.
 
 ## Regras comuns
 
-- Tudo em `migrador/`. Núcleo sem LCL em `migrador/src` (`RALMig.*`), telas em
-  `migrador/src/telas` (`RALMig.Tela.*`), testes em `migrador/tests/<nome>/<nome>.lpr`
-  (compilados com `fpc -B -Fumigrador/src -Fusrc/classes`, formato de
+- Branch `migrator` (até 03/12/2026 era a pasta `migrador/` do `installer`). Projetos
+  `ralmigrador.lpi`/`ralmigra.lpi` na raiz; dados em `src/api`, `src/regras`, `src/languages`. Núcleo sem LCL em `src/classes` (`RALMig.*`), telas em
+  `src/telas` (`RALMig.Tela.*`), testes em `tests/<nome>/<nome>.lpr`
+  (compilados com `fpc -B -Fusrc/classes`, formato de
   `tests/catalogo/catalogo.lpr`: `GFalhas`, `--testes`, sai com 1 se falhou).
 - Estilo do instalador: `{$mode ObjFPC}{$H+}`, identificadores em português,
   `///` em inglês, comentário de linha em português sem acento, **sem
@@ -67,7 +68,7 @@ de→para das regras): `.agents/MIGRADOR_QUEBRAS.md`. Inventário (M0):
 | `RALMig.Copia` | M7 | cópia de segurança em `_ral-migracao/<de>-<para>-<data>.zip`, desfazer, aviso de git com mudanças |
 | `RALMig.Mensagens` | M2→M8 | `resourcestring` do núcleo (cada etapa acrescenta as suas) |
 | `ralmigra.lpr`/`.lpi` | M2→M8 | console: `detectar`, `previa`, `aplicar [--backup]`, `desfazer`, `inventario`; `--de=`, `--para=`, `--idioma=`; códigos de saída da M7 |
-| `ralmigrador.lpr`/`.lpi` + `RALMig.Tela.*` | M8 | janela LCL, modos `Windows64`, `Linux64`, `MacOS64` (saída `ralmigrador_w64.exe`, `_l64`, `_m64` na pasta `migrador/`, como o workflow espera) |
+| `ralmigrador.lpr`/`.lpi` + `RALMig.Tela.*` | M8 | janela LCL, modos `Windows64`, `Linux64`, `MacOS64` (saída `ralmigrador_w64.exe`, `_l64`, `_m64` na raiz do branch, como o workflow espera) |
 | `languages/ralmigrador.<idioma>.po` | M8 | `.po` embutidos; `RALInst.Traducao` ganha o prefixo do arquivo como variável (o instalador continua `ralinstaller`) |
 | workflow `.github/workflows/instalador.yml` | M8/M9 | compila `ralmigrador` e `ralmigra`, roda os testes sem IDE do migrador, e o `apidiff pendentes` como aviso |
 

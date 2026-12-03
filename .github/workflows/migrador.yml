@@ -32,27 +32,27 @@ jobs:
       - name: Compilar
         shell: bash
         run: |
-          (cd migrador && lazbuild -B --bm=Linux64 ralmigrador.lpi)
-          (cd migrador && lazbuild -B ralmigra.lpi)
+          lazbuild -B --bm=Linux64 ralmigrador.lpi
+          lazbuild -B ralmigra.lpi
 
       - name: Testes sem IDE
         shell: bash
         run: |
           mkdir -p lib/testes
           # o teste de traducao le os RALMig.*.rsj que o compilador grava em -FU
-          # (lib/testes), ao lado do executavel, e os .po de migrador/languages
+          # (lib/testes), ao lado do executavel, e os .po de src/languages
           for t in inventario copia previa apidiff/apidiff_m9 regras leitura projeto formulario codigo relatorio validacao conferir traducao motor; do
             nome=$(basename "$t")
             [ "$nome" = apidiff_m9 ] || t="$t/$nome"
-            fpc -B -Fumigrador/src -Fusrc/classes -FUlib/testes -o"lib/testes/mig_$nome" "migrador/tests/$t.lpr"
+            fpc -B -Fusrc/classes -FUlib/testes -o"lib/testes/mig_$nome" "tests/$t.lpr"
           done
           ./lib/testes/mig_inventario --testes
-          ./lib/testes/mig_inventario --raiz=migrador
+          ./lib/testes/mig_inventario --raiz=src
           ./lib/testes/mig_copia --testes
           ./lib/testes/mig_previa --testes
-          ./lib/testes/mig_apidiff_m9 --raiz=migrador
+          ./lib/testes/mig_apidiff_m9 --raiz=src
           ./lib/testes/mig_regras --testes
-          ./lib/testes/mig_regras --pasta=migrador/regras
+          ./lib/testes/mig_regras --pasta=src/regras
           ./lib/testes/mig_leitura --testes
           ./lib/testes/mig_projeto --testes
           ./lib/testes/mig_formulario --testes
@@ -71,5 +71,5 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          (cd migrador/ferramentas/apidiff && lazbuild -B apidiff.lpi)
-          migrador/ferramentas/apidiff/apidiff pendentes
+          (cd ferramentas/apidiff && lazbuild -B apidiff.lpi)
+          ferramentas/apidiff/apidiff pendentes

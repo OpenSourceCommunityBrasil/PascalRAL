@@ -107,7 +107,7 @@ para cá quando for traduzir, M8).
 
 ## RALMig.Regras (M2, regras como dado)
 
-Formato em `migrador/regras/LEIAME.md` (campos de cada ação, condições,
+Formato em `src/regras/LEIAME.md` (campos de cada ação, condições,
 `padrao` de `padrao-avisar`, marcas `%arquivo%`...). Soltas:
 `NormalizarVersao` (`v1.0`→`1.0`, `dev`→`1.2`, `1.3-plugin`/`2.0.x`→`2.0`),
 `CompararVersoes`, `NormalizarIdioma`, `NomeDaAcao`, `TentarAcao`,
@@ -155,7 +155,7 @@ do contexto; idempotente; o motor consolida depois de cada regra);
 
 **RALMig.Motor — `TMotorMigracao`**: `Pasta` (pasta ou arquivo de projeto),
 `De`, `Para`, `Idioma`, `ConverterBinarios`, `RaizRAL`, `PastaRegras`,
-`PastaApi`; `CarregarRegras` (embutidas; sem RCDATA, `migrador/regras` achado
+`PastaApi`; `CarregarRegras` (embutidas; sem RCDATA, `src/regras` achado
 subindo do exe; com `RaizRAL`, o `ralmigracao.json`); `Regras`;
 `Simular: TResultadoMigracao` (do motor, refeito a cada chamada; D-M8 antes;
 regra recusada para tudo com erro; ação sem classe ou exceção numa ação =
@@ -187,11 +187,11 @@ propriedade-remover, valor-padrao-materializar, objeto-sem-equivalente),
 `RenomearPropriedadeNoCodigo`, `PluginEmCodigo`, `UsesUmaVez`). `padrao-avisar`
 `somente-relatorio` entra como comportamento, não como item manual.
 
-**ralmigra** (`migrador/ralmigra.lpr`/`.lpi`, console): `detectar <pasta>`,
+**ralmigra** (`ralmigra.lpr`/`.lpi`, console): `detectar <pasta>`,
 `previa <pasta> [--de= --para=]`, `aplicar <pasta> [--de= --para=] [--backup]
 [--converter-binarios] [--ignorar-erros]`, `desfazer <pasta> [--zip=]`,
 `inventario`; `--idioma=`, `--raiz-ral=`, `--regras=`, `--api=`. Build:
-`lazbuild -B ralmigra.lpi` **de dentro de `migrador/`** (os caminhos dos
+`lazbuild -B ralmigra.lpi` **da raiz do branch** (os caminhos dos
 recursos são relativos). Mensagens novas como `resourcestring` nas units
 (`emAcao*`, `cmAcao*`, `emMotor*`, `emProj*`, `cmDet*`, `emCli*`, `cmCli*`).
 
