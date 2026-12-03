@@ -109,9 +109,9 @@ jobs:
           # F21: o migrador dos projetos sai no mesmo release, compilado do
           # branch migrator; sem ele o release sai sem o migrador e a
           # auto-atualizacao do instalador nao o oferece (ela exige os dois)
-          if [ -f _migrador/migrador/ralmigrador.lpi ]; then
-            (cd _migrador/migrador && lazbuild -B --bm=${{ matrix.modo }} ralmigrador.lpi)
-            cp "_migrador/migrador/${{ matrix.mig_final }}" saida/
+          if [ -f _migrador/ralmigrador.lpi ]; then
+            (cd _migrador && lazbuild -B --bm=${{ matrix.modo }} ralmigrador.lpi)
+            cp "_migrador/${{ matrix.mig_final }}" saida/
           else
             echo "::warning::sem o migrador: este release nao sera oferecido pela auto-atualizacao"
           fi
@@ -119,9 +119,9 @@ jobs:
           # (CI, scripts, Linux sem tela). Ela e EXTRA: a auto-atualizacao troca
           # so o instalador e o ralmigrador (RALInst.AutoAtualizacao compara os
           # nomes ralinstaller_* e ralmigrador_*), nao a ralmigra
-          if [ -f _migrador/migrador/ralmigra.lpi ]; then
-            (cd _migrador/migrador && lazbuild -B ralmigra.lpi)
-            cp "_migrador/migrador/${{ matrix.mig_cli }}" "saida/${{ matrix.mig_cli_final }}"
+          if [ -f _migrador/ralmigra.lpi ]; then
+            (cd _migrador && lazbuild -B ralmigra.lpi)
+            cp "_migrador/${{ matrix.mig_cli }}" "saida/${{ matrix.mig_cli_final }}"
           fi
 
       - name: Testes sem IDE
