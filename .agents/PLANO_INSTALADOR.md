@@ -2004,3 +2004,14 @@ só aceita uma pasta por BDS, e o Indy reparte os pacotes em três).
   pacote é experimental e fora do grupo; a biblioteca vem pela macro `$(AdvancedHTTPServer)` ou pela
   variável `ADVANCEDHTTPSERVER`, RAL `5887442`); `tests/fechamento` contra a 2.0 final; o fluxo pela
   tela da VM.
+
+**03/12/2026 (separação dos branches).**
+- O migrador saiu deste branch: `migrador/`, o `PLANO_MIGRADOR.md` e os `MIGRADOR_*.md` vivem agora
+  no branch `migrator` (checkout `PascalRAL-migrador`), que leva a sua própria cópia das units de
+  `src/classes` e `src/telas` que o migrador usa (`RALInst.IDE*`, `Catalogo`, `Fontes`, `Traducao`,
+  `Tela.Modelo`, `Tela.Idioma`...). Mudança numa dessas units vale para os dois branches: leve-a
+  aos dois à mão.
+- Aqui fica só o lado do instalador: `RALInst.Migrador` (abre o migrador), a auto-atualização que
+  troca os dois executáveis e o link do F21. O workflow `instalador.yml` faz checkout do branch
+  `migrator` em `_migrador/` para compilar o `ralmigrador_*` e a `ralmigra_*` do mesmo release; os
+  testes e o apidiff do migrador saíram daqui para o workflow do branch `migrator`.
