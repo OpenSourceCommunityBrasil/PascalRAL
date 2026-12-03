@@ -662,3 +662,14 @@ migrador corrigidos com teste (`023f2396`). Relatório: `PascalRAL-2.0/.agents/l
 GABARITO_MIGRADOR_2026-11.md`. Em aberto: objeto inteiro com receptor explícito
 (`AServer.CriptoOptions` como argumento) não vira item manual; `--forcar-de=1.1` sobre 2.0 escreve
 CORS `'*'`; textos das regras de `pacote-renomear` falam só em `.lpr`.
+
+**03/12/2026 (separação dos branches).** O migrador tem branch próprio, `migrator` (checkout
+`PascalRAL-migrador`); o `installer` ficou só com o instalador. Este branch leva `migrador/`, os
+planos do migrador e uma cópia das units do instalador que ele compila (`src/classes`: `RALInst.IDE*`,
+`Catalogo`, `Fontes`, `Build.Delphi`, `Config.Lazarus`, `Registro.Delphi`, `Recibos`, `Promocao`,
+`GitHub`, `HTTP`, `Zip`, `SHA256`, `Processo`, `Mensagens`, `Versao`, `Traducao`, `Tela.Temas`,
+`Tela.Traducao`, `Tela.Captura`; `src/telas`: `Tela.Modelo`, `Tela.Idioma`) mais as seis imagens que
+o `ralmigrador.lpi` embute. Mudança numa dessas units vale para os dois branches: leve-a aos dois à
+mão. O release continua saindo da tag `instalador-v*` do `installer`, cujo workflow faz checkout deste
+branch para compilar o `ralmigrador_*` e a `ralmigra_*`; os testes sem IDE e o apidiff do migrador
+rodam aqui, no `.github/workflows/migrador.yml`.
