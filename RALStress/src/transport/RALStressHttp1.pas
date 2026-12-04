@@ -30,6 +30,9 @@ type
     FServed: Integer;
     FDeadline: Int64RAL;
     FLoad: TStressHttp1Load;
+    { RALSocketNow of the pass being served: on FPC it is a real system call
+      (no vDSO), too dear once per request }
+    FNow: Int64RAL;
     FOutPos: Integer;
     FParser: TStressHttpParser;
     FPhase: Integer;
@@ -265,7 +268,7 @@ begin
   FParser.Reset(FLoad.FBodyLimit, FLoad.FHeadRequest);
   FOutPos := 0;
   FState := hsBusy;
-  FDeadline := RALSocketNow + FLoad.FTimeoutMs;
+  FDeadline := FNow + FLoad.FTimeoutMs;
   FSentUs := StressNowUs;
   if not WriteRequest then
     Fail(sekClosed, 'connection closed while sending');
@@ -423,6 +426,7 @@ procedure TStressHttp1Conn.Serve(ANow: Int64RAL);
 var
   vError: Integer;
 begin
+  FNow := ANow;
   case FState of
     hsConnecting:
       begin

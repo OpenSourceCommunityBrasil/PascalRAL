@@ -28,6 +28,9 @@
       <Item>
         <PackageName Value="RALNetPackage"/>
       </Item>
+      <Item>
+        <PackageName Value="nghttp2ral"/>
+      </Item>
     </RequiredPackages>
     <Units>
       <Unit>

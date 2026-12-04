@@ -61,6 +61,14 @@ type
     sp11,
     /// HTTP/1.1 over TLS.
     sp11TLS,
+    /// HTTP/2 over TLS, negotiated by ALPN.
+    spH2,
+    /// HTTP/2 without TLS, prior knowledge.
+    spH2C,
+    /// The QUIC of RAL (ALPN ralq1; only RAL servers speak it).
+    spRALQuic,
+    /// HTTP/3 (QUIC), through libcurl.
+    spH3,
     /// A simulated server, for the tests and demonstrations.
     spFake);
 
@@ -106,6 +114,9 @@ type
     Insecure: boolean;
     /// Name for SNI and the certificate check; empty is Host.
     ServerName: string;
+    { Streams in flight per connection (HTTP/2, QUIC, HTTP/3): K connections =
+      ceil(N / Streams), capped by what the server announces }
+    Streams: Integer;
   end;
 
   /// The result of one step of the ramp.
@@ -238,7 +249,8 @@ const
     'timeout', '4xx', '5xx', 'status', 'body', 'protocol', 'client-limit', 'client-cpu');
   cReasonNames: array[TStressStopReason] of string = ('running', 'server-error',
     'client-limit', 'ceiling', 'interrupted', 'config');
-  cProtocolNames: array[TStressProtocol] of string = ('http1', 'https1', 'fake');
+  cProtocolNames: array[TStressProtocol] of string = ('http1', 'https1', 'h2', 'h2c',
+    'ralquic', 'h3', 'fake');
 
 function StressDefaultConfig: TStressConfig;
 begin
@@ -262,6 +274,7 @@ begin
   Result.CPULimit := 90;
   Result.Insecure := False;
   Result.ServerName := '';
+  Result.Streams := 100;
 end;
 
 function StressIsServerError(AKind: TStressErrorKind): boolean;
@@ -344,6 +357,8 @@ begin
     AProtocol := sp11
   else if SameText(AName, 'https') then
     AProtocol := sp11TLS
+  else if SameText(AName, 'ralq') then
+    AProtocol := spRALQuic
   else
     Result := False;
 end;
@@ -422,12 +437,13 @@ function StressTargetURL(const AConfig: TStressConfig): string;
 var
   vScheme, vHost: string;
 begin
-  if AConfig.Protocol = sp11TLS then
-    vScheme := 'https'
-  else if AConfig.Protocol = spFake then
-    vScheme := 'fake'
+  case AConfig.Protocol of
+    sp11TLS, spH2, spH3: vScheme := 'https';
+    spRALQuic: vScheme := 'ralq';
+    spFake: vScheme := 'fake';
   else
     vScheme := 'http';
+  end;
   vHost := AConfig.Host;
   if Pos(':', vHost) > 0 then
     vHost := '[' + vHost + ']';
@@ -460,7 +476,7 @@ begin
   end;
   if vHostPort = '' then
     Exit;
-  if vProtocol = sp11TLS then
+  if vProtocol in [sp11TLS, spH2, spH3, spRALQuic] then
     AConfig.Port := 443
   else
     AConfig.Port := 80;
@@ -516,7 +532,9 @@ begin
   else if AConfig.Tolerance < 0 then
     Result := 'invalid tolerance'
   else if AConfig.Method = '' then
-    Result := 'no method';
+    Result := 'no method'
+  else if AConfig.Streams < 1 then
+    Result := 'at least one stream per connection';
 end;
 
 end.

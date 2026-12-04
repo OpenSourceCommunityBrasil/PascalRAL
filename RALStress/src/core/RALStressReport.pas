@@ -170,6 +170,7 @@ begin
   Result.Add('cpu_limit', AConfig.CPULimit);
   Result.Add('insecure', AConfig.Insecure);
   Result.Add('server_name', AConfig.ServerName);
+  Result.Add('streams', AConfig.Streams);
 end;
 
 function StepJSON(const AStep: TStressStep): TJSONObject;
@@ -451,6 +452,7 @@ begin
         CPULimit := vConfig.Get('cpu_limit', 90.0);
         Insecure := vConfig.Get('insecure', False);
         ServerName := vConfig.Get('server_name', '');
+        Streams := vConfig.Get('streams', 100);
       end;
     vEnv := vRoot.Get('environment', TJSONObject(nil));
     if vEnv <> nil then

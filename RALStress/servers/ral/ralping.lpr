@@ -6,9 +6,11 @@ program ralping;
   mORMot2). Only what the F2/F3 proofs need: the reference servers with
   every protocol are F9 (PLANO_STRESS).
 
-  ralping <fphttp|synopse|synopse-async|indy|sagui> [--port=8000]
+  ralping <fphttp|synopse|synopse-async|indy|sagui|nghttp2|msquic> [--port=8000]
           [--tls --cert=c.pem --key=k.pem --pfx=c.pfx --pfxpass=x]
-          [--sagui-lib=path] [--pool=N]
+          [--sagui-lib=path] [--lib=path of libnghttp2/libmsquic] [--pool=N]
+  nghttp2 without --tls is h2c (prior knowledge); msquic always needs --tls
+  (QUIC is TLS 1.3) and speaks the RAL frame (ALPN ralq1), not HTTP/3.
   Stops on SIGTERM/SIGINT (Linux) or Ctrl+C. }
 
 {$MODE DELPHI}{$H+}
@@ -19,6 +21,7 @@ uses
   Classes, SysUtils,
   RALServer, RALRequest, RALResponse, RALConsts, RALMIMETypes,
   RALfpHTTPServer, RALSynopseServer, RALIndyServer, RALSaguiServer,
+  RALNgHttp2Server, RALMsQuicServer,
   // TLS of the mORMot2 sockets on Linux is OpenSSL, linked only when named
   mormot.lib.openssl11;
 
@@ -71,7 +74,7 @@ begin
   vEngine := LowerCase(ParamStr(1));
   if (vEngine = '') or (vEngine[1] = '-') then
   begin
-    WriteLn('usage: ralping <fphttp|synopse|synopse-async|indy|sagui> [--port=8000] [--tls --cert= --key= --pfx= --pfxpass=]');
+    WriteLn('usage: ralping <fphttp|synopse|synopse-async|indy|sagui|nghttp2|msquic> [--port=8000] [--tls --cert= --key= --pfx= --pfxpass=]');
     Halt(2);
   end;
   if vEngine = 'fphttp' then
@@ -83,6 +86,20 @@ begin
       TRALSynopseServer(vServer).Mode := smAsync;
     if Option('pool', '') <> '' then
       TRALSynopseServer(vServer).PoolCount := StrToInt(Option('pool', '32'));
+  end
+  else if vEngine = 'nghttp2' then
+  begin
+    vServer := TRALNgHttp2Server.Create(nil);
+    if Option('lib', '') <> '' then
+      TRALNgHttp2Server(vServer).LibraryName := Option('lib', '');
+  end
+  else if vEngine = 'msquic' then
+  begin
+    vServer := TRALMsQuicServer.Create(nil);
+    if Option('lib', '') <> '' then
+      TRALMsQuicServer(vServer).LibPath := Option('lib', '');
+    if Option('pool', '') <> '' then
+      TRALMsQuicServer(vServer).PoolCount := StrToInt(Option('pool', '1'));
   end
   else if vEngine = 'indy' then
     vServer := TRALIndyServer.Create(nil)

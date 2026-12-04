@@ -16,7 +16,7 @@ uses
   {$IFDEF WINDOWS}Windows,{$ENDIF}
   SysUtils, Classes, IniFiles,
   RALStressTypes, RALStressLoad, RALStressRamp, RALStressReport, RALStressClock,
-  RALStressFake, RALStressHttp1;
+  RALStressLoads;
 
 type
   TStressCLI = class
@@ -35,7 +35,9 @@ begin
   WriteLn('RALStress ', cStressVersion, ' - stress test of an HTTP server (closed loop, ramp)');
   WriteLn;
   WriteLn('usage: ralstress <url> [options]');
-  WriteLn('       ralstress --host=H --port=P [--path=/ping] [--protocol=http1|https1] [options]');
+  WriteLn('       ralstress --host=H --port=P [--path=/ping] [--protocol=P] [options]');
+  WriteLn('  --protocol=http1|https1|h2|h2c|ralquic|h3|fake   (default: from the URL scheme)');
+  WriteLn('  --streams=100        streams in flight per connection (h2, h2c, ralquic, h3)');
   WriteLn('       ralstress --read-json=file.json      (prints a report saved before)');
   WriteLn;
   WriteLn('  --start=100          concurrency of the first step');
@@ -203,6 +205,8 @@ begin
     AConfig.Insecure := AValue <> '0'
   else if AName = 'server-name' then
     AConfig.ServerName := AValue
+  else if AName = 'streams' then
+    AConfig.Streams := StrToIntDef(AValue, -1)
   else if AName = 'tolerance' then
     AConfig.Tolerance := StrToIntDef(AValue, -1)
   else if AName = 'cpu-limit' then
@@ -277,6 +281,8 @@ begin
     vIni.WriteString('ralstress', 'cpu-limit', FormatFloat('0.##', AConfig.CPULimit, vFormat));
     vIni.WriteString('ralstress', 'insecure', IntToStr(Ord(AConfig.Insecure)));
     vIni.WriteString('ralstress', 'server-name', AConfig.ServerName);
+    vIni.WriteString('ralstress', 'protocol', StressProtocolName(AConfig.Protocol));
+    vIni.WriteInteger('ralstress', 'streams', AConfig.Streams);
     vIni.UpdateFile;
   finally
     vIni.Free;
@@ -346,9 +352,10 @@ var
   vCLI: TStressCLI;
   vLoad: TStressLoad;
   vSummary: TStressSummary;
-  vWarnings: string;
+  vWarnings, vProtocolArg, vLoadWarning: string;
 begin
   Result := 2;
+  vProtocolArg := '';
   if ParamCount = 0 then
   begin
     Usage;
@@ -403,7 +410,12 @@ begin
         vName := LowerCase(Copy(vArg, 3, MaxInt));
         vValue := '1';
       end;
-      if vName = 'profile' then
+      if vName = 'protocol' then
+      begin
+        vProtocolArg := vValue;
+        Continue;
+      end
+      else if vName = 'profile' then
         Continue
       else if vName = 'read-json' then
       begin
@@ -435,6 +447,12 @@ begin
         Exit;
       end;
     end;
+    if vProtocolArg <> '' then
+      if not ApplyOption('protocol', vProtocolArg, vConfig, vError) or (vError <> '') then
+      begin
+        WriteLn(StdErr, vError);
+        Exit;
+      end;
     if vConfig.Protocol = spFake then
     begin
       vConfig.Host := 'fake';
@@ -454,10 +472,21 @@ begin
     if (vWarnings <> '') and not vCLI.FQuiet then
       WriteLn(StdErr, 'warning: ', StringReplace(Trim(vWarnings), sLineBreak,
         sLineBreak + 'warning: ', [rfReplaceAll]));
-    if vConfig.Protocol = spFake then
-      vLoad := TStressFakeLoad.Create(vConfig)
-    else
-      vLoad := TStressHttp1Load.Create(vConfig);
+    try
+      vLoad := StressCreateLoad(vConfig, vLoadWarning);
+    except
+      on e: Exception do
+      begin
+        WriteLn(StdErr, 'invalid configuration: ', e.Message);
+        Exit;
+      end;
+    end;
+    if vLoadWarning <> '' then
+    begin
+      vWarnings := vWarnings + vLoadWarning + sLineBreak;
+      if not vCLI.FQuiet then
+        WriteLn(StdErr, 'warning: ', vLoadWarning);
+    end;
     GRamp := TStressRamp.Create(vLoad);
     try
       GRamp.Warnings := vWarnings;
