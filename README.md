@@ -18,6 +18,7 @@ See `SECURITY.md` for supported versions and how to report vulnerabilities.
 
 * [IDE Compatibility List](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/compatibilidade)
 * [Installation Guide](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/instalacao)
+* Install with the [Delphi Package Manager](https://delphi.dev) (Delphi XE2 to 13; [which packages and versions](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/instalacao-dpm)): `dpm install OpenSourceCommunityBrasil.PascalRAL.Engine.Indy MyProject.dproj`
 * [Samples](https://github.com/OpenSourceCommunityBrasil/PascalRAL-Samples)
 
 Find Support at:
