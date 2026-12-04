@@ -1,0 +1,54 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Module.MQTTDB
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): MQTT messages in a dataset'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL.Database
+        version: $version$
+      - id: OpenSourceCommunityBrasil.PascalRAL.Module.MQTT
+        version: $version$
+    source:
+      - src: src/modules/mqtt/db/*.pas
+        dest: src/modules/mqtt/db
+      - src: src/modules/mqtt/db/design/*.pas
+        dest: src/modules/mqtt/db/design
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleMQTTDBDsgn.dcr
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleMQTTDBDsgn.dpk
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleMQTTDBDsgn.dproj
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleMQTTDBDsgn.res
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleMQTTDBPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleMQTTDBPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleMQTTDBPackage.res
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Modules/RALModuleMQTTDBPackage.dproj
+    design:
+      - project: pkg/Delphi/$packageSource$/Modules/RALModuleMQTTDBDsgn.dproj

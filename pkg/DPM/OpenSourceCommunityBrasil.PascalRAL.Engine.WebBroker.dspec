@@ -1,0 +1,46 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Engine.WebBroker
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): ISAPI and Apache module engine'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/engine/webbroker/*.pas
+        dest: src/engine/webbroker
+      - src: pkg/Delphi/$packageSource$/Engine/WebBrokerRAL.dcr
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: pkg/Delphi/$packageSource$/Engine/WebBrokerRAL.dpk
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: pkg/Delphi/$packageSource$/Engine/WebBrokerRAL.dproj
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: pkg/Delphi/$packageSource$/Engine/WebBrokerRAL.res
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: src/engine/webbroker/RALWebBrokerServer_Delphi.inc
+        dest: src/engine/webbroker
+      - src: src/engine/webbroker/RALWebBrokerServer_FPC.inc
+        dest: src/engine/webbroker
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Engine/WebBrokerRAL.dproj

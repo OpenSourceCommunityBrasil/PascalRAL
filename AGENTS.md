@@ -106,6 +106,7 @@ or with Lazarus, `lazbuild <tool>.lpi` (output in `.agents\local\bin\fpc`). Crea
 | `commitsection` | prints the CHANGELOG section a commit message lands in (`ral-commit`) |
 | `checkskills` | checks the skills and this file: frontmatter, names, the table above, cited paths, forbidden references; run it after changing a skill |
 | `pkgversions` | generates the Delphi package folder of every Delphi version from the master `pkg/Delphi/D130`; `-check` fails when a copy differs or the master breaks a rule (`ral-packages`) |
+| `dpmcheck` | checks the DPM specs `pkg/DPM/*.dspec` against the master packages (sources, includes, dependencies, requires, compilers) and runs `pkgversions -check`; `-pack=<feed>` packs every spec with `dpm pack` and checks each `.dpkg` (`ral-packages`) |
 | `capabilities` | prints the capability symbols of `PascalRAL.inc` for the compiler that builds it, and exercises each one (`ral-portability`); build it with every compiler of the floor after changing them |
 
 ## Reference

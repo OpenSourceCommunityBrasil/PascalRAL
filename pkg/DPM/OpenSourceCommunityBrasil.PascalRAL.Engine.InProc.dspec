@@ -1,0 +1,42 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Engine.InProc
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): In-memory engine (tests without a port)'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/engine/inproc/*.pas
+        dest: src/engine/inproc
+      - src: pkg/Delphi/$packageSource$/Engine/InProcRAL.dcr
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: pkg/Delphi/$packageSource$/Engine/InProcRAL.dpk
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: pkg/Delphi/$packageSource$/Engine/InProcRAL.dproj
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: pkg/Delphi/$packageSource$/Engine/InProcRAL.res
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Engine/InProcRAL.dproj

@@ -37,6 +37,31 @@ After any change in `D130`, run `pkgversions` (writes the other folders), then
 copy edited by hand, or left behind, fails the check. A new package that does not exist
 in some Delphi is a line in the tool's table. `D7` and `D2010` are in the table, off.
 
+## The DPM specs (`pkg/DPM`)
+
+Every runtime package is in one DPM package spec, `pkg/DPM/<id>.dspec` (id
+`OpenSourceCommunityBrasil.PascalRAL[.<Category>.<Item>]`), with its `...Dsgn` under
+`design:` of the same spec; `pkg/DPM/README.md` explains the format and how to pack.
+**Changed the master: run `pkgversions`, then `dpmcheck`** (`.agents/tools/dpmcheck`, it
+runs `pkgversions -check` too and must be clean). It fails when:
+
+- a package has no spec (and no reason in the tool's `cOutside`: mORMot2, Zeos,
+  uniGUI, Delphi-Cross-Socket, the Android-only engines);
+- a unit of the `contains`, an `{$I}` include (`PascalRAL.inc` travels in every spec:
+  each id lands in a folder of its own), a `{$R *.dfm}` form or a relative folder of
+  `DCC_UnitSearchPath` is in no `source` entry, or is packed into another folder;
+- a RAL package in a `requires` is not a `dependency` (`$version$`), a dependency is
+  needed by no package, or a dependency lacks a compiler or platform the spec declares;
+- a unit uses a unit of another RAL package or of an IDE package (Indy, FireDAC, `dbrtl`,
+  `inet`, `vcl`, `designide`, LiveBindings) that its `requires` does not bring: the DPM
+  ignores `DCC_UsePackage`, so that unit would be linked into the `.bpl`;
+- a declared compiler lacks the package in its version folder, or a master file has an
+  absolute path.
+
+A new package means a new spec (copy the closest one); a package that leaves a Delphi
+leaves that compiler in its spec's `targetPlatforms`. A platform goes into a spec only
+after the package compiled there.
+
 ## The rules of 2.0
 
 - **One folder belongs to one package.** `src/core`, `common`, `compress`, `crypto` and

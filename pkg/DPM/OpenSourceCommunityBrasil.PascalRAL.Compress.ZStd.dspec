@@ -1,0 +1,38 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Compress.ZStd
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): ZStd compression'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2, 10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/others/ZSTD/*.pas
+        dest: src/others/ZSTD
+      - src: src/compress/zstd/*.pas
+        dest: src/compress/zstd
+      - src: pkg/Delphi/$packageSource$/Compression/RALCompressZStdPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Compression
+      - src: pkg/Delphi/$packageSource$/Compression/RALCompressZStdPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Compression
+      - src: pkg/Delphi/$packageSource$/Compression/RALCompressZStdPackage.res
+        dest: pkg/Delphi/$packageSource$/Compression
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Compression/RALCompressZStdPackage.dproj

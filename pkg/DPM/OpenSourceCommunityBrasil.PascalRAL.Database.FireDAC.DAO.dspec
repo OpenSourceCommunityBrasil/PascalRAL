@@ -1,0 +1,40 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Database.FireDAC.DAO
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): FireDAC DAO'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [10.0, 10.1, 10.2, 10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL.Database
+        version: $version$
+    source:
+      - src: pkg/Delphi/$packageSource$/Database/RALDBFireDACDAOPackage.dcr
+        dest: pkg/Delphi/$packageSource$/Database
+      - src: pkg/Delphi/$packageSource$/Database/RALDBFireDACDAOPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Database
+      - src: pkg/Delphi/$packageSource$/Database/RALDBFireDACDAOPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Database
+      - src: pkg/Delphi/$packageSource$/Database/RALDBFireDACDAOPackage.res
+        dest: pkg/Delphi/$packageSource$/Database
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: src/database/FireDAC/RALDBFiredacDAO.pas
+        dest: src/database/FireDAC
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Database/RALDBFireDACDAOPackage.dproj

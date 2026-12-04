@@ -1,0 +1,52 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Module.Chat
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): Chat module (message model, bot, webhook, outbound queue)'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/modules/chat/*.pas
+        dest: src/modules/chat
+      - src: src/modules/chat/design/*.pas
+        dest: src/modules/chat/design
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatDsgn.dcr
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatDsgn.dpk
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatDsgn.dproj
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatDsgn.res
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatPackage.res
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Modules/RALModuleChatPackage.dproj
+    design:
+      - project: pkg/Delphi/$packageSource$/Modules/RALModuleChatDsgn.dproj

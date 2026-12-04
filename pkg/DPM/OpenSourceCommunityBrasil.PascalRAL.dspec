@@ -1,0 +1,82 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): Core'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    source:
+      - src: src/core/*.pas
+        dest: src/core
+      - src: src/common/*.pas
+        dest: src/common
+      - src: src/compress/*.pas
+        dest: src/compress
+      - src: src/crypto/*.pas
+        dest: src/crypto
+      - src: src/plugins/*.pas
+        dest: src/plugins
+      - src: src/design/*.pas
+        dest: src/design
+      - src: src/wizard/delphi/*.pas
+        dest: src/wizard/delphi
+      - src: src/wizard/delphi/console/*.pas
+        dest: src/wizard/delphi/console
+      - src: src/wizard/delphi/standalone/*.pas
+        dest: src/wizard/delphi/standalone
+      - src: src/wizard/delphi/cgi/*.pas
+        dest: src/wizard/delphi/cgi
+      - src: pkg/Delphi/$packageSource$/PascalRAL.dpk
+        dest: pkg/Delphi/$packageSource$
+      - src: pkg/Delphi/$packageSource$/PascalRAL.dproj
+        dest: pkg/Delphi/$packageSource$
+      - src: pkg/Delphi/$packageSource$/PascalRAL.res
+        dest: pkg/Delphi/$packageSource$
+      - src: pkg/Delphi/$packageSource$/PascalRALDsgn.dcr
+        dest: pkg/Delphi/$packageSource$
+      - src: pkg/Delphi/$packageSource$/PascalRALDsgn.dpk
+        dest: pkg/Delphi/$packageSource$
+      - src: pkg/Delphi/$packageSource$/PascalRALDsgn.dproj
+        dest: pkg/Delphi/$packageSource$
+      - src: pkg/Delphi/$packageSource$/PascalRALDsgn.res
+        dest: pkg/Delphi/$packageSource$
+      - src: pkg/Delphi/$packageSource$/Wizard/RALWizardDsgn.dpk
+        dest: pkg/Delphi/$packageSource$/Wizard
+      - src: pkg/Delphi/$packageSource$/Wizard/RALWizardDsgn.dproj
+        dest: pkg/Delphi/$packageSource$/Wizard
+      - src: pkg/Delphi/$packageSource$/Wizard/RALWizardDsgn.res
+        dest: pkg/Delphi/$packageSource$/Wizard
+      - src: src/common/RALMIMETypes.inc
+        dest: src/common
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: src/languages/ralconsts_enus.inc
+        dest: src/languages
+      - src: src/languages/ralconsts_eses.inc
+        dest: src/languages
+      - src: src/languages/ralconsts_ptbr.inc
+        dest: src/languages
+      - src: src/wizard/delphi/RALWizardForm.dfm
+        dest: src/wizard/delphi
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/PascalRAL.dproj
+    design:
+      - project: pkg/Delphi/$packageSource$/PascalRALDsgn.dproj
+      - project: pkg/Delphi/$packageSource$/Wizard/RALWizardDsgn.dproj

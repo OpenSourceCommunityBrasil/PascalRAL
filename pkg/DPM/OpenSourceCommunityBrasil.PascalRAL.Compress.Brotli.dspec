@@ -1,0 +1,44 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Compress.Brotli
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): Brotli compression'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/others/pascal_brotli/*.pas
+        dest: src/others/pascal_brotli
+      - src: src/compress/brotli/*.pas
+        dest: src/compress/brotli
+      - src: src/others/pascal_brotli/static_libs/delphi/win32/*.obj
+        dest: src/others/pascal_brotli/static_libs/delphi/win32
+      - src: src/others/pascal_brotli/static_libs/delphi/win64/*.obj
+        dest: src/others/pascal_brotli/static_libs/delphi/win64
+      - src: pkg/Delphi/$packageSource$/Compression/RALCompressBrotliPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Compression
+      - src: pkg/Delphi/$packageSource$/Compression/RALCompressBrotliPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Compression
+      - src: pkg/Delphi/$packageSource$/Compression/RALCompressBrotliPackage.res
+        dest: pkg/Delphi/$packageSource$/Compression
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Compression/RALCompressBrotliPackage.dproj

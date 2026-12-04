@@ -1,0 +1,40 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Client.LiveBindings
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): LiveBindings over JSON'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/client/livebindings/*.pas
+        dest: src/client/livebindings
+      - src: pkg/Delphi/$packageSource$/Client/RALClientLiveBindingsPackage.dcr
+        dest: pkg/Delphi/$packageSource$/Client
+      - src: pkg/Delphi/$packageSource$/Client/RALClientLiveBindingsPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Client
+      - src: pkg/Delphi/$packageSource$/Client/RALClientLiveBindingsPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Client
+      - src: pkg/Delphi/$packageSource$/Client/RALClientLiveBindingsPackage.res
+        dest: pkg/Delphi/$packageSource$/Client
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Client/RALClientLiveBindingsPackage.dproj

@@ -1,0 +1,42 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Hosting.Container
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): Hosting: service container'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/hosting/container/*.pas
+        dest: src/hosting/container
+      - src: pkg/Delphi/$packageSource$/Hosting/RALHostingContainerPackage.dcr
+        dest: pkg/Delphi/$packageSource$/Hosting
+      - src: pkg/Delphi/$packageSource$/Hosting/RALHostingContainerPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Hosting
+      - src: pkg/Delphi/$packageSource$/Hosting/RALHostingContainerPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Hosting
+      - src: pkg/Delphi/$packageSource$/Hosting/RALHostingContainerPackage.res
+        dest: pkg/Delphi/$packageSource$/Hosting
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Hosting/RALHostingContainerPackage.dproj

@@ -1,0 +1,54 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Module.ChatTelegram
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): Chat channel: Telegram'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+      - id: OpenSourceCommunityBrasil.PascalRAL.Module.Chat
+        version: $version$
+    source:
+      - src: src/modules/chat/telegram/*.pas
+        dest: src/modules/chat/telegram
+      - src: src/modules/chat/telegram/design/*.pas
+        dest: src/modules/chat/telegram/design
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatTelegramDsgn.dcr
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatTelegramDsgn.dpk
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatTelegramDsgn.dproj
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatTelegramDsgn.res
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatTelegramPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatTelegramPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleChatTelegramPackage.res
+        dest: pkg/Delphi/$packageSource$/Modules
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Modules/RALModuleChatTelegramPackage.dproj
+    design:
+      - project: pkg/Delphi/$packageSource$/Modules/RALModuleChatTelegramDsgn.dproj

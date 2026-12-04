@@ -1,0 +1,42 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Plugin.TLS
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): Certificate plugins'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/plugins/tls/*.pas
+        dest: src/plugins/tls
+      - src: pkg/Delphi/$packageSource$/Plugins/RALPluginTLSPackage.dcr
+        dest: pkg/Delphi/$packageSource$/Plugins
+      - src: pkg/Delphi/$packageSource$/Plugins/RALPluginTLSPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Plugins
+      - src: pkg/Delphi/$packageSource$/Plugins/RALPluginTLSPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Plugins
+      - src: pkg/Delphi/$packageSource$/Plugins/RALPluginTLSPackage.res
+        dest: pkg/Delphi/$packageSource$/Plugins
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Plugins/RALPluginTLSPackage.dproj

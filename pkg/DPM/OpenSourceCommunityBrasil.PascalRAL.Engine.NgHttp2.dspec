@@ -1,0 +1,46 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Engine.NgHttp2
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): HTTP/2 server and client on nghttp2'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+      - id: OpenSourceCommunityBrasil.PascalRAL.Net
+        version: $version$
+    source:
+      - src: src/engine/nghttp2/*.pas
+        dest: src/engine/nghttp2
+      - src: pkg/Delphi/$packageSource$/Engine/NgHttp2RAL.dcr
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: pkg/Delphi/$packageSource$/Engine/NgHttp2RAL.dpk
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: pkg/Delphi/$packageSource$/Engine/NgHttp2RAL.dproj
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: pkg/Delphi/$packageSource$/Engine/NgHttp2RAL.res
+        dest: pkg/Delphi/$packageSource$/Engine
+      - src: src/bindings/nghttp2.pas
+        dest: src/bindings
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Engine/NgHttp2RAL.dproj

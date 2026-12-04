@@ -1,0 +1,42 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Storage
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): Dataset storage (BIN, JSON, CSV)'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/storage/*.pas
+        dest: src/storage
+      - src: pkg/Delphi/$packageSource$/Storage/RALStoragePackage.dcr
+        dest: pkg/Delphi/$packageSource$/Storage
+      - src: pkg/Delphi/$packageSource$/Storage/RALStoragePackage.dpk
+        dest: pkg/Delphi/$packageSource$/Storage
+      - src: pkg/Delphi/$packageSource$/Storage/RALStoragePackage.dproj
+        dest: pkg/Delphi/$packageSource$/Storage
+      - src: pkg/Delphi/$packageSource$/Storage/RALStoragePackage.res
+        dest: pkg/Delphi/$packageSource$/Storage
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Storage/RALStoragePackage.dproj
