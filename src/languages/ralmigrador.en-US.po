@@ -2947,3 +2947,34 @@ msgstr "receipt %s"
 msgid "%s, RAL em %s"
 msgstr "%s, RAL in %s"
 
+#: ralinst.mensagens.emcatalogosempastaversao
+msgid "%s não existe: valem os pacotes da pasta do Delphi mais novo"
+msgstr "%s does not exist: the packages of the newest Delphi folder are used"
+
+#: ralinst.mensagens.emcatalogosufixotrocado
+msgid "%s: o sufixo %s não é o da pasta %s (%s); pacote ignorado"
+msgstr "%s: suffix %s is not the one of folder %s (%s); package ignored"
+
+#: ralinst.mensagens.cmmotivosempacotenaversao
+msgid "não existe para o %s nesta versão do RAL (falta em %s)"
+msgstr "does not exist for %s in this RAL version (missing from %s)"
+
+#: ralinst.mensagens.cmmotivosempastadelphi
+msgid "não há pacotes para o %s: esta versão do RAL tem uma pasta por Delphi em %s, e nenhuma é dele"
+msgstr "there are no packages for %s: this RAL version has one folder per Delphi in %s, and none is its own"
+
+#: ralinst.mensagens.cmmotivosempastaversao
+msgid "não há pacotes para o %s nesta versão do RAL (falta a pasta %s)"
+msgstr "there are no packages for %s in this RAL version (folder %s is missing)"
+
+#: ralinst.mensagens.cmsaibpltrocado
+msgid "dá lugar a %s, com o sufixo desta versão do Delphi"
+msgstr "gives way to %s, with the suffix of this Delphi version"
+
+#: ralinst.mensagens.cmplanopastaversao
+msgid "  pacotes de %s"
+msgstr "  packages from %s"
+
+#: ralinst.mensagens.wmralnodpm
+msgid "o DPM já tem o RAL para o %s (%s): ele carrega os pacotes por projeto, e a IDE recusa a mesma bpl registrada pelo instalador. Use um dos dois nesta IDE: remova o RAL dos projetos do DPM, ou não o instale aqui"
+msgstr "DPM already has RAL for %s (%s): it loads the packages per project, and the IDE refuses the same bpl registered by the installer. Use only one of the two in this IDE: remove RAL from the DPM projects, or do not install it here"

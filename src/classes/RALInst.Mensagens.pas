@@ -149,6 +149,9 @@ resourcestring
   emCatalogoCiclo = 'Dependência circular entre pacotes %s: %s';
   emCatalogoSemNoPackage = '%s: nó <Package> não encontrado';
   emCatalogoSemPackage = '%s: cláusula "package" não encontrada';
+  emCatalogoSemPastaVersao = '%s não existe: valem os pacotes da pasta do Delphi mais ' +
+    'novo';
+  emCatalogoSufixoTrocado = '%s: o sufixo %s não é o da pasta %s (%s); pacote ignorado';
 
   // RALInst.Compatibilidade
   cmManifestoDaVersao = 'ralinstaller.json de %s';
@@ -158,6 +161,11 @@ resourcestring
   cmMotivoExige = 'exige %s';
   cmMotivoInstaladaNaoCompila = 'o %s instalado nesta IDE (%s) não compila aqui: %s';
   cmMotivoSemPacote = 'o %s não tem o pacote %s';
+  cmMotivoSemPacoteNaVersao = 'não existe para o %s nesta versão do RAL (falta em %s)';
+  cmMotivoSemPastaDelphi = 'não há pacotes para o %s: esta versão do RAL tem uma ' +
+    'pasta por Delphi em %s, e nenhuma é dele';
+  cmMotivoSemPastaVersao = 'não há pacotes para o %s nesta versão do RAL (falta a ' +
+    'pasta %s)';
   cmMotivoSemUnidade = 'usa %s, que o %s não tem';
   emManifestoFormato = 'formato %d desconhecido (este instalador lê o 1)';
   emManifestoNaoObjeto = '%s: o manifesto deveria ser um objeto JSON';
@@ -418,6 +426,11 @@ resourcestring
   cmSaiNaoMarcado = 'não foi marcado';
   cmSaiTrocado = 'a 2.0 o trocou por %s';
   cmSaiOutraPasta = 'aponta para outra pasta';
+  cmSaiBplTrocado = 'dá lugar a %s, com o sufixo desta versão do Delphi';
+  cmPlanoPastaVersao = '  pacotes de %s';
+  wmRALNoDPM = 'o DPM já tem o RAL para o %s (%s): ele carrega os pacotes por projeto, ' +
+    'e a IDE recusa a mesma bpl registrada pelo instalador. Use um dos dois nesta IDE: ' +
+    'remova o RAL dos projetos do DPM, ou não o instale aqui';
   cmSituacao = '== %s';
 
   // RALInst.Instalar.Delphi / Lazarus: desinstalar

@@ -108,7 +108,8 @@ type
     /// Output: by default <BDSCOMMONDIR>\Bpl and \Dcp, where the IDE looks
     property PastaBpl: string read FPastaBpl write FPastaBpl;
     property PastaDcp: string read FPastaDcp write FPastaDcp;
-    /// Intermediate .dcu; by default <sources>\compiled\<bds>\<platform>
+    /// Intermediate .dcu; by default <sources>\compiled\D<version>\<platform>
+    /// (F22: D130, D120..., the folders of the 2.0 .dproj files)
     property PastaDcu: string read FPastaDcu write FPastaDcu;
     /// 'win32' (default) or 'win64'
     property Plataforma: string read FPlataforma write FPlataforma;
@@ -830,7 +831,12 @@ begin
     Exit(False);
   end;
 
-  if FPastaDcu = '' then
+  // F22: compiled\D<versao>\<plataforma>, a pasta que os .dproj da 2.0 usam:
+  // duas IDEs nao pisam nas .dcu uma da outra
+  if (FPastaDcu = '') and (PastaPacotesDaIDE(FIDE) <> '') then
+    FPastaDcu := FRaizFontes + 'compiled' + PathDelim + PastaPacotesDaIDE(FIDE) +
+                 PathDelim + LowerCase(FPlataforma)
+  else if FPastaDcu = '' then
     FPastaDcu := FRaizFontes + 'compiled' + PathDelim + 'delphi' + PathDelim +
                  FIDE.BDSVersao + PathDelim + LowerCase(FPlataforma);
 
