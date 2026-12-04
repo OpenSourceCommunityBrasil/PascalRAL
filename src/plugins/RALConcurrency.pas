@@ -171,7 +171,7 @@ begin
     {$IFDEF MSWINDOWS}
   Result := GetTickCount;
     {$ELSE}
-  Result := TThread.GetTickCount; // POSIX means XE2 or later
+  Result := Cardinal(RALTickMicro div 1000); // TThread.GetTickCount is not in XE2
     {$ENDIF}
   {$ENDIF}
 end;

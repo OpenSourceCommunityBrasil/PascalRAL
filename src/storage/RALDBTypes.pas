@@ -90,9 +90,14 @@ function RALDateTimeKindType(AKind: IntegerRAL): TFieldType;
 /// Same as RALStorageTypes.RALDBResponseError.
 function RALDBResponseError(AResponse: TRALResponse): StringRAL;
 
+{ The LLVM back ends of Android, iOS and macOS refuse an absolute over a variable
+  of another unit (E2581 "Alias must point to a definition"); there, 1.x code
+  sets RALStorageTypes.RALLegacyWire }
+{$IF NOT (Defined(RALAndroid) or Defined(RALApple))}
 var
   /// The same variable as RALStorageTypes.RALLegacyWire.
   RALLegacyWire: boolean absolute RALStorageTypes.RALLegacyWire;
+{$IFEND}
 
 implementation
 

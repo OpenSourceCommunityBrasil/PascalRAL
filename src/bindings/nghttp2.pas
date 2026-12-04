@@ -516,6 +516,12 @@ procedure NGHTTP2Unload;
 
 implementation
 
+{$IF not Defined(FPC) and not Defined(MSWINDOWS) and not DECLARED(MarshaledAString)}
+type
+  /// The C string of Posix.Dlfcn, for Delphi XE2 (macOS), which predates the name.
+  MarshaledAString = PAnsiChar;
+{$IFEND}
+
 type
   /// A handle of a loaded library.
   TNGHTTP2LibHandle = {$IFDEF FPC}TLibHandle{$ELSE}{$IFDEF MSWINDOWS}HMODULE{$ELSE}NativeUInt{$ENDIF}{$ENDIF};

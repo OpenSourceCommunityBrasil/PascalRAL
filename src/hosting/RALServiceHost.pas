@@ -421,7 +421,7 @@ begin
     vAddr.sun_family := AF_UNIX;
     Move(vPath[1], vAddr.sun_path[0], Length(vPath));
     if vPath[1] = '@' then
-      vAddr.sun_path[0] := 0;
+      FillChar(vAddr.sun_path[0], 1, 0); // a Byte from XE3 on, an AnsiChar in XE2
     {$ENDIF}
     vLen := 2 + Length(vPath);
     vMsg := AnsiString(AState);

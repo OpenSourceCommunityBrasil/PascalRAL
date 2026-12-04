@@ -11,8 +11,7 @@ interface
 
 uses
   {$IFDEF RALApple}
-    Macapi.CoreFoundation, Macapi.Helpers, Macapi.ObjectiveC,
-    Macapi.CoreServices,
+    Macapi.CoreFoundation, Macapi.ObjectiveC, Macapi.CoreServices,
   {$ENDIF}
   {$IFDEF RALAppleFPC}
     MacOSAll, CFBase, CFString,
@@ -608,6 +607,8 @@ var
   ExtCF, UTI, MimeCF: CFStringRef;
   {$IFDEF RALAppleFPC}
     Buffer: array[0..255] of Char;
+  {$ELSE}
+    vLength: CFIndex;
   {$ENDIF}
 begin
   Result := '';
@@ -639,7 +640,12 @@ begin
         begin
           try
             {$IFDEF RALApple}
-              Result := CFStringRefToStr(MimeCF);
+              { UTF-16 straight into the string: Macapi.Helpers (CFStringRefToStr)
+                is not in Delphi XE2 }
+              vLength := CFStringGetLength(MimeCF);
+              SetLength(Result, vLength);
+              if vLength > 0 then
+                CFStringGetCharacters(MimeCF, CFRangeMake(0, vLength), PUniChar(PChar(Result)));
             {$ELSE}
               if CFStringGetCString(MimeCF, Buffer, SizeOf(Buffer), kCFStringEncodingUTF8) then
                 Result := Buffer;

@@ -1113,6 +1113,12 @@ function MsQuicVersionStr: string;
 
 implementation
 
+{$IF not Defined(FPC) and not Defined(MSWINDOWS) and not DECLARED(MarshaledAString)}
+type
+  /// The C string of Posix.Dlfcn, for Delphi XE2 (macOS), which predates the name.
+  MarshaledAString = PAnsiChar;
+{$IFEND}
+
 type
   /// Signature of MsQuicOpenVersion.
   TMsQuicOpenVersion = function(Version: Cardinal;

@@ -272,7 +272,7 @@ uses
   Windows;
   {$ELSE}
 uses
-  Posix.Base, Posix.Time;
+  Posix.Base, Posix.Time{$IFDEF RALApple}, RALTools{$ENDIF};
   {$ENDIF}
 {$ENDIF}
 
@@ -905,7 +905,7 @@ function GetTickCount64: UInt64; stdcall; external kernel32 name 'GetTickCount64
 {$IFEND}
 
 function RALSocketNow: Int64RAL;
-{$IF Defined(POSIX) and not Defined(FPC)}
+{$IF Defined(POSIX) and not Defined(FPC) and not Defined(RALApple)}
 var
   vTime: timespec;
 {$IFEND}
@@ -913,12 +913,14 @@ begin
   {$IFDEF FPC}
   Result := Int64RAL(GetTickCount64);
   {$ELSE}
-    {$IFDEF RALWindows}
+    {$IF Defined(RALWindows)}
     Result := Int64RAL(GetTickCount64);
+    {$ELSEIF Defined(RALApple)}
+    Result := RALTickMicro div 1000; // Posix.Time has no clock_gettime there
     {$ELSE}
     clock_gettime(CLOCK_MONOTONIC, @vTime);
     Result := Int64RAL(vTime.tv_sec) * 1000 + vTime.tv_nsec div 1000000;
-    {$ENDIF}
+    {$IFEND}
   {$ENDIF}
 end;
 

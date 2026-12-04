@@ -119,6 +119,7 @@ begin
     vHost := Copy(vHost, 2, Length(vHost) - 2);
   if (ACert = nil) or (vHost = '') then
     Exit;
+  {$IF DECLARED(GetCryptLibHandle)}
   if RALIsIPAddress(StringRAL(vHost), rimIPv4) or RALIsIPAddress(StringRAL(vHost), rimIPv6) then
   begin
     vCheckIP := TRALX509CheckIPAsc(LoadLibFunction(GetCryptLibHandle, 'X509_check_ip_asc'));
@@ -130,6 +131,9 @@ begin
     Result := Assigned(vCheckHost) and
       (vCheckHost(ACert, PAnsiChar(vHost), Length(vHost), 0, nil) = 1);
   end;
+  {$IFEND}
+  { else Indy links OpenSSL statically (iOS devices, STATICLOAD_OPENSSL): there is
+    no library handle to look the functions up in, so this OpenSSL cannot tell }
 end;
 
 { TRALIndyClientHTTP }

@@ -20,6 +20,9 @@ uses
     Posix.Unistd,  // FileClose is inline over close()
     Posix.Time,    // RALTickMicro
   {$IFEND}
+  {$IFDEF RALApple}
+    System.Diagnostics, // RALTickMicro: Posix.Time has no clock_gettime there
+  {$ENDIF}
   {$IF Defined(FPC) and Defined(LINUX)}
     Linux,         // RALTickMicro
   {$IFEND}
@@ -224,6 +227,16 @@ end;
 begin
   // other FPC targets: the millisecond tick
   Result := Int64RAL(GetTickCount64) * 1000;
+end;
+  {$ELSEIF Defined(RALApple)}
+var
+  vCount, vFrequency: Int64;
+begin
+  // mach_absolute_time behind TStopwatch, split as on Windows
+  vCount := TStopwatch.GetTimeStamp;
+  vFrequency := TStopwatch.Frequency;
+  Result := (vCount div vFrequency) * 1000000 +
+    ((vCount mod vFrequency) * 1000000) div vFrequency;
 end;
   {$ELSE}
 var

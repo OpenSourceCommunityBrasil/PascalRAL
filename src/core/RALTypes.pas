@@ -49,6 +49,11 @@ type
   TBytes = array of byte;
   {$IFEND}
 
+  {$IF NOT DEFINED(FPC) AND NOT DECLARED(MarshaledAString)}
+  /// C string pointer of the Posix units, for Delphi XE2 (macOS), which predates it.
+  MarshaledAString = PAnsiChar;
+  {$IFEND}
+
   {$IF DEFINED(DELPHI10_1UP) OR DEFINED(FPC)}
   /// Buffered file stream; a plain TFileStream where the RTL has no buffered one.
   TRALBufFileStream = TBufferedFileStream;
