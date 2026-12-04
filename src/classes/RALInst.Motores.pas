@@ -167,7 +167,8 @@ begin
   ALista.Clear;
   vLista := TList.Create;
   try
-    ACatalogo.Listar(TipoDaIDE(AIDE), vLista);
+    // F22: os motores da pasta deste Delphi (o XSocketRAL so do 11 em diante)
+    ACatalogo.ParaIDE(AIDE).Listar(TipoDaIDE(AIDE), vLista);
     for vInt := 0 to Pred(vLista.Count) do
     begin
       vPacote := TPacote(vLista[vInt]);

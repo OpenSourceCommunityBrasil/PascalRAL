@@ -82,6 +82,16 @@ function DetectarLazarus(AIDE: TIDEInstance; ANomes: TStrings): TInstalacaoExist
 /// Package name of a .bpl: 'C:\...\IndyRAL290.bpl' -> 'IndyRAL' when that is
 /// a known name, else the file name without extension
 function NomeDoBpl(const ABpl: string; ANomes: TStrings): string;
+/// F22: the folders the DPM (Delphi Package Manager) may keep its package cache
+/// in, those that exist: DPMPACKAGECACHE, packageCacheLocation of
+/// %APPDATA%\.dpm\dpm.config.yaml and %APPDATA%\.dpm\package_cache
+procedure PastasCacheDPM(ALista: TStrings);
+/// F22: the RAL packages (ids OpenSourceCommunityBrasil.PascalRAL*) the DPM
+/// keeps for this Delphi, in <cache>\delphi<version> of each cache folder
+/// (ACaches; nil = PastasCacheDPM): 'id (folder)' per line, '' when none. The
+/// DPM loads them per project, and the IDE refuses the same .bpl registered by
+/// the installer: the plan warns
+function RALNoCacheDPM(AIDE: TIDEInstance; ACaches: TStrings = nil): string;
 
 implementation
 
@@ -149,6 +159,109 @@ begin
     Delete(vNome, Length(vNome), 1);
   if ANomes.IndexOf(vNome) >= 0 then
     Result := vNome;
+end;
+
+const
+  // o id dos pacotes do RAL no DPM: OpenSourceCommunityBrasil.PascalRAL e
+  // OpenSourceCommunityBrasil.PascalRAL.<recurso>
+  IdDPM = 'OpenSourceCommunityBrasil.PascalRAL';
+
+// packageCacheLocation do dpm.config.yaml: "D:\\x" (aspas duplas, com escape),
+// 'D:\x' ou D:\x
+function CacheDoConfigDPM(const AArquivo: string): string;
+var
+  vLinhas: TStringList;
+  vLinha: string;
+begin
+  Result := '';
+  if not FileExists(AArquivo) then
+    Exit;
+  vLinhas := TStringList.Create;
+  try
+    try
+      vLinhas.LoadFromFile(AArquivo);
+    except
+      Exit;
+    end;
+    for vLinha in vLinhas do
+    begin
+      if not SameText(Copy(Trim(vLinha), 1, Length('packageCacheLocation:')),
+                      'packageCacheLocation:') then
+        Continue;
+      Result := Trim(Copy(Trim(vLinha), Length('packageCacheLocation:') + 1, MaxInt));
+      if (Length(Result) >= 2) and (Result[1] = '"') and (Result[Length(Result)] = '"') then
+        Result := StringReplace(Copy(Result, 2, Length(Result) - 2), '\\', '\',
+                                [rfReplaceAll])
+      else if (Length(Result) >= 2) and (Result[1] = '''') and
+              (Result[Length(Result)] = '''') then
+        Result := Copy(Result, 2, Length(Result) - 2);
+      Exit;
+    end;
+  finally
+    vLinhas.Free;
+  end;
+end;
+
+procedure PastasCacheDPM(ALista: TStrings);
+
+  procedure Juntar(const APasta: string);
+  var
+    vPasta: string;
+  begin
+    if Trim(APasta) = '' then
+      Exit;
+    vPasta := IncludeTrailingPathDelimiter(Trim(APasta));
+    if DirectoryExists(vPasta) and (ALista.IndexOf(vPasta) < 0) then
+      ALista.Add(vPasta);
+  end;
+
+var
+  vAppData: string;
+begin
+  ALista.Clear;
+  Juntar(GetEnvironmentVariable('DPMPACKAGECACHE'));
+  vAppData := GetEnvironmentVariable('APPDATA');
+  if vAppData = '' then
+    Exit;
+  vAppData := IncludeTrailingPathDelimiter(vAppData) + '.dpm' + PathDelim;
+  Juntar(CacheDoConfigDPM(vAppData + 'dpm.config.yaml'));
+  Juntar(vAppData + 'package_cache');
+end;
+
+function RALNoCacheDPM(AIDE: TIDEInstance; ACaches: TStrings): string;
+var
+  vCaches: TStringList;
+  vBusca: TSearchRec;
+  vPasta, vCompilador: string;
+begin
+  Result := '';
+  vCompilador := CompiladorDPM(ProdutoDaIDE(AIDE));
+  if vCompilador = '' then
+    Exit;
+  vCaches := TStringList.Create;
+  try
+    if ACaches <> nil then
+      vCaches.Assign(ACaches)
+    else
+      PastasCacheDPM(vCaches);
+    for vPasta in vCaches do
+      if FindFirst(IncludeTrailingPathDelimiter(vPasta) + vCompilador + PathDelim +
+                   AllFilesMask, faDirectory, vBusca) = 0 then
+      try
+        repeat
+          if ((vBusca.Attr and faDirectory) <> 0) and
+             (SameText(vBusca.Name, IdDPM) or
+              SameText(Copy(vBusca.Name, 1, Length(IdDPM) + 1), IdDPM + '.')) then
+            Result := Result + vBusca.Name + ' (' + IncludeTrailingPathDelimiter(vPasta) +
+                      vCompilador + ')' + LineEnding;
+        until FindNext(vBusca) <> 0;
+      finally
+        SysUtils.FindClose(vBusca);
+      end;
+  finally
+    vCaches.Free;
+  end;
+  Result := Trim(Result);
 end;
 
 { TInstalacaoExistente }

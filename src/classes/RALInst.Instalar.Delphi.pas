@@ -33,7 +33,10 @@ type
     FArquivosRecibo: TStringList;
     FAvisos: TStringList;
     FCaminhosExtras: TStringList;
+    /// The catalog of this IDE (F22: its folder in a 2.0 tree)
     FCatalogo: TCatalogo;
+    /// The catalog the run was given (F22: the whole tree)
+    FCatalogoArvore: TCatalogo;
     FChaveRegistro: string;
     FCommitNovo: string;
     FCompat: TCompatibilidade;
@@ -44,6 +47,9 @@ type
     FExigirIDEFechada: boolean;
     FFontesAtuais: TFontesRAL;
     FFontesNovas: TFontesRAL;
+    /// F22: asked for, but the tree has no such package for this Delphi
+    /// (name=reason)
+    FForaVersao: TStringList;
     FIDE: TIDEInstance;
     /// The 64-bit IDE gets the design packages in this run
     FIDE64: boolean;
@@ -157,6 +163,11 @@ type
     procedure MontarCaminhos(APacotes: TList; ACaminhos, AUnidades: TStrings);
     /// Names of the Delphi packages of the catalog
     function NomesDoCatalogo: TStringList;
+    /// F22: the requested packages the tree has, but not in this Delphi's
+    /// folder, leave Pacotes for ForaVersao
+    procedure SepararForaDaVersao;
+    /// F22: the RAL the DPM keeps for this Delphi, as a warning ('' = none)
+    function AvisoDPM: string;
     /// Names of the packages of a list
     function NomesDaLista(ALista: TList): TStringList;
     /// Where the build writes the .bpl of the platform
@@ -353,7 +364,13 @@ constructor TInstalacaoDelphi.Create(AIDE: TIDEInstance; ACatalogo: TCatalogo);
 begin
   inherited Create;
   FIDE := AIDE;
+  FCatalogoArvore := ACatalogo;
   FCatalogo := ACatalogo;
+  // F22: numa arvore 2.0, os pacotes da pasta deste Delphi
+  if FCatalogo <> nil then
+    FCatalogo := FCatalogo.ParaIDE(AIDE);
+  FForaVersao := TStringList.Create;
+  FForaVersao.CaseSensitive := False;
   if (FCatalogo <> nil) and (FCatalogo.Origem is TOrigemLocal) then
     FRaizFontes := IncludeTrailingPathDelimiter(TOrigemLocal(FCatalogo.Origem).Raiz);
   FPacotes := TStringList.Create;
@@ -393,7 +410,7 @@ function TInstalacaoDelphi.Compat: TCompatibilidade;
 begin
   if FCompat = nil then
   begin
-    FCompat := TCompatibilidade.Create(FCatalogo, FManifesto, FReceitas);
+    FCompat := TCompatibilidade.Create(FCatalogoArvore, FManifesto, FReceitas);
     FCompat.Detectar := @DetectarNaIDE;
   end;
   Result := FCompat;
@@ -664,6 +681,8 @@ begin
   vBpls64 := TStringList.Create;
   try
     vCatalogo.PastaDelphi := vPasta;
+    // F22: um pacote com uma pasta por Delphi (D130...) le a desta IDE
+    vCatalogo.VersaoDelphi := PastaPacotesDaIDE(FIDE);
     if not vCatalogo.Carregar(ARaiz) then
     begin
       Logar(Format(emDepSemDpk, [AReceita.Nome, ARaiz + vPasta]));
@@ -914,6 +933,7 @@ end;
 
 destructor TInstalacaoDelphi.Destroy;
 begin
+  FForaVersao.Free;
   FPromocao.Free;
   FPlataformasSemChave.Free;
   FRedist.Free;
@@ -1135,6 +1155,39 @@ var
     end;
   end;
 
+  // F22: o pacote que fica, registrado com outra bpl (PascalRALDsgn.bpl de uma
+  // 1.x ou de uma 2.0 de antes das pastas por versao), sai antes de a nova
+  // entrar: a IDE carregaria as duas e recusaria a segunda
+  procedure SaiBplTrocado(const AListaRegistro, APlataforma: string; AItens: TStrings);
+  var
+    vItem: integer;
+    vEsperados, vTrocados: TStringList;
+    vNome: string;
+  begin
+    if FSoRuntime then
+      Exit;
+    vEsperados := TStringList.Create;
+    vTrocados := TStringList.Create;
+    try
+      vEsperados.CaseSensitive := False;
+      for vItem := 0 to Pred(ALista.Count) do
+        vEsperados.Values[TPacote(ALista[vItem]).Nome] :=
+          ExtractFileName(BplEsperado(TPacote(ALista[vItem]), APlataforma));
+      BplsTrocados(AItens, vEsperados, vTrocados);
+      for vItem := 0 to Pred(vTrocados.Count) do
+      begin
+        FSaem.Add(AListaRegistro + '|' + vTrocados.ValueFromIndex[vItem]);
+        vNome := ExtractFileName(vTrocados.ValueFromIndex[vItem]);
+        if FSaemNomes.IndexOfName(vNome) < 0 then
+          FSaemNomes.Values[vNome] :=
+            Format(cmSaiBplTrocado, [vEsperados.Values[vTrocados.Names[vItem]]]);
+      end;
+    finally
+      vTrocados.Free;
+      vEsperados.Free;
+    end;
+  end;
+
 begin
   FCompilar.Clear;
   FRegistrar.Clear;
@@ -1164,6 +1217,8 @@ begin
     begin
       Sai('Known Packages', vExistente.Pacotes);
       Sai('Known Packages x64', vExistente.Pacotes64);
+      SaiBplTrocado('Known Packages', 'win32', vExistente.Pacotes);
+      SaiBplTrocado('Known Packages x64', 'win64', vExistente.Pacotes64);
     end;
     if FMudanca <> mrNada then
       Exit;
@@ -1703,10 +1758,12 @@ begin
     if FChaveRegistro <> '' then
       FRegistro.Chave := FChaveRegistro;
     IncluirInstalados;
+    SepararForaDaVersao;
     FCatalogo.Fechamento(tpDelphi, FPacotes, vLista);
     vPedidos.Assign(vLista);
     // F6: o que nao cabe nesta IDE sai antes de tudo, com o motivo
     FiltrarCompativeis(vLista, vFora);
+    vFora.AddStrings(FForaVersao);
     // F18: so runtime deixa de fora o que so serve a IDE
     if FSoRuntime then
       TirarSoDesign(vLista, vFora);
@@ -1716,6 +1773,12 @@ begin
 
     vPlano.Add(FIDE.Nome + '  (' + ExcludeTrailingPathDelimiter(FIDE.RootDir) + ')');
     vPlano.Add('  ' + TextoMudanca);
+    // F22: a pasta de pacotes deste Delphi e o RAL que o DPM ja tem para ele
+    if FCatalogo.PastaVersao <> '' then
+      vPlano.Add(Format(cmPlanoPastaVersao,
+                        [FCatalogo.PastaDelphi + '/' + FCatalogo.PastaVersao]));
+    if AvisoDPM <> '' then
+      vPlano.Add('  ' + AvisoDPM);
     if FMudanca = mrNada then
       Exit(vPlano.Text);
     if not FRegistro.ChaveExiste then
@@ -1880,6 +1943,8 @@ begin
     vIDE.Add('chave', 'HKCU' + FRegistro.Chave);
     vRaiz.Add('ide', vIDE);
     vRaiz.Add('fontes', FRaizFontes);
+    // F22: a pasta dos pacotes deste Delphi numa arvore 2.0 ('' na 1.x)
+    vRaiz.Add('pasta-pacotes', FCatalogo.PastaVersao);
     LerMarca(FRaizFontes, vRepo, vVersao, vCommit);
     vRAL := TJSONObject.Create;
     vRAL.Add('repositorio', vRepo);
@@ -1975,6 +2040,7 @@ begin
   if FChaveRegistro <> '' then
     FRegistro.Chave := FChaveRegistro;
   IncluirInstalados;
+  SepararForaDaVersao;
   FreeAndNil(FPromocao);
   FPromocao := TPromocao.Create;
   FPromocao.Log := FLog;
@@ -2000,6 +2066,16 @@ begin
   vMotivos.CaseSensitive := False;
   vPartes := TStringList.Create;
   try
+    // F22: o que esta arvore nao tem para este Delphi
+    for vInt := 0 to Pred(FForaVersao.Count) do
+    begin
+      Logar(Format(cmFicaDeFora, [FForaVersao.Names[vInt],
+                                  FForaVersao.ValueFromIndex[vInt]]));
+      FAvisos.Add(Format(cmFicaDeFora, [FForaVersao.Names[vInt],
+                                        FForaVersao.ValueFromIndex[vInt]]));
+    end;
+    if AvisoDPM <> '' then
+      Logar(cmPrefixoAviso + AvisoDPM);
     if not Conferir(vLista) then
       Exit;
     // F14: o que a rodada pediu, antes de qualquer filtro: o conjunto
@@ -2024,7 +2100,9 @@ begin
                       vConflitos.ValueFromIndex[vInt]);
     end;
     vFora.Assign(vConflitos);
+    vFora.AddStrings(FForaVersao);
     vMotivos.AddStrings(vConflitos);
+    vMotivos.AddStrings(FForaVersao);
     vConflitos.Clear;
     if vLista.Count = 0 then
     begin
@@ -2081,6 +2159,10 @@ begin
     end;
     if FAvisos.Count > 0 then
       Result := False;
+    // o aviso do DPM vai para o relatorio sem marcar a IDE como erro: a
+    // instalacao segue certa, so a convivencia com o DPM pede atencao
+    if AvisoDPM <> '' then
+      FAvisos.Add(AvisoDPM);
 
     // 1. compilar, uma plataforma por vez, na pasta de preparo; so o que
     // compilou em Win32 vai para a IDE (design-time e sempre Win32, e Win64 na
@@ -2356,6 +2438,35 @@ begin
   for vAviso in FAvisos do
     FRelatorio.Add(cmPrefixoAvisoRelatorio + vAviso);
   FRecibo := '';
+end;
+
+procedure TInstalacaoDelphi.SepararForaDaVersao;
+var
+  vInt: integer;
+  vMotivo: string;
+begin
+  if (FCatalogo = nil) or (FCatalogoArvore = nil) or (FCatalogo = FCatalogoArvore) then
+    Exit;
+  vMotivo := Compat.MotivoVersao(FIDE);
+  if vMotivo = '' then
+    vMotivo := Format(cmMotivoSemPacoteNaVersao,
+                      [FIDE.Nome, FCatalogo.PastaDelphi + '/' + PastaPacotesDaIDE(FIDE)]);
+  for vInt := Pred(FPacotes.Count) downto 0 do
+    if (FCatalogo.Buscar(tpDelphi, FPacotes[vInt]) = nil) and
+       (FCatalogoArvore.Buscar(tpDelphi, FPacotes[vInt]) <> nil) then
+    begin
+      if FForaVersao.IndexOfName(FPacotes[vInt]) < 0 then
+        FForaVersao.Values[FPacotes[vInt]] := vMotivo;
+      FPacotes.Delete(vInt);
+    end;
+end;
+
+function TInstalacaoDelphi.AvisoDPM: string;
+begin
+  Result := RALNoCacheDPM(FIDE);
+  if Result <> '' then
+    Result := Format(wmRALNoDPM, [FIDE.Nome,
+                                  StringReplace(Result, LineEnding, '; ', [rfReplaceAll])]);
 end;
 
 function TInstalacaoDelphi.NomesDoCatalogo: TStringList;

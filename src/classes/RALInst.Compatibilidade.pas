@@ -985,20 +985,33 @@ function TCompatibilidade.MotivoVersao(AIDE: TIDEInstance): string;
 var
   vInt: integer;
   vRegra: TRegraPacote;
+  vPasta: string;
 begin
   Result := '';
-  if FManifesto = nil then
-    Exit;
-  for vInt := 0 to Pred(FManifesto.TotalRegras) do
+  if FManifesto <> nil then
+    for vInt := 0 to Pred(FManifesto.TotalRegras) do
+    begin
+      vRegra := FManifesto.Regras[vInt];
+      if not vRegra.Bloqueio or (vRegra.Pacote <> '') or
+         not vRegra.ValeParaRAL(FManifesto.VersaoRAL) or
+         not vRegra.Condicao.Relevante(AIDE) then
+        Continue;
+      // dentro da faixa e o bloqueio; IDE de versao desconhecida nao e bloqueada
+      if vRegra.Condicao.Satisfaz(AIDE, False) then
+        Exit(vRegra.Motivo);
+    end;
+
+  // F22: numa arvore com uma pasta por Delphi, a IDE sem pasta nao tem pacote
+  // nenhum (o Delphi 2005-2009, um Delphi mais novo que a arvore)
+  if (FCatalogo <> nil) and (AIDE <> nil) and (AIDE.Tipo = tiDelphi) and
+     FCatalogo.PorVersao then
   begin
-    vRegra := FManifesto.Regras[vInt];
-    if not vRegra.Bloqueio or (vRegra.Pacote <> '') or
-       not vRegra.ValeParaRAL(FManifesto.VersaoRAL) or
-       not vRegra.Condicao.Relevante(AIDE) then
-      Continue;
-    // dentro da faixa e o bloqueio; IDE de versao desconhecida nao e bloqueada
-    if vRegra.Condicao.Satisfaz(AIDE, False) then
-      Exit(vRegra.Motivo);
+    vPasta := PastaPacotesDaIDE(AIDE);
+    if vPasta = '' then
+      Result := Format(cmMotivoSemPastaDelphi, [AIDE.Nome, FCatalogo.PastaDelphi])
+    else if FCatalogo.PastasVersao.IndexOf(vPasta) < 0 then
+      Result := Format(cmMotivoSemPastaVersao,
+                       [AIDE.Nome, FCatalogo.PastaDelphi + '/' + vPasta]);
   end;
 end;
 
@@ -1088,12 +1101,24 @@ var
   vInt: integer;
   vRegra: TRegraPacote;
   vFaixa: string;
+  vDaIDE: TPacote;
 begin
   Result := '';
   // F15: a versao inteira do RAL nao vai para esta IDE
   Result := MotivoVersao(AIDE);
   if Result <> '' then
     Exit(Format(cmMotivoVersaoBloqueada, [Result]));
+  // F22: o que vale para esta IDE e o pacote da pasta dela, que pode nao
+  // existir ali (o XSocketRAL antes do Delphi 11) ou exigir outra coisa
+  if (APacote.Tipo = tpDelphi) and (AIDE.Tipo = tiDelphi) and (FCatalogo <> nil) and
+     FCatalogo.PorVersao then
+  begin
+    vDaIDE := FCatalogo.ParaIDE(AIDE).Buscar(tpDelphi, APacote.Nome);
+    if vDaIDE = nil then
+      Exit(Format(cmMotivoSemPacoteNaVersao,
+                  [AIDE.Nome, FCatalogo.PastaDelphi + '/' + PastaPacotesDaIDE(AIDE)]));
+    APacote := vDaIDE;
+  end;
   if FManifesto <> nil then
     for vInt := 0 to Pred(FManifesto.TotalRegras) do
     begin

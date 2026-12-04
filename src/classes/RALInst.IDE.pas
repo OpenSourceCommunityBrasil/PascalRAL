@@ -239,6 +239,19 @@ function ProdutoPorBDS(const ABDS: string): integer;
 function ProdutoPorNome(const ANome: string): integer;
 /// Index in DelphiProdutos of a package suffix ('290'); -1 if unknown
 function ProdutoPorSufixo(const ASufixo: string): integer;
+/// Index in DelphiProdutos of a Delphi installation (its BDS, or its suffix on
+/// Delphi 7); -1 for a Lazarus or an unknown Delphi
+function ProdutoDaIDE(AIDE: TIDEInstance): integer;
+/// F22: folder of a Delphi under pkg/Delphi in a RAL 2.0 tree, the DPM's
+/// D$compilershortversion$ ('D7', 'D2010', 'DXE', 'DXE2', 'D100', 'D104', 'D130');
+/// '' when AProduto is not in DelphiProdutos
+function PastaPacotesDelphi(AProduto: integer): string;
+/// F22: PastaPacotesDelphi of the installation; '' for a Lazarus or an unknown
+/// Delphi
+function PastaPacotesDaIDE(AIDE: TIDEInstance): string;
+/// F22: the DPM's name for a Delphi, the folder of its package cache
+/// ('delphixe2', 'delphi10.0', 'delphi13.0'); '' when AProduto is unknown
+function CompiladorDPM(AProduto: integer): string;
 
 implementation
 
@@ -269,6 +282,78 @@ begin
   for vInt := Low(DelphiProdutos) to High(DelphiProdutos) do
     if DelphiProdutos[vInt].Sufixo = ASufixo then
       Exit(vInt);
+end;
+
+function ProdutoDaIDE(AIDE: TIDEInstance): integer;
+begin
+  Result := -1;
+  if (AIDE = nil) or (AIDE.Tipo <> tiDelphi) then
+    Exit;
+  Result := ProdutoPorBDS(AIDE.BDSVersao);
+  // o Delphi 7 nao tem BDS: o sufixo diz qual e
+  if (Result < 0) and (AIDE.BDSVersao = '') then
+    Result := ProdutoPorSufixo(AIDE.SufixoPacote);
+end;
+
+// a versao no nome do produto: 'Delphi 10.1 Berlin' -> '10.1', 'Delphi XE2' -> 'XE2'
+function VersaoDoProduto(AProduto: integer): string;
+begin
+  Result := '';
+  if (AProduto < Low(DelphiProdutos)) or (AProduto > High(DelphiProdutos)) then
+    Exit;
+  Result := Trim(Copy(DelphiProdutos[AProduto].Nome, 8, MaxInt));
+  if Pos(' ', Result) > 0 then
+    Result := Copy(Result, 1, Pos(' ', Result) - 1);
+end;
+
+// numero de versao do 10 em diante ('10', '10.1', '13'); nao o 7 nem um ano
+function VersaoMaior(const AVersao: string): boolean;
+var
+  vNumero: integer;
+begin
+  // so digitos: o Val do FPC le 'XE2' como hexadecimal
+  vNumero := 0;
+  if (AVersao <> '') and (AVersao[1] in ['0'..'9']) then
+    vNumero := StrToIntDef(Copy(AVersao, 1, Pos('.', AVersao + '.') - 1), 0);
+  Result := (vNumero >= 10) and (vNumero < 1000);
+end;
+
+function PastaPacotesDelphi(AProduto: integer): string;
+var
+  vVersao: string;
+begin
+  vVersao := VersaoDoProduto(AProduto);
+  Result := '';
+  if vVersao = '' then
+    Exit;
+  // 7, 2010, XE...XE8 ficam como estao; do 10 em diante, sem o ponto e com
+  // tres digitos: 10 -> D100, 10.4 -> D104, 13 -> D130
+  if VersaoMaior(vVersao) then
+  begin
+    vVersao := StringReplace(vVersao, '.', '', [rfReplaceAll]);
+    if Length(vVersao) = 2 then
+      vVersao := vVersao + '0';
+  end;
+  Result := 'D' + UpperCase(vVersao);
+end;
+
+function PastaPacotesDaIDE(AIDE: TIDEInstance): string;
+begin
+  Result := PastaPacotesDelphi(ProdutoDaIDE(AIDE));
+end;
+
+function CompiladorDPM(AProduto: integer): string;
+var
+  vVersao: string;
+begin
+  vVersao := VersaoDoProduto(AProduto);
+  Result := '';
+  if vVersao = '' then
+    Exit;
+  // o DPM escreve 'XE2' e '10.0', '11.0', '13.0'
+  if VersaoMaior(vVersao) and (Pos('.', vVersao) = 0) then
+    vVersao := vVersao + '.0';
+  Result := 'delphi' + LowerCase(vVersao);
 end;
 
 function ProdutoPorNome(const ANome: string): integer;

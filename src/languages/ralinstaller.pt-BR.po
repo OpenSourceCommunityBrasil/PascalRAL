@@ -2328,3 +2328,35 @@ msgstr ""
 #: ralinst.tela.mensagens.cmidenaosuportada
 msgid " — o RAL não suporta esta IDE (%s)"
 msgstr ""
+
+#: ralinst.mensagens.emcatalogosempastaversao
+msgid "%s não existe: valem os pacotes da pasta do Delphi mais novo"
+msgstr ""
+
+#: ralinst.mensagens.emcatalogosufixotrocado
+msgid "%s: o sufixo %s não é o da pasta %s (%s); pacote ignorado"
+msgstr ""
+
+#: ralinst.mensagens.cmmotivosempacotenaversao
+msgid "não existe para o %s nesta versão do RAL (falta em %s)"
+msgstr ""
+
+#: ralinst.mensagens.cmmotivosempastadelphi
+msgid "não há pacotes para o %s: esta versão do RAL tem uma pasta por Delphi em %s, e nenhuma é dele"
+msgstr ""
+
+#: ralinst.mensagens.cmmotivosempastaversao
+msgid "não há pacotes para o %s nesta versão do RAL (falta a pasta %s)"
+msgstr ""
+
+#: ralinst.mensagens.cmsaibpltrocado
+msgid "dá lugar a %s, com o sufixo desta versão do Delphi"
+msgstr ""
+
+#: ralinst.mensagens.cmplanopastaversao
+msgid "  pacotes de %s"
+msgstr ""
+
+#: ralinst.mensagens.wmralnodpm
+msgid "o DPM já tem o RAL para o %s (%s): ele carrega os pacotes por projeto, e a IDE recusa a mesma bpl registrada pelo instalador. Use um dos dois nesta IDE: remova o RAL dos projetos do DPM, ou não o instale aqui"
+msgstr ""

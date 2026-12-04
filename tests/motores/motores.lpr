@@ -10,7 +10,7 @@ program motores;
 
 uses
   Classes, SysUtils,
-  RALInst.Catalogo, RALInst.Heranca, RALInst.IDE, RALInst.Motores;
+  RALInst.Catalogo, RALInst.Existente, RALInst.Heranca, RALInst.IDE, RALInst.Motores;
 
 var
   GFalhas: integer = 0;
@@ -49,6 +49,9 @@ begin
   vMotores := TStringList.Create;
   try
     vDelphi.Nome := 'Delphi teste';
+    // F22: a arvore 2.0 tem uma pasta por Delphi; esta IDE e o 13 (D130)
+    vDelphi.BDSVersao := '37.0';
+    vDelphi.SufixoPacote := '370';
     vLazarus.Nome := 'Lazarus teste';
     MotoresDaIDE(ACatalogo, nil, vDelphi, vMotores);
     Conferir(vMotores.IndexOf('IndyRAL') >= 0, 'Delphi tem IndyRAL entre os motores');
@@ -86,12 +89,70 @@ begin
   end;
 end;
 
+// F22: cada Delphi le a sua pasta, e o motor que ela nao tem nao e motor dele
+procedure TestarVersoes(ACatalogo: TCatalogo);
+var
+  vIDE: TIDEInstance;
+  vMotores: TStringList;
+  vDaIDE: TCatalogo;
+  vIndy: TPacote;
+  vPasta: string;
+begin
+  WriteLn('pastas por versao:');
+  Conferir(ACatalogo.PorVersao, 'a 2.0 tem uma pasta por Delphi');
+  Conferir(ACatalogo.PastaVersao = 'D130', 'sem pedido, a do mais novo: ' +
+           ACatalogo.PastaVersao);
+  vIDE := TIDEInstance.Create(tiDelphi);
+  vMotores := TStringList.Create;
+  try
+    vIDE.Nome := 'Delphi 10 Seattle';
+    vIDE.BDSVersao := '17.0';
+    vIDE.SufixoPacote := '230';
+    vDaIDE := ACatalogo.ParaIDE(vIDE);
+    Conferir(vDaIDE.PastaVersao = 'D100', 'o 10 Seattle le pkg/Delphi/D100');
+    Conferir(ACatalogo.ParaIDE(vIDE) = vDaIDE, 'e le uma vez so');
+    vIndy := vDaIDE.Buscar(tpDelphi, 'IndyRAL');
+    Conferir((vIndy <> nil) and (vIndy.LibSuffix = '230') and (vIndy.Grupo = 'Engine'),
+             'IndyRAL do D100: sufixo 230, grupo Engine');
+    Conferir((vIndy <> nil) and (Pos('pkg/Delphi/D100/', vIndy.ArquivoRelativo) = 1),
+             'e o .dpk e o da pasta dele');
+    Conferir(vDaIDE.Buscar(tpDelphi, 'XSocketRAL') = nil, 'o D100 nao tem XSocketRAL');
+    Conferir(ACatalogo.Buscar(tpDelphi, 'XSocketRAL') <> nil, 'o D130 tem');
+    Conferir(vDaIDE.Buscar(tpLazarus, 'pascalral') = nil, 'o catalogo da IDE so le Delphi');
+    MotoresDaIDE(ACatalogo, nil, vIDE, vMotores);
+    Conferir((vMotores.IndexOf('IndyRAL') >= 0) and (vMotores.IndexOf('XSocketRAL') < 0),
+             'motores do 10 Seattle: IndyRAL sim, XSocketRAL nao');
+    Conferir(vDaIDE.Erros.Count = 0, 'D100 sem erro: ' + vDaIDE.Erros.Text);
+    // toda pasta da arvore le sem erro: o sufixo de cada .dpk e o da pasta
+    for vPasta in ACatalogo.PastasVersao do
+      Conferir((ACatalogo.DaPastaVersao(vPasta).Count > 0) and
+               (ACatalogo.DaPastaVersao(vPasta).Erros.Count = 0),
+               Format('%s: %d pacotes, sem erro %s', [vPasta,
+                 ACatalogo.DaPastaVersao(vPasta).Count,
+                 ACatalogo.DaPastaVersao(vPasta).Erros.Text]));
+    vIDE.Nome := 'Delphi 2009';
+    vIDE.BDSVersao := '6.0';
+    vIDE.SufixoPacote := '120';
+    Conferir(ACatalogo.ParaIDE(vIDE).Count = 0, 'o 2009 nao tem pasta: catalogo vazio');
+  finally
+    vMotores.Free;
+    vIDE.Free;
+  end;
+end;
+
 procedure TestarHeranca(ACatalogo: TCatalogo; const ARaiz: string);
 var
-  vNomes, vHerdeiros, vDestino: TStringList;
+  vNomes, vHerdeiros, vDestino, vTodos: TStringList;
   vInt: integer;
+  vLista: TList;
 begin
   WriteLn('heranca:');
+  vTodos := TStringList.Create;
+  vLista := TList.Create;
+  ACatalogo.Listar(tpDelphi, vLista);
+  for vInt := 0 to Pred(vLista.Count) do
+    vTodos.Add(TPacote(vLista[vInt]).Nome);
+  vLista.Free;
   vHerdeiros := TStringList.Create;
   vNomes := TStringList.Create;
   vDestino := TStringList.Create;
@@ -119,6 +180,11 @@ begin
         Conferir((ACatalogo.Buscar(tpDelphi, vHerdeiros[0]) <> nil) or
                  (ACatalogo.Buscar(tpLazarus, vHerdeiros[0]) <> nil),
                  vNomes[vInt] + ' -> ' + vHerdeiros[0] + ' existe na 2.0');
+        // F22: o herdeiro e nome de pacote; a bpl dele leva o sufixo da IDE e
+        // volta ao mesmo nome
+        if ACatalogo.Buscar(tpDelphi, vHerdeiros[0]) <> nil then
+          Conferir(NomeDoBpl('C:\Bpl\' + vHerdeiros[0] + '370.bpl', vTodos) =
+                   vHerdeiros[0], vHerdeiros[0] + '370.bpl e o ' + vHerdeiros[0]);
         vHerdeiros.Delete(0);
       end;
     end;
@@ -143,6 +209,7 @@ begin
     IncluirHerdeiros(ARaiz, vNomes, ACatalogo, tpLazarus, vDestino);
     Conferir(vDestino.IndexOf('RALPluginAuthPackage') >= 0, 'no Lazarus tambem');
   finally
+    vTodos.Free;
     vDestino.Free;
     vNomes.Free;
     vHerdeiros.Free;
@@ -172,6 +239,7 @@ begin
       Halt(2);
     end;
     TestarMotores(vCatalogo);
+    TestarVersoes(vCatalogo);
     TestarHeranca(vCatalogo, vRaiz);
   finally
     vCatalogo.Free;

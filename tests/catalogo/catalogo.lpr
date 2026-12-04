@@ -9,7 +9,7 @@ program catalogo;
 
 uses
   Classes, SysUtils, RALInst.Catalogo, RALInst.Compatibilidade, RALInst.Heranca,
-  RALInst.Motores;
+  RALInst.IDE, RALInst.Motores;
 
 type
 
@@ -25,6 +25,8 @@ type
     constructor Create;
     destructor Destroy; override;
     procedure Gravar(const ACaminho, ATexto: string);
+    /// Another source with the same files (the catalog owns and frees its own)
+    function Clonar: TOrigemMemoria;
     function Descricao: string; override;
     procedure Listar(const APasta: string; ALista: TStrings); override;
     function Existe(const ACaminho: string): boolean; override;
@@ -53,6 +55,15 @@ procedure TOrigemMemoria.Gravar(const ACaminho, ATexto: string);
 begin
   FCaminhos.Add(ACaminho);
   FConteudos.Add(ATexto);
+end;
+
+function TOrigemMemoria.Clonar: TOrigemMemoria;
+var
+  vInt: integer;
+begin
+  Result := TOrigemMemoria.Create;
+  for vInt := 0 to Pred(FCaminhos.Count) do
+    Result.Gravar(FCaminhos[vInt], FConteudos[vInt]);
 end;
 
 function TOrigemMemoria.Descricao: string;
@@ -340,6 +351,8 @@ begin
   vHerdeiros := TStringList.Create;
   try
     Conferir(vCat.Carregar(vMem), 'carrega a arvore 2.0');
+    Conferir(not vCat.PorVersao and (vCat.PastaVersao = ''),
+             'pkg/Delphi sem pastas D<versao>: le tudo, como antes');
     Conferir(VersaoRALDaOrigem(vCat.Origem) = '2.0.0', 'RALVERSION em src/core: 2.0.0');
     Conferir(vCat.Buscar(tpDelphi, 'IndyRAL').Grupo = 'Engine', 'motor na pasta Engine');
     Conferir(vCat.Buscar(tpDelphi, 'RALStoragePackage').Grupo = 'Storage', 'categoria Storage');
@@ -404,6 +417,116 @@ begin
   end;
 end;
 
+// F22: a 2.0 com uma pasta por Delphi; cada IDE le a sua
+procedure TestesPorVersao;
+var
+  vMem: TOrigemMemoria;
+  vCat, vXE2, vD120: TCatalogo;
+  vIDE: TIDEInstance;
+  vCompat: TCompatibilidade;
+
+  procedure Pasta(const APasta, ASufixo: string; AComXSocket: boolean);
+  var
+    vSufixo: string;
+  begin
+    vSufixo := '{$LIBSUFFIX ''' + ASufixo + '''}' + LineEnding;
+    vMem.Gravar('pkg/Delphi/' + APasta + '/PascalRAL.dpk', vSufixo +
+      Dpk('PascalRAL', 'rtl', '  RALServer in ''..\..\..\src\core\RALServer.pas''', True));
+    vMem.Gravar('pkg/Delphi/' + APasta + '/PascalRALDsgn.dpk', '{$DESIGNONLY}' + vSufixo +
+      Dpk('PascalRALDsgn', 'designide, PascalRAL',
+          '  RALRegister in ''..\..\..\src\design\RALRegister.pas'''));
+    vMem.Gravar('pkg/Delphi/' + APasta + '/Engine/IndyRAL.dpk', vSufixo +
+      Dpk('IndyRAL', 'PascalRAL, IndySystem, IndyCore',
+          '  RALIndyServer in ''..\..\..\..\src\engine\indy\RALIndyServer.pas'''));
+    if AComXSocket then
+      vMem.Gravar('pkg/Delphi/' + APasta + '/Engine/XSocketRAL.dpk', vSufixo +
+        Dpk('XSocketRAL', 'PascalRAL',
+            '  RALXSocketServer in ''..\..\..\..\src\engine\xsocket\RALXSocketServer.pas'''));
+  end;
+
+begin
+  WriteLn('== arvore 2.0 com uma pasta por Delphi (F22)');
+  vMem := TOrigemMemoria.Create;
+  vMem.Gravar('src/core/RALServer.pas', 'unit RALServer;');
+  vMem.Gravar('src/design/RALRegister.pas', 'unit RALRegister;');
+  vMem.Gravar('src/engine/indy/RALIndyServer.pas', 'unit RALIndyServer;');
+  vMem.Gravar('src/engine/xsocket/RALXSocketServer.pas', 'unit RALXSocketServer;');
+  Pasta('DXE2', '160', False);
+  Pasta('D120', '290', True);
+  Pasta('D130', '370', True);
+  // pasta trocada: um .dpk do 13 na pasta do 12
+  vMem.Gravar('pkg/Delphi/D120/Engine/TrocadoRAL.dpk', '{$LIBSUFFIX ''370''}' + LineEnding +
+    Dpk('TrocadoRAL', 'PascalRAL', ''));
+  vCat := TCatalogo.Create;
+  vIDE := TIDEInstance.Create(tiDelphi);
+  vCompat := TCompatibilidade.Create(vCat, nil, nil);
+  try
+    Conferir(vCat.Carregar(vMem.Clonar), 'carrega');
+    Conferir(vCat.PorVersao and (vCat.PastasVersao.CommaText = 'D120,D130,DXE2'),
+             'acha as pastas: ' + vCat.PastasVersao.CommaText);
+    Conferir(vCat.PastaVersao = 'D130', 'sem pedido le a do mais novo: ' + vCat.PastaVersao);
+    Conferir(vCat.Count = 4, 'so os pacotes de uma pasta: ' + IntToStr(vCat.Count));
+    Conferir(vCat.Buscar(tpDelphi, 'IndyRAL').Grupo = 'Engine',
+             'o grupo conta da pasta da versao: ' + vCat.Buscar(tpDelphi, 'IndyRAL').Grupo);
+    Conferir(vCat.Buscar(tpDelphi, 'IndyRAL').Internos.CommaText = 'PascalRAL',
+             'requires da pasta: o Indy e externo');
+    Conferir(vCat.Buscar(tpDelphi, 'IndyRAL').FontesAusentes.Count = 0,
+             'contains resolvido a partir da pasta da versao');
+
+    vIDE.Nome := 'Delphi XE2';
+    vIDE.BDSVersao := '9.0';
+    vIDE.SufixoPacote := '160';
+    Conferir(PastaPacotesDaIDE(vIDE) = 'DXE2', 'XE2 -> DXE2');
+    vXE2 := vCat.ParaIDE(vIDE);
+    Conferir((vXE2 <> vCat) and (vXE2.PastaVersao = 'DXE2'), 'o XE2 le pkg/Delphi/DXE2');
+    Conferir(vXE2.Buscar(tpDelphi, 'IndyRAL').LibSuffix = '160', 'IndyRAL do XE2: sufixo 160');
+    Conferir(Pos('pkg/Delphi/DXE2/', vXE2.Buscar(tpDelphi, 'PascalRAL').ArquivoRelativo) = 1,
+             'o .dpk e o da pasta dele');
+    Conferir(vXE2.Buscar(tpDelphi, 'XSocketRAL') = nil, 'o DXE2 nao tem XSocketRAL');
+    Conferir(vXE2.Origem = vCat.Origem, 'le a mesma origem');
+    Conferir(vXE2.ParaIDE(vIDE) = vXE2, 'pedido de novo: o mesmo');
+    Conferir(Pos('não existe para o Delphi XE2',
+                 vCompat.Motivo(vCat.Buscar(tpDelphi, 'XSocketRAL'), vIDE)) > 0,
+             'motivo: ' + vCompat.Motivo(vCat.Buscar(tpDelphi, 'XSocketRAL'), vIDE));
+    Conferir(vCompat.MotivoVersao(vIDE) = '', 'o XE2 tem pasta: a versao serve');
+
+    vIDE.Nome := 'Delphi 12 Athens';
+    vIDE.BDSVersao := '23.0';
+    vIDE.SufixoPacote := '290';
+    vD120 := vCat.ParaIDE(vIDE);
+    Conferir(vD120.PastaVersao = 'D120', 'o 12 le pkg/Delphi/D120');
+    Conferir((vD120.Buscar(tpDelphi, 'TrocadoRAL') = nil) and (vD120.Erros.Count = 1),
+             'sufixo 370 na pasta do 12: recusado (' + Trim(vD120.Erros.Text) + ')');
+    Conferir(vXE2.ParaIDE(vIDE) = vD120, 'o catalogo de outra IDE pergunta ao da arvore');
+
+    vIDE.Nome := 'Delphi 13 Florence';
+    vIDE.BDSVersao := '37.0';
+    vIDE.SufixoPacote := '370';
+    Conferir(vCat.ParaIDE(vIDE) = vCat, 'o 13 le a do catalogo da arvore (D130)');
+
+    vIDE.Nome := 'Delphi 2009';
+    vIDE.BDSVersao := '6.0';
+    vIDE.SufixoPacote := '120';
+    Conferir(vCat.ParaIDE(vIDE).Count = 0, 'o 2009 nao tem pasta: nenhum pacote');
+    Conferir(Pos('falta a pasta pkg/Delphi/D2009', vCompat.MotivoVersao(vIDE)) > 0,
+             'e a versao nao serve: ' + vCompat.MotivoVersao(vIDE));
+
+    // pedido explicito
+    vCat.VersaoDelphi := 'D120';
+    vCat.Carregar(vMem.Clonar);
+    Conferir(vCat.PastaVersao = 'D120', 'VersaoDelphi=D120 le a D120');
+    vCat.VersaoDelphi := 'D110';
+    vCat.Carregar(vMem.Clonar);
+    Conferir((vCat.PastaVersao = 'D130') and (vCat.Erros.Count = 1),
+             'pasta pedida que nao existe: a do mais novo, com o erro: ' + vCat.PastaVersao + ' ' + vCat.Erros.Text);
+  finally
+    vCompat.Free;
+    vIDE.Free;
+    vCat.Free;
+    vMem.Free;
+  end;
+end;
+
 procedure Testes;
 var
   vRaiz: string;
@@ -419,6 +542,7 @@ begin
   WriteLn('== origem em memoria');
   Verificar(vMemoria);
   Testes20;
+  TestesPorVersao;
 
   if GFalhas = 0 then
     WriteLn('todos os testes passaram')

@@ -2015,3 +2015,39 @@ só aceita uma pasta por BDS, e o Indy reparte os pacotes em três).
   troca os dois executáveis e o link do F21. O workflow `instalador.yml` faz checkout do branch
   `migrator` em `_migrador/` para compilar o `ralmigrador_*` e a `ralmigra_*` do mesmo release; os
   testes e o apidiff do migrador saíram daqui para o workflow do branch `migrator`.
+
+**04/12/2026 (F22, sem commit).**
+- Feita a F22 sobre o RAL 2.0 reformado (`PLANO_DPM` F1, RAL `d14106c7`). `RALInst.IDE`:
+  `ProdutoDaIDE`, `PastaPacotesDelphi`/`PastaPacotesDaIDE` (`D130`, `DXE2`...) e
+  `CompiladorDPM` (`delphi13.0`, `delphixe2`). `RALInst.Catalogo`: uma árvore com pastas
+  `pkg/Delphi/D<versão>` é `PorVersao`; sem pedido lê a mais nova, e `ParaIDE(IDE)` dá o
+  subcatálogo da pasta daquela IDE (mesma origem, sem dono); `.dpk` com `{$LIBSUFFIX}` diferente
+  do da pasta é recusado (`emCatalogoSufixoTrocado`); uma árvore 1.x continua lendo
+  `pkg/Delphi` inteiro. `Compatibilidade` e `Motores` perguntam à pasta da IDE: IDE sem pasta
+  ou pacote que não existe nela fica de fora com o motivo (`cmMotivoSemPastaVersao`,
+  `cmMotivoSemPastaDelphi`, `cmMotivoSemPacoteNaVersao`), não erro.
+- `RALInst.Instalar.Delphi`: compila da pasta da IDE, os `.dcu` em `compiled\D<versão>\<plataforma>`
+  (`RALInst.Build.Delphi`), a bpl com sufixo e o `.dcp` sem sufixo nas pastas do instalador; o
+  plano diz a pasta (`cmPlanoPastaVersao`) e o recibo a guarda (`pasta-pacotes`). Antes de
+  registrar, os `Known Packages` (e `x64`) de um pacote mantido cujo arquivo de bpl difere (sem
+  sufixo, de antes da reforma, ou da 1.x) saem (`RALInst.Situacao.BplsTrocados`, mensagem
+  `cmSaiBplTrocado`); terceiros com dígitos no fim (`ZCore290`) ficam, porque o casamento é pela
+  lista do catálogo. DPM: `RALInst.Existente.RALNoCacheDPM` procura
+  `OpenSourceCommunityBrasil.PascalRAL*` em `DPMPACKAGECACHE`, no `packageCacheLocation` do
+  `dpm.config.yaml` ou em `%APPDATA%\.dpm\package_cache`, pasta `delphi<ver>`; o aviso
+  (`wmRALNoDPM`) sai no plano e no relatório, sem marcar a IDE como erro.
+- 8 textos novos em `RALInst.Mensagens`, com entrada nos três `.po` (en-US e es-ES traduzidos).
+  As units compartilhadas mudadas (`RALInst.IDE`, `Catalogo`, `Build.Delphi`, `Mensagens`) e as
+  entradas dos `.po` foram levadas iguais ao `PascalRAL-migrador` (sem commit lá também).
+- Provado: no Linux (Lazarus 5.0L), `tests/catalogo` (árvore `DXE2`/`D120`/`D130`, sufixo trocado,
+  motivos), `motores` (as 16 pastas da 2.0 real carregam; herdeiro com sufixo volta ao nome),
+  `situacao` (59/59, `BplsTrocados`, cache do DPM), `compatibilidade`, `recibos`, `traducao`,
+  `atualizacao`, `existente`; `ralcli` e `RALInstaller` com `lazbuild -B` no Linux e na VM; o
+  migrador passa os 14 testes e `ralmigra`/`ralmigrador` compilam no Linux e na VM.
+  `tests/fechamento --cenarios=f22` (novo, roda sem Delphi registrado: chaves sintéticas em
+  `HKCU\Software\RALInstaller-Teste-F`, cópia da árvore, cache do DPM falso) na VM: 12 e 13 na
+  mesma rodada, cada um da sua pasta, `PascalRALDsgn290`/`370`, `IndyRAL`, `XSocketRAL` (CnPack e
+  CrossSocket das receitas) Win32 e Win64, as bpl sem sufixo e a da 1.x fora dos `Known Packages`,
+  o Zeos intacto, aviso do DPM só no 13; desfazer devolve a chave ao que era.
+- Falta: com o dono, as duas IDEs abertas ao mesmo tempo com a paleta do RAL (carga real das bpl
+  pela IDE) e a desinstalação pela tela; o `tests/fechamento` completo contra a 2.0 final.

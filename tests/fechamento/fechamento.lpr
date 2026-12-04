@@ -247,7 +247,7 @@ begin
         Continue;
       if (vBusca.Attr and faDirectory) <> 0 then
       begin
-        if AnsiIndexText(vBusca.Name, ['.git', 'lib', 'compiled',
+        if AnsiIndexText(vBusca.Name, ['.git', '.agents', 'lib', 'compiled',
              '__history', '__recovery', 'backup', 'dcu', 'bin', 'Testbench', 'demos',
              'tests', 'docs', 'samples']) >= 0 then
           Continue;
@@ -1205,6 +1205,185 @@ begin
   end;
 end;
 
+{ F22 }
+
+// os nomes dos valores de uma subchave da copia de um BDS
+function ValoresBDS(const ABDS, ASub: string): string;
+var
+  vReg: TRegistry;
+  vLista: TStringList;
+begin
+  vReg := TRegistry.Create(KEY_READ);
+  vLista := TStringList.Create;
+  try
+    vReg.RootKey := HKEY_CURRENT_USER;
+    if vReg.OpenKeyReadOnly(ChaveTeste + '\BDS\' + ABDS + '\' + ASub) then
+    begin
+      vReg.GetValueNames(vLista);
+      vReg.CloseKey;
+    end;
+    Result := vLista.Text;
+  finally
+    vLista.Free;
+    vReg.Free;
+  end;
+end;
+
+// uma chave de IDE montada do zero (na VM nenhum Delphi tem chave): o RAL da 2.0
+// de antes das pastas por versao (sem sufixo), um da 1.x e um pacote de terceiro
+procedure ChaveSintetica(const ABDS, ASufixo: string);
+var
+  vReg: TRegistry;
+  vChave: string;
+begin
+  vChave := ChaveTeste + '\BDS\' + ABDS;
+  vReg := TRegistry.Create(KEY_ALL_ACCESS);
+  try
+    vReg.RootKey := HKEY_CURRENT_USER;
+    vReg.OpenKey(vChave + '\Known Packages', True);
+    vReg.WriteString('$(BDSCOMMONDIR)\Bpl\PascalRALDsgn.bpl', 'PascalRAL | Design');
+    vReg.WriteString('$(BDSCOMMONDIR)\Bpl\IndyRAL.bpl', 'PascalRAL | Indy');
+    vReg.WriteString('$(BDSCOMMONDIR)\Bpl\RALDBFireDACLink.bpl', 'RAL 1.x FireDAC');
+    vReg.WriteString('C:\Terceiro\ZCore' + ASufixo + '.bpl', 'Zeos Core');
+    vReg.CloseKey;
+    vReg.OpenKey(vChave + '\Library\Win32', True);
+    vReg.WriteString('Search Path', '$(BDSLIB)\$(Platform)\release');
+    vReg.CloseKey;
+    vReg.OpenKey(vChave + '\Library\Win64', True);
+    vReg.WriteString('Search Path', '$(BDSLIB)\$(Platform)\release');
+    vReg.CloseKey;
+    vReg.OpenKey(vChave + '\Environment Variables', True);
+    vReg.CloseKey;
+  finally
+    vReg.Free;
+  end;
+end;
+
+procedure CenarioF22;
+var
+  vRodada: TRodada;
+  vBusca: TBuscaDelphi;
+  vIDEs: TList;
+  vIDE: TIDEInstance;
+  vPlano, vRecibos, vKnown, vRaiz: string;
+  vOk: boolean;
+  vBDS: string;
+  vInt: integer;
+begin
+  Cabecalho('F22: pacotes por versão do Delphi (12 e 13 juntos, cópia sintética)');
+  if not DirectoryExists(GRAL20 + 'pkg\Delphi\D130') then
+  begin
+    WriteLn('  --    sem a árvore 2.0 reformada (pkg\Delphi\D130): pulado');
+    Exit;
+  end;
+  vRecibos := GTrab + 'f22-recibos';
+  ApagarPasta(vRecibos);
+  ApagarPasta(GTrab + 'saida');
+  ApagarChave(ChaveTeste);
+  ApagarPasta(GTrab + 'fontes\f22');
+  CopiarArvore(GRAL20, GTrab + 'fontes\f22');
+  // o DPM com o RAL no cache do 13 (so o 13 ganha o aviso)
+  ApagarPasta(GTrab + 'dpm');
+  ForceDirectories(GTrab + 'dpm\delphi13.0\OpenSourceCommunityBrasil.PascalRAL\2.0.0');
+  SetEnvironmentVariable('DPMPACKAGECACHE', PChar(GTrab + 'dpm'));
+  vIDEs := TList.Create;
+  vBusca := TBuscaDelphi.Create;
+  vRodada := nil;
+  try
+    for vBDS in TStringArray.Create('23.0', '37.0') do
+    begin
+      vRaiz := 'D:\IDE\Embarcadero\Studio\' + vBDS;
+      vIDE := vBusca.InspecionarPasta(vRaiz);
+      if vIDE = nil then
+      begin
+        WriteLn('  --    sem Delphi em ', vRaiz, ': pulado');
+        Continue;
+      end;
+      ChaveSintetica(vBDS, vIDE.SufixoPacote);
+      vIDEs.Add(vIDE);
+    end;
+    if vIDEs.Count = 0 then
+      Exit;
+
+    vRodada := NovaRodada(GTrab + 'base', vRecibos);
+    vRodada.UsarPastaLocal(GTrab + 'fontes\f22');
+    Conferir(vRodada.CarregarCatalogo, 'catálogo da 2.0 reformada');
+    vRodada.Pacotes.CommaText := 'PascalRAL,PascalRALDsgn,IndyRAL,XSocketRAL';
+    for vInt := 0 to Pred(vIDEs.Count) do
+      vRodada.AdicionarIDE(TIDEInstance(vIDEs[vInt]));
+    vPlano := vRodada.Plano;
+    WriteLn(vPlano);
+    Conferir(Pos('pkg/Delphi/D130', vPlano) > 0, 'o plano diz a pasta do 13');
+    Conferir((vIDEs.Count < 2) or (Pos('pkg/Delphi/D120', vPlano) > 0),
+             'e a do 12');
+    Conferir(Pos('PascalRALDsgn.bpl', vPlano) > 0,
+             'o plano diz que a bpl sem sufixo dá lugar à nova');
+    Conferir(Pos('OpenSourceCommunityBrasil.PascalRAL', vPlano) > 0, 'aviso do DPM no 13');
+    // os avisos (DPM no 13, plataformas sem library path na chave sintetica)
+    // fazem o Executar responder False; erro de verdade vem em Erro
+    vOk := vRodada.Executar;
+    WriteLn('      ', StringReplace(Trim(vRodada.Relatorio.Text), LineEnding,
+            LineEnding + '      ', [rfReplaceAll]));
+    Conferir(vRodada.Erro = '', 'instalou sem erro (' + BoolToStr(vOk, True) + ') ' +
+             vRodada.Erro);
+    // o aviso do DPM nao marca o 13 como erro
+    Conferir(Pos('terminou com erro', vRodada.Relatorio.Text) = 0,
+             'nenhuma IDE "terminou com erro"');
+    for vInt := 0 to Pred(vIDEs.Count) do
+    begin
+      vIDE := TIDEInstance(vIDEs[vInt]);
+      vKnown := ValoresBDS(vIDE.BDSVersao, 'Known Packages');
+      WriteLn('      Known Packages ', vIDE.BDSVersao, ':');
+      WriteLn(vKnown);
+      Conferir((Pos('PascalRALDsgn' + vIDE.SufixoPacote + '.bpl', vKnown) > 0) and
+               (Pos('IndyRAL' + vIDE.SufixoPacote + '.bpl', vKnown) > 0),
+               vIDE.Nome + ': PascalRALDsgn' + vIDE.SufixoPacote + '.bpl e IndyRAL' +
+               vIDE.SufixoPacote + '.bpl registrados');
+      Conferir((Pos('\PascalRALDsgn.bpl', vKnown) = 0) and (Pos('\IndyRAL.bpl', vKnown) = 0) and
+               (Pos('RALDBFireDACLink', vKnown) = 0),
+               vIDE.Nome + ': nenhuma bpl sem sufixo nem da 1.x');
+      Conferir(Pos('ZCore' + vIDE.SufixoPacote, vKnown) > 0, vIDE.Nome + ': o Zeos fica');
+      Conferir(FileExists(GTrab + 'saida\' + vIDE.BDSVersao + '\bpl\PascalRAL' +
+                          vIDE.SufixoPacote + '.bpl') and
+               FileExists(GTrab + 'saida\' + vIDE.BDSVersao + '\dcp\PascalRAL.dcp'),
+               vIDE.Nome + ': PascalRAL' + vIDE.SufixoPacote + '.bpl e PascalRAL.dcp na saída');
+      Conferir(DirectoryExists(GTrab + 'fontes\f22\compiled\' +
+                               PastaPacotesDaIDE(vIDE) + '\win32'),
+               vIDE.Nome + ': .dcu em compiled\' + PastaPacotesDaIDE(vIDE));
+      Conferir(Pos('XSocketRAL' + vIDE.SufixoPacote + '.bpl', vKnown) > 0, vIDE.Nome +
+               ': XSocketRAL' + vIDE.SufixoPacote + '.bpl (CnPack e CrossSocket das receitas)');
+    end;
+    FreeAndNil(vRodada);
+
+    vRodada := NovaRodada(GTrab + 'base', vRecibos);
+    for vInt := 0 to Pred(vIDEs.Count) do
+      vRodada.AdicionarIDE(TIDEInstance(vIDEs[vInt]));
+    Conferir(vRodada.Desinstalar(False), 'desinstalar');
+    for vInt := 0 to Pred(vIDEs.Count) do
+    begin
+      vIDE := TIDEInstance(vIDEs[vInt]);
+      vKnown := ValoresBDS(vIDE.BDSVersao, 'Known Packages');
+      // desfazer o recibo devolve o que havia antes: as bpl sem sufixo que
+      // estavam registradas a mao voltam, as com sufixo saem
+      Conferir((Pos('PascalRALDsgn' + vIDE.SufixoPacote, vKnown) = 0) and
+               (Pos('IndyRAL' + vIDE.SufixoPacote, vKnown) = 0) and
+               (Pos('XSocketRAL', vKnown) = 0) and
+               (Pos('\PascalRALDsgn.bpl', vKnown) > 0) and
+               (Pos('RALDBFireDACLink.bpl', vKnown) > 0) and
+               (Pos('ZCore' + vIDE.SufixoPacote, vKnown) > 0),
+               vIDE.Nome + ': desfeito, a chave voltou ao que era (' +
+               StringReplace(Trim(vKnown), LineEnding, ', ', [rfReplaceAll]) + ')');
+    end;
+  finally
+    SetEnvironmentVariable('DPMPACKAGECACHE', nil);
+    vRodada.Free;
+    vBusca.Free;
+    for vInt := 0 to Pred(vIDEs.Count) do
+      TIDEInstance(vIDEs[vInt]).Free;
+    vIDEs.Free;
+  end;
+end;
+
 var
   GCenarios: TStringList;
   GBuscaD: TBuscaDelphi;
@@ -1254,6 +1433,20 @@ begin
     finally
       GBuscaL.Free;
     end;
+    // F22 monta as chaves dele: nao precisa de Delphi registrado
+    if GCenarios.CommaText = 'f22' then
+    begin
+      try
+        CenarioF22;
+      except
+        on E: Exception do
+          Conferir(False, 'f22: exceção ' + E.ClassName + ': ' + E.Message);
+      end;
+      ApagarChave(ChaveTeste);
+      WriteLn;
+      WriteLn(Format('%d ok, %d falha(s)', [GOks, GFalhas]));
+      Halt(Ord(GFalhas > 0));
+    end;
     if (GDelphi = nil) or (GLazarus = nil) then
     begin
       WriteLn('falta o Delphi ', GBDS, ' registrado ou o Lazarus em ', GRaizLazarus);
@@ -1282,6 +1475,7 @@ begin
           'f19':  CenarioF19;
           'f20':  CenarioF20;
           'f21':  CenarioF21;
+          'f22':  CenarioF22;
         else
           WriteLn('cenário desconhecido: ', GCenario);
         end;

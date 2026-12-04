@@ -11,6 +11,11 @@
 /// TOrigemArquivos: the user chooses the features *before* any download, so in
 /// the GUI the catalog comes from the version zip; a tree on disk is the case of
 /// whoever develops RAL and of a folder already downloaded.
+/// F22: a RAL 2.0 tree has one folder per Delphi under pkg/Delphi (D130, D120,
+/// DXE2...), each with its own .dpk files and {$LIBSUFFIX}. The catalog then
+/// reads one of them: the requested one (VersaoDelphi), else the newest; the
+/// catalog of an IDE is ParaIDE, which reads that IDE's folder. A 1.x tree
+/// keeps the whole pkg/Delphi.
 unit RALInst.Catalogo;
 
 {$mode ObjFPC}{$H+}
@@ -18,7 +23,8 @@ unit RALInst.Catalogo;
 interface
 
 uses
-  Classes, SysUtils, Contnrs;
+  Classes, SysUtils, Contnrs,
+  RALInst.IDE;
 
 type
   /// Source of the repository files; paths are always relative to the
@@ -85,6 +91,7 @@ type
     FLibSuffix: string;
     FNome: string;
     FOrdem: integer;
+    FPastaVersao: string;
     FPlataformasDproj: TStringList;
     FRequires: TStringList;
     FSubmodulos: TStringList;
@@ -130,6 +137,9 @@ type
     property Nome: string read FNome;
     /// Position in the installation order of its kind (0 = first); -1 in a cycle
     property Ordem: integer read FOrdem;
+    /// F22: Delphi folder of a 2.0 tree the package was read from ('D130');
+    /// '' in a 1.x tree and in Lazarus
+    property PastaVersao: string read FPastaVersao;
     /// Delphi: platforms the .dproj enables (<Platform value="Win64">True), in
     /// lowercase ('win64'); empty when the .dproj does not say. A platform out
     /// of the list is not for the package (XSocketRAL only has Win32)
@@ -157,11 +167,25 @@ type
   TCatalogo = class
   private
     FErros: TStringList;
+    /// F22: only the folder VersaoDelphi, even when it does not exist (the
+    /// catalog of an IDE); else a missing one falls back to the newest
+    FFiltrarVersao: boolean;
     FOrigem: TOrigemArquivos;
+    /// False in the catalog of an IDE, which reads its parent's source
+    FOrigemPropria: boolean;
     FPacotes: TObjectList;
+    FPai: TCatalogo;
     FPastaDelphi: string;
     FPastaLazarus: string;
+    FPastasVersao: TStringList;
+    FPastaVersao: string;
     FSubmodulos: TStringList;
+    FVersaoDelphi: string;
+    /// Catalogs of the other Delphi folders (folder=TCatalogo), owned
+    FVersoes: TStringList;
+    /// F22: finds the D<version> folders and keeps in AArquivos only the .dpk
+    /// files of the one this catalog reads
+    procedure EscolherPastaVersao(AArquivos: TStrings);
     function GetCount: integer;
     function GetPacote(AIndex: integer): TPacote;
     function GetRaiz: string;
@@ -180,6 +204,7 @@ type
     /// Splits requires into internal and external, finds submodules and
     /// missing sources
     procedure Resolver;
+    function GetPorVersao: boolean;
   public
     constructor Create;
     destructor Destroy; override;
@@ -197,6 +222,14 @@ type
     procedure Limpar;
     /// Packages of one kind, in installation order
     procedure Listar(ATipo: TTipoPacote; ALista: TList);
+    /// F22: the catalog of one Delphi folder of this tree ('D120'), read once
+    /// and owned by this catalog; without the folder, a catalog with no
+    /// package. Only the Delphi packages are read
+    function DaPastaVersao(const APasta: string): TCatalogo;
+    /// F22: the catalog the IDE installs from: in a 2.0 tree with one folder per
+    /// Delphi, that IDE's folder (empty when the tree has none for it); else
+    /// this one
+    function ParaIDE(AIDE: TIDEInstance): TCatalogo;
     /// Readable plan, before any write
     function Plano(ATipo: TTipoPacote; ANomes: TStrings = nil): string;
 
@@ -210,6 +243,16 @@ type
     /// 'pkg/Lazarus' in RAL; a dependency (Zeos) sets its own before Carregar
     property PastaDelphi: string read FPastaDelphi write FPastaDelphi;
     property PastaLazarus: string read FPastaLazarus write FPastaLazarus;
+    /// F22: the D<version> folders the tree has under PastaDelphi; empty in a
+    /// 1.x tree
+    property PastasVersao: TStringList read FPastasVersao;
+    /// F22: the folder the Delphi packages came from ('D130'); '' in a 1.x tree
+    /// (and in the catalog of an IDE the tree has no folder for)
+    property PastaVersao: string read FPastaVersao;
+    /// F22: the tree has one folder per Delphi
+    property PorVersao: boolean read GetPorVersao;
+    /// F22: the folder to read, set before Carregar ('D120'); '' = the newest
+    property VersaoDelphi: string read FVersaoDelphi write FVersaoDelphi;
     /// Description of the source
     property Raiz: string read GetRaiz;
     /// path=url of every submodule declared in .gitmodules
@@ -462,6 +505,11 @@ begin
   FPacotes := TObjectList.Create(True);
   FErros := TStringList.Create;
   FSubmodulos := TStringList.Create;
+  FPastasVersao := TStringList.Create;
+  FPastasVersao.CaseSensitive := False;
+  FVersoes := TStringList.Create;
+  FVersoes.CaseSensitive := False;
+  FOrigemPropria := True;
   FPastaDelphi := 'pkg/Delphi';
   FPastaLazarus := 'pkg/Lazarus';
 end;
@@ -516,6 +564,8 @@ end;
 destructor TCatalogo.Destroy;
 begin
   Limpar;
+  FVersoes.Free;
+  FPastasVersao.Free;
   FPacotes.Free;
   FErros.Free;
   FSubmodulos.Free;
@@ -540,11 +590,115 @@ begin
 end;
 
 procedure TCatalogo.Limpar;
+var
+  vInt: integer;
 begin
+  // os catalogos das IDEs leem a origem deste: saem antes dela
+  for vInt := 0 to Pred(FVersoes.Count) do
+    FVersoes.Objects[vInt].Free;
+  FVersoes.Clear;
   FPacotes.Clear;
   FErros.Clear;
   FSubmodulos.Clear;
-  FreeAndNil(FOrigem);
+  FPastasVersao.Clear;
+  FPastaVersao := '';
+  if FOrigemPropria then
+    FreeAndNil(FOrigem)
+  else
+    FOrigem := nil;
+end;
+
+function TCatalogo.GetPorVersao: boolean;
+begin
+  Result := FPastasVersao.Count > 0;
+end;
+
+procedure TCatalogo.EscolherPastaVersao(AArquivos: TStrings);
+var
+  vInt, vProduto: integer;
+  vRelativo, vPasta: string;
+begin
+  FPastasVersao.Clear;
+  FPastaVersao := '';
+  for vInt := 0 to Pred(AArquivos.Count) do
+  begin
+    vRelativo := Copy(AArquivos[vInt], Length(FPastaDelphi + '/') + 1, MaxInt);
+    if Pos('/', vRelativo) = 0 then
+      Continue;
+    vPasta := Copy(vRelativo, 1, Pos('/', vRelativo) - 1);
+    // D7, D2010, DXE, DXE2...DXE8, D100...D104, D110, D120, D130
+    if ExecRegExpr('^D(\d+|XE\d?)$', UpperCase(vPasta)) and
+       (FPastasVersao.IndexOf(vPasta) < 0) then
+      FPastasVersao.Add(vPasta);
+  end;
+  if FPastasVersao.Count = 0 then
+    Exit;
+  FPastasVersao.Sort;
+
+  if FVersaoDelphi <> '' then
+  begin
+    vInt := FPastasVersao.IndexOf(FVersaoDelphi);
+    if vInt >= 0 then
+      FPastaVersao := FPastasVersao[vInt]
+    else if not FFiltrarVersao then
+      FErros.Add(Format(emCatalogoSemPastaVersao, [FPastaDelphi + '/' + FVersaoDelphi]));
+  end;
+  // sem pedido (ou pedido que a arvore nao tem): a do Delphi mais novo, que e
+  // a mestre da 2.0 e tem todos os pacotes
+  if (FPastaVersao = '') and not FFiltrarVersao then
+  begin
+    for vProduto := High(DelphiProdutos) downto Low(DelphiProdutos) do
+    begin
+      vInt := FPastasVersao.IndexOf(PastaPacotesDelphi(vProduto));
+      if vInt >= 0 then
+      begin
+        FPastaVersao := FPastasVersao[vInt];
+        Break;
+      end;
+    end;
+    if FPastaVersao = '' then
+      FPastaVersao := FPastasVersao[Pred(FPastasVersao.Count)];
+  end;
+
+  vPasta := LowerCase(FPastaDelphi + '/' + FPastaVersao + '/');
+  for vInt := Pred(AArquivos.Count) downto 0 do
+    if (FPastaVersao = '') or
+       (LowerCase(Copy(AArquivos[vInt], 1, Length(vPasta))) <> vPasta) then
+      AArquivos.Delete(vInt);
+end;
+
+function TCatalogo.DaPastaVersao(const APasta: string): TCatalogo;
+var
+  vInt: integer;
+begin
+  vInt := FVersoes.IndexOf(APasta);
+  if vInt >= 0 then
+    Exit(TCatalogo(FVersoes.Objects[vInt]));
+  Result := TCatalogo.Create;
+  Result.FPai := Self;
+  Result.FOrigemPropria := False;
+  Result.FFiltrarVersao := True;
+  Result.FPastaDelphi := FPastaDelphi;
+  Result.FPastaLazarus := '';
+  Result.FVersaoDelphi := APasta;
+  FVersoes.AddObject(APasta, Result);
+  if FOrigem <> nil then
+    Result.Carregar(FOrigem);
+end;
+
+function TCatalogo.ParaIDE(AIDE: TIDEInstance): TCatalogo;
+var
+  vPasta: string;
+begin
+  Result := Self;
+  if (AIDE = nil) or (AIDE.Tipo <> tiDelphi) or not PorVersao then
+    Exit;
+  vPasta := PastaPacotesDaIDE(AIDE);
+  if (vPasta <> '') and SameText(vPasta, FPastaVersao) then
+    Exit;
+  if FPai <> nil then
+    Exit(FPai.ParaIDE(AIDE));
+  Result := DaPastaVersao(vPasta);
 end;
 
 procedure TCatalogo.ListarPacotes(const APasta, AExtensao: string; ALista: TStrings);
@@ -620,9 +774,20 @@ begin
   end;
 end;
 
+// o sufixo do Delphi de uma pasta 'D130' -> '370'; '' quando nao e de nenhum
+function SufixoDaPasta(const APasta: string): string;
+var
+  vProduto: integer;
+begin
+  Result := '';
+  for vProduto := Low(DelphiProdutos) to High(DelphiProdutos) do
+    if SameText(PastaPacotesDelphi(vProduto), APasta) then
+      Exit(DelphiProdutos[vProduto].Sufixo);
+end;
+
 procedure TCatalogo.LerDpk(const AArquivo: string);
 var
-  vTexto, vLimpo, vGrupo, vDproj, vNome, vPastaPkg: string;
+  vTexto, vLimpo, vGrupo, vDproj, vNome, vPastaPkg, vSufixo: string;
   vRegex: TRegExpr;
   vPacote: TPacote;
   vItens: TStringArray;
@@ -752,8 +917,28 @@ begin
       end;
     end;
 
-    vGrupo := Copy(vPastaPkg, Length(FPastaDelphi + '/') + 1, MaxInt);
+    // o grupo conta a partir da pasta da versao: 'Engine', nao 'D130/Engine'
+    if FPastaVersao <> '' then
+      vGrupo := Copy(vPastaPkg, Length(FPastaDelphi + '/' + FPastaVersao + '/') + 1, MaxInt)
+    else
+      vGrupo := Copy(vPastaPkg, Length(FPastaDelphi + '/') + 1, MaxInt);
     vPacote.FGrupo := vGrupo;
+    vPacote.FPastaVersao := FPastaVersao;
+
+    // F22: a pasta de um Delphi so tem pacotes com o sufixo dele; outro sufixo
+    // e uma pasta trocada, que geraria a bpl de outra IDE
+    if FPastaVersao <> '' then
+    begin
+      vSufixo := SufixoDaPasta(FPastaVersao);
+      if (vSufixo <> '') and (vPacote.FLibSuffix <> '') and
+         not SameText(vPacote.FLibSuffix, 'AUTO') and (vPacote.FLibSuffix <> vSufixo) then
+      begin
+        FErros.Add(Format(emCatalogoSufixoTrocado,
+                          [AArquivo, vPacote.FLibSuffix, FPastaVersao, vSufixo]));
+        FreeAndNil(vPacote);
+        Exit;
+      end;
+    end;
 
     FPacotes.Add(vPacote);
   except
@@ -1137,12 +1322,16 @@ begin
   vArquivos := TStringList.Create;
   try
     ListarPacotes(FPastaDelphi, '.dpk', vArquivos);
+    // F22: numa arvore com uma pasta por Delphi, so uma delas
+    EscolherPastaVersao(vArquivos);
     vArquivos.Sort;
     for vArquivo in vArquivos do
       LerDpk(vArquivo);
 
+    // o catalogo de uma IDE Delphi nao le os do Lazarus
     vArquivos.Clear;
-    ListarPacotes(FPastaLazarus, '.lpk', vArquivos);
+    if FPastaLazarus <> '' then
+      ListarPacotes(FPastaLazarus, '.lpk', vArquivos);
     vArquivos.Sort;
     for vArquivo in vArquivos do
       LerLpk(vArquivo);

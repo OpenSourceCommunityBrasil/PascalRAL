@@ -2328,3 +2328,35 @@ msgstr "verificada en esta IDE el %s"
 #: ralinst.tela.mensagens.cmidenaosuportada
 msgid " — o RAL não suporta esta IDE (%s)"
 msgstr " — el RAL no soporta esta IDE (%s)"
+
+#: ralinst.mensagens.emcatalogosempastaversao
+msgid "%s não existe: valem os pacotes da pasta do Delphi mais novo"
+msgstr "%s no existe: se usan los paquetes de la carpeta del Delphi más nuevo"
+
+#: ralinst.mensagens.emcatalogosufixotrocado
+msgid "%s: o sufixo %s não é o da pasta %s (%s); pacote ignorado"
+msgstr "%s: el sufijo %s no es el de la carpeta %s (%s); paquete ignorado"
+
+#: ralinst.mensagens.cmmotivosempacotenaversao
+msgid "não existe para o %s nesta versão do RAL (falta em %s)"
+msgstr "no existe para %s en esta versión de RAL (falta en %s)"
+
+#: ralinst.mensagens.cmmotivosempastadelphi
+msgid "não há pacotes para o %s: esta versão do RAL tem uma pasta por Delphi em %s, e nenhuma é dele"
+msgstr "no hay paquetes para %s: esta versión de RAL tiene una carpeta por Delphi en %s, y ninguna es suya"
+
+#: ralinst.mensagens.cmmotivosempastaversao
+msgid "não há pacotes para o %s nesta versão do RAL (falta a pasta %s)"
+msgstr "no hay paquetes para %s en esta versión de RAL (falta la carpeta %s)"
+
+#: ralinst.mensagens.cmsaibpltrocado
+msgid "dá lugar a %s, com o sufixo desta versão do Delphi"
+msgstr "cede su lugar a %s, con el sufijo de esta versión de Delphi"
+
+#: ralinst.mensagens.cmplanopastaversao
+msgid "  pacotes de %s"
+msgstr "  paquetes de %s"
+
+#: ralinst.mensagens.wmralnodpm
+msgid "o DPM já tem o RAL para o %s (%s): ele carrega os pacotes por projeto, e a IDE recusa a mesma bpl registrada pelo instalador. Use um dos dois nesta IDE: remova o RAL dos projetos do DPM, ou não o instale aqui"
+msgstr "DPM ya tiene RAL para %s (%s): carga los paquetes por proyecto, y el IDE rechaza la misma bpl registrada por el instalador. Use solo uno de los dos en este IDE: quite RAL de los proyectos de DPM, o no lo instale aquí"

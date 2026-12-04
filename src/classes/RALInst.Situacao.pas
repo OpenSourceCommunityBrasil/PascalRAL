@@ -95,6 +95,13 @@ function MudancaCompleta(AMudanca: TMudancaRAL): boolean;
 function MudancaDeFontes(const AAtual, ANova: TFontesRAL): TMudancaRAL;
 /// The same folder, however written
 function MesmaPasta(const A, B: string): boolean;
+/// F22: the registrations (name=bpl, as TInstalacaoExistente lists Known
+/// Packages) of packages the run keeps whose .bpl is not the one the run
+/// registers: PascalRALDsgn.bpl of a 1.x, or of a 2.0 before the packages per
+/// Delphi version, when the new one is PascalRALDsgn370.bpl. They leave the
+/// list before the new one enters, or the IDE loads both and refuses the
+/// second. AEsperados: name=file name of the new .bpl; ATrocados gets name=bpl
+procedure BplsTrocados(AExistentes, AEsperados, ATrocados: TStrings);
 
 implementation
 
@@ -394,6 +401,23 @@ begin
   finally
     vLista.Free;
     vRecibos.Free;
+  end;
+end;
+
+procedure BplsTrocados(AExistentes, AEsperados, ATrocados: TStrings);
+var
+  vInt, vEsperado: integer;
+begin
+  ATrocados.Clear;
+  for vInt := 0 to Pred(AExistentes.Count) do
+  begin
+    // so o que a rodada mantem: o resto ja sai por nao estar marcado
+    vEsperado := AEsperados.IndexOfName(AExistentes.Names[vInt]);
+    if vEsperado < 0 then
+      Continue;
+    if not SameText(ExtractFileName(AExistentes.ValueFromIndex[vInt]),
+                    ExtractFileName(AEsperados.ValueFromIndex[vEsperado])) then
+      ATrocados.Add(AExistentes[vInt]);
   end;
 end;
 

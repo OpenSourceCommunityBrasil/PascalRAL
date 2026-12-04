@@ -16,7 +16,7 @@ program situacao;
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   Classes, SysUtils, DateUtils,
-  RALInst.Existente, RALInst.Fontes, RALInst.Recibos, RALInst.Situacao
+  RALInst.Existente, RALInst.Fontes, RALInst.IDE, RALInst.Recibos, RALInst.Situacao
   {$IFDEF MSWINDOWS}, Windows{$ENDIF};
 
 var
@@ -311,6 +311,120 @@ begin
   end;
 end;
 
+// F22: a bpl sem sufixo (1.x, 2.0 de antes das pastas por versao) da lugar a
+// com sufixo; a desinstalacao reconhece as duas
+procedure TestarSufixo;
+var
+  vNomes, vExistentes, vEsperados, vTrocados: TStringList;
+  vExistente: TInstalacaoExistente;
+
+  // o que DetectarDelphi poe em Pacotes: nome=valor de Known Packages
+  procedure Registrado(const ABpl: string);
+  begin
+    vExistentes.Add(NomeDoBpl(ABpl, vExistente.Nomes) + '=' + ABpl);
+  end;
+
+begin
+  WriteLn('-- F22: bpl com o sufixo do Delphi');
+  vNomes := TStringList.Create;
+  vExistentes := TStringList.Create;
+  vEsperados := TStringList.Create;
+  vTrocados := TStringList.Create;
+  vExistente := TInstalacaoExistente.Create;
+  try
+    vExistente.Nomes.AddStrings(['IndyRAL', 'RALStoragePackage']);
+    vEsperados.Values['PascalRALDsgn'] := 'PascalRALDsgn370.bpl';
+    vEsperados.Values['IndyRAL'] := 'IndyRAL370.bpl';
+
+    // 2.0 sem sufixo -> 2.0 com sufixo
+    Registrado('$(BDSCOMMONDIR)\Bpl\PascalRALDsgn.bpl');
+    Registrado('$(BDSCOMMONDIR)\Bpl\IndyRAL.bpl');
+    Registrado('C:\Zeos\ZCore290.bpl');
+    Conferir(vExistentes.Names[2] = 'ZCore290', 'ZCore290 nao e do RAL');
+    BplsTrocados(vExistentes, vEsperados, vTrocados);
+    Conferir(vTrocados.CommaText = 'PascalRALDsgn=$(BDSCOMMONDIR)\Bpl\PascalRALDsgn.bpl,' +
+             'IndyRAL=$(BDSCOMMONDIR)\Bpl\IndyRAL.bpl',
+             '2.0 sem sufixo: as duas bpl saem (' + vTrocados.CommaText + ')');
+
+    // depois da atualizacao: so as com sufixo
+    vExistentes.Clear;
+    Registrado('$(BDSCOMMONDIR)\Bpl\PascalRALDsgn370.bpl');
+    Registrado('$(BDSCOMMONDIR)\Bpl\IndyRAL370.bpl');
+    Conferir((vExistentes.Names[0] = 'PascalRALDsgn') and (vExistentes.Names[1] = 'IndyRAL'),
+             'PascalRALDsgn370.bpl e IndyRAL370.bpl sao do RAL');
+    BplsTrocados(vExistentes, vEsperados, vTrocados);
+    Conferir(vTrocados.Count = 0, 'reinstalar: nada sai');
+    // desinstalar: o que DetectarDelphi achar sai, com ou sem sufixo
+    Conferir(vExistente.DoRAL(vExistentes.Names[0]) and vExistente.DoRAL(vExistentes.Names[1]),
+             'desinstalar reconhece as bpl com sufixo');
+
+    // as duas ao mesmo tempo (uma rodada que parou no meio): so a velha sai
+    Registrado('D:\Velho\IndyRAL.bpl');
+    BplsTrocados(vExistentes, vEsperados, vTrocados);
+    Conferir(vTrocados.CommaText = 'IndyRAL=D:\Velho\IndyRAL.bpl', 'com a nova junto: so a velha');
+
+    // a bpl de outra versao do Delphi (a do 12 registrada no 13)
+    vExistentes.Clear;
+    Registrado('C:\Bpl\IndyRAL290.bpl');
+    BplsTrocados(vExistentes, vEsperados, vTrocados);
+    Conferir(vTrocados.Count = 1, 'IndyRAL290.bpl no 13 da lugar a IndyRAL370.bpl');
+
+    // 1.x -> 2.0 com sufixo: o pacote que a 2.0 nao tem nao e "trocado" (sai
+    // por nao estar marcado); o que fica, sim
+    vExistentes.Clear;
+    Registrado('$(BDSCOMMONDIR)\Bpl\PascalRALDsgn.bpl');
+    Registrado('$(BDSCOMMONDIR)\Bpl\RALDBFireDACLink.bpl');
+    Conferir(vExistente.DoRAL('RALDBFireDACLink'), 'RALDBFireDACLink da 1.x e do RAL');
+    BplsTrocados(vExistentes, vEsperados, vTrocados);
+    Conferir(vTrocados.CommaText = 'PascalRALDsgn=$(BDSCOMMONDIR)\Bpl\PascalRALDsgn.bpl',
+             '1.x: o PascalRALDsgn.bpl sai pelo sufixo (' + vTrocados.CommaText + ')');
+  finally
+    vExistente.Free;
+    vTrocados.Free;
+    vEsperados.Free;
+    vExistentes.Free;
+    vNomes.Free;
+  end;
+end;
+
+// F22: o RAL no cache do DPM daquele Delphi
+procedure TestarDPM;
+var
+  vIDE: TIDEInstance;
+  vCaches: TStringList;
+  vCache: string;
+begin
+  WriteLn('-- F22: convivencia com o DPM');
+  Conferir(CompiladorDPM(ProdutoPorNome('XE2')) = 'delphixe2', 'XE2 no DPM: delphixe2');
+  Conferir(CompiladorDPM(ProdutoPorNome('10 Seattle')) = 'delphi10.0', '10: delphi10.0');
+  Conferir(CompiladorDPM(ProdutoPorNome('10.4')) = 'delphi10.4', '10.4: delphi10.4');
+  Conferir(CompiladorDPM(ProdutoPorNome('13')) = 'delphi13.0', '13: delphi13.0');
+  Conferir(PastaPacotesDelphi(ProdutoPorNome('10.4')) = 'D104', '10.4: pasta D104');
+  Conferir(PastaPacotesDelphi(ProdutoPorNome('XE')) = 'DXE', 'XE: pasta DXE');
+  Conferir(PastaPacotesDelphi(ProdutoPorNome('7')) = 'D7', '7: pasta D7');
+  vCache := GBase + 'dpmcache' + PathDelim;
+  ForceDirectories(vCache + 'delphi13.0' + PathDelim +
+                   'OpenSourceCommunityBrasil.PascalRAL.Engine.Indy' + PathDelim + '2.0.0');
+  ForceDirectories(vCache + 'delphi13.0' + PathDelim + 'VSoft.DUnitX');
+  ForceDirectories(vCache + 'delphi12.0' + PathDelim + 'VSoft.DUnitX');
+  vIDE := TIDEInstance.Create(tiDelphi);
+  vCaches := TStringList.Create;
+  try
+    vCaches.Add(vCache);
+    vIDE.Nome := 'Delphi 13 Florence';
+    vIDE.BDSVersao := '37.0';
+    Conferir(Pos('OpenSourceCommunityBrasil.PascalRAL.Engine.Indy',
+                 RALNoCacheDPM(vIDE, vCaches)) = 1,
+             'o 13 tem o RAL no DPM: ' + RALNoCacheDPM(vIDE, vCaches));
+    Conferir(Pos('VSoft', RALNoCacheDPM(vIDE, vCaches)) = 0, 'outro pacote do DPM nao conta');
+    vIDE.BDSVersao := '23.0';
+    Conferir(RALNoCacheDPM(vIDE, vCaches) = '', 'o 12 nao tem');
+  finally
+    vCaches.Free;
+    vIDE.Free;
+  end;
+end;
+
 begin
   {$IFDEF MSWINDOWS}SetConsoleOutputCP(CP_UTF8);{$ENDIF}
   if ParamStr(1) <> '--testes' then
@@ -325,6 +439,8 @@ begin
     TestarDataDosFontes;
     TestarRecibos;
     TestarFontesDaIDE;
+    TestarSufixo;
+    TestarDPM;
   finally
     ApagarPasta(GBase);
   end;
