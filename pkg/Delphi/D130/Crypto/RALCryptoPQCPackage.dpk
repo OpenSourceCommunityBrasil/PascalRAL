@@ -33,6 +33,7 @@ requires
   PascalRAL;
 
 contains
-  RALMLKEM in '..\..\..\..\src\crypto\pqc\RALMLKEM.pas';
+  RALMLKEM in '..\..\..\..\src\crypto\pqc\RALMLKEM.pas',
+  RALMLDSA in '..\..\..\..\src\crypto\pqc\RALMLDSA.pas';
 
 end.
