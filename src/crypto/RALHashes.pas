@@ -4,12 +4,13 @@ unit RALHashes;
 interface
 
 uses
-  Classes, SysUtils, RALTypes, RALSHA2_64, RALSHA2_32, RALCriptoAES, RALHashBase,
+  Classes, SysUtils, RALTypes, RALSHA2_64, RALSHA2_32, RALSHA3, RALCriptoAES, RALHashBase,
   RALCripto, RALBase64, RALStream;
 
 type
-  /// The SHA-2 variants GetHash computes.
-  THashType = (htSHA224, htSHA256, htSHA384, htSHA512, htSHA512_224, htSHA512_256);
+  /// The SHA-2 and SHA-3 variants GetHash computes (SHA-3 added at the end: ordinals stay).
+  THashType = (htSHA224, htSHA256, htSHA384, htSHA512, htSHA512_224, htSHA512_256,
+    htSHA3_224, htSHA3_256, htSHA3_384, htSHA3_512);
 
   { The cipher is chosen by TRALCriptoType, the enum TRALCriptoOptions
     publishes.
@@ -144,6 +145,7 @@ class function TRALHashes.GetHash(AText, AKey: StringRAL; AHashType: THashType):
 var
   Hash32: TRALSHA2_32;
   Hash64: TRALSHA2_64;
+  Hash3: TRALSHA3;
 begin
   case AHashType of
     htSHA224:
@@ -215,6 +217,54 @@ begin
           Result := Hash64.HMACAsString(AText, AKey);
         finally
           FreeAndNil(Hash64);
+        end;
+      end;
+
+    htSHA3_224:
+      begin
+        Hash3 := TRALSHA3.Create;
+        try
+          Hash3.Version := rs3_224;
+          Hash3.OutputType := rhotBase64;
+          Result := Hash3.HMACAsString(AText, AKey);
+        finally
+          FreeAndNil(Hash3);
+        end;
+      end;
+
+    htSHA3_256:
+      begin
+        Hash3 := TRALSHA3.Create;
+        try
+          Hash3.Version := rs3_256;
+          Hash3.OutputType := rhotBase64;
+          Result := Hash3.HMACAsString(AText, AKey);
+        finally
+          FreeAndNil(Hash3);
+        end;
+      end;
+
+    htSHA3_384:
+      begin
+        Hash3 := TRALSHA3.Create;
+        try
+          Hash3.Version := rs3_384;
+          Hash3.OutputType := rhotBase64;
+          Result := Hash3.HMACAsString(AText, AKey);
+        finally
+          FreeAndNil(Hash3);
+        end;
+      end;
+
+    htSHA3_512:
+      begin
+        Hash3 := TRALSHA3.Create;
+        try
+          Hash3.Version := rs3_512;
+          Hash3.OutputType := rhotBase64;
+          Result := Hash3.HMACAsString(AText, AKey);
+        finally
+          FreeAndNil(Hash3);
         end;
       end;
   end;

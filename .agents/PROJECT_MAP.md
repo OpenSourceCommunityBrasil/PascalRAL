@@ -171,7 +171,7 @@ is in no package.
 `RALAESCore` (the AES block cipher: AES-NI or bitsliced, constant time), `RALASN1`,
 `RALBigInt`, `RALCRC32`, `RALCripto`, `RALCriptoAES`, `RALCriptoOpenSSL`,
 `RALHashBase`, `RALHashes`, `RALJWS`, `RALMD5`, `RALOpenSSL`, `RALRSA`, `RALSHA1`,
-`RALSCRAM` (SCRAM client and server, HMAC, PBKDF2), `RALSHA2_32`, `RALSHA2_64`, `RALToken` (JWT),
+`RALSCRAM` (SCRAM client and server, HMAC, PBKDF2), `RALSHA2_32`, `RALSHA2_64`, `RALSHA3` (SHA-3, SHAKE, cSHAKE, KMAC), `RALToken` (JWT),
 `RALX509`, `RALBLAKE2` (BLAKE2b, RFC 7693), `RALBlowfish` (Blowfish, EksBlowfish and the
 bcrypt core), `RALSalsa20` (the Salsa20 core), `RALOTP` (HOTP/TOTP, base32, otpauth URI).
 
