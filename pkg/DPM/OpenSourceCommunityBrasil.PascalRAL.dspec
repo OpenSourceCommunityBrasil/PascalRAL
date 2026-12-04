@@ -17,8 +17,10 @@ variables:
 targetPlatforms:
   - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
     platforms: [Win32, Win64]
-  - compilers: [10.3, 10.4, 11.0, 12.0, 13.0]
+  - compilers: [10.3]
     platforms: [Win32, Win64, Linux64]
+  - compilers: [10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64, Android, Android64]
 templates:
   - name: default
     source:
