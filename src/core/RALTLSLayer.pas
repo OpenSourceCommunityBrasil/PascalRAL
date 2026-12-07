@@ -25,6 +25,11 @@ type
       RALNetPackage) that offers AALPN and that the caller frees; nil when the
       layer is off }
     function CreateNativeContext(const AALPN: StringRAL): TObject;
+    { The profile as files, for an engine whose library loads only files
+      (Indy, fpHTTP...): False when the layer holds its certificate as PEM
+      text or has none; AMinTLS13 says TLS 1.3 is the lowest version }
+    function TLSLayerFiles(out ACertFile, AKeyFile,
+      AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
   end;
 
 implementation

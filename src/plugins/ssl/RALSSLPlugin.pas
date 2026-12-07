@@ -45,6 +45,9 @@ type
     function CreateNativeContext(const AALPN: StringRAL): TObject;
     /// IRALTLSLayer: the plugin's switch.
     function TLSLayerEnabled: boolean;
+    /// IRALTLSLayer: the profile as files, False for PEM text.
+    function TLSLayerFiles(out ACertFile, AKeyFile,
+      AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
   published
     /// Certificate chain in PEM, as a file (with KeyFile).
     property CertFile: StringRAL read FCertFile write FCertFile;
@@ -113,6 +116,16 @@ end;
 function TRALSSLPlugin.TLSLayerEnabled: boolean;
 begin
   Result := Enabled;
+end;
+
+function TRALSSLPlugin.TLSLayerFiles(out ACertFile, AKeyFile,
+  AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
+begin
+  ACertFile := FCertFile;
+  AKeyFile := FKeyFile;
+  AKeyPassword := FKeyPassword;
+  AMinTLS13 := FMinVersion = mtv13;
+  Result := (FCertPEM = '') and (FCertFile <> '');
 end;
 
 function TRALSSLPlugin.CreateNativeContext(const AALPN: StringRAL): TObject;
