@@ -40,7 +40,7 @@ unit. Design-time units live in a `design/` subfolder. Packages are `PascalRAL` 
 | `src/compress/brotli/` | `RALCompressBrotliPackage` | Brotli (submodule in `src/others/pascal_brotli`) |
 | `src/compress/zstd/` | `RALCompressZStdPackage` | ZStd (submodule in `src/others/ZSTD`) |
 | `src/crypto/` | `PascalRAL` | hashes, AES, OpenSSL, BigInt/ASN.1/RSA/X.509, JWS, JWT (`RALToken`), SCRAM (`RALSCRAM`), BLAKE2b, Blowfish, Salsa20, HOTP/TOTP (`RALOTP`) |
-| `src/crypto/curves/` | `RALCryptoCurvesPackage` | pure Pascal X25519 (`RALCurve25519`), Ed25519 (`RALEd25519`), HKDF (`RALHKDF`), AES-GCM (`RALAESGCM`), AES-OCB (`RALAESOCB`), AES-EAX (`RALAESEAX`) |
+| `src/crypto/curves/` | `RALCryptoCurvesPackage` | pure Pascal X25519 (`RALCurve25519`), Ed25519 (`RALEd25519`), X448 (`RALCurve448`), Ed448 (`RALEd448`), HKDF (`RALHKDF`), AES-GCM (`RALAESGCM`), AES-OCB (`RALAESOCB`), AES-EAX (`RALAESEAX`) |
 | `src/crypto/pqc/` | `RALCryptoPQCPackage` | pure Pascal post-quantum cryptography: ML-KEM (`RALMLKEM`, FIPS 203), ML-DSA and HashML-DSA (`RALMLDSA`, FIPS 204), SLH-DSA and HashSLH-DSA (`RALSLHDSA`, FIPS 205), and their keys as SubjectPublicKeyInfo/PKCS#8 (`RALPQCKeys`) and X.509 certificates signed by ML-DSA or SLH-DSA (`RALPQCX509`), and ML-DSA for JOSE/JWT as AKP keys (`RALPQCJWS`); SHA-3/SHAKE are in the base `RALSHA3` |
 | `src/crypto/password/` | `RALCryptoPasswordPackage` | password hashing: Argon2, bcrypt, scrypt, PBKDF2 in the PHC format (`RALPassword`) |
 | `src/database/` | `RALDBPackage` | DBWare: module, connection, pool, SQL cache, driver base |

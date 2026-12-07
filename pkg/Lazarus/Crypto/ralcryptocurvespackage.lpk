@@ -26,7 +26,7 @@
     </CompilerOptions>
     <Description Value="PascalRAL | Curve25519, Ed25519, HKDF and AES-GCM"/>
     <Version Major="2"/>
-    <Files Count="6">
+    <Files Count="8">
       <Item1>
         <Filename Value="..\..\..\src\crypto\curves\RALCurve25519.pas"/>
         <UnitName Value="RALCurve25519"/>
@@ -51,6 +51,14 @@
         <Filename Value="..\..\..\src\crypto\curves\RALAESEAX.pas"/>
         <UnitName Value="RALAESEAX"/>
       </Item6>
+      <Item7>
+        <Filename Value="..\..\..\src\crypto\curves\RALCurve448.pas"/>
+        <UnitName Value="RALCurve448"/>
+      </Item7>
+      <Item8>
+        <Filename Value="..\..\..\src\crypto\curves\RALEd448.pas"/>
+        <UnitName Value="RALEd448"/>
+      </Item8>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

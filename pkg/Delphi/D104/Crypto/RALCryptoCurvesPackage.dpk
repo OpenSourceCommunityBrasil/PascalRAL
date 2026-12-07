@@ -25,7 +25,7 @@ package RALCryptoCurvesPackage;
 {$IMAGEBASE $400000}
 {$DEFINE DEBUG}
 {$ENDIF IMPLICITBUILDING}
-{$DESCRIPTION 'PascalRAL | Curve25519, Ed25519, HKDF, AES-GCM, AES-OCB and AES-EAX'}
+{$DESCRIPTION 'PascalRAL | Curve25519, Ed25519, X448, Ed448, HKDF, AES-GCM, AES-OCB and AES-EAX'}
 {$IMPLICITBUILD ON}
 {$LIBSUFFIX '270'}
 
@@ -38,6 +38,8 @@ contains
   RALHKDF in '..\..\..\..\src\crypto\curves\RALHKDF.pas',
   RALAESGCM in '..\..\..\..\src\crypto\curves\RALAESGCM.pas',
   RALAESOCB in '..\..\..\..\src\crypto\curves\RALAESOCB.pas',
-  RALAESEAX in '..\..\..\..\src\crypto\curves\RALAESEAX.pas';
+  RALAESEAX in '..\..\..\..\src\crypto\curves\RALAESEAX.pas',
+  RALCurve448 in '..\..\..\..\src\crypto\curves\RALCurve448.pas',
+  RALEd448 in '..\..\..\..\src\crypto\curves\RALEd448.pas';
 
 end.
