@@ -11,6 +11,8 @@ echo RALPluginAuth
 %path_brcc32% -fo "..\..\pkg\Delphi\D130\Plugins\RALPluginAuthPackage.dcr" "RALPluginAuth.rc"
 echo RALPluginTLS
 %path_brcc32% -fo "..\..\pkg\Delphi\D130\Plugins\RALPluginTLSPackage.dcr" "RALPluginTLS.rc"
+echo RALPluginSSL
+%path_brcc32% -fo "..\..\pkg\Delphi\D130\Plugins\RALPluginSSLPackage.dcr" "RALPluginSSL.rc"
 echo RALPluginObservability
 %path_brcc32% -fo "..\..\pkg\Delphi\D130\Plugins\RALPluginObservabilityPackage.dcr" "RALPluginObservability.rc"
 echo RALPluginTraffic
