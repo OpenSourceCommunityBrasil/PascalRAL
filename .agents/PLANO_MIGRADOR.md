@@ -659,7 +659,7 @@ reforma) e correções que só o `master` tem (`f30c41d`, `e39a01c`). Compilam: 
 dois DLL Module só no Windows), Delphi 13 25/25. `ral_restdw` (`6961fa7`) contra o `ral_restdw-2.0`:
 16 arquivos, 6 itens manuais, exatamente os trechos que a 2.0 reescreveu à mão. Seis defeitos do
 migrador corrigidos com teste (`023f2396`). Relatório: `PascalRAL-2.0/.agents/local/notas/
-GABARITO_MIGRADOR_2026-11.md`. Em aberto: objeto inteiro com receptor explícito
+GABARITO_MIGRADOR_2026-11.md`. (corrigidos em 06/12/2026) objeto inteiro com receptor explícito
 (`AServer.CriptoOptions` como argumento) não vira item manual; `--forcar-de=1.1` sobre 2.0 escreve
 CORS `'*'`; textos das regras de `pacote-renomear` falam só em `.lpr`.
 
