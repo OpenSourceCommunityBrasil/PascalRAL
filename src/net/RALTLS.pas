@@ -381,6 +381,71 @@ type
     property Done: boolean read FDone;
   end;
 
+  { TLS over a byte stream the caller owns, with no socket: what arrives from
+    the network goes in by Feed, what must be sent comes out of TakeOutput, the
+    plain text is read with Read and written with Write. Nothing here waits or
+    creates a thread, so an engine with its own event loop (IOCP, epoll), the
+    TLS terminator and QUIC's transport share one TLS. Not thread safe: one
+    thread at a time per session }
+  TRALTLSSession = class
+  private
+    FClosed: boolean;
+    FContext: TRALTLSContext;
+    FDone: boolean;
+    FPlain: TBytes;
+    FPlainPos: Integer;
+    FPlainLen: Integer;
+    FRead: Pointer;
+    FServer: boolean;
+    FSSL: Pointer;
+    FWrite: Pointer;
+
+    procedure Pull;
+    procedure Step;
+  public
+    { A session of AContext (a stream context, not DTLS); AServer answers a
+      client's handshake, otherwise the session starts one for AServerName
+      (SNI and the name the certificate must carry; an address literal is
+      checked as such, without SNI) }
+    constructor Create(AContext: TRALTLSContext; AServer: boolean;
+      const AServerName: StringRAL = '');
+    destructor Destroy; override;
+
+    /// Plain bytes ready for Read.
+    function Available: IntegerRAL;
+    { Takes ACount bytes from the peer: the handshake advances, application
+      data becomes readable. Raises ERALTLSError when TLS failed }
+    procedure Feed(const AData; ACount: IntegerRAL);
+    { The key exchange group the handshake settled on, empty before it ends }
+    function NegotiatedGroup: StringRAL;
+    /// The peer's certificate, as for TLSChannel.
+    function PeerCertificate: TRALCertInfo;
+    { Moves up to ACount plain bytes into ABuffer; 0 when none is ready (see
+      Closed) }
+    function Read(var ABuffer; ACount: IntegerRAL): IntegerRAL;
+    /// The protocol ALPN settled on, or empty.
+    function SelectedALPN: StringRAL;
+    /// Server: the name the client asked for in SNI, or empty.
+    function ServerName: StringRAL;
+    /// The handshake resumed an earlier session.
+    function SessionReused: boolean;
+    { Starts the close: the close_notify is in TakeOutput afterwards }
+    procedure Shutdown;
+    { What waits to go to the peer (handshake, alerts, encrypted data); nil
+      when nothing }
+    function TakeOutput: TBytes;
+    /// The TLS version in use ('TLSv1.3').
+    function VersionName: StringRAL;
+    { Encrypts ACount plain bytes (the cipher text is in TakeOutput); returns
+      ACount, or 0 while the handshake is not over }
+    function Write(const ABuffer; ACount: IntegerRAL): IntegerRAL;
+
+    /// The peer ended TLS (close_notify).
+    property Closed: boolean read FClosed;
+    /// The handshake is over.
+    property Done: boolean read FDone;
+  end;
+
   /// Decides on a server certificate, with the same signature as TRALClient's event.
   TRALTLSOnValidateCert = TRALOnValidateCert;
 
@@ -2709,6 +2774,248 @@ procedure TRALDTLSSession.Tick;
 begin
   if not FDone then
     SSL_ctrl(FSSL, DTLS_CTRL_HANDLE_TIMEOUT, 0, nil);
+end;
+
+{ TRALTLSSession }
+
+constructor TRALTLSSession.Create(AContext: TRALTLSContext; AServer: boolean;
+  const AServerName: StringRAL);
+var
+  vHost: AnsiString;
+  vWire: TBytes;
+begin
+  inherited Create;
+  FContext := AContext;
+  FServer := AServer;
+  FSSL := SSL_new(AContext.Handle);
+  if FSSL = nil then
+    RaiseTLS('SSL_new');
+  FRead := BIO_new(BIO_s_mem());
+  FWrite := BIO_new(BIO_s_mem());
+  SSL_set_bio(FSSL, FRead, FWrite);
+  if AServer then
+    SSL_set_accept_state(FSSL)
+  else
+  begin
+    SSL_set_connect_state(FSSL);
+    if AContext.ALPN <> '' then
+    begin
+      vWire := ALPNWire(AContext.ALPN);
+      if vWire <> nil then
+        SSL_set_alpn_protos(FSSL, @vWire[0], Length(vWire));
+    end;
+    vHost := AnsiString(AServerName);
+    if vHost <> '' then
+    begin
+      if RALIsIPAddress(StringRAL(vHost), rimIPv4) or RALIsIPAddress(StringRAL(vHost), rimIPv6) then
+        X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(FSSL), PAnsiChar(vHost))
+      else
+      begin
+        SSL_ctrl(FSSL, SSL_CTRL_SET_TLSEXT_HOSTNAME, TLSEXT_NAMETYPE_host_name, PAnsiChar(vHost));
+        SSL_set1_host(FSSL, PAnsiChar(vHost));
+      end;
+    end;
+    Step; // the ClientHello
+  end;
+end;
+
+destructor TRALTLSSession.Destroy;
+begin
+  if FSSL <> nil then
+    SSL_free(FSSL); // frees both BIOs
+  inherited Destroy;
+end;
+
+function TRALTLSSession.Available: IntegerRAL;
+begin
+  Result := FPlainLen - FPlainPos;
+end;
+
+procedure TRALTLSSession.Step;
+var
+  vRes, vError: Integer;
+begin
+  if FDone then
+    Exit;
+  ERR_clear_error;
+  vRes := SSL_do_handshake(FSSL);
+  if vRes = 1 then
+  begin
+    FDone := True;
+    Exit;
+  end;
+  vError := SSL_get_error(FSSL, vRes);
+  if (vError <> SSL_ERROR_WANT_READ) and (vError <> SSL_ERROR_WANT_WRITE) then
+    RaiseTLS('TLS handshake');
+end;
+
+procedure TRALTLSSession.Pull;
+var
+  vRes, vError: Integer;
+begin
+  repeat
+    if Length(FPlain) - FPlainLen < 16384 then
+    begin
+      if FPlainPos > 0 then
+      begin
+        Move(FPlain[FPlainPos], FPlain[0], FPlainLen - FPlainPos);
+        Dec(FPlainLen, FPlainPos);
+        FPlainPos := 0;
+      end;
+      if Length(FPlain) - FPlainLen < 16384 then
+        SetLength(FPlain, FPlainLen + 65536);
+    end;
+    ERR_clear_error;
+    vRes := SSL_read(FSSL, @FPlain[FPlainLen], Length(FPlain) - FPlainLen);
+    if vRes > 0 then
+      Inc(FPlainLen, vRes)
+    else
+    begin
+      vError := SSL_get_error(FSSL, vRes);
+      case vError of
+        SSL_ERROR_WANT_READ, SSL_ERROR_WANT_WRITE: ;
+        SSL_ERROR_ZERO_RETURN: FClosed := True;
+        SSL_ERROR_SYSCALL: FClosed := True;
+      else
+        RaiseTLS('TLS read');
+      end;
+    end;
+  until vRes <= 0;
+  ERR_clear_error;
+end;
+
+procedure TRALTLSSession.Feed(const AData; ACount: IntegerRAL);
+begin
+  if ACount > 0 then
+    BIO_write(FRead, @AData, ACount);
+  if not FDone then
+  begin
+    Step;
+    if not FDone then
+      Exit;
+  end;
+  Pull;
+end;
+
+function TRALTLSSession.Read(var ABuffer; ACount: IntegerRAL): IntegerRAL;
+begin
+  Result := FPlainLen - FPlainPos;
+  if Result > ACount then
+    Result := ACount;
+  if Result <= 0 then
+  begin
+    Result := 0;
+    Exit;
+  end;
+  Move(FPlain[FPlainPos], ABuffer, Result);
+  Inc(FPlainPos, Result);
+  if FPlainPos = FPlainLen then
+  begin
+    FPlainPos := 0;
+    FPlainLen := 0;
+  end;
+end;
+
+function TRALTLSSession.Write(const ABuffer; ACount: IntegerRAL): IntegerRAL;
+var
+  vRes: Integer;
+begin
+  Result := 0;
+  if (not FDone) or (ACount <= 0) then
+    Exit;
+  ERR_clear_error;
+  vRes := SSL_write(FSSL, @ABuffer, ACount);
+  if vRes <= 0 then
+    RaiseTLS('TLS write');
+  Result := vRes;
+end;
+
+procedure TRALTLSSession.Shutdown;
+begin
+  if FDone then
+  begin
+    ERR_clear_error;
+    SSL_shutdown(FSSL);
+    ERR_clear_error;
+  end;
+end;
+
+function TRALTLSSession.TakeOutput: TBytes;
+var
+  vPending: NativeInt;
+begin
+  Result := nil;
+  vPending := BIO_ctrl(FWrite, BIO_CTRL_PENDING, 0, nil);
+  if vPending <= 0 then
+    Exit;
+  SetLength(Result, vPending);
+  BIO_read(FWrite, @Result[0], vPending);
+end;
+
+function TRALTLSSession.PeerCertificate: TRALCertInfo;
+begin
+  Result := CertificateOf(FSSL);
+end;
+
+function TRALTLSSession.SelectedALPN: StringRAL;
+var
+  vData: PByte;
+  vLen: Cardinal;
+begin
+  Result := '';
+  vData := nil;
+  vLen := 0;
+  SSL_get0_alpn_selected(FSSL, vData, vLen);
+  if (vData <> nil) and (vLen > 0) then
+  begin
+    SetLength(Result, vLen);
+    Move(vData^, Pointer(Result)^, vLen);
+  end;
+end;
+
+function TRALTLSSession.ServerName: StringRAL;
+var
+  vName: PAnsiChar;
+begin
+  Result := '';
+  if not Assigned(SSL_get_servername) then
+    Exit;
+  vName := SSL_get_servername(FSSL, TLSEXT_NAMETYPE_host_name);
+  if vName <> nil then
+    Result := StringRAL(AnsiString(vName));
+end;
+
+function TRALTLSSession.SessionReused: boolean;
+begin
+  Result := FDone and Assigned(SSL_session_reused) and (SSL_session_reused(FSSL) = 1);
+end;
+
+function TRALTLSSession.NegotiatedGroup: StringRAL;
+var
+  vId: NativeInt;
+  vName: PAnsiChar;
+begin
+  Result := '';
+  if not FDone then
+    Exit;
+  vId := SSL_ctrl(FSSL, SSL_CTRL_GET_NEGOTIATED_GROUP, 0, nil);
+  if vId <= 0 then
+    Exit;
+  if Assigned(SSL_group_to_name) then
+  begin
+    vName := SSL_group_to_name(FSSL, Integer(vId));
+    if vName <> nil then
+    begin
+      Result := StringRAL(AnsiString(vName));
+      Exit;
+    end;
+  end;
+  Result := StringRAL(IntToStr(vId));
+end;
+
+function TRALTLSSession.VersionName: StringRAL;
+begin
+  Result := StringRAL(AnsiString(SSL_get_version(FSSL)));
 end;
 
 initialization
