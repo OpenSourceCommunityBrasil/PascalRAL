@@ -112,7 +112,8 @@ end;
 
 procedure TRALSSLPlugin.ServerDeactivating;
 begin
-  AttachTo(nil);
+  { stays attached: a switch turned off while stopped must still be heard
+    when the server starts again (a disabled plugin is not notified) }
   inherited ServerDeactivating;
 end;
 
