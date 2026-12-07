@@ -59,6 +59,26 @@ type
     pgcAES128
   );
 
+  /// Which encrypted data packet Encrypt writes.
+  TRALPGPFormat = (
+    /// Version 2 (AEAD) when every recipient key is a version 6 key, else version 1.
+    pgfAuto,
+    /// Version 1: CFB with a SHA-1 MDC, what GnuPG 2.4 reads.
+    pgfSEIPD1,
+    /// Version 2 (RFC 9580): chunked AEAD.
+    pgfSEIPD2
+  );
+
+  /// The AEAD mode of a version 2 encrypted data packet and of a version 6 SKESK.
+  TRALPGPAEADMode = (
+    /// OCB (RFC 9580 mandatory to implement).
+    pgaOCB,
+    /// EAX.
+    pgaEAX,
+    /// GCM.
+    pgaGCM
+  );
+
   { What opening a message found: the layers, the verdict on the signature and who
     signed. }
   TRALPGPInfo = record
@@ -339,8 +359,11 @@ type
     use) or are added to KeyRing. }
   TRALOpenPGP = class(TRALComponent)
   private
+    FAEAD: TRALPGPAEADMode;
     FCipher: TRALPGPCipher;
     FEncryptToSelf: Boolean;
+    FFormat: TRALPGPFormat;
+    FPassword: StringRAL;
     FKeyFile: string;
     FKeys: TStrings;
     /// Whether Keys and KeyFile are in the ring.
@@ -370,6 +393,9 @@ type
     function MessageRecipients(AMessage: TRALMailMessage): TRALPGPCerts;
     /// Finds the session key among the PKESK bodies with a secret key of the ring.
     function OpenSession(const APKESK: TRALBytesArray; out ASym: Byte; out AKey: TBytes): Boolean;
+    /// Finds the session key among the SKESK bodies with Password.
+    function OpenSessionByPassword(const ASKESK: TRALBytesArray; out ASym: Byte;
+      out AKey: TBytes): Boolean;
     /// The certificate that signs.
     function OwnCert: TRALPGPCert;
     /// The unlocked key that signs.
@@ -443,6 +469,9 @@ type
     /// The certificates the component knows; Keys and KeyFile are loaded into it first.
     property KeyRing: TRALPGPKeyRing read GetRing;
   published
+    { The AEAD mode of the version 2 encrypted data and of a version 6 password packet
+      (OCB by default). }
+    property AEAD: TRALPGPAEADMode read FAEAD write FAEAD default pgaOCB;
     /// The content encryption of Encrypt.
     property Cipher: TRALPGPCipher read FCipher write FCipher default pgcAES256;
     { Whether the signer's certificate is among the recipients, so the sender can open
@@ -454,6 +483,10 @@ type
     { Armored public and private key blocks; the private ones are the identity that
       signs and decrypts. }
     property Keys: TStrings read FKeys write SetKeys;
+    { Which encrypted data packet Encrypt writes: version 1 (CFB with a SHA-1 MDC), version
+      2 (AEAD, RFC 9580) or, by default, version 2 only when every recipient key is a
+      version 6 key. }
+    property EncryptFormat: TRALPGPFormat read FFormat write FFormat default pgfAuto;
     { Most bytes the compressed packet of a message may inflate to (a message
       holds one; one inside another is refused): past it the reading raises
       ERALOpenPGP (ecPGPDecompressLimit) before holding the rest. Default
@@ -461,6 +494,10 @@ type
       RALMaxDecompressedSize, which holds either way. }
     property MaxDecompressedSize: IntegerRAL read FMaxDecompressedSize
       write FMaxDecompressedSize default RALPGPDefaultMaxDecompressedSize;
+    { A password that also encrypts the messages Encrypt writes (a symmetric key packet next
+      to the recipients' ones; alone when there are no recipients) and opens the messages
+      that carry one. It stays in memory as text. }
+    property Password: StringRAL read FPassword write FPassword;
     { The passphrase that unlocks protected secret keys. It stays in memory as text: leave
       it empty and unlock the certificates in code when that matters. }
     property Passphrase: StringRAL read FPassphrase write SetPassphrase;
@@ -487,7 +524,7 @@ function RALPGPWritePacket(ATag: Byte; const ABody: TBytes): TBytes;
 implementation
 
 uses
-  DateUtils, RALErrorCodes, RALMLKEM, RALSHA3, RALPGPAEAD, RALAESGCM;
+  DateUtils, RALErrorCodes, RALMLKEM, RALSHA3, RALPGPAEAD, RALAESGCM, RALHKDF;
 
 const
   /// Carriage return.
@@ -523,6 +560,8 @@ const
   CTagUserID = 13;
   /// Packet tag: public subkey.
   CTagPubSub = 14;
+  /// Packet tag: padding.
+  CTagPadding = 21;
   /// Packet tag: user attribute.
   CTagUAttr = 17;
   /// Packet tag: symmetrically encrypted and integrity protected data.
@@ -3603,14 +3642,60 @@ begin
   Result := Slice(vHash, 0, vSize);
 end;
 
-/// The public-key encrypted session key packet of a key (version 3).
-function PKESKPacket(AKey: TRALPGPKey; ASym: Byte; const ASessionKey: TBytes): TBytes;
+/// All octets are zero (a low order point gives this shared secret).
+function IsAllZero(const A: TBytes): Boolean;
+var
+  vInt: IntegerRAL;
+begin
+  Result := True;
+  for vInt := 0 to High(A) do
+    if A[vInt] <> 0 then
+      Result := False;
+end;
+
+/// The key encryption key of a native X25519 or X448 message (RFC 9580 5.1.6, 5.1.7).
+function NativeKEK(AAlg: Byte; const AEph, APub, AShared: TBytes): TBytes;
+var
+  vNoSalt: TBytes;
+begin
+  SetLength(vNoSalt, 0);
+  if AAlg = CAlgX25519 then
+    Result := RALHKDFDerive(rhkSHA256, Cat(AEph, Cat(APub, AShared)), vNoSalt,
+      StrBytes('OpenPGP X25519'), 16)
+  else
+    Result := RALHKDFDerive(rhkSHA512, Cat(AEph, Cat(APub, AShared)), vNoSalt,
+      StrBytes('OpenPGP X448'), 32);
+end;
+
+/// The AEAD algorithm id of a mode.
+function AEADIdOf(AMode: TRALPGPAEADMode): Byte;
+begin
+  case AMode of
+    pgaEAX: Result := PGP_AEAD_EAX;
+    pgaGCM: Result := PGP_AEAD_GCM;
+  else
+    Result := PGP_AEAD_OCB;
+  end;
+end;
+
+/// The public-key encrypted session key packet of a key: version 3, or 6 with AV6.
+function PKESKPacket(AKey: TRALPGPKey; ASym: Byte; const ASessionKey: TBytes;
+  AV6: Boolean = False): TBytes;
 var
   vM, vEph, vEphPub, vShared, vKek, vPadded, vWrapped, vHead, vKemShare, vKemCT: TBytes;
   vPad, vInt: IntegerRAL;
 begin
-  vM := SessionBlock(ASym, ASessionKey);
-  vHead := Cat(OneByte(3), Cat(KeyIDOf(AKey.FFingerprint), OneByte(AKey.FAlgorithm)));
+  if AV6 then
+  begin
+    vM := Cat(ASessionKey, BE16(Checksum16(ASessionKey)));
+    vHead := Cat(ConstBytes([6, 1 + Length(AKey.FFingerprint), AKey.FVersion]),
+      Cat(AKey.FFingerprint, OneByte(AKey.FAlgorithm)));
+  end
+  else
+  begin
+    vM := SessionBlock(ASym, ASessionKey);
+    vHead := Cat(OneByte(3), Cat(KeyIDOf(AKey.FFingerprint), OneByte(AKey.FAlgorithm)));
+  end;
   if AKey.FAlgorithm in [CAlgRSA, CAlgRSAEnc] then
     Result := Cat(vHead, MPIWrite(RALRSAPKCS1Encrypt(AKey.FRSA, vM)))
   else if AKey.FAlgorithm = CAlgECDH then
@@ -3627,7 +3712,29 @@ begin
     vWrapped := AESKeyWrap(vKek, vPadded);
     Result := Cat(vHead, Cat(MPIWrite(Cat(OneByte($40), vEphPub)), Cat(OneByte(Length(vWrapped)), vWrapped)));
   end
-  else if AKey.FAlgorithm = CAlgMLKEM768X25519 then
+  else if AKey.FAlgorithm in [CAlgX25519, CAlgX448] then
+  begin
+    if AKey.FAlgorithm = CAlgX25519 then
+    begin
+      vEph := RandomBytes(32);
+      vEphPub := RALX25519Base(vEph);
+      vShared := RALX25519(vEph, AKey.FPoint);
+    end
+    else
+    begin
+      vEph := RandomBytes(56);
+      vEphPub := RALX448Base(vEph);
+      vShared := RALX448(vEph, AKey.FPoint);
+    end;
+    vKek := NativeKEK(AKey.FAlgorithm, vEphPub, AKey.FPoint, vShared);
+    vWrapped := AESKeyWrap(vKek, ASessionKey);
+    if AV6 then
+      Result := Cat(vHead, Cat(vEphPub, Cat(OneByte(Length(vWrapped)), vWrapped)))
+    else
+      Result := Cat(vHead, Cat(vEphPub, Cat(OneByte(Length(vWrapped) + 1),
+        Cat(OneByte(ASym), vWrapped))));
+  end
+  else if (AKey.FAlgorithm = CAlgMLKEM768X25519) and not AV6 then
   begin
     vEph := RandomBytes(32);
     vEphPub := RALX25519Base(vEph);
@@ -3641,6 +3748,202 @@ begin
   else
     FailUnsupported('encryption with algorithm ' + StringRAL(IntToStr(AKey.FAlgorithm)));
   Result := RALPGPWritePacket(CTagPKESK, Result);
+end;
+
+/// Recovers the session key of a native X25519 or X448 PKESK whose material starts at APos.
+function UnwrapNative(AKey: TRALPGPKey; const ABody: TBytes; APos: IntegerRAL; AV6: Boolean;
+  out ASym: Byte; out ASessionKey: TBytes): Boolean;
+var
+  vSize, vLen: IntegerRAL;
+  vEph, vShared, vWrapped: TBytes;
+begin
+  Result := False;
+  SetLength(ASessionKey, 0);
+  ASym := 0;
+  if AKey.FAlgorithm = CAlgX25519 then
+    vSize := 32
+  else
+    vSize := 56;
+  if APos + vSize + 1 > Length(ABody) then
+    Exit;
+  vEph := Slice(ABody, APos, vSize);
+  Inc(APos, vSize);
+  vLen := ABody[APos];
+  Inc(APos);
+  if APos + vLen <> Length(ABody) then
+    Exit;
+  if not AV6 then
+  begin
+    if vLen < 2 then
+      Exit;
+    ASym := ABody[APos];
+    Inc(APos);
+    Dec(vLen);
+  end;
+  vWrapped := Slice(ABody, APos, vLen);
+  if AKey.FAlgorithm = CAlgX25519 then
+    vShared := RALX25519(AKey.FSeed, vEph)
+  else
+    vShared := RALX448(AKey.FSeed, vEph);
+  if IsAllZero(vShared) then
+    Exit;
+  if not AESKeyUnwrap(NativeKEK(AKey.FAlgorithm, vEph, AKey.FPoint, vShared), vWrapped,
+    ASessionKey) then
+    Exit;
+  if AV6 then
+    Result := Length(ASessionKey) in [16, 24, 32]
+  else
+    Result := SymKeySize(ASym) = Length(ASessionKey);
+end;
+
+/// Reads an S2K specifier (types 0, 1, 3 and 4) at APos and derives AKeyLen octets from it.
+function S2KFromSpec(const ABody: TBytes; var APos: IntegerRAL; const APass: TBytes;
+  AKeyLen: IntegerRAL; out AKey: TBytes): Boolean;
+var
+  vSalt: TBytes;
+  vArgon: TRALPGPArgon2;
+begin
+  Result := False;
+  SetLength(AKey, 0);
+  SetLength(vSalt, 0);
+  if APos >= Length(ABody) then
+    Exit;
+  case ABody[APos] of
+    0:
+      begin
+        if APos + 2 > Length(ABody) then
+          Exit;
+        AKey := S2KDerive(ABody[APos + 1], 0, vSalt, 0, APass, AKeyLen);
+        Inc(APos, 2);
+      end;
+    1:
+      begin
+        if APos + 10 > Length(ABody) then
+          Exit;
+        AKey := S2KDerive(ABody[APos + 1], 1, Slice(ABody, APos + 2, 8), 0, APass, AKeyLen);
+        Inc(APos, 10);
+      end;
+    3:
+      begin
+        if APos + 11 > Length(ABody) then
+          Exit;
+        AKey := S2KDerive(ABody[APos + 1], 3, Slice(ABody, APos + 2, 8), ABody[APos + 10],
+          APass, AKeyLen);
+        Inc(APos, 11);
+      end;
+    4:
+      begin
+        if APos + 20 > Length(ABody) then
+          Exit;
+        vArgon.Salt := Slice(ABody, APos + 1, 16);
+        vArgon.Passes := ABody[APos + 17];
+        vArgon.Parallelism := ABody[APos + 18];
+        vArgon.MemoryExp := ABody[APos + 19];
+        { a message may ask for any cost: keep what RFC 9580 recommends and a little more }
+        if (vArgon.Passes < 1) or (vArgon.Passes > 16) or (vArgon.Parallelism < 1) or
+          (vArgon.MemoryExp > 22) then
+          Exit;
+        AKey := RALPGPS2KArgon2(vArgon, APass, AKeyLen);
+        Inc(APos, 20);
+      end;
+  else
+    Exit;
+  end;
+  Result := True;
+end;
+
+/// Recovers the session key of a SKESK (version 4 or 6) with the password.
+function UnwrapSKESK(const ABody, APass: TBytes; out ASym: Byte;
+  out ASessionKey: TBytes): Boolean;
+var
+  vPos, vKeyLen, vNonceLen, vS2KLen, vEnd: IntegerRAL;
+  vKey, vData, vIV: TBytes;
+  vAEAD: Byte;
+begin
+  Result := False;
+  SetLength(ASessionKey, 0);
+  ASym := 0;
+  if Length(ABody) < 4 then
+    Exit;
+  if ABody[0] = 4 then
+  begin
+    ASym := ABody[1];
+    vKeyLen := SymKeySize(ASym);
+    if vKeyLen = 0 then
+      Exit;
+    vPos := 2;
+    if not S2KFromSpec(ABody, vPos, APass, vKeyLen, vKey) then
+      Exit;
+    if vPos = Length(ABody) then
+      ASessionKey := vKey
+    else
+    begin
+      vData := Slice(ABody, vPos, Length(ABody) - vPos);
+      CFBCrypt(vKey, ZeroIV, vData, False);
+      if Length(vData) < 2 then
+        Exit;
+      ASym := vData[0];
+      ASessionKey := Slice(vData, 1, Length(vData) - 1);
+    end;
+    Result := SymKeySize(ASym) = Length(ASessionKey);
+  end
+  else if ABody[0] = 6 then
+  begin
+    ASym := ABody[2];
+    vAEAD := ABody[3];
+    vS2KLen := ABody[4];
+    vKeyLen := SymKeySize(ASym);
+    vNonceLen := RALPGPAEADNonceSize(vAEAD);
+    if (vKeyLen = 0) or (vNonceLen = 0) or (ABody[1] <> 3 + vS2KLen + vNonceLen) then
+      Exit;
+    vEnd := 5 + vS2KLen;
+    if vEnd + vNonceLen + 16 > Length(ABody) then
+      Exit;
+    vPos := 5;
+    if not S2KFromSpec(ABody, vPos, APass, vKeyLen, vKey) or (vPos <> vEnd) then
+      Exit;
+    vIV := Slice(ABody, vEnd, vNonceLen);
+    vData := Slice(ABody, vEnd + vNonceLen, Length(ABody) - vEnd - vNonceLen);
+    vKey := RALPGPKeyKEK(vKey, CTagSKESK, 6, ASym, vAEAD);
+    if not RALPGPAEADOpen(vAEAD, vKey, vIV, ConstBytes([$C3, 6, ASym, vAEAD]), vData,
+      ASessionKey) then
+      Exit;
+    Result := Length(ASessionKey) in [16, 24, 32];
+  end;
+end;
+
+/// The SKESK packet that gives the session key to whoever knows the password.
+function SKESKPacket(const APass: TBytes; ASym, AAEAD: Byte; const ASessionKey: TBytes;
+  AV6: Boolean): TBytes;
+var
+  vSalt, vKey, vS2K, vData, vIV: TBytes;
+  vArgon: TRALPGPArgon2;
+begin
+  if AV6 then
+  begin
+    { RFC 9106's second recommendation, as for a protected key: 3 passes, 4 lanes, 64 MiB }
+    vArgon.Salt := RandomBytes(16);
+    vArgon.Passes := 3;
+    vArgon.Parallelism := 4;
+    vArgon.MemoryExp := 16;
+    vS2K := Cat(OneByte(4), Cat(vArgon.Salt, ConstBytes([vArgon.Passes, vArgon.Parallelism,
+      vArgon.MemoryExp])));
+    vKey := RALPGPKeyKEK(RALPGPS2KArgon2(vArgon, APass, SymKeySize(ASym)), CTagSKESK, 6, ASym,
+      AAEAD);
+    vIV := RandomBytes(RALPGPAEADNonceSize(AAEAD));
+    vData := RALPGPAEADSeal(AAEAD, vKey, vIV, ConstBytes([$C3, 6, ASym, AAEAD]), ASessionKey);
+    Result := Cat(ConstBytes([6, 3 + Length(vS2K) + Length(vIV), ASym, AAEAD, Length(vS2K)]),
+      Cat(vS2K, Cat(vIV, vData)));
+  end
+  else
+  begin
+    vSalt := RandomBytes(8);
+    vKey := S2KDerive(CHashSHA256, 3, vSalt, CS2KCountByte, APass, SymKeySize(ASym));
+    vData := Cat(OneByte(ASym), ASessionKey);
+    CFBCrypt(vKey, ZeroIV, vData, True);
+    Result := Cat(ConstBytes([4, ASym, 3, CHashSHA256]), Cat(vSalt, Cat(OneByte(CS2KCountByte), vData)));
+  end;
+  Result := RALPGPWritePacket(CTagSKESK, Result);
 end;
 
 /// Recovers the session key of a v3 PKESK for an ML-KEM-768 + X25519 key (RFC 9980 4.2.4).
@@ -3690,14 +3993,31 @@ function UnwrapSession(AKey: TRALPGPKey; const ABody: TBytes; out ASym: Byte;
 var
   vPos, vLen, vPad, vInt: IntegerRAL;
   vC, vM, vV, vWrapped, vPadded, vShared: TBytes;
-  vAllZero: Boolean;
+  vAllZero, vV6: Boolean;
 begin
   Result := False;
   SetLength(ASessionKey, 0);
   ASym := 0;
-  if (Length(ABody) < 11) or (ABody[0] <> 3) then
+  if Length(ABody) < 11 then
     Exit;
-  vPos := 10;
+  vV6 := ABody[0] = 6;
+  if vV6 then
+  begin
+    vPos := 2 + ABody[1];
+    if (vPos >= Length(ABody)) or not ((ABody[vPos] = AKey.FAlgorithm) or
+      ((ABody[vPos] in [CAlgRSA, CAlgRSAEnc]) and (AKey.FAlgorithm in [CAlgRSA, CAlgRSAEnc]))) then
+      Exit;
+    Inc(vPos);
+  end
+  else if ABody[0] = 3 then
+    vPos := 10
+  else
+    Exit;
+  if AKey.FAlgorithm in [CAlgX25519, CAlgX448] then
+  begin
+    Result := UnwrapNative(AKey, ABody, vPos, vV6, ASym, ASessionKey);
+    Exit;
+  end;
   if AKey.FAlgorithm in [CAlgRSA, CAlgRSAEnc] then
   begin
     vC := MPIRead(ABody, vPos);
@@ -3731,13 +4051,22 @@ begin
         Exit;
     vM := Slice(vPadded, 0, Length(vPadded) - vPad);
   end
-  else if AKey.FAlgorithm = CAlgMLKEM768X25519 then
+  else if (AKey.FAlgorithm = CAlgMLKEM768X25519) and not vV6 then
   begin
     Result := UnwrapComposite(AKey, ABody, ASym, ASessionKey);
     Exit;
   end
   else
     Exit;
+  if vV6 then
+  begin
+    if Length(vM) < 18 then
+      Exit;
+    ASessionKey := Slice(vM, 0, Length(vM) - 2);
+    Result := (Length(ASessionKey) in [16, 24, 32]) and
+      (Checksum16(ASessionKey) = RdBE16(vM, Length(vM) - 2));
+    Exit;
+  end;
   if Length(vM) < 4 then
     Exit;
   ASym := vM[0];
@@ -3976,9 +4305,8 @@ procedure ProcessPackets(AOwner: TRALOpenPGP; const AData: TBytes; ADepth: Integ
 var
   vPackets: TRALPGPPackets;
   vInt: IntegerRAL;
-  vPKESK: TRALBytesArray;
-  vSKESK: Boolean;
-  vSym: Byte;
+  vPKESK, vSKESK: TRALBytesArray;
+  vSym, vSym2: Byte;
   vKey, vInner: TBytes;
   vSig: TPGPSig;
 begin
@@ -3986,7 +4314,7 @@ begin
     FailPacket('nesting too deep');
   vPackets := RALPGPReadPackets(AData);
   SetLength(vPKESK, 0);
-  vSKESK := False;
+  SetLength(vSKESK, 0);
   for vInt := 0 to High(vPackets) do
     case vPackets[vInt].Tag of
       CTagPKESK:
@@ -3995,16 +4323,35 @@ begin
           vPKESK[High(vPKESK)] := vPackets[vInt].Body;
         end;
       CTagSKESK:
-        vSKESK := True;
+        begin
+          SetLength(vSKESK, Length(vSKESK) + 1);
+          vSKESK[High(vSKESK)] := vPackets[vInt].Body;
+        end;
+      CTagPadding:
+        ;
       CTagSEIPD:
         begin
-          if not AOwner.OpenSession(vPKESK, vSym, vKey) then
+          if Length(vPackets[vInt].Body) = 0 then
+            FailPacket('encrypted data');
+          if not AOwner.OpenSession(vPKESK, vSym, vKey) and
+            not AOwner.OpenSessionByPassword(vSKESK, vSym, vKey) then
           begin
-            if vSKESK and (Length(vPKESK) = 0) then
-              FailUnsupported('passphrase-encrypted messages');
+            if (Length(vSKESK) > 0) and (Length(vPKESK) = 0) and (AOwner.Password = '') then
+              FailUnsupported('passphrase-encrypted messages without a Password');
             raise ERALOpenPGP.Create(emPGPNotForKey);
           end;
-          vInner := OpenSEIPD(vPackets[vInt].Body, vKey);
+          if vPackets[vInt].Body[0] = 2 then
+          begin
+            if not RALPGPSEIPD2Open(vPackets[vInt].Body, vKey, vInner, vSym2) then
+              raise ERALOpenPGP.Create(emPGPDecryptFailed);
+            vSym := vSym2;
+          end
+          else
+          begin
+            if vSym = 0 then
+              FailUnsupported('a version 6 session key for version 1 encrypted data');
+            vInner := OpenSEIPD(vPackets[vInt].Body, vKey);
+          end;
           AState.Encrypted := True;
           AState.Cipher := SymName(vSym);
           ProcessPackets(AOwner, vInner, ADepth + 1, AState);
@@ -4045,6 +4392,8 @@ end;
 constructor TRALOpenPGP.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FAEAD := pgaOCB;
+  FFormat := pgfAuto;
   FCipher := pgcAES256;
   FMaxDecompressedSize := RALPGPDefaultMaxDecompressedSize;
   FLock := TCriticalSection.Create;
@@ -4138,11 +4487,13 @@ var
   vCand: TRALPGPKey;
   vCert: TRALPGPCert;
   vAny: Boolean;
+  vInfo: IntegerRAL;
 
   function TryKey(AKeyObj: TRALPGPKey; const ABody: TBytes): Boolean;
   begin
     Result := False;
-    if not AKeyObj.GetHasSecret or not (AKeyObj.FAlgorithm in [CAlgRSA, CAlgRSAEnc, CAlgECDH, CAlgMLKEM768X25519]) then
+    if not AKeyObj.GetHasSecret or not (AKeyObj.FAlgorithm in [CAlgRSA, CAlgRSAEnc, CAlgECDH,
+      CAlgX25519, CAlgX448, CAlgMLKEM768X25519]) then
       Exit;
     UnlockKey(AKeyObj);
     try
@@ -4158,13 +4509,29 @@ begin
   EnsureLoaded;
   for vInt := 0 to High(APKESK) do
   begin
-    if (Length(APKESK[vInt]) < 11) or (APKESK[vInt][0] <> 3) then
+    if Length(APKESK[vInt]) < 11 then
       Continue;
-    vKeyID := Slice(APKESK[vInt], 1, 8);
-    vAny := True;
-    for vK := 0 to 7 do
-      if vKeyID[vK] <> 0 then
-        vAny := False;
+    if APKESK[vInt][0] = 3 then
+    begin
+      vKeyID := Slice(APKESK[vInt], 1, 8);
+      vAny := True;
+      for vK := 0 to 7 do
+        if vKeyID[vK] <> 0 then
+          vAny := False;
+    end
+    else if APKESK[vInt][0] = 6 then
+    begin
+      vInfo := APKESK[vInt][1];
+      vAny := vInfo = 0;
+      if not vAny then
+      begin
+        if (vInfo < 21) or (3 + vInfo > Length(APKESK[vInt])) then
+          Continue;
+        vKeyID := KeyIDOf(Slice(APKESK[vInt], 3, vInfo - 1));
+      end;
+    end
+    else
+      Continue;
     if vAny then
     begin
       for vC := 0 to FRing.Count - 1 do
@@ -4185,6 +4552,33 @@ begin
       end;
     end;
   end;
+end;
+
+function TRALOpenPGP.OpenSessionByPassword(const ASKESK: TRALBytesArray; out ASym: Byte;
+  out AKey: TBytes): Boolean;
+var
+  vInt: IntegerRAL;
+  vPass: TBytes;
+begin
+  Result := False;
+  SetLength(AKey, 0);
+  ASym := 0;
+  if FPassword = '' then
+    Exit;
+  vPass := StrBytes(FPassword);
+  for vInt := 0 to High(ASKESK) do
+    try
+      if UnwrapSKESK(ASKESK[vInt], vPass, ASym, AKey) then
+      begin
+        Result := True;
+        Exit;
+      end;
+    except
+      on E: ERALOpenPGP do
+        raise;
+      on E: Exception do
+        ;
+    end;
 end;
 
 function TRALOpenPGP.DecryptData(const AData: TBytes; out AInfo: TRALPGPInfo): TBytes;
@@ -4328,7 +4722,7 @@ begin
       raise ERALOpenPGP.Create(Format(emPGPNoEncryptionKey, [string(vOwn.GetKeyID)]));
     Inc(vCount);
   end;
-  if vCount = 0 then
+  if (vCount = 0) and (FPassword = '') then
     raise ERALOpenPGP.Create(emPGPNoRecipient);
 end;
 
@@ -4336,12 +4730,23 @@ function TRALOpenPGP.SignedPackets(const AData: TBytes): TBytes;
 var
   vKey: TRALPGPKey;
   vTime: Cardinal;
-  vOPS: TBytes;
+  vOPS, vSalt: TBytes;
   vSigType: Byte;
 begin
   vKey := OwnSigningKey;
   vTime := UnixNow;
   vSigType := 0;
+  if vKey.FVersion = 6 then
+  begin
+    { RFC 9580 5.4: version, type, hash, algorithm, salt, fingerprint, nested flag; the
+      salt of the signature is the one of the packet }
+    vSalt := NewSigSalt(vKey);
+    vOPS := Cat(ConstBytes([6, vSigType, SignHashOf(vKey), vKey.FAlgorithm, Length(vSalt)]),
+      Cat(vSalt, Cat(vKey.FFingerprint, OneByte(1))));
+    Result := Cat(RALPGPWritePacket(CTagOPS, vOPS), Cat(LiteralPacket(AData),
+      RALPGPWritePacket(CTagSig, BuildSig(vKey, vSigType, nil, AData, vTime, vSalt))));
+    Exit;
+  end;
   if vKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
     vOPS := ConstBytes([3, vSigType, CHashSHA256, vKey.FAlgorithm])
   else
@@ -4356,14 +4761,28 @@ function TRALOpenPGP.EncryptBytes(const AData: TBytes; const ARecipients: TRALPG
 var
   vKeys: TRALPGPKeys;
   vSession, vPlain: TBytes;
-  vSym: Byte;
+  vSym, vAEAD: Byte;
   vInt: IntegerRAL;
+  vV2: Boolean;
 begin
   vKeys := RecipientKeys(ARecipients);
   if FCipher = pgcAES128 then
     vSym := CSymAES128
   else
     vSym := CSymAES256;
+  vAEAD := AEADIdOf(FAEAD);
+  case FFormat of
+    pgfSEIPD1:
+      vV2 := False;
+    pgfSEIPD2:
+      vV2 := True;
+  else
+    { the packet that every recipient's keys were made for }
+    vV2 := Length(vKeys) > 0;
+    for vInt := 0 to High(vKeys) do
+      if vKeys[vInt].FVersion <> 6 then
+        vV2 := False;
+  end;
   if ASign then
     vPlain := SignedPackets(AData)
   else
@@ -4371,8 +4790,14 @@ begin
   vSession := RandomBytes(SymKeySize(vSym));
   SetLength(Result, 0);
   for vInt := 0 to High(vKeys) do
-    Result := Cat(Result, PKESKPacket(vKeys[vInt], vSym, vSession));
-  Result := Cat(Result, BuildSEIPD(vPlain, vSym, vSession));
+    Result := Cat(Result, PKESKPacket(vKeys[vInt], vSym, vSession, vV2));
+  if FPassword <> '' then
+    Result := Cat(Result, SKESKPacket(StrBytes(FPassword), vSym, vAEAD, vSession, vV2));
+  if vV2 then
+    Result := Cat(Result, RALPGPWritePacket(CTagSEIPD, RALPGPSEIPD2Build(vPlain, vSession,
+      vSym, vAEAD, PGP_CHUNK_DEFAULT)))
+  else
+    Result := Cat(Result, BuildSEIPD(vPlain, vSym, vSession));
 end;
 
 function TRALOpenPGP.Armored(const AData: TBytes; const AType: StringRAL; AArmor: Boolean): TBytes;
