@@ -14,7 +14,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs, Generics.Collections, DateUtils,
   RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALParams,
-  RALCustomObjects, RALResponseStream, RALStream, RALExceptions,
+  RALCustomObjects, RALResponseStream, RALStream, RALExceptions, RALTLSLayer,
   Net.CrossSocket.Base, Net.CrossHttpServer;
 
 const
@@ -935,7 +935,20 @@ var
   vDone: TEvent;
   vListening: boolean;
   vHttp: ICrossHttpServer;
+  vCert, vKey, vPass: StringRAL;
 begin
+  { a TLS plugin on the server rules over the engine's own SSL }
+  if Assigned(TLSLayer) then
+  begin
+    SSL.Enabled := TLSLayer.TLSLayerEnabled;
+    if SSL.Enabled then
+    begin
+      if not TLSLayer.TLSLayerPEM(vCert, vKey, vPass) then
+        raise Exception.Create('The TLS plugin has no certificate (CertFile or CertPEM)');
+      SSL.CertPEM := vCert;
+      SSL.KeyPEM := vKey;
+    end;
+  end;
   vHttp := TCrossHttpServer.Create(FIoThreads, SSL.Enabled);
   vHttp.Addr := string(IPConfig.IPv4Bind);
   vHttp.Port := Port;

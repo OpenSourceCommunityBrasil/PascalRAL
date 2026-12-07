@@ -30,6 +30,10 @@ type
       text or has none; AMinTLS13 says TLS 1.3 is the lowest version }
     function TLSLayerFiles(out ACertFile, AKeyFile,
       AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
+    { The profile as PEM text (a file is read), for an engine whose library
+      takes the text: False when the layer has no certificate }
+    function TLSLayerPEM(out ACertPEM, AKeyPEM,
+      AKeyPassword: StringRAL): boolean;
   end;
 
 implementation

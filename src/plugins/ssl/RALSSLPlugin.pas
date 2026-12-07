@@ -48,6 +48,9 @@ type
     /// IRALTLSLayer: the profile as files, False for PEM text.
     function TLSLayerFiles(out ACertFile, AKeyFile,
       AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
+    /// IRALTLSLayer: the profile as PEM text.
+    function TLSLayerPEM(out ACertPEM, AKeyPEM,
+      AKeyPassword: StringRAL): boolean;
   published
     /// Certificate chain in PEM, as a file (with KeyFile).
     property CertFile: StringRAL read FCertFile write FCertFile;
@@ -126,6 +129,43 @@ begin
   AKeyPassword := FKeyPassword;
   AMinTLS13 := FMinVersion = mtv13;
   Result := (FCertPEM = '') and (FCertFile <> '');
+end;
+
+function TRALSSLPlugin.TLSLayerPEM(out ACertPEM, AKeyPEM,
+  AKeyPassword: StringRAL): boolean;
+
+  function ReadText(const AFile: StringRAL): StringRAL;
+  var
+    vStream: TFileStream;
+  begin
+    vStream := TFileStream.Create(string(AFile), fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Result, vStream.Size);
+      if Length(Result) > 0 then
+        vStream.ReadBuffer(Pointer(Result)^, Length(Result));
+    finally
+      vStream.Free;
+    end;
+  end;
+
+begin
+  AKeyPassword := FKeyPassword;
+  if FCertPEM <> '' then
+  begin
+    ACertPEM := FCertPEM;
+    AKeyPEM := FKeyPEM;
+  end
+  else if FCertFile <> '' then
+  begin
+    ACertPEM := ReadText(FCertFile);
+    AKeyPEM := ReadText(FKeyFile);
+  end
+  else
+  begin
+    ACertPEM := '';
+    AKeyPEM := '';
+  end;
+  Result := ACertPEM <> '';
 end;
 
 function TRALSSLPlugin.CreateNativeContext(const AALPN: StringRAL): TObject;

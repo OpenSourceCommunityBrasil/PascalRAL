@@ -12,7 +12,7 @@ interface
 uses
   Classes, SysUtils, DateUtils, SyncObjs,
   libsagui,
-  RALExceptions, RALErrorCodes, RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest,
+  RALExceptions, RALErrorCodes, RALTLSLayer, RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest,
   RALResponse, RALParams, RALTools, RALCompress, RALResponseStream, RALCustomObjects,
   RALRoutes, RALStream, RALContent;
 
@@ -1435,7 +1435,22 @@ end;
 function TRALSaguiServer.InitializeServer: boolean;
 var
   e: exception;
+  vCert, vKey, vPass: StringRAL;
 begin
+  { a TLS plugin on the server rules over the engine's own SSL }
+  if Assigned(TLSLayer) then
+  begin
+    SSL.Enabled := TLSLayer.TLSLayerEnabled;
+    if SSL.Enabled then
+    begin
+      if not TLSLayer.TLSLayerPEM(vCert, vKey, vPass) then
+        raise Exception.Create('The TLS plugin has no certificate (CertFile or CertPEM)');
+      SSL.Certificate := vCert;
+      SSL.PrivateKey := vKey;
+      SSL.PrivatePassword := vPass;
+    end;
+  end;
+
   if SSL.Enabled then
   begin
     if not Assigned(sg_httpsrv_tls_listen3) then
