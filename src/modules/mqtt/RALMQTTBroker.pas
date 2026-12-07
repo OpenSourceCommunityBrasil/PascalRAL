@@ -22,7 +22,7 @@ uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALRoutes, RALPlugin,
   RALBase64, RALMQTTTypes, RALMQTTPacket, RALMQTTTopic, RALSocket, RALSocketLoop,
-  RALTLS, RALWebSocket, RALMQTTAuth, RALMQTTSession, RALMQTTStore, RALMQTTBrokerStore;
+  RALTLS, RALTLSLayer, RALWebSocket, RALMQTTAuth, RALMQTTSession, RALMQTTStore, RALMQTTBrokerStore;
 
 type
   TRALMQTTBroker = class;
@@ -2482,8 +2482,18 @@ end;
 
 function TRALMQTTBroker.NewTLSContext: TRALTLSContext;
 begin
-  Result := TRALTLSContext.Create(mtrServer);
+  if Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled then
+    Result := TRALTLSContext(TLSLayer.CreateNativeContext(SSL.ALPN))
+  else
+    Result := TRALTLSContext.Create(mtrServer);
   try
+    if Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled then
+    begin
+      { the plugin gave the certificate, version, groups and ALPN }
+      if SSL.RequireClientCert then
+        Result.RequestClientCertificate(True, SSL.CAFile);
+      Exit;
+    end;
     Result.SetMinVersion(SSL.MinVersion);
     Result.Groups := SSL.Groups;
     Result.ALPN := SSL.ALPN;
@@ -2513,6 +2523,9 @@ begin
   begin
     // plugins and modules first: RALSelfSigned sets the certificate here
     inherited SetActive(True);
+    { a TLS plugin on the broker rules over its own SSL }
+    if Assigned(TLSLayer) then
+      SSL.Enabled := TLSLayer.TLSLayerEnabled;
     try
       StartListeners;
     except
