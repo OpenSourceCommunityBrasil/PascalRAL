@@ -26,7 +26,7 @@
     </CompilerOptions>
     <Description Value="PascalRAL | Mail module (MIME, SMTP client and server, queue, DKIM)"/>
     <Version Major="2"/>
-    <Files Count="18">
+    <Files Count="19">
       <Item1>
         <Filename Value="..\..\..\src\modules\mail\RALMailMIME.pas"/>
         <UnitName Value="RALMailMIME"/>
@@ -99,9 +99,13 @@
         <Filename Value="..\..\..\src\modules\mail\RALMailActions.pas"/>
         <UnitName Value="RALMailActions"/>
       </Item18>
+      <Item19>
+        <Filename Value="..\..\..\src\modules\mail\RALSMIMEPQC.pas"/>
+        <UnitName Value="RALSMIMEPQC"/>
+      </Item19>
     </Files>
     <CompatibilityMode Value="True"/>
-    <RequiredPkgs Count="5">
+    <RequiredPkgs Count="6">
       <Item1>
         <PackageName Value="PascalRAL"/>
         <MinVersion Major="2" Valid="True"/>
@@ -115,12 +119,16 @@
         <MinVersion Major="2" Valid="True"/>
       </Item3>
       <Item4>
-        <PackageName Value="RALHostingJobQueuePackage"/>
+        <PackageName Value="RALCryptoPQCPackage"/>
         <MinVersion Major="2" Valid="True"/>
       </Item4>
       <Item5>
-        <PackageName Value="FCL"/>
+        <PackageName Value="RALHostingJobQueuePackage"/>
+        <MinVersion Major="2" Valid="True"/>
       </Item5>
+      <Item6>
+        <PackageName Value="FCL"/>
+      </Item6>
     </RequiredPkgs>
     <UsageOptions>
       <UnitPath Value="$(PkgOutDir)"/>

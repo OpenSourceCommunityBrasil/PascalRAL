@@ -33,6 +33,7 @@ requires
   PascalRAL,
   RALNetPackage,
   RALCryptoCurvesPackage,
+  RALCryptoPQCPackage,
   RALHostingJobQueuePackage;
 
 contains
@@ -47,6 +48,7 @@ contains
   RALIMAPClient in '..\..\..\..\src\modules\mail\RALIMAPClient.pas',
   RALPOP3Client in '..\..\..\..\src\modules\mail\RALPOP3Client.pas',
   RALSMIME in '..\..\..\..\src\modules\mail\RALSMIME.pas',
+  RALSMIMEPQC in '..\..\..\..\src\modules\mail\RALSMIMEPQC.pas',
   RALMailStore in '..\..\..\..\src\modules\mail\RALMailStore.pas',
   RALMailServerBase in '..\..\..\..\src\modules\mail\RALMailServerBase.pas',
   RALPOP3Server in '..\..\..\..\src\modules\mail\RALPOP3Server.pas',

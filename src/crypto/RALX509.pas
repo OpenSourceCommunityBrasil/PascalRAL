@@ -175,6 +175,10 @@ procedure RALRegisterX509Signature(const AOID: StringRAL; ACheck: TRALX509Signat
 procedure RALUnregisterX509Signature(const AOID: StringRAL);
 /// Whether a signature algorithm OID was registered.
 function RALX509SignatureKnown(const AOID: StringRAL): boolean;
+/// Checks a signature by an algorithm registered with RALRegisterX509Signature
+/// (False when the algorithm is unknown or the signature does not verify).
+function RALX509VerifyRegistered(const AOID: StringRAL; const ASubjectPublicKeyInfo,
+  AData, ASignature: TBytes): boolean;
 
 { The to-be-signed part of a certificate for any key: ASubjectPublicKeyInfo is
   the subject's SubjectPublicKeyInfo, ASignatureAlgorithm the AlgorithmIdentifier
@@ -925,6 +929,22 @@ end;
 function RALX509SignatureKnown(const AOID: StringRAL): boolean;
 begin
   Result := Assigned(FindSignatureCheck(AOID));
+end;
+
+function RALX509VerifyRegistered(const AOID: StringRAL; const ASubjectPublicKeyInfo,
+  AData, ASignature: TBytes): boolean;
+var
+  vCheck: TRALX509SignatureCheck;
+begin
+  Result := False;
+  vCheck := FindSignatureCheck(AOID);
+  if not Assigned(vCheck) then
+    Exit;
+  try
+    Result := vCheck(ASubjectPublicKeyInfo, AData, ASignature);
+  except
+    Result := False;
+  end;
 end;
 
 function TRALX509Certificate.VerifySignatureBy(const AIssuerPublicKeyInfo: TBytes): boolean;

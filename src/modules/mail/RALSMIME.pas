@@ -135,6 +135,18 @@ function RALRSAPKCS1Decrypt(AKey: TRALRSAKey; const ACipher: TBytes; out AMessag
   to carry. Detached leaves the content out. }
 function RALCMSSign(const AContent: TBytes; ACert: TRALX509Certificate; AKey: TRALRSAKey;
   const AChain: TRALBytesArray; ADetached: Boolean; ASigningTime: TDateTime = 0): TBytes;
+type
+  { Signs the bytes the SignerInfo covers (the DER SET of the signed attributes). }
+  TRALCMSSignProc = function(const AData: TBytes; AContext: TObject): TBytes;
+
+{ A SignedData ContentInfo (DER) like RALCMSSign, for a key that is not RSA: ASign
+  signs the signed attributes, ASignatureAlgorithm is the DER AlgorithmIdentifier
+  written in the SignerInfo and ADigestOID the OID of the hash of the content
+  (the messageDigest attribute). }
+function RALCMSSignWith(const AContent: TBytes; ACert: TRALX509Certificate;
+  const ASignatureAlgorithm: TBytes; const ADigestOID: StringRAL; ASign: TRALCMSSignProc;
+  AContext: TObject; const AChain: TRALBytesArray; ADetached: Boolean;
+  ASigningTime: TDateTime = 0): TBytes;
 { Checks a SignedData ContentInfo. ADetached is the content when the structure
   carries none; AContent receives the content that was checked. AExtraCerts are
   looked at besides the certificates in the message when finding the signer;
@@ -148,6 +160,28 @@ function RALCMSVerify(const ACMS, ADetached: TBytes; out AContent: TBytes;
 function RALCMSEncrypt(const AContent: TBytes; const ARecipients: array of TRALX509Certificate;
   ACipher: TRALSMIMECipher = smcAES256CBC;
   ATransport: TRALSMIMEKeyTransport = smkOAEPSHA256): TBytes;
+/// The IssuerAndSerialNumber (DER) of a certificate, as a RecipientIdentifier.
+function RALCMSIssuerAndSerial(const ACertDER: TBytes): TBytes;
+/// Whether a RecipientIdentifier or SignerIdentifier (DER) names the certificate.
+function RALCMSIdentifierMatches(const AIdentifier, ACertDER: TBytes): Boolean;
+
+type
+  { Wraps the content key for the recipients: returns the DER of their
+    RecipientInfos, one after another (the SET is written around them). }
+  TRALCMSWrapProc = function(const AContentKey: TBytes; AContext: TObject): TBytes;
+  { Finds this recipient's RecipientInfo in the SET (DER) and returns the content
+    key of AKeySize bytes; raises when it is not for this recipient. }
+  TRALCMSUnwrapProc = function(const ARecipientInfos: TBytes; AKeySize: IntegerRAL;
+    AContext: TObject): TBytes;
+
+{ An EnvelopedData or AuthEnvelopedData like RALCMSEncrypt, with the key
+  management left to AWrap (a KEMRecipientInfo for ML-KEM, for example). }
+function RALCMSEncryptWith(const AContent: TBytes; AWrap: TRALCMSWrapProc;
+  AContext: TObject; ACipher: TRALSMIMECipher = smcAES256CBC): TBytes;
+{ Decrypts like RALCMSDecrypt, the content key coming from AUnwrap. }
+function RALCMSDecryptWith(const ACMS: TBytes; AUnwrap: TRALCMSUnwrapProc;
+  AContext: TObject; out AAlgorithm: StringRAL): TBytes;
+
 { Decrypts an EnvelopedData or AuthEnvelopedData for the recipient ACert/AKey,
   found by issuer and serial or by subject key identifier; AAlgorithm receives
   the content algorithm. Raises when the message is not for this certificate or
@@ -1643,13 +1677,49 @@ begin
 end;
 
 /// Checks one SignerInfo; failures are written to AInfo.Error and return False.
+/// Checks the content-type and message-digest attributes of a SignerInfo and
+/// reads the signing time; AError is set when the digest does not match.
+procedure VerifyAttributes(const AAttrSet, AContentDigest: TBytes;
+  const AContentType: StringRAL; var ASigTime: TDateTime; var AError: StringRAL);
+var
+  vAttrs, vAttr, vVals: TRALBytesArray;
+  vInt: IntegerRAL;
+  vAttrOID: StringRAL;
+  vMsgDigest: TBytes;
+  vHasDigest: Boolean;
+begin
+  vAttrs := Items(AAttrSet);
+  vHasDigest := False;
+  for vInt := 0 to High(vAttrs) do
+  begin
+    vAttr := Items(vAttrs[vInt]);
+    vAttrOID := OIDOf(Item(vAttr, 0));
+    vVals := Items(Item(vAttr, 1));
+    if Length(vVals) = 0 then
+      Continue;
+    if vAttrOID = OID_ATTR_MESSAGE_DIGEST then
+    begin
+      vMsgDigest := OctetsOf(vVals[0]);
+      vHasDigest := True;
+    end
+    else if vAttrOID = OID_ATTR_SIGNING_TIME then
+      ASigTime := DerAsTime(vVals[0], DerRoot(vVals[0]))
+    else if (vAttrOID = OID_ATTR_CONTENT_TYPE) and
+      (OIDOf(vVals[0]) <> AContentType) then
+      AError := StringRAL(emSMIMEBadDigest);
+  end;
+  if not vHasDigest or not SameBytes(vMsgDigest, AContentDigest) then
+    AError := StringRAL(emSMIMEBadDigest);
+end;
+
 function VerifySigner(const ASigner, AContent: TBytes; const AContentType: StringRAL;
   const APool, AAnchors: TRALBytesArray; var AInfo: TRALSMIMEInfo; AFirst: Boolean): Boolean;
 var
-  vParts, vAlgParts, vAttrs, vAttr, vVals: TRALBytesArray;
+  vParts, vAlgParts: TRALBytesArray;
   vNext, vInt, vJ: IntegerRAL;
-  vDigestOID, vAttrOID: StringRAL;
+  vDigestOID: StringRAL;
   vSigAlg: TBytes;
+  vSigAlgOID: StringRAL;
   vSignature, vContentDigest, vAttrDigest, vMsgDigest, vToVerify, vSigned: TBytes;
   vCertDER: TBytes;
   vFound, vHasDigest: Boolean;
@@ -1698,7 +1768,28 @@ begin
       vKey := vCert.PublicKey;
       try
         if vKey = nil then
-          vError := StringRAL(emSMIMEOnlyRSA)
+        begin
+          vSigAlgOID := OIDOf(Item(Items(vSigAlg), 0));
+          if not RALX509SignatureKnown(vSigAlgOID) then
+            vError := StringRAL(emSMIMEOnlyRSA)
+          else if not DigestOf(vDigestOID, AContent, vContentDigest) then
+            vError := StringRAL(Format(emSMIMEUnsupported, [string(vDigestOID)]))
+          else
+          begin
+            { a signature algorithm of another key type (ML-DSA, SLH-DSA): it
+              signs the signed attributes themselves, or the content }
+            if vHasAttrs then
+            begin
+              VerifyAttributes(Item(vParts, 3), vContentDigest, AContentType, vSigTime, vError);
+              vToVerify := Retag(Item(vParts, 3), ASN1_SET);
+            end
+            else
+              vToVerify := AContent;
+            if (vError = '') and not RALX509VerifyRegistered(vSigAlgOID,
+              vCert.PublicKeyInfo, vToVerify, vSignature) then
+              vError := StringRAL(emSMIMEBadSignature);
+          end;
+        end
         else if not IsRSAv15(OIDOf(Item(Items(vSigAlg), 0))) then
           vError := StringRAL(Format(emSMIMEUnsupported, [string(OIDOf(Item(Items(vSigAlg), 0)))]))
         else if not DigestOf(vDigestOID, AContent, vContentDigest) then
@@ -1707,31 +1798,7 @@ begin
         begin
           if vHasAttrs then
           begin
-            vAttrs := Items(Item(vParts, 3));
-            vHasDigest := False;
-            for vInt := 0 to High(vAttrs) do
-            begin
-              vAttr := Items(vAttrs[vInt]);
-              vAttrOID := OIDOf(Item(vAttr, 0));
-              vVals := Items(Item(vAttr, 1));
-              if Length(vVals) = 0 then
-                Continue;
-              if vAttrOID = OID_ATTR_MESSAGE_DIGEST then
-              begin
-                vMsgDigest := OctetsOf(vVals[0]);
-                vHasDigest := True;
-              end
-              else if vAttrOID = OID_ATTR_SIGNING_TIME then
-              begin
-                vTime := DerAsTime(vVals[0], DerRoot(vVals[0]));
-                vSigTime := vTime;
-              end
-              else if (vAttrOID = OID_ATTR_CONTENT_TYPE) and
-                (OIDOf(vVals[0]) <> AContentType) then
-                vError := StringRAL(emSMIMEBadDigest);
-            end;
-            if not vHasDigest or not SameBytes(vMsgDigest, vContentDigest) then
-              vError := StringRAL(emSMIMEBadDigest);
+            VerifyAttributes(Item(vParts, 3), vContentDigest, AContentType, vSigTime, vError);
             vSigned := Retag(Item(vParts, 3), ASN1_SET);
             if not DigestOf(vDigestOID, vSigned, vAttrDigest) then
               vError := StringRAL(Format(emSMIMEUnsupported, [string(vDigestOID)]));
@@ -1776,6 +1843,45 @@ begin
   vJ := 0;
   if vJ <> 0 then
     Exit;
+end;
+
+function RALCMSSignWith(const AContent: TBytes; ACert: TRALX509Certificate;
+  const ASignatureAlgorithm: TBytes; const ADigestOID: StringRAL; ASign: TRALCMSSignProc;
+  AContext: TObject; const AChain: TRALBytesArray; ADetached: Boolean;
+  ASigningTime: TDateTime): TBytes;
+var
+  vDigest, vAttrs, vSignerInfo, vEncap, vCerts, vSigned, vAlg, vAllCerts: TBytes;
+  vInt: IntegerRAL;
+begin
+  if (ACert = nil) or not Assigned(ASign) then
+    raise ERALSMIME.Create(emSMIMENoKey);
+  if ASigningTime = 0 then
+    ASigningTime := RALNowUTC;
+  if not DigestOf(ADigestOID, AContent, vDigest) then
+    raise ERALSMIME.Create(StringRAL(Format(emSMIMEUnsupported, [string(ADigestOID)])));
+  vAttrs := DerSet([
+    DerSequence([DerOID(OID_ATTR_CONTENT_TYPE), DerSet([DerOID(OID_CMS_DATA)])]),
+    DerSequence([DerOID(OID_ATTR_SIGNING_TIME), DerSet([DerTime(ASigningTime)])]),
+    DerSequence([DerOID(OID_ATTR_MESSAGE_DIGEST), DerSet([DerOctetString(vDigest)])])]);
+  vAlg := DerAlgorithm(ADigestOID, nil);
+  vSignerInfo := DerSequence([
+    DerIntegerValue(1),
+    IssuerAndSerial(ACert.DER),
+    vAlg,
+    Retag(vAttrs, $A0),
+    ASignatureAlgorithm,
+    DerOctetString(ASign(vAttrs, AContext))]);
+  if ADetached then
+    vEncap := DerSequence([DerOID(OID_CMS_DATA)])
+  else
+    vEncap := DerSequence([DerOID(OID_CMS_DATA), DerExplicit(0, DerOctetString(AContent))]);
+  vAllCerts := ACert.DER;
+  for vInt := 0 to High(AChain) do
+    vAllCerts := Cat(vAllCerts, AChain[vInt]);
+  vCerts := DerElement(ASN1_CONTEXT_CONSTRUCTED, vAllCerts);
+  vSigned := DerSequence([DerIntegerValue(1), DerSet([vAlg]), vEncap, vCerts,
+    DerSet([vSignerInfo])]);
+  Result := DerSequence([DerOID(OID_CMS_SIGNED_DATA), DerExplicit(0, vSigned)]);
 end;
 
 function RALCMSVerify(const ACMS, ADetached: TBytes; out AContent: TBytes;
@@ -1895,6 +2001,34 @@ begin
     Result := AOID;
 end;
 
+/// Encrypts the content with the content key and writes the envelope around the RecipientInfos SET.
+function FinishEnvelope(const AContent, AKey, AInfos: TBytes; const AOID: StringRAL;
+  AGCM: Boolean): TBytes;
+var
+  vIV, vEnc, vTag, vBody, vAlgId, vEci: TBytes;
+begin
+  if AGCM then
+  begin
+    vIV := RandomBytes(12);
+    vBody := RALAESGCMEncrypt(AKey, vIV, nil, AContent);
+    vEnc := Slice(vBody, 0, Length(vBody) - 16);
+    vTag := Slice(vBody, Length(vBody) - 16, 16);
+    vAlgId := DerAlgorithm(AOID, DerSequence([DerOctetString(vIV), DerIntegerValue(16)]));
+    vEci := DerSequence([DerOID(OID_CMS_DATA), vAlgId, DerImplicit(0, vEnc)]);
+    Result := DerSequence([DerOID(OID_CMS_AUTH_ENVELOPED_DATA), DerExplicit(0,
+      DerSequence([DerIntegerValue(0), AInfos, vEci, DerOctetString(vTag)]))]);
+  end
+  else
+  begin
+    vIV := RandomBytes(16);
+    vEnc := RALAESCBCEncrypt(AKey, vIV, AContent);
+    vAlgId := DerAlgorithm(AOID, DerOctetString(vIV));
+    vEci := DerSequence([DerOID(OID_CMS_DATA), vAlgId, DerImplicit(0, vEnc)]);
+    Result := DerSequence([DerOID(OID_CMS_ENVELOPED_DATA), DerExplicit(0,
+      DerSequence([DerIntegerValue(0), AInfos, vEci]))]);
+  end;
+end;
+
 function RALCMSEncrypt(const AContent: TBytes; const ARecipients: array of TRALX509Certificate;
   ACipher: TRALSMIMECipher; ATransport: TRALSMIMEKeyTransport): TBytes;
 var
@@ -1932,26 +2066,33 @@ begin
       IssuerAndSerial(ARecipients[vInt].DER), vKeyAlg, DerOctetString(vWrapped)]));
   end;
   vInfos := DerElement(ASN1_SET, vInfos);
-  if vGCM then
-  begin
-    vIV := RandomBytes(12);
-    vBody := RALAESGCMEncrypt(vKey, vIV, nil, AContent);
-    vEnc := Slice(vBody, 0, Length(vBody) - 16);
-    vTag := Slice(vBody, Length(vBody) - 16, 16);
-    vAlgId := DerAlgorithm(vOID, DerSequence([DerOctetString(vIV), DerIntegerValue(16)]));
-    vEci := DerSequence([DerOID(OID_CMS_DATA), vAlgId, DerImplicit(0, vEnc)]);
-    Result := DerSequence([DerOID(OID_CMS_AUTH_ENVELOPED_DATA), DerExplicit(0,
-      DerSequence([DerIntegerValue(0), vInfos, vEci, DerOctetString(vTag)]))]);
-  end
-  else
-  begin
-    vIV := RandomBytes(16);
-    vEnc := RALAESCBCEncrypt(vKey, vIV, AContent);
-    vAlgId := DerAlgorithm(vOID, DerOctetString(vIV));
-    vEci := DerSequence([DerOID(OID_CMS_DATA), vAlgId, DerImplicit(0, vEnc)]);
-    Result := DerSequence([DerOID(OID_CMS_ENVELOPED_DATA), DerExplicit(0,
-      DerSequence([DerIntegerValue(0), vInfos, vEci]))]);
-  end;
+  Result := FinishEnvelope(AContent, vKey, vInfos, vOID, vGCM);
+end;
+
+function RALCMSIssuerAndSerial(const ACertDER: TBytes): TBytes;
+begin
+  Result := IssuerAndSerial(ACertDER);
+end;
+
+function RALCMSIdentifierMatches(const AIdentifier, ACertDER: TBytes): Boolean;
+begin
+  Result := SidMatches(AIdentifier, ACertDER);
+end;
+
+function RALCMSEncryptWith(const AContent: TBytes; AWrap: TRALCMSWrapProc;
+  AContext: TObject; ACipher: TRALSMIMECipher): TBytes;
+var
+  vOID: StringRAL;
+  vKeySize: IntegerRAL;
+  vGCM: Boolean;
+  vKey: TBytes;
+begin
+  if not Assigned(AWrap) then
+    raise ERALSMIME.Create(emSMIMENoRecipient);
+  CipherParams(ACipher, vOID, vKeySize, vGCM);
+  vKey := RandomBytes(vKeySize);
+  Result := FinishEnvelope(AContent, vKey, DerElement(ASN1_SET, AWrap(vKey, AContext)),
+    vOID, vGCM);
 end;
 
 /// Unwraps the content key of the recipient info that matches the certificate.
@@ -2028,8 +2169,39 @@ begin
   raise ERALSMIME.Create(emSMIMENotForCertificate);
 end;
 
+type
+  /// The RSA recipient of RALCMSDecrypt.
+  TRSAUnwrapContext = class
+    Cert: TRALX509Certificate;
+    Key: TRALRSAKey;
+  end;
+
+function RSAUnwrap(const ARecipientInfos: TBytes; AKeySize: IntegerRAL;
+  AContext: TObject): TBytes;
+begin
+  Result := UnwrapKey(ARecipientInfos, TRSAUnwrapContext(AContext).Cert,
+    TRSAUnwrapContext(AContext).Key, AKeySize);
+end;
+
 function RALCMSDecrypt(const ACMS: TBytes; ACert: TRALX509Certificate; AKey: TRALRSAKey;
   out AAlgorithm: StringRAL): TBytes;
+var
+  vContext: TRSAUnwrapContext;
+begin
+  if (ACert = nil) or (AKey = nil) or not AKey.IsPrivate then
+    raise ERALSMIME.Create(emSMIMENoKey);
+  vContext := TRSAUnwrapContext.Create;
+  try
+    vContext.Cert := ACert;
+    vContext.Key := AKey;
+    Result := RALCMSDecryptWith(ACMS, {$IFDEF FPC}@{$ENDIF}RSAUnwrap, vContext, AAlgorithm);
+  finally
+    vContext.Free;
+  end;
+end;
+
+function RALCMSDecryptWith(const ACMS: TBytes; AUnwrap: TRALCMSUnwrapProc;
+  AContext: TObject; out AAlgorithm: StringRAL): TBytes;
 var
   vCI, vED, vEci, vAlg, vParams: TRALBytesArray;
   vType, vAlgOID: StringRAL;
@@ -2040,8 +2212,6 @@ var
   vAuthAttrs: TBytes;
   vHasAttrs: Boolean;
 begin
-  if (ACert = nil) or (AKey = nil) or not AKey.IsPrivate then
-    raise ERALSMIME.Create(emSMIMENoKey);
   vCI := Items(ACMS);
   if Length(vCI) < 2 then
     raise ERALSMIME.Create(Format(emSMIMEBadCMS, ['ContentInfo']));
@@ -2076,7 +2246,7 @@ begin
     raise ERALSMIME.Create(Format(emSMIMEBadCMS, ['no encrypted content']));
   vCipher := OctetsOf(vEci[2]);
 
-  vKey := UnwrapKey(vInfos, ACert, AKey, vKeySize);
+  vKey := AUnwrap(vInfos, vKeySize, AContext);
   if vGCM then
   begin
     vParams := Items(Item(vAlg, 1));

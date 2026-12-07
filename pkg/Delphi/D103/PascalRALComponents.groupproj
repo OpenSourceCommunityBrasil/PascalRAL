@@ -211,7 +211,7 @@
             <Dependencies>Modules\RALModuleMQTTDBPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleMailPackage.dproj">
-            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Hosting\RALHostingJobQueuePackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Crypto\RALCryptoPQCPackage.dproj;Hosting\RALHostingJobQueuePackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleMailDsgn.dproj">
             <Dependencies>Modules\RALModuleMailPackage.dproj</Dependencies>
@@ -908,13 +908,13 @@
     <Target Name="RALModuleMQTTDBDsgn:Make" DependsOnTargets="RALModuleMQTTDBPackage:Make">
         <MSBuild Projects="Modules\RALModuleMQTTDBDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleMailPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALCryptoCurvesPackage;RALHostingJobQueuePackage">
+    <Target Name="RALModuleMailPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALCryptoCurvesPackage;RALCryptoPQCPackage;RALHostingJobQueuePackage">
         <MSBuild Projects="Modules\RALModuleMailPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleMailPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALCryptoCurvesPackage:Clean;RALHostingJobQueuePackage:Clean">
+    <Target Name="RALModuleMailPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALCryptoCurvesPackage:Clean;RALCryptoPQCPackage:Clean;RALHostingJobQueuePackage:Clean">
         <MSBuild Projects="Modules\RALModuleMailPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleMailPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALCryptoCurvesPackage:Make;RALHostingJobQueuePackage:Make">
+    <Target Name="RALModuleMailPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALCryptoCurvesPackage:Make;RALCryptoPQCPackage:Make;RALHostingJobQueuePackage:Make">
         <MSBuild Projects="Modules\RALModuleMailPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleMailDsgn" DependsOnTargets="RALModuleMailPackage">
