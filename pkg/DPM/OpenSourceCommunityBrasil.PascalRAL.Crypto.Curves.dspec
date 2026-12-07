@@ -1,7 +1,7 @@
 metadata:
   id: OpenSourceCommunityBrasil.PascalRAL.Crypto.Curves
   version: 2.0.0
-  description: 'PascalRAL (Pascal Rapid API Library): Curve25519, Ed25519, HKDF and AES-GCM'
+  description: 'PascalRAL (Pascal Rapid API Library): Curve25519, Ed25519, HKDF, AES-GCM, AES-OCB and AES-EAX'
   authors:
     - OpenSourceCommunityBrasil
   projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL

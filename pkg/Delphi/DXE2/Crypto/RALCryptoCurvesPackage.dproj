@@ -76,7 +76,7 @@
         <Base>true</Base>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base)'!=''">
-        <DCC_Description>PascalRAL | Curve25519, Ed25519, HKDF and AES-GCM</DCC_Description>
+        <DCC_Description>PascalRAL | Curve25519, Ed25519, HKDF, AES-GCM, AES-OCB and AES-EAX</DCC_Description>
         <DCC_UsePackage>rtl;PascalRAL;$(DCC_UsePackage)</DCC_UsePackage>
         <DCC_DcuOutput>..\..\..\..\compiled\DXE2\$(Platform)\$(Config)\RALCryptoCurvesPackage</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
@@ -176,6 +176,8 @@
         <DCCReference Include="..\..\..\..\src\crypto\curves\RALEd25519.pas"/>
         <DCCReference Include="..\..\..\..\src\crypto\curves\RALHKDF.pas"/>
         <DCCReference Include="..\..\..\..\src\crypto\curves\RALAESGCM.pas"/>
+        <DCCReference Include="..\..\..\..\src\crypto\curves\RALAESOCB.pas"/>
+        <DCCReference Include="..\..\..\..\src\crypto\curves\RALAESEAX.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
