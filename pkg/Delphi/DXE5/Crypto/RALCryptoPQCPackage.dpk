@@ -37,6 +37,7 @@ contains
   RALMLDSA in '..\..\..\..\src\crypto\pqc\RALMLDSA.pas',
   RALSLHDSA in '..\..\..\..\src\crypto\pqc\RALSLHDSA.pas',
   RALPQCKeys in '..\..\..\..\src\crypto\pqc\RALPQCKeys.pas',
-  RALPQCX509 in '..\..\..\..\src\crypto\pqc\RALPQCX509.pas';
+  RALPQCX509 in '..\..\..\..\src\crypto\pqc\RALPQCX509.pas',
+  RALPQCJWS in '..\..\..\..\src\crypto\pqc\RALPQCJWS.pas';
 
 end.

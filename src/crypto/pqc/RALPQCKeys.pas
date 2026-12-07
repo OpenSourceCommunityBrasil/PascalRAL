@@ -44,6 +44,9 @@ type
     /// A key pair from its seed (ML-KEM: d||z, 64 bytes; ML-DSA: 32 bytes; SLH-DSA: three n-byte seeds).
     class function FromSeed(AKind: TRALPQCKind; AParam: IntegerRAL;
       const ASeed: TBytes): TRALPQCKey;
+    /// A public key from its raw bytes.
+    class function FromPublicBytes(AKind: TRALPQCKind; AParam: IntegerRAL;
+      const APublic: TBytes): TRALPQCKey;
     /// A public key from a SubjectPublicKeyInfo; raises when the algorithm is not post-quantum.
     class function FromPublicKeyInfo(const ADER: TBytes): TRALPQCKey;
     /// A private key from a PKCS#8; raises when the algorithm is not post-quantum.
@@ -84,6 +87,8 @@ type
     property Param: IntegerRAL read FParam;
     /// The raw public key.
     property PublicKey: TBytes read FPublic;
+    /// The seed of a private key made from one, empty otherwise.
+    property Seed: TBytes read FSeed;
     /// Whether it holds a private key.
     property IsPrivate: boolean read GetIsPrivate;
     /// The algorithm OID.
@@ -251,6 +256,17 @@ begin
   Result.FParam := AParam;
   Result.FSeed := Copy(ASeed, 0, Length(ASeed));
   Result.Expand;
+end;
+
+class function TRALPQCKey.FromPublicBytes(AKind: TRALPQCKind; AParam: IntegerRAL;
+  const APublic: TBytes): TRALPQCKey;
+begin
+  if (AParam < 0) or (AParam >= RALPQCParamCount[AKind]) then
+    raise ERALException.Create('Unknown post-quantum parameter set');
+  Result := TRALPQCKey.Create;
+  Result.FKind := AKind;
+  Result.FParam := AParam;
+  Result.FPublic := Copy(APublic, 0, Length(APublic));
 end;
 
 class function TRALPQCKey.FromPublicKeyInfo(const ADER: TBytes): TRALPQCKey;

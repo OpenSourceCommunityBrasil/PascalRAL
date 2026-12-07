@@ -937,7 +937,8 @@ begin
       if vKey = nil then
         Exit;
       if ((vAlg in [tjaRS256, tjaRS384, tjaRS512]) and (vKey.KeyType <> jktRSA)) or
-         ((vAlg in [tjaES256, tjaES384]) and (vKey.KeyType <> jktEC)) then
+         ((vAlg in [tjaES256, tjaES384]) and (vKey.KeyType <> jktEC)) or
+         ((vAlg in [tjaMLDSA44, tjaMLDSA65, tjaMLDSA87]) and (vKey.KeyType <> jktAKP)) then
         Exit;
       vJWT.SignKey := vKey;
     end;

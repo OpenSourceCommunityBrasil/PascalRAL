@@ -496,7 +496,7 @@ end;
 
 function TRALJWTKeyItem.IsAsymmetric: boolean;
 begin
-  Result := FAlgorithm in [tjaRS256, tjaRS384, tjaRS512, tjaES256, tjaES384];
+  Result := RALJWTAlgorithmIsAsymmetric(FAlgorithm);
 end;
 
 function TRALJWTKeyItem.JWSKey: TRALJWSKey;

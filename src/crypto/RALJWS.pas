@@ -25,13 +25,48 @@ interface
 uses
   Classes, SysUtils,
   RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALBase64, RALJson, RALHashBase,
-  RALSHA2_32, RALOpenSSL;
+  RALSHA2_32, RALOpenSSL, RALASN1, SyncObjs;
 
 type
-  /// The kind of a JWS key.
-  TRALJWSKeyType = (jktNone, jktRSA, jktEC);
+  /// The kind of a JWS key (jktAKP: a post-quantum key of a package such as RALPQCJWS).
+  TRALJWSKeyType = (jktNone, jktRSA, jktEC, jktAKP);
   /// The hash of a JWS signature.
   TRALJWSDigest = (jdSHA256, jdSHA384, jdSHA512);
+
+  { A key of the "AKP" (algorithm key pair) type of JOSE, the post-quantum one: a
+    package that implements the algorithm creates these (RALPQCJWS: ML-DSA). }
+  TRALJWSAKPKey = class
+  public
+    /// The JOSE algorithm name of the key ('ML-DSA-65').
+    function Algorithm: StringRAL; virtual; abstract;
+    /// The raw public key.
+    function PublicKey: TBytes; virtual; abstract;
+    /// The seed (the "priv" member), empty when the key has none.
+    function Seed: TBytes; virtual; abstract;
+    /// Whether the key can sign.
+    function IsPrivate: boolean; virtual; abstract;
+    /// The signature of AInput.
+    function Sign(const AInput: TBytes): TBytes; virtual; abstract;
+    /// Whether ASignature is the signature of AInput.
+    function Verify(const AInput, ASignature: TBytes): boolean; virtual; abstract;
+  end;
+
+  /// Makes AKP keys; every method answers nil for what it does not handle.
+  TRALJWSAKPProvider = class
+  public
+    /// Whether the algorithm name is one this provider handles.
+    function Handles(const AAlgorithm: StringRAL): boolean; virtual; abstract;
+    /// A public key from its raw bytes.
+    function FromPublic(const AAlgorithm: StringRAL; const APublic: TBytes): TRALJWSAKPKey;
+      virtual; abstract;
+    /// A private key from its seed.
+    function FromSeed(const AAlgorithm: StringRAL; const ASeed: TBytes): TRALJWSAKPKey;
+      virtual; abstract;
+    /// A public key from a SubjectPublicKeyInfo.
+    function FromSPKI(const ADER: TBytes): TRALJWSAKPKey; virtual; abstract;
+    /// A private key from a PKCS#8.
+    function FromPKCS8(const ADER: TBytes): TRALJWSAKPKey; virtual; abstract;
+  end;
 
   /// One key: private (signs and verifies) or public (verifies)
   TRALJWSKey = class
@@ -39,6 +74,8 @@ type
     FCurve: StringRAL;
     /// RSA exponent.
     FE: TBytes;
+    /// The post-quantum key, for jktAKP.
+    FAKP: TRALJWSAKPKey;
     FKeyID: StringRAL;
     FKeyType: TRALJWSKeyType;
     /// RSA modulus.
@@ -59,6 +96,13 @@ type
     procedure ReadPublicKey;
     /// Takes an OpenSSL key, freeing the one held.
     procedure SetPKey(APKey: TRALOpenSSLKey; APrivate: boolean);
+    /// Takes an AKP key (nil is refused), freeing what was held.
+    procedure SetAKP(AKey: TRALJWSAKPKey);
+    /// The bytes of a text, as they are.
+    class function InputBytes(const AInput: StringRAL): TBytes;
+    /// Reads a PEM with the AKP providers; True when one took it.
+    function LoadAKPPEM(const APEM: StringRAL; APrivate: boolean): boolean;
+    function GetAlgorithm: StringRAL;
   public
     constructor Create;
     destructor Destroy; override;
@@ -85,13 +129,15 @@ type
     function Verify(const AInput: StringRAL; const ASignature: TBytes;
       ADigest: TRALJWSDigest): boolean;
 
+    /// The JOSE algorithm of an AKP key ('ML-DSA-65'), empty for the others.
+    property Algorithm: StringRAL read GetAlgorithm;
     /// 'P-256' or 'P-384' for an EC key
     property Curve: StringRAL read FCurve;
     /// Whether the key can sign.
     property IsPrivate: boolean read FPrivate;
     /// The kid of the key.
     property KeyID: StringRAL read FKeyID write FKeyID;
-    /// RSA, EC, or none when nothing is loaded.
+    /// RSA, EC, AKP (post-quantum), or none when nothing is loaded.
     property KeyType: TRALJWSKeyType read FKeyType;
   end;
 
@@ -120,6 +166,13 @@ type
     property Keys[AIndex: IntegerRAL]: TRALJWSKey read GetKey;
   end;
 
+/// Registers an AKP provider (owned: freed by RALUnregisterJWSAKPProvider or at exit).
+procedure RALRegisterJWSAKPProvider(AProvider: TRALJWSAKPProvider);
+/// Removes and frees a provider.
+procedure RALUnregisterJWSAKPProvider(AProvider: TRALJWSAKPProvider);
+/// Whether some registered provider handles the algorithm name.
+function RALJWSAKPAvailable(const AAlgorithm: StringRAL): boolean;
+
 /// base64url without padding, of bytes
 function RALBase64UrlEncode(const AValue: TBytes): StringRAL;
 /// bytes of a base64url text, padded or not
@@ -147,6 +200,98 @@ const
   cTagOID = $06;
   /// DER tag of SEQUENCE.
   cTagSequence = $30;
+
+var
+  GProviders: TList = nil;
+  GProvidersLock: TCriticalSection = nil;
+
+procedure RALRegisterJWSAKPProvider(AProvider: TRALJWSAKPProvider);
+begin
+  GProvidersLock.Enter;
+  try
+    if GProviders.IndexOf(AProvider) < 0 then
+      GProviders.Add(AProvider);
+  finally
+    GProvidersLock.Leave;
+  end;
+end;
+
+procedure RALUnregisterJWSAKPProvider(AProvider: TRALJWSAKPProvider);
+begin
+  GProvidersLock.Enter;
+  try
+    if GProviders.IndexOf(AProvider) >= 0 then
+    begin
+      GProviders.Remove(AProvider);
+      AProvider.Free;
+    end;
+  finally
+    GProvidersLock.Leave;
+  end;
+end;
+
+/// The first key a provider makes: AMake is told each provider.
+type
+  TAKPMaker = function(AProvider: TRALJWSAKPProvider; const AText: StringRAL;
+    const ABytes: TBytes): TRALJWSAKPKey;
+
+function MakeFromPublic(AProvider: TRALJWSAKPProvider; const AText: StringRAL;
+  const ABytes: TBytes): TRALJWSAKPKey;
+begin
+  Result := AProvider.FromPublic(AText, ABytes);
+end;
+
+function MakeFromSeed(AProvider: TRALJWSAKPProvider; const AText: StringRAL;
+  const ABytes: TBytes): TRALJWSAKPKey;
+begin
+  Result := AProvider.FromSeed(AText, ABytes);
+end;
+
+function MakeFromSPKI(AProvider: TRALJWSAKPProvider; const AText: StringRAL;
+  const ABytes: TBytes): TRALJWSAKPKey;
+begin
+  Result := AProvider.FromSPKI(ABytes);
+end;
+
+function MakeFromPKCS8(AProvider: TRALJWSAKPProvider; const AText: StringRAL;
+  const ABytes: TBytes): TRALJWSAKPKey;
+begin
+  Result := AProvider.FromPKCS8(ABytes);
+end;
+
+function AskProviders(AMaker: TAKPMaker; const AText: StringRAL;
+  const ABytes: TBytes): TRALJWSAKPKey;
+var
+  vInt: IntegerRAL;
+begin
+  Result := nil;
+  GProvidersLock.Enter;
+  try
+    for vInt := 0 to GProviders.Count - 1 do
+    begin
+      Result := AMaker(TRALJWSAKPProvider(GProviders[vInt]), AText, ABytes);
+      if Result <> nil then
+        Exit;
+    end;
+  finally
+    GProvidersLock.Leave;
+  end;
+end;
+
+function RALJWSAKPAvailable(const AAlgorithm: StringRAL): boolean;
+var
+  vInt: IntegerRAL;
+begin
+  Result := False;
+  GProvidersLock.Enter;
+  try
+    for vInt := 0 to GProviders.Count - 1 do
+      if TRALJWSAKPProvider(GProviders[vInt]).Handles(AAlgorithm) then
+        Exit(True);
+  finally
+    GProvidersLock.Leave;
+  end;
+end;
 
 function RALBase64UrlEncode(const AValue: TBytes): StringRAL;
 begin
@@ -344,6 +489,7 @@ constructor TRALJWSKey.Create;
 begin
   inherited Create;
   FPKey := nil;
+  FAKP := nil;
   Clear;
 end;
 
@@ -373,13 +519,19 @@ begin
         vJson.Add('x', RALBase64UrlEncode(FixSize(FX, CurveSize)));
         vJson.Add('y', RALBase64UrlEncode(FixSize(FY, CurveSize)));
       end;
+      jktAKP:
+      begin
+        vJson.Add('kty', 'AKP');
+        vJson.Add('alg', FAKP.Algorithm);
+        vJson.Add('pub', RALBase64UrlEncode(FAKP.PublicKey));
+      end;
     else
       raise ERALException.Create(ecJWSInvalidKey);
     end;
     vJson.Add('use', 'sig');
     if FKeyID <> '' then
       vJson.Add('kid', FKeyID);
-    if AAlg <> '' then
+    if (AAlg <> '') and (FKeyType <> jktAKP) then
       vJson.Add('alg', AAlg);
     Result := vJson.ToJSON;
   finally
@@ -395,6 +547,7 @@ end;
 procedure TRALJWSKey.Clear;
 begin
   FreeAndNil(FPKey);
+  FreeAndNil(FAKP);
   FPrivate := False;
   FKeyType := jktNone;
   FCurve := '';
@@ -417,6 +570,7 @@ var
   vType, vKid: StringRAL;
   vDER: TBytes;
   vKey: TRALOpenSSLKey;
+  vAKP: TRALJWSAKPKey;
 
   function Member(const AName: StringRAL): StringRAL;
   var
@@ -429,12 +583,36 @@ var
   end;
 
 begin
-  if not Available then
-    raise ERALException.Create(ecJWSOpenSSL);
   if AJWK = nil then
     raise ERALException.Create(ecJWSInvalidKey);
 
   vType := Member('kty');
+  if vType = 'AKP' then
+  begin
+    { the public key, or the seed when the JWK carries "priv" }
+    if Member('priv') <> '' then
+      vAKP := AskProviders(MakeFromSeed, Member('alg'), RALBase64UrlDecode(Member('priv')))
+    else
+      vAKP := AskProviders(MakeFromPublic, Member('alg'), RALBase64UrlDecode(Member('pub')));
+    if vAKP = nil then
+      raise ERALException.Create(ecJWSUnsupportedKey);
+    { a key and its "pub" must agree }
+    if (Member('pub') <> '') and (Member('priv') <> '') and
+       (RALBase64UrlEncode(vAKP.PublicKey) <> Member('pub')) then
+    begin
+      vAKP.Free;
+      raise ERALException.Create(ecJWSInvalidKey);
+    end;
+    SetAKP(vAKP);
+    vKid := Member('kid');
+    if vKid = '' then
+      vKid := Thumbprint;
+    FKeyID := vKid;
+    Exit;
+  end;
+
+  if not Available then
+    raise ERALException.Create(ecJWSOpenSSL);
   if vType = 'RSA' then
     vDER := SPKIForRSA(RALBase64UrlDecode(Member('n')), RALBase64UrlDecode(Member('e')))
   else if vType = 'EC' then
@@ -468,6 +646,8 @@ end;
 
 procedure TRALJWSKey.LoadPrivateKeyPEM(const APEM: StringRAL);
 begin
+  if LoadAKPPEM(APEM, True) then
+    Exit;
   if not Available then
     raise ERALException.Create(ecJWSOpenSSL);
   SetPKey(TRALOpenSSL.GetInstance.LoadPrivateKeyPEM(APEM), True);
@@ -477,6 +657,8 @@ end;
 
 procedure TRALJWSKey.LoadPublicKeyPEM(const APEM: StringRAL);
 begin
+  if LoadAKPPEM(APEM, False) then
+    Exit;
   if not Available then
     raise ERALException.Create(ecJWSOpenSSL);
   SetPKey(TRALOpenSSL.GetInstance.LoadPublicKeyPEM(APEM), False);
@@ -543,6 +725,61 @@ begin
     raise ERALException.Create(ecJWSUnsupportedKey);
 end;
 
+procedure TRALJWSKey.SetAKP(AKey: TRALJWSAKPKey);
+begin
+  Clear;
+  FAKP := AKey;
+  FKeyType := jktAKP;
+  FPrivate := AKey.IsPrivate;
+end;
+
+class function TRALJWSKey.InputBytes(const AInput: StringRAL): TBytes;
+begin
+  SetLength(Result, Length(AInput));
+  if Length(AInput) > 0 then
+    Move(Pointer(AInput)^, Result[0], Length(AInput));
+end;
+
+function TRALJWSKey.GetAlgorithm: StringRAL;
+begin
+  if FAKP <> nil then
+    Result := FAKP.Algorithm
+  else
+    Result := '';
+end;
+
+function TRALJWSKey.LoadAKPPEM(const APEM: StringRAL; APrivate: boolean): boolean;
+var
+  vDER: TBytes;
+  vKey: TRALJWSAKPKey;
+begin
+  Result := False;
+  GProvidersLock.Enter;
+  try
+    if GProviders.Count = 0 then
+      Exit;
+  finally
+    GProvidersLock.Leave;
+  end;
+  vDER := PemDecode(APEM, '');
+  if Length(vDER) = 0 then
+    Exit;
+  try
+    if APrivate then
+      vKey := AskProviders(MakeFromPKCS8, '', vDER)
+    else
+      vKey := AskProviders(MakeFromSPKI, '', vDER);
+  except
+    Exit;
+  end;
+  if vKey = nil then
+    Exit;
+  SetAKP(vKey);
+  if FKeyID = '' then
+    FKeyID := Thumbprint;
+  Result := True;
+end;
+
 procedure TRALJWSKey.SetPKey(APKey: TRALOpenSSLKey; APrivate: boolean);
 begin
   Clear;
@@ -562,6 +799,13 @@ var
   vTag: Byte;
   vSeq, vR, vS: TBytes;
 begin
+  if FKeyType = jktAKP then
+  begin
+    if not FPrivate then
+      raise ERALException.Create(ecJWSNoPrivateKey);
+    Result := FAKP.Sign(InputBytes(AInput));
+    Exit;
+  end;
   if (FPKey = nil) or (not FPrivate) then
     raise ERALException.Create(ecJWSNoPrivateKey);
 
@@ -588,6 +832,9 @@ begin
     jktRSA:
       vText := '{"e":"' + RALBase64UrlEncode(StripZeros(FE)) + '","kty":"RSA","n":"' +
         RALBase64UrlEncode(StripZeros(FN)) + '"}';
+    jktAKP:
+      vText := '{"alg":"' + FAKP.Algorithm + '","kty":"AKP","pub":"' +
+        RALBase64UrlEncode(FAKP.PublicKey) + '"}';
     jktEC:
       vText := '{"crv":"' + FCurve + '","kty":"EC","x":"' +
         RALBase64UrlEncode(FixSize(FX, CurveSize)) + '","y":"' +
@@ -612,6 +859,11 @@ var
   vSize: IntegerRAL;
 begin
   Result := False;
+  if FKeyType = jktAKP then
+  begin
+    Result := (Length(ASignature) > 0) and FAKP.Verify(InputBytes(AInput), ASignature);
+    Exit;
+  end;
   if (FPKey = nil) or (Length(ASignature) = 0) then
     Exit;
 
@@ -710,5 +962,18 @@ begin
     vJson.Free;
   end;
 end;
+
+initialization
+  GProvidersLock := TCriticalSection.Create;
+  GProviders := TList.Create;
+
+finalization
+  while GProviders.Count > 0 do
+  begin
+    TObject(GProviders[GProviders.Count - 1]).Free;
+    GProviders.Delete(GProviders.Count - 1);
+  end;
+  GProviders.Free;
+  GProvidersLock.Free;
 
 end.

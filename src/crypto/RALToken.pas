@@ -16,9 +16,15 @@ type
   /// A set of Digest algorithms.
   TRALDigestAlgorithms = set of TRALDigestAlgorithm;
   { HS* are HMAC with SignSecretKey; RS* (RSA) and ES* (ECDSA) sign with the
-    private key of TRALJWT.SignKey and verify with its public key. }
+    private key of TRALJWT.SignKey and verify with its public key; ML-DSA-*
+    (RFC 9964, a key of type AKP) needs a provider such as RALPQCJWS linked. }
   TRALJWTAlgorithm = (tjaHSHA256, tjaHSHA384, tjaHSHA512, tjaRS256, tjaRS384,
-    tjaRS512, tjaES256, tjaES384);
+    tjaRS512, tjaES256, tjaES384, tjaMLDSA44, tjaMLDSA65, tjaMLDSA87);
+
+/// Whether the algorithm signs with a key pair (RS*, ES*, ML-DSA-*) and not with a secret (HS*).
+function RALJWTAlgorithmIsAsymmetric(AAlgorithm: TRALJWTAlgorithm): boolean;
+
+type
 
   /// The user name and password of a Basic credential and their base64 form.
   TRALAuthBasic = class
@@ -1096,9 +1102,17 @@ begin
       tjaRS512: gJWTAlgorithmNames[vAlg] := 'RS512';
       tjaES256: gJWTAlgorithmNames[vAlg] := 'ES256';
       tjaES384: gJWTAlgorithmNames[vAlg] := 'ES384';
+      tjaMLDSA44: gJWTAlgorithmNames[vAlg] := 'ML-DSA-44';
+      tjaMLDSA65: gJWTAlgorithmNames[vAlg] := 'ML-DSA-65';
+      tjaMLDSA87: gJWTAlgorithmNames[vAlg] := 'ML-DSA-87';
     else
       gJWTAlgorithmNames[vAlg] := 'HS256';
     end;
+end;
+
+function RALJWTAlgorithmIsAsymmetric(AAlgorithm: TRALJWTAlgorithm): boolean;
+begin
+  Result := not (AAlgorithm in [tjaHSHA256, tjaHSHA384, tjaHSHA512]);
 end;
 
 class function TRALJWT.AlgorithmName(AAlgorithm: TRALJWTAlgorithm): StringRAL;
@@ -1213,6 +1227,16 @@ begin
         raise ERALException.Create(ecJWSNoPrivateKey);
       Result := RALBase64UrlEncode(FSignKey.Sign(AInput, jdSHA384));
     end;
+    tjaMLDSA44, tjaMLDSA65, tjaMLDSA87:
+    begin
+      if FSignKey = nil then
+        raise ERALException.Create(ecJWSNoPrivateKey);
+      { the key says the size; a key of another one signs nothing here }
+      if (FSignKey.KeyType <> jktAKP) or
+         (FSignKey.Algorithm <> gJWTAlgorithmNames[FHeader.Algorithm]) then
+        raise ERALException.Create(ecJWSInvalidKey);
+      Result := RALBase64UrlEncode(FSignKey.Sign(AInput, jdSHA256));
+    end;
   else
     begin
       if FSignKey = nil then
@@ -1264,6 +1288,17 @@ end;
 function TRALJWT.IsValidSignature: boolean;
 var
   vDigest: TRALJWSDigest;
+
+  { the signature segment as bytes; text that is no base64url is no signature }
+  function SignatureBytes: TBytes;
+  begin
+    try
+      Result := RALBase64UrlDecode(FSignature);
+    except
+      SetLength(Result, 0);
+    end;
+  end;
+
 begin
   Result := False;
   if (FSigningInput = '') or (FSignature = '') or (not FHeader.AlgorithmKnown) then
@@ -1276,6 +1311,16 @@ begin
     begin
       if FSignKey = nil then
         Exit;
+      { a post-quantum key verifies only the algorithm it was made for }
+      if FHeader.Algorithm in [tjaMLDSA44, tjaMLDSA65, tjaMLDSA87] then
+      begin
+        Result := (FSignKey.KeyType = jktAKP) and
+          (FSignKey.Algorithm = gJWTAlgorithmNames[FHeader.Algorithm]) and
+          FSignKey.Verify(FSigningInput, SignatureBytes, jdSHA256);
+        Exit;
+      end;
+      if FSignKey.KeyType = jktAKP then
+        Exit;
       case FHeader.Algorithm of
         tjaRS384, tjaES384: vDigest := jdSHA384;
         tjaRS512: vDigest := jdSHA512;
@@ -1287,7 +1332,7 @@ begin
       if (FHeader.Algorithm in [tjaRS256, tjaRS384, tjaRS512]) <>
          (FSignKey.KeyType = jktRSA) then
         Exit;
-      Result := FSignKey.Verify(FSigningInput, RALBase64UrlDecode(FSignature), vDigest);
+      Result := FSignKey.Verify(FSigningInput, SignatureBytes, vDigest);
     end;
   end;
 end;

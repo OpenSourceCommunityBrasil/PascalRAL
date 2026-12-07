@@ -1168,7 +1168,7 @@ begin
       vJson.Add('authorization_endpoint', vBase + FAuthorizeRoute.Route);
     vJson.Add('introspection_endpoint', vBase + FIntrospectRoute.Route);
     vJson.Add('revocation_endpoint', vBase + FRevokeRoute.Route);
-    if FAlgorithm in [tjaRS256, tjaRS384, tjaRS512, tjaES256, tjaES384] then
+    if RALJWTAlgorithmIsAsymmetric(FAlgorithm) then
       vJson.Add('jwks_uri', vBase + FJWKSRoute.Route);
 
     vArray := TRALJSONArray.Create;
@@ -2079,7 +2079,7 @@ end;
 function TRALServerOAuth2.SigningKey: TRALJWSKey;
 begin
   Result := nil;
-  if not (FAlgorithm in [tjaRS256, tjaRS384, tjaRS512, tjaES256, tjaES384]) then
+  if not RALJWTAlgorithmIsAsymmetric(FAlgorithm) then
     Exit;
   FLock.Acquire;
   try
