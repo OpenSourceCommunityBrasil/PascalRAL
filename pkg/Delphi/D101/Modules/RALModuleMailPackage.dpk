@@ -34,6 +34,7 @@ requires
   RALNetPackage,
   RALCryptoCurvesPackage,
   RALCryptoPQCPackage,
+  RALCryptoPasswordPackage,
   RALHostingJobQueuePackage;
 
 contains
@@ -53,6 +54,7 @@ contains
   RALMailServerBase in '..\..\..\..\src\modules\mail\RALMailServerBase.pas',
   RALPOP3Server in '..\..\..\..\src\modules\mail\RALPOP3Server.pas',
   RALIMAPServer in '..\..\..\..\src\modules\mail\RALIMAPServer.pas',
+  RALPGPAEAD in '..\..\..\..\src\modules\mail\RALPGPAEAD.pas',
   RALOpenPGP in '..\..\..\..\src\modules\mail\RALOpenPGP.pas',
   RALMailRestModule in '..\..\..\..\src\modules\mail\RALMailRestModule.pas',
   RALMailActions in '..\..\..\..\src\modules\mail\RALMailActions.pas';

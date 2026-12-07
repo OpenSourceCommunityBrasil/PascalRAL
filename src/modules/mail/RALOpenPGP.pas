@@ -13,7 +13,8 @@ uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALExceptions,
   RALBigInt, RALASN1, RALRSA, RALX509, RALHashBase, RALSHA1, RALSHA2_32, RALSHA2_64,
-  RALEd25519, RALCurve25519, RALCompress, RALCompressZLib, RALSMIME, RALMailMIME;
+  RALEd25519, RALCurve25519, RALCurve448, RALEd448, RALCompress, RALCompressZLib, RALSMIME,
+  RALMailMIME;
 
 const
   /// The public key algorithm id of RSA (encrypt and sign).
@@ -144,6 +145,8 @@ type
     FU: TBytes;
     /// Whether the secret numbers are loaded.
     FUnlocked: Boolean;
+    /// The key packet version: 4 or 6.
+    FVersion: Byte;
 
     /// Builds the RSA key from the parts read or generated.
     procedure BuildRSA;
@@ -164,6 +167,8 @@ type
     procedure Parse(const ABody: TBytes; AIsSub, AWithSecret: Boolean);
     /// Re-encrypts the secret part with a passphrase (empty = none); unlocked keys only.
     procedure Protect(const APassphrase: StringRAL);
+    /// Decrypts an AEAD-protected secret part (S2K usage 253) and returns the key material.
+    function UnlockAEAD(const APassphrase: StringRAL): TBytes;
   public
     destructor Destroy; override;
 
@@ -482,7 +487,7 @@ function RALPGPWritePacket(ATag: Byte; const ABody: TBytes): TBytes;
 implementation
 
 uses
-  DateUtils, RALErrorCodes, RALMLKEM, RALSHA3;
+  DateUtils, RALErrorCodes, RALMLKEM, RALSHA3, RALPGPAEAD, RALAESGCM;
 
 const
   /// Carriage return.
@@ -533,8 +538,14 @@ const
   CAlgECDH = 18;
   /// Public key algorithm: EdDSA.
   CAlgEdDSA = 22;
+  /// Public key algorithm: native X25519 (RFC 9580), 32 octets, no MPI.
+  CAlgX25519 = 25;
+  /// Public key algorithm: native X448 (RFC 9580), 56 octets, no MPI.
+  CAlgX448 = 26;
   /// Public key algorithm: native Ed25519 (RFC 9580), 32 octets, no MPI.
   CAlgEd25519 = 27;
+  /// Public key algorithm: native Ed448 (RFC 9580), 57 octets, no MPI.
+  CAlgEd448 = 28;
   /// Public key algorithm: ML-KEM-768 + X25519 (RFC 9980).
   CAlgMLKEM768X25519 = 35;
   /// The domain separator of the RFC 9980 key combiner.
@@ -593,13 +604,15 @@ type
     Unhashed: TBytes;
     /// The left 16 bits of the digest.
     Left2: array[0..1] of Byte;
+    /// The salt of a version 6 signature (empty for version 4).
+    Salt: TBytes;
     /// The signature integers.
     Mpis: array of TBytes;
     /// Signature creation time as a Unix timestamp; 0 = absent.
     Created: Cardinal;
     /// The issuer key ID subpacket (8 bytes) or empty.
     IssuerID: TBytes;
-    /// The issuer fingerprint subpacket (20 bytes) or empty.
+    /// The issuer fingerprint subpacket (20 bytes for a v4 key, 32 for a v6 key) or empty.
     IssuerFP: TBytes;
     /// The key flags subpacket; -1 = absent.
     KeyFlags: IntegerRAL;
@@ -1514,6 +1527,27 @@ begin
   SetLength(Result, AKeyLen);
 end;
 
+/// The Key ID of a fingerprint: the last 8 octets of a v4 one, the first 8 of a v6 one.
+function KeyIDOf(const AFingerprint: TBytes): TBytes;
+begin
+  if Length(AFingerprint) = 32 then
+    Result := Slice(AFingerprint, 0, 8)
+  else
+    Result := Slice(AFingerprint, 12, 8);
+end;
+
+/// The salt size of a v6 signature for a hash algorithm (RFC 9580 table 23); 0 = unknown.
+function SaltSizeOf(AHash: Byte): IntegerRAL;
+begin
+  case AHash of
+    CHashSHA224, CHashSHA256, 12: Result := 16;
+    CHashSHA384: Result := 24;
+    CHashSHA512, 14: Result := 32;
+  else
+    Result := 0;
+  end;
+end;
+
 /// The 16-bit sum of the bytes (secret key checksum and session key checksum).
 function Checksum16(const A: TBytes): Cardinal;
 var
@@ -1574,12 +1608,14 @@ begin
         S.Embedded := vData;
       33:
         if (Length(vData) = 21) and (vData[0] = 4) then
-          S.IssuerFP := Slice(vData, 1, 20);
+          S.IssuerFP := Slice(vData, 1, 20)
+        else if (Length(vData) = 33) and (vData[0] = 6) then
+          S.IssuerFP := Slice(vData, 1, 32);
     end;
   end;
 end;
 
-/// Reads a signature packet body.
+/// Reads a signature packet body (version 4 or 6).
 procedure ParseSig(const ABody: TBytes; out S: TPGPSig);
 var
   vPos, vLen: IntegerRAL;
@@ -1591,29 +1627,61 @@ begin
   SetLength(S.IssuerFP, 0);
   SetLength(S.Embedded, 0);
   SetLength(S.Mpis, 0);
+  SetLength(S.Salt, 0);
   if Length(ABody) < 10 then
     FailPacket('signature');
   S.Version := ABody[0];
-  if S.Version <> 4 then
+  if not (S.Version in [4, 6]) then
     FailUnsupported('signature version ' + StringRAL(IntToStr(S.Version)));
   S.SigType := ABody[1];
   S.PkAlgo := ABody[2];
   S.HashAlgo := ABody[3];
-  vLen := RdBE16(ABody, 4);
-  vPos := 6;
-  if vPos + vLen + 2 > Length(ABody) then
+  if S.Version = 6 then
+  begin
+    if Length(ABody) < 15 then
+      FailPacket('signature');
+    vLen := Integer(RdBE32(ABody, 4));
+    vPos := 8;
+  end
+  else
+  begin
+    vLen := RdBE16(ABody, 4);
+    vPos := 6;
+  end;
+  if (vLen < 0) or (vPos + vLen + 2 > Length(ABody)) then
     FailPacket('signature');
   S.Hashed := Slice(ABody, vPos, vLen);
   Inc(vPos, vLen);
-  vLen := RdBE16(ABody, vPos);
-  Inc(vPos, 2);
-  if vPos + vLen + 2 > Length(ABody) then
+  if S.Version = 6 then
+  begin
+    if vPos + 4 > Length(ABody) then
+      FailPacket('signature');
+    vLen := Integer(RdBE32(ABody, vPos));
+    Inc(vPos, 4);
+  end
+  else
+  begin
+    vLen := RdBE16(ABody, vPos);
+    Inc(vPos, 2);
+  end;
+  if (vLen < 0) or (vPos + vLen + 2 > Length(ABody)) then
     FailPacket('signature');
   S.Unhashed := Slice(ABody, vPos, vLen);
   Inc(vPos, vLen);
   S.Left2[0] := ABody[vPos];
   S.Left2[1] := ABody[vPos + 1];
   Inc(vPos, 2);
+  if S.Version = 6 then
+  begin
+    if vPos >= Length(ABody) then
+      FailPacket('signature');
+    vLen := ABody[vPos];
+    Inc(vPos);
+    if (vLen <> SaltSizeOf(S.HashAlgo)) or (vPos + vLen > Length(ABody)) then
+      FailPacket('signature salt');
+    S.Salt := Slice(ABody, vPos, vLen);
+    Inc(vPos, vLen);
+  end;
   if S.PkAlgo = CAlgEd25519 then
   begin
     if Length(ABody) - vPos <> 64 then
@@ -1621,6 +1689,13 @@ begin
     SetLength(S.Mpis, 2);
     S.Mpis[0] := Slice(ABody, vPos, 32);
     S.Mpis[1] := Slice(ABody, vPos + 32, 32);
+  end
+  else if S.PkAlgo = CAlgEd448 then
+  begin
+    if Length(ABody) - vPos <> 114 then
+      FailPacket('signature');
+    SetLength(S.Mpis, 1);
+    S.Mpis[0] := Slice(ABody, vPos, 114);
   end
   else
     while vPos < Length(ABody) do
@@ -1645,19 +1720,30 @@ begin
   Result := Cat(Result, Cat(OneByte(AType), AData));
 end;
 
-/// The trailer a signature hashes after its data (RFC 4880 5.2.4).
+/// The trailer a signature hashes after its data (RFC 4880 5.2.4, RFC 9580 5.2.4).
 function SigTrailer(const S: TPGPSig): TBytes;
 var
   vHead: TBytes;
 begin
-  vHead := Cat(ConstBytes([4, S.SigType, S.PkAlgo, S.HashAlgo]), Cat(BE16(Length(S.Hashed)), S.Hashed));
-  Result := Cat(vHead, Cat(ConstBytes([4, $FF]), BE32(Length(vHead))));
+  if S.Version = 6 then
+  begin
+    vHead := Cat(ConstBytes([6, S.SigType, S.PkAlgo, S.HashAlgo]), Cat(BE32(Length(S.Hashed)), S.Hashed));
+    Result := Cat(vHead, Cat(ConstBytes([6, $FF]), BE32(Length(vHead))));
+  end
+  else
+  begin
+    vHead := Cat(ConstBytes([4, S.SigType, S.PkAlgo, S.HashAlgo]), Cat(BE16(Length(S.Hashed)), S.Hashed));
+    Result := Cat(vHead, Cat(ConstBytes([4, $FF]), BE32(Length(vHead))));
+  end;
 end;
 
 /// The bytes a key contributes to a certification or binding signature.
 function KeyPrefix(AKey: TRALPGPKey): TBytes;
 begin
-  Result := Cat(OneByte($99), Cat(BE16(Length(AKey.FPublicBody)), AKey.FPublicBody));
+  if AKey.FVersion = 6 then
+    Result := Cat(OneByte($9B), Cat(BE32(Length(AKey.FPublicBody)), AKey.FPublicBody))
+  else
+    Result := Cat(OneByte($99), Cat(BE16(Length(AKey.FPublicBody)), AKey.FPublicBody));
 end;
 
 /// The bytes a user ID contributes to a certification signature.
@@ -1676,6 +1762,8 @@ begin
       Result := S.PkAlgo = CAlgEdDSA;
     CAlgEd25519:
       Result := S.PkAlgo = CAlgEd25519;
+    CAlgEd448:
+      Result := S.PkAlgo = CAlgEd448;
   else
     Result := False;
   end;
@@ -1691,10 +1779,18 @@ begin
     FailUnsupported('signature algorithm ' + StringRAL(IntToStr(S.PkAlgo)));
   if HashOID(S.HashAlgo) = '' then
     FailUnsupported('hash algorithm ' + StringRAL(IntToStr(S.HashAlgo)));
-  vDigest := HashBytes(S.HashAlgo, Cat(APrefix, SigTrailer(S)));
+  if (S.Version = 6) <> (AKey.FVersion = 6) then
+    Exit;
+  vDigest := HashBytes(S.HashAlgo, Cat(S.Salt, Cat(APrefix, SigTrailer(S))));
   if (vDigest[0] <> S.Left2[0]) or (vDigest[1] <> S.Left2[1]) then
     Exit;
-  if AKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
+  if AKey.FAlgorithm = CAlgEd448 then
+  begin
+    if Length(S.Mpis) < 1 then
+      Exit;
+    Result := RALEd448Verify(vDigest, S.Mpis[0], AKey.FPoint, nil);
+  end
+  else if AKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
   begin
     if Length(S.Mpis) < 2 then
       Exit;
@@ -1711,27 +1807,64 @@ begin
   end;
 end;
 
-/// Builds a v4 signature packet body (SHA-256) over APrefix with an unlocked secret key.
+/// The hash a key signs with: SHA-512 for Ed448 (RFC 9580 requires 512 bits), else SHA-256.
+function SignHashOf(AKey: TRALPGPKey): Byte;
+begin
+  if AKey.FAlgorithm = CAlgEd448 then
+    Result := CHashSHA512
+  else
+    Result := CHashSHA256;
+end;
+
+/// A fresh salt for a v6 signature by AKey; empty for a v4 key.
+function NewSigSalt(AKey: TRALPGPKey): TBytes;
+begin
+  if AKey.FVersion = 6 then
+    Result := RandomBytes(SaltSizeOf(SignHashOf(AKey)))
+  else
+    SetLength(Result, 0);
+end;
+
+{ Builds a signature packet body over APrefix with an unlocked secret key: v4 for a
+  v4 key, v6 (with ASalt, or a new one) for a v6 key. }
 function BuildSig(AKey: TRALPGPKey; ASigType: Byte; const AExtraHashed, APrefix: TBytes;
-  ATime: Cardinal): TBytes;
+  ATime: Cardinal; const ASalt: TBytes = nil): TBytes;
 var
   vS: TPGPSig;
-  vUnhashed, vDigest, vSig, vMpis: TBytes;
+  vUnhashed, vDigest, vSig, vMpis, vSalt: TBytes;
 begin
   if not AKey.FUnlocked then
     raise ERALOpenPGP.Create(emPGPKeyLocked);
-  vS.Version := 4;
+  if AKey.FVersion = 6 then
+  begin
+    vS.Version := 6;
+    if Length(ASalt) > 0 then
+      vSalt := ASalt
+    else
+      vSalt := NewSigSalt(AKey);
+  end
+  else
+  begin
+    vS.Version := 4;
+    SetLength(vSalt, 0);
+  end;
   vS.SigType := ASigType;
-  if AKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
+  if AKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519, CAlgEd448] then
     vS.PkAlgo := AKey.FAlgorithm
   else
     vS.PkAlgo := CAlgRSA;
-  vS.HashAlgo := CHashSHA256;
-  vS.Hashed := Cat(SubPacket(2, BE32(ATime)), Cat(SubPacket(33, Cat(OneByte(4), AKey.FFingerprint)),
+  vS.HashAlgo := SignHashOf(AKey);
+  vS.Hashed := Cat(SubPacket(2, BE32(ATime)), Cat(SubPacket(33, Cat(OneByte(AKey.FVersion), AKey.FFingerprint)),
     AExtraHashed));
-  vUnhashed := SubPacket(16, Slice(AKey.FFingerprint, 12, 8));
-  vDigest := HashBytes(CHashSHA256, Cat(APrefix, SigTrailer(vS)));
-  if AKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
+  if AKey.FVersion = 6 then
+    SetLength(vUnhashed, 0)
+  else
+    vUnhashed := SubPacket(16, KeyIDOf(AKey.FFingerprint));
+  vS.Salt := vSalt;
+  vDigest := HashBytes(vS.HashAlgo, Cat(vSalt, Cat(APrefix, SigTrailer(vS))));
+  if AKey.FAlgorithm = CAlgEd448 then
+    vMpis := RALEd448Sign(vDigest, AKey.FSeed, nil)
+  else if AKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
   begin
     vSig := RALEd25519Sign(vDigest, AKey.FSeed);
     if AKey.FAlgorithm = CAlgEd25519 then
@@ -1743,9 +1876,18 @@ begin
     vMpis := MPIWrite(AKey.FRSA.SignDigest(vDigest))
   else
     FailUnsupported('signing with algorithm ' + StringRAL(IntToStr(AKey.FAlgorithm)));
-  Result := Cat(ConstBytes([4, vS.SigType, vS.PkAlgo, vS.HashAlgo]), Cat(BE16(Length(vS.Hashed)), vS.Hashed));
-  Result := Cat(Result, Cat(BE16(Length(vUnhashed)), vUnhashed));
-  Result := Cat(Result, Cat(Slice(vDigest, 0, 2), vMpis));
+  if AKey.FVersion = 6 then
+  begin
+    Result := Cat(ConstBytes([6, vS.SigType, vS.PkAlgo, vS.HashAlgo]), Cat(BE32(Length(vS.Hashed)), vS.Hashed));
+    Result := Cat(Result, Cat(BE32(Length(vUnhashed)), vUnhashed));
+    Result := Cat(Result, Cat(Slice(vDigest, 0, 2), Cat(OneByte(Length(vSalt)), Cat(vSalt, vMpis))));
+  end
+  else
+  begin
+    Result := Cat(ConstBytes([4, vS.SigType, vS.PkAlgo, vS.HashAlgo]), Cat(BE16(Length(vS.Hashed)), vS.Hashed));
+    Result := Cat(Result, Cat(BE16(Length(vUnhashed)), vUnhashed));
+    Result := Cat(Result, Cat(Slice(vDigest, 0, 2), vMpis));
+  end;
 end;
 
 { ---------------------------------------------------------------- TRALPGPKey }
@@ -1804,37 +1946,46 @@ end;
 
 procedure TRALPGPKey.Compose;
 var
-  vBody: TBytes;
+  vBody, vMat: TBytes;
 begin
-  vBody := Cat(OneByte(4), Cat(BE32(FCreated), OneByte(FAlgorithm)));
+  if FVersion = 0 then
+    FVersion := 4;
+  SetLength(vMat, 0);
   case FAlgorithm of
     CAlgRSA, CAlgRSAEnc, CAlgRSASign:
-      vBody := Cat(vBody, Cat(MPIWrite(FN), MPIWrite(FE)));
+      vMat := Cat(MPIWrite(FN), MPIWrite(FE));
     CAlgEdDSA:
-      vBody := Cat(vBody, Cat(OneByte(Length(COIDEd25519)), Cat(ConstBytes(COIDEd25519),
-        MPIWrite(Cat(OneByte($40), FPoint)))));
+      vMat := Cat(OneByte(Length(COIDEd25519)), Cat(ConstBytes(COIDEd25519),
+        MPIWrite(Cat(OneByte($40), FPoint))));
     CAlgECDH:
-      vBody := Cat(vBody, Cat(OneByte(Length(COIDCurve25519)), Cat(ConstBytes(COIDCurve25519),
-        Cat(MPIWrite(Cat(OneByte($40), FPoint)), ConstBytes([3, 1, FKDFHash, FKDFSym])))));
-    CAlgEd25519:
-      vBody := Cat(vBody, FPoint);
+      vMat := Cat(OneByte(Length(COIDCurve25519)), Cat(ConstBytes(COIDCurve25519),
+        Cat(MPIWrite(Cat(OneByte($40), FPoint)), ConstBytes([3, 1, FKDFHash, FKDFSym]))));
+    CAlgEd25519, CAlgX25519, CAlgEd448, CAlgX448:
+      vMat := FPoint;
     CAlgMLKEM768X25519:
-      vBody := Cat(vBody, Cat(FPoint, FKEMPublic));
+      vMat := Cat(FPoint, FKEMPublic);
   end;
+  if FVersion = 6 then
+    vBody := Cat(ConstBytes([6]), Cat(BE32(FCreated), Cat(OneByte(FAlgorithm), Cat(BE32(Length(vMat)), vMat))))
+  else
+    vBody := Cat(OneByte(4), Cat(BE32(FCreated), Cat(OneByte(FAlgorithm), vMat)));
   FPublicBody := vBody;
-  FFingerprint := RALSHA1Bytes(Cat(OneByte($99), Cat(BE16(Length(vBody)), vBody)));
+  if FVersion = 6 then
+    FFingerprint := HashBytes(CHashSHA256, Cat(OneByte($9B), Cat(BE32(Length(vBody)), vBody)))
+  else
+    FFingerprint := RALSHA1Bytes(Cat(OneByte($99), Cat(BE16(Length(vBody)), vBody)));
 end;
 
 function TRALPGPKey.GetCanEncrypt: Boolean;
 begin
-  Result := FAlgorithm in [CAlgRSA, CAlgRSAEnc, CAlgECDH, CAlgMLKEM768X25519];
+  Result := FAlgorithm in [CAlgRSA, CAlgRSAEnc, CAlgECDH, CAlgX25519, CAlgX448, CAlgMLKEM768X25519];
   if Result and (FFlags >= 0) then
     Result := (FFlags and $0C) <> 0;
 end;
 
 function TRALPGPKey.GetCanSign: Boolean;
 begin
-  Result := FSignOK and (FAlgorithm in [CAlgRSA, CAlgRSASign, CAlgEdDSA, CAlgEd25519]);
+  Result := FSignOK and (FAlgorithm in [CAlgRSA, CAlgRSASign, CAlgEdDSA, CAlgEd25519, CAlgEd448]);
   if Result and (FFlags >= 0) then
     Result := (FFlags and $02) <> 0;
 end;
@@ -1861,7 +2012,7 @@ end;
 
 function TRALPGPKey.GetKeyID: StringRAL;
 begin
-  Result := HexOf(Slice(FFingerprint, 12, 8));
+  Result := HexOf(KeyIDOf(FFingerprint));
 end;
 
 procedure TRALPGPKey.LoadMaterial(const APlain: TBytes);
@@ -1896,6 +2047,24 @@ begin
           raise ERALOpenPGP.Create(emPGPBadPassphrase);
         FSeed := Slice(APlain, 0, 32);
       end;
+    CAlgX25519:
+      begin
+        if (Length(APlain) <> 32) or not SameBytes(RALX25519Base(APlain), FPoint) then
+          raise ERALOpenPGP.Create(emPGPBadPassphrase);
+        FSeed := Slice(APlain, 0, 32);
+      end;
+    CAlgX448:
+      begin
+        if (Length(APlain) <> 56) or not SameBytes(RALX448Base(APlain), FPoint) then
+          raise ERALOpenPGP.Create(emPGPBadPassphrase);
+        FSeed := Slice(APlain, 0, 56);
+      end;
+    CAlgEd448:
+      begin
+        if (Length(APlain) <> 57) or not SameBytes(RALEd448PublicKey(APlain), FPoint) then
+          raise ERALOpenPGP.Create(emPGPBadPassphrase);
+        FSeed := Slice(APlain, 0, 57);
+      end;
     CAlgMLKEM768X25519:
       begin
         if Length(APlain) <> 96 then
@@ -1918,7 +2087,7 @@ begin
       Result := MPIWrite(FSeed);
     CAlgECDH:
       Result := MPIWrite(Reverse(FSeed));
-    CAlgEd25519:
+    CAlgEd25519, CAlgX25519, CAlgEd448, CAlgX448:
       Result := FSeed;
     CAlgMLKEM768X25519:
       Result := Cat(FSeed, FKEMSeed);
@@ -1929,7 +2098,7 @@ end;
 
 procedure TRALPGPKey.Parse(const ABody: TBytes; AIsSub, AWithSecret: Boolean);
 var
-  vPos: IntegerRAL;
+  vPos, vEnd: IntegerRAL;
   vLen: Byte;
   vOID, vQ: TBytes;
 begin
@@ -1938,11 +2107,25 @@ begin
   FFlags := -1;
   if Length(ABody) < 6 then
     FailKey('too short');
-  if ABody[0] <> 4 then
+  if not (ABody[0] in [4, 6]) then
     FailUnsupported('key version ' + StringRAL(IntToStr(ABody[0])));
+  FVersion := ABody[0];
   FCreated := RdBE32(ABody, 1);
   FAlgorithm := ABody[5];
   vPos := 6;
+  vEnd := Length(ABody);
+  if FVersion = 6 then
+  begin
+    if Length(ABody) < 10 then
+      FailKey('too short');
+    vEnd := 10 + Integer(RdBE32(ABody, 6));
+    if (vEnd < 10) or (vEnd > Length(ABody)) then
+      FailKey('truncated');
+    vPos := 10;
+    { RFC 9580 9.1: the legacy ECDH and EdDSA are not for version 6 keys }
+    if FAlgorithm in [CAlgECDH, CAlgEdDSA] then
+      FailUnsupported('public key algorithm ' + StringRAL(IntToStr(FAlgorithm)) + ' in a version 6 key');
+  end;
   case FAlgorithm of
     CAlgRSA, CAlgRSAEnc, CAlgRSASign:
       begin
@@ -1973,16 +2156,30 @@ begin
           Inc(vPos, 4);
         end;
       end;
-    CAlgEd25519:
+    CAlgEd25519, CAlgX25519:
       begin
-        if vPos + 32 > Length(ABody) then
+        if vPos + 32 > vEnd then
           FailKey('truncated');
         FPoint := Slice(ABody, vPos, 32);
         Inc(vPos, 32);
       end;
+    CAlgX448:
+      begin
+        if vPos + 56 > vEnd then
+          FailKey('truncated');
+        FPoint := Slice(ABody, vPos, 56);
+        Inc(vPos, 56);
+      end;
+    CAlgEd448:
+      begin
+        if vPos + 57 > vEnd then
+          FailKey('truncated');
+        FPoint := Slice(ABody, vPos, 57);
+        Inc(vPos, 57);
+      end;
     CAlgMLKEM768X25519:
       begin
-        if vPos + 32 + CMLKEM768PublicSize > Length(ABody) then
+        if vPos + 32 + CMLKEM768PublicSize > vEnd then
           FailKey('truncated');
         FPoint := Slice(ABody, vPos, 32);
         FKEMPublic := Slice(ABody, vPos + 32, CMLKEM768PublicSize);
@@ -1993,25 +2190,55 @@ begin
   else
     FailUnsupported('public key algorithm ' + StringRAL(IntToStr(FAlgorithm)));
   end;
+  if (FVersion = 6) and (vPos <> vEnd) then
+    FailKey('key material length');
   FPublicBody := Slice(ABody, 0, vPos);
   if AWithSecret then
     FSecretTail := Slice(ABody, vPos, Length(ABody) - vPos)
   else
     SetLength(FSecretTail, 0);
-  FFingerprint := RALSHA1Bytes(Cat(OneByte($99), Cat(BE16(Length(FPublicBody)), FPublicBody)));
+  if FVersion = 6 then
+    FFingerprint := HashBytes(CHashSHA256, Cat(OneByte($9B), Cat(BE32(Length(FPublicBody)), FPublicBody)))
+  else
+    FFingerprint := RALSHA1Bytes(Cat(OneByte($99), Cat(BE16(Length(FPublicBody)), FPublicBody)));
   if FAlgorithm in [CAlgRSA, CAlgRSAEnc, CAlgRSASign] then
     BuildRSA;
 end;
 
 procedure TRALPGPKey.Protect(const APassphrase: StringRAL);
 var
-  vPlain, vSalt, vIV, vKey, vData: TBytes;
+  vPlain, vSalt, vIV, vKey, vData, vS2K, vAD: TBytes;
+  vArgon: TRALPGPArgon2;
+  vTag: Byte;
 begin
   if not FUnlocked then
     raise ERALOpenPGP.Create(emPGPKeyLocked);
   vPlain := MaterialBytes;
-  if APassphrase = '' then
+  if (APassphrase = '') and (FVersion = 6) then
+    FSecretTail := Cat(OneByte(0), vPlain)
+  else if APassphrase = '' then
     FSecretTail := Cat(OneByte(0), Cat(vPlain, BE16(Checksum16(vPlain))))
+  else if FVersion = 6 then
+  begin
+    { RFC 9580: AEAD (OCB) with an Argon2 S2K (RFC 9106's second recommendation:
+      3 passes, 4 lanes, 64 MiB) and the key encryption key from HKDF }
+    if FIsSub then
+      vTag := CTagSecSub
+    else
+      vTag := CTagSecKey;
+    vArgon.Salt := RandomBytes(16);
+    vArgon.Passes := 3;
+    vArgon.Parallelism := 4;
+    vArgon.MemoryExp := 16;
+    vS2K := Cat(OneByte(4), Cat(vArgon.Salt, ConstBytes([vArgon.Passes, vArgon.Parallelism, vArgon.MemoryExp])));
+    vKey := RALPGPKeyKEK(RALPGPS2KArgon2(vArgon, StrBytes(APassphrase), SymKeySize(CSymAES256)),
+      vTag, FVersion, CSymAES256, PGP_AEAD_OCB);
+    vIV := RandomBytes(RALPGPAEADNonceSize(PGP_AEAD_OCB));
+    vAD := Cat(OneByte($C0 or vTag), FPublicBody);
+    vData := RALPGPAEADSeal(PGP_AEAD_OCB, vKey, vIV, vAD, vPlain);
+    FSecretTail := Cat(ConstBytes([253, 3 + Length(vS2K) + Length(vIV), CSymAES256, PGP_AEAD_OCB,
+      Length(vS2K)]), Cat(vS2K, Cat(vIV, vData)));
+  end
   else
   begin
     vSalt := RandomBytes(8);
@@ -2022,6 +2249,80 @@ begin
     FSecretTail := Cat(ConstBytes([254, CSymAES256, 3, CHashSHA256]),
       Cat(vSalt, Cat(OneByte(CS2KCountByte), Cat(vIV, vData))));
   end;
+end;
+
+function TRALPGPKey.UnlockAEAD(const APassphrase: StringRAL): TBytes;
+var
+  vPos, vS2KEnd, vIVLen, vKeyLen: IntegerRAL;
+  vSym, vAEAD, vMode, vHash, vCount, vTag: Byte;
+  vS2KLen: IntegerRAL;
+  vSalt, vKey, vIV, vAD, vData: TBytes;
+  vArgon: TRALPGPArgon2;
+begin
+  if APassphrase = '' then
+    raise ERALOpenPGP.Create(emPGPKeyLocked);
+  vPos := 1;
+  if FVersion = 6 then
+  begin
+    if 2 + FSecretTail[1] > Length(FSecretTail) then
+      FailKey('secret part');
+    Inc(vPos);
+  end;
+  if vPos + 3 > Length(FSecretTail) then
+    FailKey('secret part');
+  vSym := FSecretTail[vPos];
+  vAEAD := FSecretTail[vPos + 1];
+  Inc(vPos, 2);
+  if (SymKeySize(vSym) = 0) or (RALPGPAEADNonceSize(vAEAD) = 0) then
+    FailUnsupported('secret key cipher ' + StringRAL(IntToStr(vSym)) + ' with AEAD ' + StringRAL(IntToStr(vAEAD)));
+  vS2KLen := 0;
+  if FVersion = 6 then
+  begin
+    vS2KLen := FSecretTail[vPos];
+    Inc(vPos);
+  end;
+  vMode := FSecretTail[vPos];
+  vKeyLen := SymKeySize(vSym);
+  case vMode of
+    3:
+      begin
+        if vPos + 11 > Length(FSecretTail) then
+          FailKey('secret part');
+        vHash := FSecretTail[vPos + 1];
+        vSalt := Slice(FSecretTail, vPos + 2, 8);
+        vCount := FSecretTail[vPos + 10];
+        vS2KEnd := vPos + 11;
+        vKey := S2KDerive(vHash, 3, vSalt, vCount, StrBytes(APassphrase), vKeyLen);
+      end;
+    4:
+      begin
+        if vPos + 20 > Length(FSecretTail) then
+          FailKey('secret part');
+        vArgon.Salt := Slice(FSecretTail, vPos + 1, 16);
+        vArgon.Passes := FSecretTail[vPos + 17];
+        vArgon.Parallelism := FSecretTail[vPos + 18];
+        vArgon.MemoryExp := FSecretTail[vPos + 19];
+        vS2KEnd := vPos + 20;
+        vKey := RALPGPS2KArgon2(vArgon, StrBytes(APassphrase), vKeyLen);
+      end;
+  else
+    FailUnsupported('S2K type ' + StringRAL(IntToStr(vMode)) + ' for AEAD protection');
+  end;
+  if (FVersion = 6) and (vS2KEnd - (vPos - 0) <> vS2KLen) then
+    FailKey('secret part');
+  vIVLen := RALPGPAEADNonceSize(vAEAD);
+  if vS2KEnd + vIVLen + 16 > Length(FSecretTail) then
+    FailKey('secret part');
+  vIV := Slice(FSecretTail, vS2KEnd, vIVLen);
+  vData := Slice(FSecretTail, vS2KEnd + vIVLen, Length(FSecretTail) - vS2KEnd - vIVLen);
+  if FIsSub then
+    vTag := CTagSecSub
+  else
+    vTag := CTagSecKey;
+  vKey := RALPGPKeyKEK(vKey, vTag, FVersion, vSym, vAEAD);
+  vAD := Cat(OneByte($C0 or vTag), FPublicBody);
+  if not RALPGPAEADOpen(vAEAD, vKey, vIV, vAD, vData, Result) then
+    raise ERALOpenPGP.Create(emPGPBadPassphrase);
 end;
 
 procedure TRALPGPKey.Unlock(const APassphrase: StringRAL);
@@ -2038,6 +2339,13 @@ begin
   SetLength(vSalt, 0);
   case FSecretTail[0] of
     0:
+      if FVersion = 6 then
+      begin
+        if Length(FSecretTail) < 2 then
+          FailKey('secret part');
+        vPlain := Slice(FSecretTail, 1, Length(FSecretTail) - 1);
+      end
+      else
       begin
         if Length(FSecretTail) < 3 then
           FailKey('secret part');
@@ -2045,8 +2353,12 @@ begin
         if Checksum16(vPlain) <> RdBE16(FSecretTail, Length(FSecretTail) - 2) then
           FailKey('secret checksum');
       end;
+    253:
+      vPlain := UnlockAEAD(APassphrase);
     254, 255:
       begin
+        if FVersion = 6 then
+          FailUnsupported('CFB protection of a version 6 secret key');
         if Length(FSecretTail) < 4 then
           FailKey('secret part');
         vSym := FSecretTail[1];
@@ -2311,7 +2623,7 @@ var
 begin
   Result := nil;
   for vInt := 0 to FKeys.Count - 1 do
-    if SameBytes(Slice(TRALPGPKey(FKeys[vInt]).FFingerprint, 12, 8), AKeyID) then
+    if SameBytes(KeyIDOf(TRALPGPKey(FKeys[vInt]).FFingerprint), AKeyID) then
     begin
       Result := TRALPGPKey(FKeys[vInt]);
       Exit;
@@ -2331,8 +2643,8 @@ var
   /// Whether the primary key made ASig, by its issuer subpackets.
   function IsSelf(const ASig: TPGPSig): Boolean;
   begin
-    Result := ((Length(ASig.IssuerFP) = 20) and SameBytes(ASig.IssuerFP, vPrimary.FFingerprint)) or
-      ((Length(ASig.IssuerID) = 8) and SameBytes(ASig.IssuerID, Slice(vPrimary.FFingerprint, 12, 8)));
+    Result := ((Length(ASig.IssuerFP) in [20, 32]) and SameBytes(ASig.IssuerFP, vPrimary.FFingerprint)) or
+      ((Length(ASig.IssuerID) = 8) and SameBytes(ASig.IssuerID, KeyIDOf(vPrimary.FFingerprint)));
   end;
 
   /// Whether ABody is a primary key binding signature (0x19) that ASub made over vPrefix.
@@ -3298,7 +3610,7 @@ var
   vPad, vInt: IntegerRAL;
 begin
   vM := SessionBlock(ASym, ASessionKey);
-  vHead := Cat(OneByte(3), Cat(Slice(AKey.FFingerprint, 12, 8), OneByte(AKey.FAlgorithm)));
+  vHead := Cat(OneByte(3), Cat(KeyIDOf(AKey.FFingerprint), OneByte(AKey.FAlgorithm)));
   if AKey.FAlgorithm in [CAlgRSA, CAlgRSAEnc] then
     Result := Cat(vHead, MPIWrite(RALRSAPKCS1Encrypt(AKey.FRSA, vM)))
   else if AKey.FAlgorithm = CAlgECDH then
@@ -3569,8 +3881,8 @@ begin
   AInfo.HashAlgorithm := HashName(S.HashAlgo);
   if S.Created > 0 then
     AInfo.SigningTime := FromUnix(S.Created);
-  if Length(S.IssuerFP) = 20 then
-    vKeyID := Slice(S.IssuerFP, 12, 8)
+  if Length(S.IssuerFP) in [20, 32] then
+    vKeyID := KeyIDOf(S.IssuerFP)
   else
     vKeyID := S.IssuerID;
   AInfo.SignerKeyID := HexOf(vKeyID);

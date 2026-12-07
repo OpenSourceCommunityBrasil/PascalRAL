@@ -30,6 +30,8 @@ templates:
         version: $version$
       - id: OpenSourceCommunityBrasil.PascalRAL.Crypto.PQC
         version: $version$
+      - id: OpenSourceCommunityBrasil.PascalRAL.Crypto.Password
+        version: $version$
       - id: OpenSourceCommunityBrasil.PascalRAL.Hosting.JobQueue
         version: $version$
       - id: OpenSourceCommunityBrasil.PascalRAL.Net

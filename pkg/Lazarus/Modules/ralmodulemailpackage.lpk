@@ -26,7 +26,7 @@
     </CompilerOptions>
     <Description Value="PascalRAL | Mail module (MIME, SMTP client and server, queue, DKIM)"/>
     <Version Major="2"/>
-    <Files Count="19">
+    <Files Count="20">
       <Item1>
         <Filename Value="..\..\..\src\modules\mail\RALMailMIME.pas"/>
         <UnitName Value="RALMailMIME"/>
@@ -88,24 +88,28 @@
         <UnitName Value="RALIMAPServer"/>
       </Item15>
       <Item16>
-        <Filename Value="..\..\..\src\modules\mail\RALOpenPGP.pas"/>
-        <UnitName Value="RALOpenPGP"/>
+        <Filename Value="..\..\..\src\modules\mail\RALPGPAEAD.pas"/>
+        <UnitName Value="RALPGPAEAD"/>
       </Item16>
       <Item17>
-        <Filename Value="..\..\..\src\modules\mail\RALMailRestModule.pas"/>
-        <UnitName Value="RALMailRestModule"/>
+        <Filename Value="..\..\..\src\modules\mail\RALOpenPGP.pas"/>
+        <UnitName Value="RALOpenPGP"/>
       </Item17>
       <Item18>
-        <Filename Value="..\..\..\src\modules\mail\RALMailActions.pas"/>
-        <UnitName Value="RALMailActions"/>
+        <Filename Value="..\..\..\src\modules\mail\RALMailRestModule.pas"/>
+        <UnitName Value="RALMailRestModule"/>
       </Item18>
       <Item19>
+        <Filename Value="..\..\..\src\modules\mail\RALMailActions.pas"/>
+        <UnitName Value="RALMailActions"/>
+      </Item19>
+      <Item20>
         <Filename Value="..\..\..\src\modules\mail\RALSMIMEPQC.pas"/>
         <UnitName Value="RALSMIMEPQC"/>
-      </Item19>
+      </Item20>
     </Files>
     <CompatibilityMode Value="True"/>
-    <RequiredPkgs Count="6">
+    <RequiredPkgs Count="7">
       <Item1>
         <PackageName Value="PascalRAL"/>
         <MinVersion Major="2" Valid="True"/>
@@ -123,12 +127,16 @@
         <MinVersion Major="2" Valid="True"/>
       </Item4>
       <Item5>
-        <PackageName Value="RALHostingJobQueuePackage"/>
+        <PackageName Value="RALCryptoPasswordPackage"/>
         <MinVersion Major="2" Valid="True"/>
       </Item5>
       <Item6>
-        <PackageName Value="FCL"/>
+        <PackageName Value="RALHostingJobQueuePackage"/>
+        <MinVersion Major="2" Valid="True"/>
       </Item6>
+      <Item7>
+        <PackageName Value="FCL"/>
+      </Item7>
     </RequiredPkgs>
     <UsageOptions>
       <UnitPath Value="$(PkgOutDir)"/>
