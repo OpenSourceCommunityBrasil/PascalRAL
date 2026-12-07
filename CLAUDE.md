@@ -1338,8 +1338,8 @@ virtual: tests serve a fake zone) and `TRALMailVerifier` (SPF RFC 7208, DMARC, D
 `TRALMailServer` of `RALMailServerBase`; IDLE notices on the next poll pass; a line
 ends within the 256 KB read ahead (`InputFull`), and a close after refused input is
 `CloseLingering`, or Windows resets the connection and the client loses the reply), `TRALSMIME`
-(CMS of its own, base package untouched) and `TRALOpenPGP` (v4 keys, GnuPG 2.4 interop;
-no AEAD/OCB packets), `TRALMailQueue` (jobs `ral.mail.send` on a
+(CMS of its own, base package untouched) and `TRALOpenPGP` (v4 keys with GnuPG 2.4 interop; v6 keys, SEIPD v2 AEAD,
+SKESK v6 with Argon2 and post-quantum keys of RFC 9980 - `KeyVersion`/`KeyKind`, `GenerateKey`), `TRALMailQueue` (jobs `ral.mail.send` on a
 `TRALJobQueue`: payload = envelope lines + the wire message; each recipient counts on its
 own, so a partial failure enqueues a new job for the rest carrying the attempts made;
 at-least-once: a kill between the final 250 and the store's update sends again),
