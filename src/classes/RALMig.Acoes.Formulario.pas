@@ -884,6 +884,22 @@ end;
 
 { valor-padrao-materializar }
 
+/// Se um componente de AClasse já está ligado ao servidor (Server = nome): um formulário
+/// da 2.0, em que o valor padrão pertence ao plugin e não ao servidor.
+function JaTemComponenteLigado(ANos: TList; AServ: TNoFormulario; const AClasse: string): boolean;
+var
+  vInt: integer;
+begin
+  Result := False;
+  for vInt := 0 to ANos.Count - 1 do
+    if (AClasse <> '') and SameText(TNoFormulario(ANos[vInt]).Classe, AClasse) and
+       SameText(Trim(TNoFormulario(ANos[vInt]).Valor('Server')), AServ.Nome) then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
+
 procedure TAcaoValorPadraoMaterializar.Executar;
 var
   vForms, vNos: TList;
@@ -914,7 +930,8 @@ begin
         if (vObj.Tipo = tnInherited) or (NoInline(vObj) <> nil) or
            (vObj.Propriedade(vProp) <> nil) or
            not ClasseCasa(FRegra.Param('classe'), vObj.Classe) or
-           not Avaliar(FRegra.Condicao, vObj, vArq) then
+           not Avaliar(FRegra.Condicao, vObj, vArq) or
+           JaTemComponenteLigado(vNos, vObj, FRegra.Param('ja-migrado')) then
           Continue;
         if vModo = 'perguntar' then
           Manual(vArq, vObj.LinhaInicio, '', vObj.Nome, vObj.Classe, vProp, vValor, '', '')

@@ -668,6 +668,8 @@ begin
     '2.0/plugin-compress@32', '2.0/plugin-cors@25'], False);
   // propriedade sem receptor num descendente de servidor: so item manual
   Caso('UHerdado20', '1.2', '2.0', ['2.0/plugin-compress@36', '2.0/plugin-cripto@35'], False);
+  // objeto inteiro com receptor explicito como argumento: item manual
+  Caso('UObjetoInteiro', '1.2', '2.0', ['2.0/plugin-cripto@22'], False);
   Caso('UAvisos20', '1.2', '2.0', ['2.0/auth-attemptof@13', '2.0/classe-auth-server-base@21',
     '2.0/corpo-somente-leitura@32', '2.0/digest-stale@32'], False);
   TesteClasseNoFormulario;

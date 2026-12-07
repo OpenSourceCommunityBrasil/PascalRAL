@@ -2671,7 +2671,7 @@ end;
 
 procedure TPlugin.ColetarOcorrencias(AGrupos: TObjectList);
 var
-  i, vFim, vIni, vCob, vRhs: integer;
+  i, vFim, vIni, vCob, vRhs, vNum: integer;
   vCam, vMap, vLis, vChave: string;
   vOc: TOcorrencia;
   vTodas: TStringList;
@@ -2695,6 +2695,14 @@ begin
         Continue;
       vCam := CaminhoSemE(An, i, vFim);
       vLis := AcharListado(vCam, vTodas, Mapa, vMap, vCob);
+      // o objeto inteiro (AServer.CriptoOptions passado como argumento) tambem nao existe mais
+      if (vLis = '') and not An.EhSimb(An.Toks.Proximo(vFim), '(') then
+        for vNum := 0 to vTodas.Count - 1 do
+          if Pos(LowerCase(vCam) + '.', LowerCase(vTodas[vNum])) = 1 then
+          begin
+            vLis := vTodas[vNum];
+            Break;
+          end;
       if vLis = '' then
         Continue;
       vIni := An.InicioDesignador(i);

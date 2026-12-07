@@ -748,6 +748,33 @@ begin
   end;
 end;
 
+procedure TesteForcarSobre20;
+var
+  vPasta, vForm: string;
+  vConj: TConjuntoArquivos;
+  vRes: TResultadoMigracao;
+begin
+  WriteLn('--forcar-de=1.1 sobre formulario da 2.0');
+  vPasta := NovaPasta('forcar20');
+  Escrever(vPasta + 'unit1.pas', StringReplace(PAS_BASE, 'TRALIndyServer', 'TRALSaguiServer', []));
+  Escrever(vPasta + 'unit1.dfm', FormDfm(
+    '  object Server: TRALSaguiServer'#13#10 +
+    '    Port = 8000'#13#10'    Left = 192'#13#10'  end'#13#10 +
+    '  object RALCORSPlugin1: TRALCORSPlugin'#13#10 +
+    '    Server = Server'#13#10'    Options.AllowOrigin = ''https://a.example'''#13#10 +
+    '    Left = 300'#13#10'  end'#13#10));
+  vConj := NovoConjunto(vPasta);
+  vRes := TResultadoMigracao.Create;
+  try
+    AplicarPasso(vConj, '1.1', '1.2', GApis[0], GApis[1], vRes);
+    vForm := Atual(vConj, 'unit1.dfm');
+    Conferir(not Tem(vForm, 'CORSOptions'), 'o plugin ja liga o CORS: nada de CORSOptions escrito');
+  finally
+    vRes.Free;
+    vConj.Free;
+  end;
+end;
+
 procedure TesteFrameEDataModule;
 var
   vPasta, vFrame, vDm, vForm, vPas: string;
@@ -808,6 +835,7 @@ begin
   TesteDescendenteUsuario;
   TesteNaoDescartavel;
   TesteRenomearEPadrao;
+  TesteForcarSobre20;
 end;
 
 { gabarito: migrated 1.x samples against 677864d }

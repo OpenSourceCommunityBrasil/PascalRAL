@@ -31,6 +31,7 @@
       "propriedade": "CORSOptions.AllowOrigin",
       "valor": "'*'",
       "quando": "ausente",
+      "ja-migrado": "TRALCORSPlugin",
       "modo": "escrever",
       "descricao": {
         "pt-BR": "Na 1.1 o servidor aceitava chamadas de qualquer site do navegador (CORS aberto) sem você escrever nada; na 1.2 o CORS vem fechado. Para o projeto continuar fazendo o que fazia, o formulário passa a dizer isso explicitamente: CORSOptions.AllowOrigin = '*'.",

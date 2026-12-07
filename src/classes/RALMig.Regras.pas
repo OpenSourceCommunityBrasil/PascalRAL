@@ -923,7 +923,7 @@ begin
         'nome-base:s!;ligacao:s!;criar-quando:c!;descartar:l;omitir-valores:m';
     arValorPadraoMaterializar:
       Result := 'classe:s!;propriedade:s!;valor:s!;quando:e(ausente);' +
-        'modo:e(escrever|so-relatar|perguntar)';
+        'modo:e(escrever|so-relatar|perguntar);ja-migrado:s';
     arPropriedadeRemover:
       Result := 'classe:s!;propriedades:l!;valores-descartaveis:m';
     arObjetoSemEquivalente:

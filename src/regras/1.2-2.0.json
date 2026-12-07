@@ -833,14 +833,14 @@
       "no-uses": true,
       "instalar-na-ide": "RALDBZeosDsgn",
       "descricao": {
-        "pt-BR": "O pacote RALDBZeosLink (raldbzeoslink no Lazarus) passou a se chamar RALDBZeosPackage. No Lazarus a unit com o mesmo nome do pacote, citada no uses do .lpr, também muda. O pacote de design RALDBZeosDsgn é só da IDE.",
-        "en-US": "The package RALDBZeosLink (raldbzeoslink in Lazarus) is now called RALDBZeosPackage. In Lazarus the unit named like the package, listed in the .lpr uses clause, also changes. The design package RALDBZeosDsgn is IDE-only.",
-        "es-ES": "El paquete RALDBZeosLink (raldbzeoslink en Lazarus) pasó a llamarse RALDBZeosPackage. En Lazarus la unit con el mismo nombre del paquete, citada en el uses del .lpr, también cambia. El paquete de diseño RALDBZeosDsgn es solo del IDE."
+        "pt-BR": "O pacote RALDBZeosLink (raldbzeoslink no Lazarus) passou a se chamar RALDBZeosPackage. No Lazarus a unit com o mesmo nome do pacote, citada no uses do .lpr/.dpr, também muda. O pacote de design RALDBZeosDsgn é só da IDE.",
+        "en-US": "The package RALDBZeosLink (raldbzeoslink in Lazarus) is now called RALDBZeosPackage. In Lazarus the unit named like the package, listed in the .lpr/.dpr uses clause, also changes. The design package RALDBZeosDsgn is IDE-only.",
+        "es-ES": "El paquete RALDBZeosLink (raldbzeoslink en Lazarus) pasó a llamarse RALDBZeosPackage. En Lazarus la unit con el mismo nombre del paquete, citada en el uses del .lpr/.dpr, también cambia. El paquete de diseño RALDBZeosDsgn es solo del IDE."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, troque o pacote %de% por %para% (e, no .lpr do Lazarus, a unit de mesmo nome no uses). Instale %pacote% na IDE.",
-        "en-US": "In %arquivo%, replace the package %de% with %para% (and, in the Lazarus .lpr, the unit of the same name in the uses clause). Install %pacote% in the IDE.",
-        "es-ES": "En %arquivo%, cambie el paquete %de% por %para% (y, en el .lpr de Lazarus, la unit del mismo nombre en el uses). Instale %pacote% en el IDE."
+        "pt-BR": "Em %arquivo%, troque o pacote %de% por %para% (e, no .lpr ou .dpr, a unit de mesmo nome no uses). Instale %pacote% na IDE.",
+        "en-US": "In %arquivo%, replace the package %de% with %para% (and, in the .lpr or .dpr, the unit of the same name in the uses clause). Install %pacote% in the IDE.",
+        "es-ES": "En %arquivo%, cambie el paquete %de% por %para% (y, en el .lpr o .dpr, la unit del mismo nombre en el uses). Instale %pacote% en el IDE."
       },
       "wiki": "migrar-para-2.0.md#pacotes-renomeados"
     },
@@ -854,14 +854,14 @@
       "no-uses": true,
       "instalar-na-ide": "raldbsqldbdsgn",
       "descricao": {
-        "pt-BR": "O pacote raldbsqldblink do Lazarus passou a se chamar raldbsqldbpackage. A unit de mesmo nome no uses do .lpr também muda. O pacote de design raldbsqldbdsgn é só da IDE.",
-        "en-US": "The Lazarus package raldbsqldblink is now called raldbsqldbpackage. The unit of the same name in the .lpr uses clause also changes. The design package raldbsqldbdsgn is IDE-only.",
-        "es-ES": "El paquete raldbsqldblink de Lazarus pasó a llamarse raldbsqldbpackage. La unit del mismo nombre en el uses del .lpr también cambia. El paquete de diseño raldbsqldbdsgn es solo del IDE."
+        "pt-BR": "O pacote raldbsqldblink do Lazarus passou a se chamar raldbsqldbpackage. A unit de mesmo nome no uses do .lpr/.dpr também muda. O pacote de design raldbsqldbdsgn é só da IDE.",
+        "en-US": "The Lazarus package raldbsqldblink is now called raldbsqldbpackage. The unit of the same name in the .lpr/.dpr uses clause also changes. The design package raldbsqldbdsgn is IDE-only.",
+        "es-ES": "El paquete raldbsqldblink de Lazarus pasó a llamarse raldbsqldbpackage. La unit del mismo nombre en el uses del .lpr/.dpr también cambia. El paquete de diseño raldbsqldbdsgn es solo del IDE."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, troque o pacote %de% por %para% (e a unit de mesmo nome no uses do .lpr). Instale %pacote% na IDE.",
-        "en-US": "In %arquivo%, replace the package %de% with %para% (and the unit of the same name in the .lpr uses clause). Install %pacote% in the IDE.",
-        "es-ES": "En %arquivo%, cambie el paquete %de% por %para% (y la unit del mismo nombre en el uses del .lpr). Instale %pacote% en el IDE."
+        "pt-BR": "Em %arquivo%, troque o pacote %de% por %para% (e a unit de mesmo nome no uses do .lpr/.dpr). Instale %pacote% na IDE.",
+        "en-US": "In %arquivo%, replace the package %de% with %para% (and the unit of the same name in the .lpr/.dpr uses clause). Install %pacote% in the IDE.",
+        "es-ES": "En %arquivo%, cambie el paquete %de% por %para% (y la unit del mismo nombre en el uses del .lpr/.dpr). Instale %pacote% en el IDE."
       },
       "wiki": "migrar-para-2.0.md#pacotes-renomeados"
     },
