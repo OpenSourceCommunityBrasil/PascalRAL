@@ -123,11 +123,11 @@ class function TRALPQCKey.OIDOf(AKind: TRALPQCKind; AParam: IntegerRAL): StringR
 begin
   case AKind of
     pqkMLKEM:
-      Result := OID_ARC_KEM + IntToStr(1 + AParam);
+      Result := OID_ARC_KEM + StringRAL(IntToStr(1 + AParam));
     pqkMLDSA:
-      Result := OID_ARC_SIG + IntToStr(17 + AParam);
+      Result := OID_ARC_SIG + StringRAL(IntToStr(17 + AParam));
   else
-    Result := OID_ARC_SIG + IntToStr(20 + AParam);
+    Result := OID_ARC_SIG + StringRAL(IntToStr(20 + AParam));
   end;
 end;
 

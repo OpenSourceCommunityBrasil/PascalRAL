@@ -26,7 +26,7 @@ unit RALX509;
 interface
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, SyncObjs,
   RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools, RALBigInt, RALASN1, RALRSA,
   RALHashBase, RALSHA2_32, RALAESCore;
 
@@ -127,6 +127,10 @@ type
     function ToPEM: StringRAL;
     /// whether AIssuerKey produced the signature (RSA with SHA-1/256/384/512)
     function VerifySignature(AIssuerKey: TRALRSAKey): boolean;
+    { whether the key of a SubjectPublicKeyInfo produced the signature: RSA, or
+      any algorithm registered with RALRegisterX509Signature (the
+      post-quantum ones of RALPQCX509) }
+    function VerifySignatureBy(const AIssuerPublicKeyInfo: TBytes): boolean;
 
     /// The authorityKeyIdentifier, empty when absent.
     property AuthorityKeyId: TBytes read FAuthorityKeyId;
@@ -157,6 +161,33 @@ type
     /// The subjectKeyIdentifier, empty when absent.
     property SubjectKeyId: TBytes read FSubjectKeyId;
   end;
+
+type
+  { Checks a signature: the SubjectPublicKeyInfo of the signer, the signed bytes
+    and the signature (without the unused-bits byte). }
+  TRALX509SignatureCheck = function(const ASubjectPublicKeyInfo, AData,
+    ASignature: TBytes): boolean;
+
+{ Teaches certificates a signature algorithm by its OID: used by
+  VerifySignatureBy and IsSelfSigned. }
+procedure RALRegisterX509Signature(const AOID: StringRAL; ACheck: TRALX509SignatureCheck);
+/// Removes an algorithm registered by RALRegisterX509Signature.
+procedure RALUnregisterX509Signature(const AOID: StringRAL);
+/// Whether a signature algorithm OID was registered.
+function RALX509SignatureKnown(const AOID: StringRAL): boolean;
+
+{ The to-be-signed part of a certificate for any key: ASubjectPublicKeyInfo is
+  the subject's SubjectPublicKeyInfo, ASignatureAlgorithm the AlgorithmIdentifier
+  of the signature (it is written in the certificate too), AKeyUsage the
+  keyUsage bits (0: the RSA default). With AIssuer nil the certificate is
+  self-issued. Sign the result and join the pieces with RALAssembleCertificate. }
+function RALBuildTBSCertificate(const ASubjectPublicKeyInfo: TBytes;
+  const ACommonName: StringRAL; AHostNames: TStrings; ANotBeforeUTC,
+  ANotAfterUTC: TDateTime; AIssuer: TRALX509Certificate;
+  const ASignatureAlgorithm: TBytes; AIsCA: boolean; AKeyUsage: Cardinal = 0): TBytes;
+/// The DER of a certificate from its signed part, the same algorithm identifier and the signature.
+function RALAssembleCertificate(const ATBS, ASignatureAlgorithm,
+  ASignature: TBytes): TBytes;
 
 { Builds a certificate for ASubjectKey and returns its DER. AHostNames go to
   subjectAltName: an IPv4 or IPv6 address as an iPAddress, anything else as a
@@ -823,6 +854,8 @@ begin
       vKey.Free;
     end;
   end
+  else if RALX509SignatureKnown(FSignatureOID) then
+    Result := VerifySignatureBy(FPublicKeyInfo)
   else
   begin
     { not RSA: nothing here checks the signature, so the key identifiers
@@ -830,6 +863,95 @@ begin
       that key's id in its authority key identifier }
     Result := (Length(FAuthorityKeyId) = 0) or
       RALSameBytes(FAuthorityKeyId, FSubjectKeyId);
+  end;
+end;
+
+var
+  GSigOIDs: TStringList = nil;
+  GSigChecks: array of TRALX509SignatureCheck;
+  GSigLock: TCriticalSection = nil;
+
+procedure RALRegisterX509Signature(const AOID: StringRAL; ACheck: TRALX509SignatureCheck);
+var
+  vIdx: IntegerRAL;
+begin
+  GSigLock.Enter;
+  try
+    vIdx := GSigOIDs.IndexOf(string(AOID));
+    if vIdx < 0 then
+    begin
+      vIdx := GSigOIDs.Add(string(AOID));
+      SetLength(GSigChecks, GSigOIDs.Count);
+    end;
+    GSigChecks[vIdx] := ACheck;
+  finally
+    GSigLock.Leave;
+  end;
+end;
+
+procedure RALUnregisterX509Signature(const AOID: StringRAL);
+var
+  vIdx, vInt: IntegerRAL;
+begin
+  GSigLock.Enter;
+  try
+    vIdx := GSigOIDs.IndexOf(string(AOID));
+    if vIdx < 0 then
+      Exit;
+    for vInt := vIdx to High(GSigChecks) - 1 do
+      GSigChecks[vInt] := GSigChecks[vInt + 1];
+    SetLength(GSigChecks, Length(GSigChecks) - 1);
+    GSigOIDs.Delete(vIdx);
+  finally
+    GSigLock.Leave;
+  end;
+end;
+
+function FindSignatureCheck(const AOID: StringRAL): TRALX509SignatureCheck;
+var
+  vIdx: IntegerRAL;
+begin
+  Result := nil;
+  GSigLock.Enter;
+  try
+    vIdx := GSigOIDs.IndexOf(string(AOID));
+    if vIdx >= 0 then
+      Result := GSigChecks[vIdx];
+  finally
+    GSigLock.Leave;
+  end;
+end;
+
+function RALX509SignatureKnown(const AOID: StringRAL): boolean;
+begin
+  Result := Assigned(FindSignatureCheck(AOID));
+end;
+
+function TRALX509Certificate.VerifySignatureBy(const AIssuerPublicKeyInfo: TBytes): boolean;
+var
+  vCheck: TRALX509SignatureCheck;
+  vKey: TRALRSAKey;
+begin
+  Result := False;
+  vCheck := FindSignatureCheck(FSignatureOID);
+  if Assigned(vCheck) then
+  begin
+    try
+      Result := vCheck(AIssuerPublicKeyInfo, FTBS, FSignature);
+    except
+      Result := False;
+    end;
+    Exit;
+  end;
+  try
+    vKey := TRALRSAKey.FromPublicKeyInfo(AIssuerPublicKeyInfo);
+  except
+    Exit;
+  end;
+  try
+    Result := VerifySignature(vKey);
+  finally
+    vKey.Free;
   end;
 end;
 
@@ -934,23 +1056,24 @@ begin
   Result := DerSequence(vNames);
 end;
 
-function RALCreateCertificate(ASubjectKey: TRALRSAKey; const ACommonName: StringRAL;
-  AHostNames: TStrings; ANotBeforeUTC, ANotAfterUTC: TDateTime;
-  AIssuer: TRALX509Certificate; AIssuerKey: TRALRSAKey; AIsCA: boolean): TBytes;
+function RALBuildTBSCertificate(const ASubjectPublicKeyInfo: TBytes;
+  const ACommonName: StringRAL; AHostNames: TStrings; ANotBeforeUTC,
+  ANotAfterUTC: TDateTime; AIssuer: TRALX509Certificate;
+  const ASignatureAlgorithm: TBytes; AIsCA: boolean; AKeyUsage: Cardinal): TBytes;
 var
-  vSerial, vSubject, vIssuerName, vSKI, vAKI, vExts, vTBS, vSigAlg: TBytes;
+  vSerial, vSubject, vIssuerName, vSKI, vAKI, vExts, vKeyBits: TBytes;
   vKU: Cardinal;
   vExtList: array of TBytes;
-  vSigner: TRALRSAKey;
+  vRoot, vAlg, vBits: TRALASN1Element;
 begin
-  if (ASubjectKey = nil) or ((AIssuer = nil) and not ASubjectKey.IsPrivate) then
-    raise ERALX509.Create(ecX509NoKey);
-  if (AIssuer <> nil) and ((AIssuerKey = nil) or not AIssuerKey.IsPrivate) then
-    raise ERALX509.Create(ecX509NoKey);
-  if (AIssuer <> nil) and not AIssuer.MatchesKey(AIssuerKey) then
-    raise ERALX509.Create(ecX509IssuerKeyMismatch);
   if ANotAfterUTC <= ANotBeforeUTC then
     raise ERALX509.Create(ecX509InvalidValidity);
+
+  { the key identifier is taken from the subjectPublicKey bits }
+  vRoot := DerRoot(ASubjectPublicKeyInfo);
+  vAlg := DerExpect(ASubjectPublicKeyInfo, vRoot.ContentStart, ASN1_SEQUENCE, vRoot.Next);
+  vBits := DerExpect(ASubjectPublicKeyInfo, vAlg.Next, ASN1_BIT_STRING, vRoot.Next);
+  vKeyBits := DerAsBitString(ASubjectPublicKeyInfo, vBits);
 
   { 16 random bytes, positive, with the top byte never zero so the length is
     fixed (RFC 5280: at most 20 octets, and CAs are asked for 64 bits of
@@ -960,19 +1083,17 @@ begin
 
   vSubject := BuildName(ACommonName);
   { key identifier method 1 of RFC 5280: SHA-1 of the subjectPublicKey bits }
-  vSKI := RALSHA1Bytes(ASubjectKey.PublicKeyPKCS1);
+  vSKI := RALSHA1Bytes(vKeyBits);
 
   if AIssuer = nil then
   begin
     vIssuerName := vSubject;
     vAKI := vSKI;
-    vSigner := ASubjectKey;
   end
   else
   begin
     vIssuerName := Copy(AIssuer.FSubjectDER, 0, Length(AIssuer.FSubjectDER));
     vAKI := AIssuer.SubjectKeyId;
-    vSigner := AIssuerKey;
   end;
 
   SetLength(vExtList, 0);
@@ -989,6 +1110,8 @@ begin
     SetLength(vExtList, 1);
     vExtList[0] := BuildExtension(OID_BASIC_CONSTRAINTS, True, DerSequence([]));
   end;
+  if AKeyUsage <> 0 then
+    vKU := AKeyUsage;
 
   SetLength(vExtList, Length(vExtList) + 1);
   vExtList[High(vExtList)] := BuildExtension(OID_KEY_USAGE, True, DerNamedBits(vKU));
@@ -1018,18 +1141,46 @@ begin
   end;
   vExts := DerSequence(vExtList);
 
-  vSigAlg := DerAlgorithm(OID_SHA256_WITH_RSA, DerNull);
-  vTBS := DerSequence([
+  Result := DerSequence([
     DerExplicit(0, DerIntegerValue(2)),
     DerIntegerBytes(vSerial),
-    vSigAlg,
+    ASignatureAlgorithm,
     vIssuerName,
     DerSequence([DerTime(ANotBeforeUTC), DerTime(ANotAfterUTC)]),
     vSubject,
-    ASubjectKey.PublicKeyInfo,
+    ASubjectPublicKeyInfo,
     DerExplicit(3, vExts)]);
+end;
 
-  Result := DerSequence([vTBS, vSigAlg, DerBitString(vSigner.Sign(vTBS))]);
+function RALAssembleCertificate(const ATBS, ASignatureAlgorithm,
+  ASignature: TBytes): TBytes;
+begin
+  Result := DerSequence([ATBS, ASignatureAlgorithm, DerBitString(ASignature)]);
+end;
+
+function RALCreateCertificate(ASubjectKey: TRALRSAKey; const ACommonName: StringRAL;
+  AHostNames: TStrings; ANotBeforeUTC, ANotAfterUTC: TDateTime;
+  AIssuer: TRALX509Certificate; AIssuerKey: TRALRSAKey; AIsCA: boolean): TBytes;
+var
+  vTBS, vSigAlg: TBytes;
+  vSigner: TRALRSAKey;
+begin
+  if (ASubjectKey = nil) or ((AIssuer = nil) and not ASubjectKey.IsPrivate) then
+    raise ERALX509.Create(ecX509NoKey);
+  if (AIssuer <> nil) and ((AIssuerKey = nil) or not AIssuerKey.IsPrivate) then
+    raise ERALX509.Create(ecX509NoKey);
+  if (AIssuer <> nil) and not AIssuer.MatchesKey(AIssuerKey) then
+    raise ERALX509.Create(ecX509IssuerKeyMismatch);
+
+  if AIssuer = nil then
+    vSigner := ASubjectKey
+  else
+    vSigner := AIssuerKey;
+
+  vSigAlg := DerAlgorithm(OID_SHA256_WITH_RSA, DerNull);
+  vTBS := RALBuildTBSCertificate(ASubjectKey.PublicKeyInfo, ACommonName, AHostNames,
+    ANotBeforeUTC, ANotAfterUTC, AIssuer, vSigAlg, AIsCA, 0);
+  Result := RALAssembleCertificate(vTBS, vSigAlg, vSigner.Sign(vTBS));
 end;
 
 { AES-256-CBC, encryption only, on RALAESCore (AES-NI or the constant-time
@@ -1291,5 +1442,13 @@ begin
       DerOctetString(vMacSalt),
       DerIntegerValue(AIterations)])]);
 end;
+
+initialization
+  GSigLock := TCriticalSection.Create;
+  GSigOIDs := TStringList.Create;
+
+finalization
+  GSigOIDs.Free;
+  GSigLock.Free;
 
 end.

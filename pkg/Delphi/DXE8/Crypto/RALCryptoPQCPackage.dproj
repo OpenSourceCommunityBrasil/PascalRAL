@@ -176,6 +176,7 @@
         <DCCReference Include="..\..\..\..\src\crypto\pqc\RALMLDSA.pas"/>
         <DCCReference Include="..\..\..\..\src\crypto\pqc\RALSLHDSA.pas"/>
         <DCCReference Include="..\..\..\..\src\crypto\pqc\RALPQCKeys.pas"/>
+        <DCCReference Include="..\..\..\..\src\crypto\pqc\RALPQCX509.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

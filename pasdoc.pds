@@ -167,7 +167,7 @@ Item_95=src\engine\unigui\design
 Item_96=src\crypto\pqc
 
 [Files]
-Count=370
+Count=371
 Item_0=src\core\RALTypes.pas
 Item_1=src\core\RALConsts.pas
 Item_2=src\core\RALCustomObjects.pas
@@ -538,6 +538,7 @@ Item_366=src\crypto\pqc\RALMLKEM.pas
 Item_367=src\crypto\pqc\RALMLDSA.pas
 Item_368=src\crypto\pqc\RALSLHDSA.pas
 Item_369=src\crypto\pqc\RALPQCKeys.pas
+Item_370=src\crypto\pqc\RALPQCX509.pas
 [AdditionalFiles]
 Count=0
 
