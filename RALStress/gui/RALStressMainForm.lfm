@@ -1,9 +1,10 @@
 object frmStressMain: TfrmStressMain
   Left = 300
-  Height = 400
-  Top = 200
-  Width = 640
+  Height = 740
+  Top = 100
+  Width = 980
   Caption = 'RALStress'
+  OnClose = FormClose
   OnCreate = FormCreate
   object lblVersion: TLabel
     Left = 16

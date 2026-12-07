@@ -27,6 +27,12 @@
       <Item>
         <PackageName Value="RALNetPackage"/>
       </Item>
+      <Item>
+        <PackageName Value="TAChartLazarusPkg"/>
+      </Item>
+      <Item>
+        <PackageName Value="nghttp2ral"/>
+      </Item>
     </RequiredPackages>
     <Units>
       <Unit>
@@ -50,7 +56,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="../src/core;../src/transport"/>
+      <OtherUnitFiles Value="../src/core;../src/transport;../../../PascalRAL-2.0/src/bindings"/>
       <UnitOutputDirectory Value="../lib/ralstressgui/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <CodeGeneration>

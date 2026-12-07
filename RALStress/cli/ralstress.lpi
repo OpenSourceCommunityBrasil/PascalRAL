@@ -47,7 +47,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="../src/core;../src/transport"/>
+      <OtherUnitFiles Value="../src/core;../src/transport;../../../PascalRAL-2.0/src/bindings"/>
       <UnitOutputDirectory Value="../lib/ralstress/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <CodeGeneration>
