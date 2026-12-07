@@ -8,7 +8,7 @@ unit RALPluginSSLPackage;
 interface
 
 uses
-  RALSSLPlugin, RALPluginSSLReg, LazarusPackageIntf;
+  RALSSLPlugin, RALPluginSSLReg, RALTLSTerminator, LazarusPackageIntf;
 
 implementation
 

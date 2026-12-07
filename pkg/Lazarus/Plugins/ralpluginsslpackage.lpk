@@ -26,7 +26,7 @@
     </CompilerOptions>
     <Description Value="PascalRAL | TLS plugin"/>
     <Version Major="2"/>
-    <Files Count="3">
+    <Files Count="4">
       <Item1>
         <Filename Value="..\..\..\src\plugins\ssl\RALSSLPlugin.pas"/>
         <UnitName Value="RALSSLPlugin"/>
@@ -37,9 +37,13 @@
         <UnitName Value="RALPluginSSLReg"/>
       </Item2>
       <Item3>
+        <Filename Value="..\..\..\src\plugins\ssl\RALTLSTerminator.pas"/>
+        <UnitName Value="RALTLSTerminator"/>
+      </Item3>
+      <Item4>
         <Filename Value="ralpluginsslpackage.lrs"/>
         <Type Value="LRS"/>
-      </Item3>
+      </Item4>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="3">

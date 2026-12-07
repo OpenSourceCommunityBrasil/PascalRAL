@@ -36,6 +36,7 @@ requires
 
 contains
   RALSSLPlugin in '..\..\..\..\src\plugins\ssl\RALSSLPlugin.pas',
+  RALTLSTerminator in '..\..\..\..\src\plugins\ssl\RALTLSTerminator.pas',
   RALPluginSSLReg in '..\..\..\..\src\plugins\ssl\RALPluginSSLReg.pas';
 
 end.
