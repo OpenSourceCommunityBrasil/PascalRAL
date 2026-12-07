@@ -115,6 +115,8 @@ type
     FKDFHash: Byte;
     /// ECDH key wrap cipher algorithm.
     FKDFSym: Byte;
+    FKEMPublic: TBytes;
+    FKEMSeed: TBytes;
     /// RSA modulus, big-endian.
     FN: TBytes;
     /// RSA prime p (the smaller one), big-endian.
@@ -301,9 +303,10 @@ type
     function FindByKeyID(const AKeyID: TBytes; out AKey: TRALPGPKey): TRALPGPCert;
     { A new certificate with an Ed25519 primary key (certify and sign) and a Curve25519
       subkey (encrypt), kept in the ring. The secret keys are protected by the passphrase
-      when it is not empty. }
+      when it is not empty. APostQuantum makes the subkey an ML-KEM-768 + X25519 key
+      (RFC 9980, algorithm 35) instead. }
     function GenerateEd25519(const AUserID: StringRAL;
-      const APassphrase: StringRAL = ''): TRALPGPCert;
+      const APassphrase: StringRAL = ''; APostQuantum: Boolean = False): TRALPGPCert;
     { A new certificate with an RSA primary key (certify and sign) and an RSA subkey
       (encrypt) of ABits bits, kept in the ring. }
     function GenerateRSA(const AUserID: StringRAL; ABits: IntegerRAL = 3072;
@@ -479,7 +482,7 @@ function RALPGPWritePacket(ATag: Byte; const ABody: TBytes): TBytes;
 implementation
 
 uses
-  DateUtils, RALErrorCodes;
+  DateUtils, RALErrorCodes, RALMLKEM, RALSHA3;
 
 const
   /// Carriage return.
@@ -530,6 +533,16 @@ const
   CAlgECDH = 18;
   /// Public key algorithm: EdDSA.
   CAlgEdDSA = 22;
+  /// Public key algorithm: native Ed25519 (RFC 9580), 32 octets, no MPI.
+  CAlgEd25519 = 27;
+  /// Public key algorithm: ML-KEM-768 + X25519 (RFC 9980).
+  CAlgMLKEM768X25519 = 35;
+  /// The domain separator of the RFC 9980 key combiner.
+  CCompositeDomSep = 'OpenPGPCompositeKDFv1';
+  /// Octets of an ML-KEM-768 encapsulation key.
+  CMLKEM768PublicSize = 1184;
+  /// Octets of an ML-KEM-768 ciphertext.
+  CMLKEM768CipherSize = 1088;
 
   /// Symmetric algorithm: AES-128.
   CSymAES128 = 7;
@@ -1601,11 +1614,20 @@ begin
   S.Left2[0] := ABody[vPos];
   S.Left2[1] := ABody[vPos + 1];
   Inc(vPos, 2);
-  while vPos < Length(ABody) do
+  if S.PkAlgo = CAlgEd25519 then
   begin
-    SetLength(S.Mpis, Length(S.Mpis) + 1);
-    S.Mpis[High(S.Mpis)] := MPIRead(ABody, vPos);
-  end;
+    if Length(ABody) - vPos <> 64 then
+      FailPacket('signature');
+    SetLength(S.Mpis, 2);
+    S.Mpis[0] := Slice(ABody, vPos, 32);
+    S.Mpis[1] := Slice(ABody, vPos + 32, 32);
+  end
+  else
+    while vPos < Length(ABody) do
+    begin
+      SetLength(S.Mpis, Length(S.Mpis) + 1);
+      S.Mpis[High(S.Mpis)] := MPIRead(ABody, vPos);
+    end;
   ParseSubpackets(S.Hashed, True, S);
   ParseSubpackets(S.Unhashed, False, S);
 end;
@@ -1652,6 +1674,8 @@ begin
       Result := S.PkAlgo in [CAlgRSA, CAlgRSASign];
     CAlgEdDSA:
       Result := S.PkAlgo = CAlgEdDSA;
+    CAlgEd25519:
+      Result := S.PkAlgo = CAlgEd25519;
   else
     Result := False;
   end;
@@ -1670,7 +1694,7 @@ begin
   vDigest := HashBytes(S.HashAlgo, Cat(APrefix, SigTrailer(S)));
   if (vDigest[0] <> S.Left2[0]) or (vDigest[1] <> S.Left2[1]) then
     Exit;
-  if AKey.FAlgorithm = CAlgEdDSA then
+  if AKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
   begin
     if Length(S.Mpis) < 2 then
       Exit;
@@ -1698,8 +1722,8 @@ begin
     raise ERALOpenPGP.Create(emPGPKeyLocked);
   vS.Version := 4;
   vS.SigType := ASigType;
-  if AKey.FAlgorithm = CAlgEdDSA then
-    vS.PkAlgo := CAlgEdDSA
+  if AKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
+    vS.PkAlgo := AKey.FAlgorithm
   else
     vS.PkAlgo := CAlgRSA;
   vS.HashAlgo := CHashSHA256;
@@ -1707,10 +1731,13 @@ begin
     AExtraHashed));
   vUnhashed := SubPacket(16, Slice(AKey.FFingerprint, 12, 8));
   vDigest := HashBytes(CHashSHA256, Cat(APrefix, SigTrailer(vS)));
-  if AKey.FAlgorithm = CAlgEdDSA then
+  if AKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
   begin
     vSig := RALEd25519Sign(vDigest, AKey.FSeed);
-    vMpis := Cat(MPIWrite(Slice(vSig, 0, 32)), MPIWrite(Slice(vSig, 32, 32)));
+    if AKey.FAlgorithm = CAlgEd25519 then
+      vMpis := vSig
+    else
+      vMpis := Cat(MPIWrite(Slice(vSig, 0, 32)), MPIWrite(Slice(vSig, 32, 32)));
   end
   else if AKey.FAlgorithm in [CAlgRSA, CAlgRSASign] then
     vMpis := MPIWrite(AKey.FRSA.SignDigest(vDigest))
@@ -1722,6 +1749,28 @@ begin
 end;
 
 { ---------------------------------------------------------------- TRALPGPKey }
+
+type
+  /// An ML-KEM-768 key expanded from its seed.
+  TKEMKeyPair = record
+    PubKey: TBytes;
+    SecKey: TBytes;
+  end;
+
+/// Expands the 64-octet seed d || z of an ML-KEM-768 key (RFC 9980 4.3.2.2).
+function KEMExpand(const ASeed: TBytes): TKEMKeyPair;
+begin
+  RALMLKEMKeyGenInternal(mlkem768, Slice(ASeed, 0, 32), Slice(ASeed, 32, 32),
+    Result.PubKey, Result.SecKey);
+end;
+
+/// The key encryption key of the ML-KEM-768 + X25519 composite (RFC 9980 4.2.1).
+function CompositeKEK(const AMLKEMShare, AECDHShare, AECDHCipher, AECDHPublic: TBytes): TBytes;
+begin
+  Result := RALSHA3_256(Cat(Cat(Cat(AMLKEMShare, AECDHShare), Cat(AECDHCipher, AECDHPublic)),
+    Cat(OneByte(CAlgMLKEM768X25519), Cat(StrBytes(CCompositeDomSep),
+    OneByte(Length(CCompositeDomSep))))));
+end;
 
 destructor TRALPGPKey.Destroy;
 begin
@@ -1767,6 +1816,10 @@ begin
     CAlgECDH:
       vBody := Cat(vBody, Cat(OneByte(Length(COIDCurve25519)), Cat(ConstBytes(COIDCurve25519),
         Cat(MPIWrite(Cat(OneByte($40), FPoint)), ConstBytes([3, 1, FKDFHash, FKDFSym])))));
+    CAlgEd25519:
+      vBody := Cat(vBody, FPoint);
+    CAlgMLKEM768X25519:
+      vBody := Cat(vBody, Cat(FPoint, FKEMPublic));
   end;
   FPublicBody := vBody;
   FFingerprint := RALSHA1Bytes(Cat(OneByte($99), Cat(BE16(Length(vBody)), vBody)));
@@ -1774,14 +1827,14 @@ end;
 
 function TRALPGPKey.GetCanEncrypt: Boolean;
 begin
-  Result := FAlgorithm in [CAlgRSA, CAlgRSAEnc, CAlgECDH];
+  Result := FAlgorithm in [CAlgRSA, CAlgRSAEnc, CAlgECDH, CAlgMLKEM768X25519];
   if Result and (FFlags >= 0) then
     Result := (FFlags and $0C) <> 0;
 end;
 
 function TRALPGPKey.GetCanSign: Boolean;
 begin
-  Result := FSignOK and (FAlgorithm in [CAlgRSA, CAlgRSASign, CAlgEdDSA]);
+  Result := FSignOK and (FAlgorithm in [CAlgRSA, CAlgRSASign, CAlgEdDSA, CAlgEd25519]);
   if Result and (FFlags >= 0) then
     Result := (FFlags and $02) <> 0;
 end;
@@ -1837,6 +1890,22 @@ begin
         if not SameBytes(RALX25519Base(FSeed), FPoint) then
           raise ERALOpenPGP.Create(emPGPBadPassphrase);
       end;
+    CAlgEd25519:
+      begin
+        if (Length(APlain) <> 32) or not SameBytes(RALEd25519PublicKey(APlain), FPoint) then
+          raise ERALOpenPGP.Create(emPGPBadPassphrase);
+        FSeed := Slice(APlain, 0, 32);
+      end;
+    CAlgMLKEM768X25519:
+      begin
+        if Length(APlain) <> 96 then
+          raise ERALOpenPGP.Create(emPGPBadPassphrase);
+        FSeed := Slice(APlain, 0, 32);
+        FKEMSeed := Slice(APlain, 32, 64);
+        if not SameBytes(RALX25519Base(FSeed), FPoint) or
+          not SameBytes(KEMExpand(FKEMSeed).PubKey, FKEMPublic) then
+          raise ERALOpenPGP.Create(emPGPBadPassphrase);
+      end;
   end;
 end;
 
@@ -1849,6 +1918,10 @@ begin
       Result := MPIWrite(FSeed);
     CAlgECDH:
       Result := MPIWrite(Reverse(FSeed));
+    CAlgEd25519:
+      Result := FSeed;
+    CAlgMLKEM768X25519:
+      Result := Cat(FSeed, FKEMSeed);
   else
     SetLength(Result, 0);
   end;
@@ -1899,6 +1972,23 @@ begin
           FKDFSym := ABody[vPos + 3];
           Inc(vPos, 4);
         end;
+      end;
+    CAlgEd25519:
+      begin
+        if vPos + 32 > Length(ABody) then
+          FailKey('truncated');
+        FPoint := Slice(ABody, vPos, 32);
+        Inc(vPos, 32);
+      end;
+    CAlgMLKEM768X25519:
+      begin
+        if vPos + 32 + CMLKEM768PublicSize > Length(ABody) then
+          FailKey('truncated');
+        FPoint := Slice(ABody, vPos, 32);
+        FKEMPublic := Slice(ABody, vPos + 32, CMLKEM768PublicSize);
+        Inc(vPos, 32 + CMLKEM768PublicSize);
+        if not RALMLKEMCheckEncapsKey(mlkem768, FKEMPublic) then
+          FailKey('ML-KEM public key');
       end;
   else
     FailUnsupported('public key algorithm ' + StringRAL(IntToStr(FAlgorithm)));
@@ -2672,7 +2762,7 @@ begin
 end;
 
 function TRALPGPKeyRing.GenerateEd25519(const AUserID: StringRAL;
-  const APassphrase: StringRAL): TRALPGPCert;
+  const APassphrase: StringRAL; APostQuantum: Boolean): TRALPGPCert;
 var
   vPrimary, vSub: TRALPGPKey;
   vPub: TBytes;
@@ -2687,15 +2777,25 @@ begin
     vPrimary.FFlags := -1;
     vPrimary.Compose;
     vPrimary.FUnlocked := True;
-    vSub.FAlgorithm := CAlgECDH;
     vSub.FIsSub := True;
     vSub.FSeed := RandomBytes(32);
-    vSub.FSeed[0] := vSub.FSeed[0] and 248;
-    vSub.FSeed[31] := (vSub.FSeed[31] and 127) or 64;
-    vPub := RALX25519Base(vSub.FSeed);
-    vSub.FPoint := vPub;
-    vSub.FKDFHash := CHashSHA256;
-    vSub.FKDFSym := CSymAES128;
+    if APostQuantum then
+    begin
+      vSub.FAlgorithm := CAlgMLKEM768X25519;
+      vSub.FPoint := RALX25519Base(vSub.FSeed);
+      vSub.FKEMSeed := RandomBytes(64);
+      vSub.FKEMPublic := KEMExpand(vSub.FKEMSeed).PubKey;
+    end
+    else
+    begin
+      vSub.FAlgorithm := CAlgECDH;
+      vSub.FSeed[0] := vSub.FSeed[0] and 248;
+      vSub.FSeed[31] := (vSub.FSeed[31] and 127) or 64;
+      vPub := RALX25519Base(vSub.FSeed);
+      vSub.FPoint := vPub;
+      vSub.FKDFHash := CHashSHA256;
+      vSub.FKDFSym := CSymAES128;
+    end;
     vSub.FCreated := vPrimary.FCreated;
     vSub.FFlags := -1;
     vSub.Compose;
@@ -3194,7 +3294,7 @@ end;
 /// The public-key encrypted session key packet of a key (version 3).
 function PKESKPacket(AKey: TRALPGPKey; ASym: Byte; const ASessionKey: TBytes): TBytes;
 var
-  vM, vEph, vEphPub, vShared, vKek, vPadded, vWrapped, vHead: TBytes;
+  vM, vEph, vEphPub, vShared, vKek, vPadded, vWrapped, vHead, vKemShare, vKemCT: TBytes;
   vPad, vInt: IntegerRAL;
 begin
   vM := SessionBlock(ASym, ASessionKey);
@@ -3215,9 +3315,61 @@ begin
     vWrapped := AESKeyWrap(vKek, vPadded);
     Result := Cat(vHead, Cat(MPIWrite(Cat(OneByte($40), vEphPub)), Cat(OneByte(Length(vWrapped)), vWrapped)));
   end
+  else if AKey.FAlgorithm = CAlgMLKEM768X25519 then
+  begin
+    vEph := RandomBytes(32);
+    vEphPub := RALX25519Base(vEph);
+    vShared := RALX25519(vEph, AKey.FPoint);
+    RALMLKEMEncaps(mlkem768, AKey.FKEMPublic, vKemShare, vKemCT);
+    vKek := CompositeKEK(vKemShare, vShared, vEphPub, AKey.FPoint);
+    vWrapped := AESKeyWrap(vKek, ASessionKey);
+    Result := Cat(vHead, Cat(vEphPub, Cat(vKemCT, Cat(OneByte(Length(vWrapped) + 1),
+      Cat(OneByte(ASym), vWrapped)))));
+  end
   else
     FailUnsupported('encryption with algorithm ' + StringRAL(IntToStr(AKey.FAlgorithm)));
   Result := RALPGPWritePacket(CTagPKESK, Result);
+end;
+
+/// Recovers the session key of a v3 PKESK for an ML-KEM-768 + X25519 key (RFC 9980 4.2.4).
+function UnwrapComposite(AKey: TRALPGPKey; const ABody: TBytes; out ASym: Byte;
+  out ASessionKey: TBytes): Boolean;
+var
+  vPos, vLen, vInt: IntegerRAL;
+  vECDHCT, vKemCT, vWrapped, vShared, vKemShare, vKek: TBytes;
+  vAllZero: Boolean;
+begin
+  Result := False;
+  SetLength(ASessionKey, 0);
+  ASym := 0;
+  vPos := 10;
+  if (ABody[9] <> CAlgMLKEM768X25519) or
+    (vPos + 32 + CMLKEM768CipherSize + 2 > Length(ABody)) then
+    Exit;
+  vECDHCT := Slice(ABody, vPos, 32);
+  vKemCT := Slice(ABody, vPos + 32, CMLKEM768CipherSize);
+  vPos := vPos + 32 + CMLKEM768CipherSize;
+  vLen := ABody[vPos];
+  Inc(vPos);
+  if (vLen < 2) or (vPos + vLen <> Length(ABody)) then
+    Exit;
+  ASym := ABody[vPos];
+  Inc(vPos);
+  vWrapped := Slice(ABody, vPos, vLen - 1);
+  if not (ASym in [CSymAES128, CSymAES192, CSymAES256]) then
+    Exit;
+  vShared := RALX25519(AKey.FSeed, vECDHCT);
+  vAllZero := True;
+  for vInt := 0 to High(vShared) do
+    if vShared[vInt] <> 0 then
+      vAllZero := False;
+  if vAllZero then
+    Exit;
+  vKemShare := RALMLKEMDecaps(mlkem768, KEMExpand(AKey.FKEMSeed).SecKey, vKemCT);
+  vKek := CompositeKEK(vKemShare, vShared, vECDHCT, AKey.FPoint);
+  if not AESKeyUnwrap(vKek, vWrapped, ASessionKey) then
+    Exit;
+  Result := SymKeySize(ASym) = Length(ASessionKey);
 end;
 
 /// Recovers the session key of a PKESK body with an unlocked secret key; False if no fit.
@@ -3266,6 +3418,11 @@ begin
       if vPadded[vInt] <> vPad then
         Exit;
     vM := Slice(vPadded, 0, Length(vPadded) - vPad);
+  end
+  else if AKey.FAlgorithm = CAlgMLKEM768X25519 then
+  begin
+    Result := UnwrapComposite(AKey, ABody, ASym, ASessionKey);
+    Exit;
   end
   else
     Exit;
@@ -3673,7 +3830,7 @@ var
   function TryKey(AKeyObj: TRALPGPKey; const ABody: TBytes): Boolean;
   begin
     Result := False;
-    if not AKeyObj.GetHasSecret or not (AKeyObj.FAlgorithm in [CAlgRSA, CAlgRSAEnc, CAlgECDH]) then
+    if not AKeyObj.GetHasSecret or not (AKeyObj.FAlgorithm in [CAlgRSA, CAlgRSAEnc, CAlgECDH, CAlgMLKEM768X25519]) then
       Exit;
     UnlockKey(AKeyObj);
     try
@@ -3873,8 +4030,8 @@ begin
   vKey := OwnSigningKey;
   vTime := UnixNow;
   vSigType := 0;
-  if vKey.FAlgorithm = CAlgEdDSA then
-    vOPS := ConstBytes([3, vSigType, CHashSHA256, CAlgEdDSA])
+  if vKey.FAlgorithm in [CAlgEdDSA, CAlgEd25519] then
+    vOPS := ConstBytes([3, vSigType, CHashSHA256, vKey.FAlgorithm])
   else
     vOPS := ConstBytes([3, vSigType, CHashSHA256, CAlgRSA]);
   vOPS := Cat(vOPS, Cat(Slice(vKey.FFingerprint, 12, 8), OneByte(1)));
