@@ -21,6 +21,7 @@ by a RAL client, with the pin accepting it and a wrong pin refusing it.
 - [Three things TLS needs](#three-things-tls-needs)
 - [Making a self-signed certificate](#making-a-self-signed-certificate)
 - [RALSelfSigned: RAL makes it, attaches it and renews it](#ralselfsigned-ral-makes-it-attaches-it-and-renews-it)
+- [One SSL for every server: TRALSSLPlugin](#one-ssl-for-every-server-tralsslplugin)
 - [Which file does my engine want?](#which-file-does-my-engine-want)
 - [Server: Indy](#server-indy) *(and the SSLVersions trap)*
 - [Server: fpHTTP](#server-fphttp)
@@ -417,6 +418,37 @@ stopped; in the renewal thread only `OnError` hears it, and the next check tries
 A plugin added to a server that is already listening on plain http restarts it on https.
 
 ---
+
+## One SSL for every server: TRALSSLPlugin
+
+`RALPluginSSLPackage` holds one TLS profile (certificate as files or PEM text,
+lowest version, key exchange groups) that a server's engine takes instead of
+its own `SSL` properties.
+
+```pascal
+uses RALSSLPlugin;
+
+PluginTLS1.Server := Server;
+PluginTLS1.CertFile := 'cert.pem';
+PluginTLS1.KeyFile := 'key.pem';
+Server.Active := True;
+```
+
+- **The plugin is sovereign.** With one linked, `SSL.Enabled` and the engine's
+  certificate properties are ignored: `PluginTLS1.Enabled := False` turns HTTPS
+  off even if the engine has a certificate. With no plugin nothing changes.
+- **Without OpenSSL the server does not start** and the message says why.
+- **Who takes it:** NgHttp2 (its own TLS, files or PEM), Indy, fpHTTP and
+  mORMot2 `smThreads`/`smAsync` (files only; Indy serves TLS 1.2 as the lowest),
+  Sagui and XSocket (PEM, read from the files), and the servers on RAL's own
+  sockets: the MQTT broker, SMTP/POP3/IMAP and the balancer. http.sys, MsQuic,
+  CGI and UniGUI do not take it yet. A certificate held only as PEM text is
+  refused by the engines that load files, with the reason.
+- **An engine with no TLS of its own** (a libsagui built without it, or any TCP
+  server) can sit behind `TRALTLSTerminator` (`RALTLSTerminator`): it listens on
+  the public port, ends TLS with the plugin's profile and copies plain bytes to a
+  local port. The engine behind sees 127.0.0.1 as the peer: do not list the
+  loopback as a trusted proxy in `TRALForwardedPlugin` there.
 
 ## Which file does my engine want?
 

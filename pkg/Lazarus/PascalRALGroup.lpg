@@ -18,6 +18,7 @@
       <Target FileName="Engine\fphttpral.lpk"/>
       <Target FileName="Plugins\ralpluginauthpackage.lpk"/>
       <Target FileName="Plugins\ralplugintlspackage.lpk"/>
+      <Target FileName="Plugins\ralpluginsslpackage.lpk"/>
       <Target FileName="Crypto\ralcryptopasswordpackage.lpk"/>
       <Target FileName="Crypto\ralcryptocurvespackage.lpk"/>
       <Target FileName="Crypto\ralcryptopqcpackage.lpk"/>
