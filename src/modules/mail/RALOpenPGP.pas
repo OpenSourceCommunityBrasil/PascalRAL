@@ -4268,7 +4268,7 @@ begin
         vArgon.MemoryExp := ABody[APos + 19];
         { a message may ask for any cost: keep what RFC 9580 recommends and a little more }
         if (vArgon.Passes < 1) or (vArgon.Passes > 16) or (vArgon.Parallelism < 1) or
-          (vArgon.MemoryExp > 22) then
+          (vArgon.MemoryExp > PGP_ARGON2_MAX_MEMORY_EXP) then
           Exit;
         AKey := RALPGPS2KArgon2(vArgon, APass, AKeyLen);
         Inc(APos, 20);

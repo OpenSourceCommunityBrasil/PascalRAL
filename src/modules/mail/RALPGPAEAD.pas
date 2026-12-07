@@ -27,6 +27,11 @@ const
   PGP_AEAD_GCM = 3;
   /// The chunk size octet the writer uses: 2^(c + 6) octets, 64 KiB here.
   PGP_CHUNK_DEFAULT = 10;
+  /// The largest Argon2 memory exponent a message or key may ask for: 2^21 KiB, 2 GiB (the first
+  /// recommendation of RFC 9106); a key or message can carry any cost, so it is bounded.
+  PGP_ARGON2_MAX_MEMORY_EXP = 21;
+  /// The most Argon2 passes a message or key may ask for.
+  PGP_ARGON2_MAX_PASSES = 16;
   /// The largest chunk size octet a writer may use (4 MiB chunks).
   PGP_CHUNK_MAX = 16;
 
@@ -287,7 +292,7 @@ function RALPGPS2KArgon2(const AParams: TRALPGPArgon2; const APassphrase: TBytes
 var
   vParams: TRALArgon2Params;
 begin
-  if (Length(AParams.Salt) <> 16) or (AParams.MemoryExp > 22) or (AParams.Passes = 0) or
+  if (Length(AParams.Salt) <> 16) or (AParams.MemoryExp > PGP_ARGON2_MAX_MEMORY_EXP) or (AParams.Passes = 0) or (AParams.Passes > PGP_ARGON2_MAX_PASSES) or
     (AParams.Parallelism = 0) or ((Int64RAL(1) shl AParams.MemoryExp) < 8 * Int64RAL(AParams.Parallelism)) then
     raise ERALException.Create('invalid Argon2 S2K parameters');
   vParams := RALArgon2Params(ra2id, Cardinal(1) shl AParams.MemoryExp, AParams.Passes,
