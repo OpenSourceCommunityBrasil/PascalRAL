@@ -216,6 +216,7 @@ begin
   FreeAndNil(FTLSContext);
   FTLSContext := TRALTLSContext.Create(mtrClient);
   FTLSContext.SetMinVersion(FSSL.MinVersion);
+  FTLSContext.Groups := FSSL.Groups;
   FTLSContext.LoadSystemCAs;
   if FSSL.CAFile <> '' then
     FTLSContext.LoadCAFile(FSSL.CAFile);

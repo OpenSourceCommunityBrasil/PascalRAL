@@ -352,6 +352,7 @@ begin
   Result := TRALTLSContext.Create(mtrClient);
   try
     Result.SetMinVersion(ASSL.MinVersion);
+    Result.Groups := ASSL.Groups;
     Result.ALPN := ASSL.ALPN;
     Result.LoadSystemCAs;
     Result.LoadCAFile(ASSL.CAFile);

@@ -48,6 +48,7 @@ type
     FEnabled: boolean;
     FKeyFile: StringRAL;
     FKeyPassword: StringRAL;
+    FGroups: StringRAL;
     FMinVersion: TRALTLSVersion;
     FResumeSession: boolean;
     FServerName: StringRAL;
@@ -69,6 +70,10 @@ type
     property KeyFile: StringRAL read FKeyFile write FKeyFile;
     /// Password of KeyFile, when it is encrypted.
     property KeyPassword: StringRAL read FKeyPassword write FKeyPassword;
+    { Key exchange groups in order of preference, as OpenSSL names them
+      ('X25519MLKEM768:X25519'); the hybrid post-quantum ones need OpenSSL 3.5.
+      Empty keeps the library's own list. }
+    property Groups: StringRAL read FGroups write FGroups;
     /// Lowest TLS version accepted.
     property MinVersion: TRALTLSVersion read FMinVersion write FMinVersion default mtv12;
     { Resume the TLS session of an earlier connection to the same server (by
@@ -97,6 +102,8 @@ type
     FCookieSecret: TBytes;
     /// Whether the context is DTLS.
     FDatagram: boolean;
+    /// The key exchange groups asked for, '' for the library's own.
+    FGroups: StringRAL;
     FIgnoreUnexpectedEOF: boolean;
     /// The password of the private key.
     FKeyPassword: AnsiString;
@@ -121,6 +128,7 @@ type
     function GetALPN: StringRAL;
     /// The child context of AServerName, created when new (server only).
     function NewNamed(const AServerName: StringRAL): TRALTLSContext;
+    procedure SetGroups(const AValue: StringRAL);
     procedure SetIgnoreUnexpectedEOF(AValue: boolean);
   public
     { A context for ARole; ADatagram makes it DTLS (over UDP, as MQTT-SN).
@@ -146,6 +154,9 @@ type
       anything else. Not thread safe: one thread reads the port }
     function DTLSListen(const ADatagram: TBytes; const APeer: StringRAL;
       out AReply: TBytes): TRALDTLSSession;
+    { Whether the OpenSSL loaded knows every group of AGroups (a colon separated
+      list as SSL_CTX_set1_groups_list takes: 'X25519MLKEM768:X25519'). }
+    class function GroupsAvailable(const AGroups: StringRAL): boolean;
     /// Trusts the CA certificates in AFile (PEM) besides the system's.
     procedure LoadCAFile(const AFile: StringRAL);
     /// Trusts the system's CA certificates (the Windows root store included).
@@ -168,6 +179,12 @@ type
       picks the first of its own it is offered, or none. A context made by
       AddCertificate answers with the ALPN of the one it was added to }
     property ALPN: StringRAL read GetALPN write FALPN;
+    { The key exchange groups, in order of preference, as OpenSSL names them
+      ('X25519MLKEM768:X25519:secp256r1'): the hybrid post-quantum ones need
+      OpenSSL 3.5 or later. Empty keeps the library's list, which is the default
+      of a library new enough to offer them. A group the loaded library does not
+      know raises ERALTLSError when set, and the context keeps what it had. }
+    property Groups: StringRAL read FGroups write SetGroups;
     /// The SSL_CTX.
     property Handle: Pointer read FContext;
     { An end of the connection without close_notify reads as a close either way;
@@ -241,6 +258,10 @@ type
     function ServerName: StringRAL;
     /// The handshake resumed an earlier session instead of a full one.
     function SessionReused: boolean;
+    { The key exchange group the handshake settled on ('X25519MLKEM768',
+      'X25519'...), empty before the handshake ends or when the library cannot
+      say. OpenSSL before 3.2 knows no names for the hybrids: a number then. }
+    function NegotiatedGroup: StringRAL;
     /// The TLS version in use ('TLSv1.3').
     function VersionName: StringRAL;
     function WantedEvents: Word; override;
@@ -425,6 +446,10 @@ const
   SSL_CTRL_SET_TLSEXT_HOSTNAME = 55;
   /// OpenSSL SSL_CTRL_SET_MIN_PROTO_VERSION.
   SSL_CTRL_SET_MIN_PROTO_VERSION = 123;
+  /// OpenSSL SSL_CTRL_SET_GROUPS_LIST.
+  SSL_CTRL_SET_GROUPS_LIST = 92;
+  /// OpenSSL SSL_CTRL_GET_NEGOTIATED_GROUP.
+  SSL_CTRL_GET_NEGOTIATED_GROUP = 134;
   /// OpenSSL SSL_CTRL_MODE.
   SSL_CTRL_MODE = 33;
   /// OpenSSL SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER.
@@ -614,6 +639,8 @@ var
   SSL_get0_alpn_selected: procedure(ssl: Pointer; out data: PByte; out len: Cardinal); cdecl;
   /// OpenSSL SSL_get_version.
   SSL_get_version: function(ssl: Pointer): PAnsiChar; cdecl;
+  /// OpenSSL SSL_group_to_name (3.2 and later; nil before).
+  SSL_group_to_name: function(ssl: Pointer; id: Integer): PAnsiChar; cdecl;
   /// OpenSSL SSL_set_alpn_protos.
   SSL_set_alpn_protos: function(ssl: Pointer; protos: PByte; len: Cardinal): Integer; cdecl;
   /// OpenSSL SSL_set_connect_state.
@@ -960,6 +987,7 @@ begin
   LoadProc(@SSL_get1_peer_certificate, 'SSL_get1_peer_certificate');
   LoadProc(@SSL_get0_alpn_selected, 'SSL_get0_alpn_selected');
   LoadProc(@SSL_get_version, 'SSL_get_version');
+  LoadProc(@SSL_group_to_name, 'SSL_group_to_name');
   LoadProc(@SSL_set_alpn_protos, 'SSL_set_alpn_protos');
   LoadProc(@SSL_set_connect_state, 'SSL_set_connect_state');
   LoadProc(@SSL_set_accept_state, 'SSL_set_accept_state');
@@ -1691,6 +1719,7 @@ begin
     FKeyFile := vSource.KeyFile;
     FKeyPassword := vSource.KeyPassword;
     FMinVersion := vSource.MinVersion;
+    FGroups := vSource.Groups;
     FResumeSession := vSource.ResumeSession;
     FServerName := vSource.ServerName;
   end;
@@ -1840,6 +1869,8 @@ begin
   try
     Result.FParent := Self;
     Result.SetMinVersion(FMinVersion);
+    if FGroups <> '' then
+      Result.SetGroups(FGroups);
     if FVerifyMode <> 0 then
     begin
       // the trust of client certificates is the context's own: copied
@@ -2024,6 +2055,44 @@ begin
     end
     else if Assigned(SSL_CTX_clear_options) then
       SSL_CTX_clear_options(FContext, SSL_OP_IGNORE_UNEXPECTED_EOF);
+end;
+
+procedure TRALTLSContext.SetGroups(const AValue: StringRAL);
+var
+  vList: AnsiString;
+begin
+  if AValue = '' then
+  begin
+    FGroups := '';
+    Exit;
+  end;
+  vList := AnsiString(AValue);
+  if SSL_CTX_ctrl(FContext, SSL_CTRL_SET_GROUPS_LIST, 0, PAnsiChar(vList)) <> 1 then
+  begin
+    ERR_clear_error;
+    raise ERALTLSError.CreateFmt(ecTLSError, ['Groups',
+      'the TLS library does not know one of: ' + string(AValue)]);
+  end;
+  FGroups := AValue;
+end;
+
+class function TRALTLSContext.GroupsAvailable(const AGroups: StringRAL): boolean;
+var
+  vCtx: TRALTLSContext;
+  vList: AnsiString;
+begin
+  Result := False;
+  if (AGroups = '') or not LoadOpenSSL then
+    Exit;
+  vCtx := TRALTLSContext.Create(mtrClient);
+  try
+    vList := AnsiString(AGroups);
+    Result := SSL_CTX_ctrl(vCtx.FContext, SSL_CTRL_SET_GROUPS_LIST, 0, PAnsiChar(vList)) = 1;
+    if not Result then
+      ERR_clear_error;
+  finally
+    vCtx.Free;
+  end;
 end;
 
 procedure TRALTLSContext.SetMinVersion(AVersion: TRALTLSVersion);
@@ -2443,6 +2512,29 @@ end;
 function TRALTLSChannel.SessionReused: boolean;
 begin
   Result := FDone and Assigned(SSL_session_reused) and (SSL_session_reused(FSSL) = 1);
+end;
+
+function TRALTLSChannel.NegotiatedGroup: StringRAL;
+var
+  vId: NativeInt;
+  vName: PAnsiChar;
+begin
+  Result := '';
+  if not FDone then
+    Exit;
+  vId := SSL_ctrl(FSSL, SSL_CTRL_GET_NEGOTIATED_GROUP, 0, nil);
+  if vId <= 0 then
+    Exit;
+  if Assigned(SSL_group_to_name) then
+  begin
+    vName := SSL_group_to_name(FSSL, Integer(vId));
+    if vName <> nil then
+    begin
+      Result := StringRAL(AnsiString(vName));
+      Exit;
+    end;
+  end;
+  Result := StringRAL(IntToStr(vId));
 end;
 
 function TRALTLSChannel.VersionName: StringRAL;

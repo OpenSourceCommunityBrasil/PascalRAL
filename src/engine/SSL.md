@@ -1152,6 +1152,29 @@ if Response.TransportError = rteCertificate then
 
 ---
 
+## Key exchange groups (post-quantum hybrid)
+
+TLS 1.3 settles the key exchange in a *group*. OpenSSL 3.5 and later offer the hybrid
+`X25519MLKEM768` (X25519 plus ML-KEM-768) and use it by default; earlier versions know
+only the classical ones. RAL does not change what the library does: `Groups` is an option,
+empty by default.
+
+Where RAL's own TLS layer (`RALTLS`, over OpenSSL loaded at run time) holds the
+connection, `SSL.Groups` takes OpenSSL's colon list in order of preference
+(`'X25519MLKEM768:X25519'`), and a group the loaded OpenSSL does not know raises
+`ERALTLSError` when the context is made, never a silent fallback. `TRALTLSChannel.NegotiatedGroup`
+says what the handshake settled on, and `TRALTLSContext.GroupsAvailable` asks the library
+beforehand.
+
+| engine or component | TLS stack | `Groups` | measured |
+|---|---|---|---|
+| MQTT client and broker, WebSocket client, Redis, mail clients and servers, balancer, NgHttp2 server | `RALTLS` (OpenSSL) | yes, `SSL.Groups` | `RALTLS` against OpenSSL 3.6: the RAL server and the RAL client both settle on `X25519MLKEM768`; against OpenSSL 3.0 the client settles on `x25519` and `Groups := 'X25519MLKEM768'` raises |
+| Indy, Synopse, fpHTTP, Sagui, MsQuic, netHTTP, OkHttp, Kwik, XSocket, UniGUI | the library's own | no (what the library does) | not measured: whether one offers the hybrid depends on the OpenSSL, GnuTLS or system stack it uses |
+
+A server that must serve a post-quantum certificate (ML-DSA, `RALPQCX509`) needs OpenSSL
+3.5 or later on its side as well; RAL signs and verifies those certificates itself, but the
+engines read them through their library. `RALSelfSigned` makes RSA certificates only.
+
 ## Troubleshooting
 
 | Symptom | Cause |

@@ -114,6 +114,7 @@ type
     FKeyFile: StringRAL;
     FKeyPassword: StringRAL;
     FKeyPEM: StringRAL;
+    FGroups: StringRAL;
     FMinVersion: TRALTLSVersion;
     FStrictServerName: boolean;
     FVerifyBackend: boolean;
@@ -138,6 +139,10 @@ type
     property KeyFile: StringRAL read FKeyFile write FKeyFile;
     /// Password of KeyFile.
     property KeyPassword: StringRAL read FKeyPassword write FKeyPassword;
+    { Key exchange groups in order of preference, as OpenSSL names them
+      ('X25519MLKEM768:X25519'); the hybrid post-quantum ones need OpenSSL 3.5.
+      Empty keeps the library's own list. }
+    property Groups: StringRAL read FGroups write FGroups;
     /// Lowest TLS version accepted.
     property MinVersion: TRALTLSVersion read FMinVersion write FMinVersion default mtv12;
     { Refuses a client that asks for a name no certificate covers, instead of
@@ -1601,6 +1606,7 @@ begin
     TRALBalancerSSL(Dest).KeyPassword := FKeyPassword;
     TRALBalancerSSL(Dest).KeyPEM := FKeyPEM;
     TRALBalancerSSL(Dest).MinVersion := FMinVersion;
+    TRALBalancerSSL(Dest).Groups := FGroups;
     TRALBalancerSSL(Dest).StrictServerName := FStrictServerName;
     TRALBalancerSSL(Dest).VerifyBackend := FVerifyBackend;
   end;
@@ -3639,6 +3645,7 @@ begin
   Result := TRALTLSContext.Create(mtrServer);
   try
     Result.SetMinVersion(SSL.MinVersion);
+    Result.Groups := SSL.Groups;
     Result.ALPN := 'http/1.1';
     if SSL.CertPEM <> '' then
       Result.UseCertificatePEM(SSL.CertPEM, SSL.KeyPEM)

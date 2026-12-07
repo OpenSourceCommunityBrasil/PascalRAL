@@ -31,6 +31,7 @@ type
     FKeyFile: StringRAL;
     FKeyPassword: StringRAL;
     FKeyPEM: StringRAL;
+    FGroups: StringRAL;
     FMinVersion: TRALTLSVersion;
   protected
     procedure AssignTo(Dest: TPersistent); override;
@@ -49,6 +50,10 @@ type
     property KeyFile: StringRAL read FKeyFile write FKeyFile;
     /// Password of KeyFile.
     property KeyPassword: StringRAL read FKeyPassword write FKeyPassword;
+    { Key exchange groups in order of preference, as OpenSSL names them
+      ('X25519MLKEM768:X25519'); the hybrid post-quantum ones need OpenSSL 3.5.
+      Empty keeps the library's own list. }
+    property Groups: StringRAL read FGroups write FGroups;
     /// Lowest TLS version accepted.
     property MinVersion: TRALTLSVersion read FMinVersion write FMinVersion default mtv12;
   end;
@@ -697,6 +702,7 @@ begin
     TRALNgHttp2SSL(Dest).FKeyPassword := FKeyPassword;
     TRALNgHttp2SSL(Dest).FKeyPEM := FKeyPEM;
     TRALNgHttp2SSL(Dest).FMinVersion := FMinVersion;
+    TRALNgHttp2SSL(Dest).FGroups := FGroups;
   end;
 end;
 
@@ -1673,6 +1679,7 @@ begin
       begin
         FTLSContext := TRALTLSContext.Create(mtrServer);
         FTLSContext.SetMinVersion(SSL.MinVersion);
+        FTLSContext.Groups := SSL.Groups;
         FTLSContext.ALPN := NGHTTP2_PROTO_VERSION_ID;
         if SSL.CertPEM <> '' then
           FTLSContext.UseCertificatePEM(SSL.CertPEM, SSL.KeyPEM)

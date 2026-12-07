@@ -2498,6 +2498,7 @@ begin
       FreeAndNil(FTLSContext);
       FTLSContext := TRALTLSContext.Create(mtrClient);
       FTLSContext.SetMinVersion(FSSL.MinVersion);
+      FTLSContext.Groups := FSSL.Groups;
       FTLSContext.ALPN := FSSL.ALPN;
       FTLSContext.LoadSystemCAs;
       FTLSContext.LoadCAFile(FSSL.CAFile);

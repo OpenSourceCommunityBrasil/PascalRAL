@@ -63,6 +63,7 @@ type
     FKeyFile: StringRAL;
     FKeyPassword: StringRAL;
     FKeyPEM: StringRAL;
+    FGroups: StringRAL;
     FMinVersion: TRALTLSVersion;
   protected
     procedure AssignTo(Dest: TPersistent); override;
@@ -80,6 +81,10 @@ type
     property KeyFile: StringRAL read FKeyFile write FKeyFile;
     /// Password of an encrypted key file.
     property KeyPassword: StringRAL read FKeyPassword write FKeyPassword;
+    { Key exchange groups in order of preference, as OpenSSL names them
+      ('X25519MLKEM768:X25519'); the hybrid post-quantum ones need OpenSSL 3.5.
+      Empty keeps the library's own list. }
+    property Groups: StringRAL read FGroups write FGroups;
     /// The oldest TLS version accepted.
     property MinVersion: TRALTLSVersion read FMinVersion write FMinVersion default mtv12;
   end;
@@ -525,6 +530,7 @@ begin
     TRALMailServerSSL(Dest).FKeyPassword := FKeyPassword;
     TRALMailServerSSL(Dest).FKeyPEM := FKeyPEM;
     TRALMailServerSSL(Dest).FMinVersion := FMinVersion;
+    TRALMailServerSSL(Dest).FGroups := FGroups;
   end;
 end;
 
@@ -1123,6 +1129,7 @@ begin
   Result := TRALTLSContext.Create(mtrServer);
   try
     Result.SetMinVersion(SSL.MinVersion);
+    Result.Groups := SSL.Groups;
     if SSL.CertPEM <> '' then
       Result.UseCertificatePEM(SSL.CertPEM, SSL.KeyPEM)
     else
