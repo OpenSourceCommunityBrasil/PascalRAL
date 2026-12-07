@@ -11,7 +11,7 @@ uses
   ssockets, HTTPDefs, DateUtils,
   RALServer, RALTypes, RALConsts, RALRequest, RALResponse,
   RALParams, RALMultipartCoder, RALTools, RALResponseStream, RALCustomObjects,
-  RALExceptions;
+  RALExceptions, RALTLSLayer;
 
 { fcl-web 3.3 gives each connection to a TFPHTTPServerConnectionHandler, where 3.2
   asks CreateConnectionThread for a thread. It also keeps the request body as TBytes
@@ -1911,6 +1911,8 @@ procedure TRALfpHttpServer.SetActive(const AValue: boolean);
 var
   vActive: boolean;
   vError: string;
+  vCert, vKey, vPass: StringRAL;
+  vMin13: boolean;
 begin
   vActive := Active;
   { cleared before the thread can see Active: it signals when the port listens }
@@ -1924,6 +1926,23 @@ begin
 
   if AValue = vActive then
     Exit;
+
+  { a TLS plugin on the server rules over the engine's own SSL: its switch and
+    its certificate files become the SSL the rest of the unit reads }
+  if AValue and Assigned(TLSLayer) then
+  begin
+    SSL.Enabled := TLSLayer.TLSLayerEnabled;
+    if SSL.Enabled then
+    begin
+      if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
+        raise Exception.Create('fpHTTP serves TLS only from certificate files: '
+          + 'give the TLS plugin CertFile and KeyFile');
+      SSL.SSLOptions.CertificateFile := string(vCert);
+      SSL.SSLOptions.PrivateKeyFile := string(vKey);
+      SSL.SSLOptions.KeyPassword := string(vPass);
+      SSL.SSLOptions.PFXFile := '';
+    end;
+  end;
 
   { checked after the plugins started (a certificate plugin turns TLS on
     there) and before listening: fcl-web would load OpenSSL only at the first
