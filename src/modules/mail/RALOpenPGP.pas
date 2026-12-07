@@ -59,6 +59,27 @@ type
     pkv6
   );
 
+  /// The kind of key GenerateKey makes.
+  TRALPGPKeyKind = (
+    /// Ed25519 to sign and Curve25519 to encrypt (RFC 4880 or RFC 9580 by KeyVersion).
+    pkkEd25519,
+    { Ed25519 with an ML-KEM-768 + X25519 encryption subkey; with KeyVersion pkv6 the primary
+      key is ML-DSA-65 + Ed25519 too (RFC 9980). }
+    pkkEd25519PostQuantum,
+    /// Ed448 to sign and X448 to encrypt (version 6 only).
+    pkkEd448,
+    /// ML-DSA-87 + Ed448 and ML-KEM-1024 + X448 (RFC 9980, version 6 only).
+    pkkEd448PostQuantum,
+    /// SLH-DSA-SHAKE-128s with an ML-KEM-768 + X25519 subkey (version 6 only).
+    pkkSLHDSA128s,
+    /// SLH-DSA-SHAKE-128f with an ML-KEM-768 + X25519 subkey (version 6 only).
+    pkkSLHDSA128f,
+    /// SLH-DSA-SHAKE-256s with an ML-KEM-1024 + X448 subkey (version 6 only).
+    pkkSLHDSA256s,
+    /// RSA 3072 (version 4 only).
+    pkkRSA
+  );
+
   /// The content encryption algorithm Encrypt uses.
   TRALPGPCipher = (
     /// AES-256 (the default).
@@ -384,7 +405,9 @@ type
     FFormat: TRALPGPFormat;
     FPassword: StringRAL;
     FKeyFile: string;
+    FKeyKind: TRALPGPKeyKind;
     FKeys: TStrings;
+    FKeyVersion: TRALPGPKeyVersion;
     /// Whether Keys and KeyFile are in the ring.
     FLoaded: Boolean;
     /// Guards the loading and the unlocking of keys.
@@ -487,6 +510,11 @@ type
 
     /// The certificates the component knows; Keys and KeyFile are loaded into it first.
     property KeyRing: TRALPGPKeyRing read GetRing;
+    { A new certificate of KeyKind and KeyVersion for AUserID, kept in the ring and
+      protected by Passphrase when it is not empty. A kind the version cannot carry
+      (Ed448, SLH-DSA, or a post-quantum signing key with version 4; RSA with version 6)
+      raises ERALOpenPGP. }
+    function GenerateKey(const AUserID: StringRAL): TRALPGPCert;
   published
     { The AEAD mode of the version 2 encrypted data and of a version 6 password packet
       (OCB by default). }
@@ -499,6 +527,11 @@ type
     { A file with armored or binary keys (public and secret), loaded when needed in
       addition to Keys. }
     property KeyFile: string read FKeyFile write SetKeyFile;
+    { The kind of key GenerateKey makes (Ed25519 by default). }
+    property KeyKind: TRALPGPKeyKind read FKeyKind write FKeyKind default pkkEd25519;
+    { The version of the keys GenerateKey makes: version 4 by default (what GnuPG 2.4
+      reads), or version 6 (RFC 9580, required by Ed448 and the post-quantum signatures). }
+    property KeyVersion: TRALPGPKeyVersion read FKeyVersion write FKeyVersion default pkv4;
     { Armored public and private key blocks; the private ones are the identity that
       signs and decrypts. }
     property Keys: TStrings read FKeys write SetKeys;
@@ -4796,12 +4829,41 @@ begin
   inherited Create(AOwner);
   FAEAD := pgaOCB;
   FFormat := pgfAuto;
+  FKeyKind := pkkEd25519;
+  FKeyVersion := pkv4;
   FCipher := pgcAES256;
   FMaxDecompressedSize := RALPGPDefaultMaxDecompressedSize;
   FLock := TCriticalSection.Create;
   FRing := TRALPGPKeyRing.Create;
   FKeys := TStringList.Create;
   TStringList(FKeys).OnChange := Changed;
+end;
+
+function TRALOpenPGP.GenerateKey(const AUserID: StringRAL): TRALPGPCert;
+begin
+  if (FKeyKind in [pkkEd448, pkkEd448PostQuantum, pkkSLHDSA128s, pkkSLHDSA128f, pkkSLHDSA256s]) and
+    (FKeyVersion <> pkv6) then
+    FailUnsupported('this key kind needs version 6 keys');
+  if (FKeyKind = pkkRSA) and (FKeyVersion = pkv6) then
+    FailUnsupported('RSA keys are version 4 only');
+  case FKeyKind of
+    pkkEd25519:
+      Result := KeyRing.GenerateEd25519(AUserID, FPassphrase, False, FKeyVersion);
+    pkkEd25519PostQuantum:
+      Result := KeyRing.GenerateEd25519(AUserID, FPassphrase, True, FKeyVersion);
+    pkkEd448:
+      Result := KeyRing.GenerateEd448(AUserID, FPassphrase, False);
+    pkkEd448PostQuantum:
+      Result := KeyRing.GenerateEd448(AUserID, FPassphrase, True);
+    pkkSLHDSA128s:
+      Result := KeyRing.GenerateSLHDSA(AUserID, FPassphrase, CAlgSLHDSA128s);
+    pkkSLHDSA128f:
+      Result := KeyRing.GenerateSLHDSA(AUserID, FPassphrase, CAlgSLHDSA128f);
+    pkkSLHDSA256s:
+      Result := KeyRing.GenerateSLHDSA(AUserID, FPassphrase, CAlgSLHDSA256s);
+  else
+    Result := KeyRing.GenerateRSA(AUserID, 3072, FPassphrase);
+  end;
 end;
 
 destructor TRALOpenPGP.Destroy;
