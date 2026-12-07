@@ -587,7 +587,8 @@ begin
       { the context of the last connection serves the next one: a new one
         loads every system CA (on Windows the whole ROOT store) }
       vTLSKey := StringRAL(IntToStr(Ord(FSSL.MinVersion))) + #0 + FSSL.ALPN + #0 + FSSL.CAFile +
-        #0 + FSSL.CertFile + #0 + FSSL.KeyFile + #0 + FSSL.KeyPassword;
+        #0 + FSSL.CertFile + #0 + FSSL.KeyFile + #0 + FSSL.KeyPassword + #0 +
+        FSSL.TLSLayerKey;
       if (FTLSContext = nil) or (FTLSKey <> vTLSKey) then
       begin
         FreeAndNil(FTLSContext);
@@ -596,9 +597,12 @@ begin
         FTLSContext.SetMinVersion(FSSL.MinVersion);
         FTLSContext.Groups := FSSL.Groups;
         FTLSContext.ALPN := FSSL.ALPN;
-        FTLSContext.LoadSystemCAs;
-        FTLSContext.LoadCAFile(FSSL.CAFile);
-        FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+        if not FSSL.UseTLSLayer(FTLSContext) then
+        begin
+          FTLSContext.LoadSystemCAs;
+          FTLSContext.LoadCAFile(FSSL.CAFile);
+          FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+        end;
         FTLSKey := vTLSKey;
       end;
       vTLS := TRALTLSChannel.Create(vChannel, FTLSContext);

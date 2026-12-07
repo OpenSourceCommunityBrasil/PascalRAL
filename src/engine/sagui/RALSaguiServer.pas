@@ -14,7 +14,7 @@ uses
   libsagui,
   RALExceptions, RALErrorCodes, RALTLSLayer, RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest,
   RALResponse, RALParams, RALTools, RALCompress, RALResponseStream, RALCustomObjects,
-  RALRoutes, RALStream, RALContent;
+  RALRoutes, RALStream, RALContent, RALNetwork;
 
 type
 
@@ -559,6 +559,8 @@ var
   vRespStream: TStream;
   vPayloadLen: integer;
   vClient: Pcvoid;
+  vLayerIP: StringRAL;
+  vLayerPort: IntegerRAL;
   vContext: TRALSaguiStreamContext;
   vRoute: TRALRoute;
   vCopy: TMemoryStream;
@@ -625,6 +627,14 @@ begin
           ClientInfo.Port := (PByte(vClient)[2] shl 8) or PByte(vClient)[3];
           ClientInfo.ConnectionID := (Int64RAL(ClientInfo.Port) shl 48) xor
             Int64RAL(NativeUInt(vClient));
+          { behind the TLS terminator the connection comes from the loopback:
+            the layer knows the client it forwards }
+          if Assigned(vServer.TLSLayer) and
+             vServer.TLSLayer.TLSLayerPeer(ClientInfo.Port, vLayerIP, vLayerPort) then
+          begin
+            ClientInfo.IP := vLayerIP;
+            ClientInfo.Port := vLayerPort;
+          end;
         end;
         ClientInfo.MACAddress := '';
         ClientInfo.UserAgent := ParamByName('User-Agent').AsString;
@@ -1390,6 +1400,9 @@ end;
 
 procedure TRALSaguiServer.ShutdownServerHandle;
 begin
+  { a terminator the plugin left running (it was switched off meanwhile) }
+  if Assigned(TLSLayer) then
+    TLSLayer.TLSLayerUnterminate;
   if FHandle <> nil then
     sg_httpsrv_shutdown(FHandle);
 end;
@@ -1435,21 +1448,26 @@ end;
 function TRALSaguiServer.InitializeServer: boolean;
 var
   e: exception;
-  vCert, vKey, vPass: StringRAL;
+  vBackend: IntegerRAL;
 begin
-  { a TLS plugin on the server rules over the engine's own SSL }
-  if Assigned(TLSLayer) then
+  { a TLS plugin on the server rules over the engine's own SSL: libsagui is
+    given the loopback only, and the plugin ends TLS on the public port and
+    forwards (the library needs no TLS of its own, which many builds lack) }
+  if Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled then
   begin
-    SSL.Enabled := TLSLayer.TLSLayerEnabled;
-    if SSL.Enabled then
+    SSL.Enabled := False;
+    vBackend := RALFreeTCPPort(rimIPv4);
+    Result := Assigned(sg_httpsrv_listen2) and
+      sg_httpsrv_listen2(FHandle, '127.0.0.1', vBackend, 1024, FThreadPerConnection);
+    if Result and not TLSLayer.TLSLayerTerminate(Port, vBackend, 'http/1.1') then
     begin
-      if not TLSLayer.TLSLayerPEM(vCert, vKey, vPass) then
-        raise Exception.Create('The TLS plugin has no certificate (CertFile or CertPEM)');
-      SSL.Certificate := vCert;
-      SSL.PrivateKey := vKey;
-      SSL.PrivatePassword := vPass;
+      Result := False;
+      sg_httpsrv_shutdown(FHandle);
     end;
+    Exit;
   end;
+  if Assigned(TLSLayer) then
+    SSL.Enabled := False;
 
   if SSL.Enabled then
   begin

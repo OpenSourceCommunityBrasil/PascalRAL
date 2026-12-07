@@ -34,6 +34,18 @@ type
       takes the text: False when the layer has no certificate }
     function TLSLayerPEM(out ACertPEM, AKeyPEM,
       AKeyPassword: StringRAL): boolean;
+    { For an engine whose library has no TLS (Sagui, AdvancedHTTP): the layer
+      listens on APort of every address, ends TLS there and forwards the bytes,
+      plain, to ABackendPort of this machine, where the engine listens on the
+      loopback only. False when the layer is off or cannot listen }
+    function TLSLayerTerminate(APort, ABackendPort: IntegerRAL;
+      const AALPN: StringRAL): boolean;
+    { Stops what TLSLayerTerminate started (the engine calls it when it stops) }
+    procedure TLSLayerUnterminate;
+    { The client behind a connection the terminator forwarded: ABackendPort is
+      the port the engine saw the connection come from (always the loopback) }
+    function TLSLayerPeer(ABackendPort: IntegerRAL; out AAddress: StringRAL;
+      out APort: IntegerRAL): boolean;
   end;
 
   { The TLS an engine may ask of its client: whom to trust and which certificate

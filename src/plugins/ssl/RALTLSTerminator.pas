@@ -31,9 +31,12 @@ type
     FLayer: IRALTLSLayer;
     FListener: TRALSocket;
     FLoop: TRALSocketLoop;
+    FPeerLock: TCriticalSection;
+    FPeers: TStringList;
     FThreadCount: IntegerRAL;
 
     procedure Accept(ASocket: TRALSocket; ATag: IntegerRAL);
+    procedure ForgetPeer(ALocalPort: IntegerRAL);
     function GetActive: boolean;
     function GetConnectionCount: IntegerRAL;
   public
@@ -41,6 +44,11 @@ type
     constructor Create(const ALayer: IRALTLSLayer);
     destructor Destroy; override;
 
+    { The client whose connection the backend side with this local port carries }
+    function PeerOf(ABackendPort: IntegerRAL; out AAddress: StringRAL;
+      out APort: IntegerRAL): boolean;
+    procedure RememberPeer(ALocalPort: IntegerRAL; const AAddress: StringRAL;
+      APort: IntegerRAL);
     { Listens on APort of ABindAddress ('' for every address; 0 for a port the
       system picks, which is returned) and forwards to ABackendPort }
     function Start(const ABindAddress: StringRAL; APort,
@@ -74,6 +82,12 @@ const
 type
   TTermState = (tsHandshake, tsConnecting, tsOpen);
 
+  { The client behind a backend connection. }
+  TTermPeer = class
+    Address: StringRAL;
+    Port: IntegerRAL;
+  end;
+
   { One side of a copied connection: the client's (TLS) or the backend's (plain). }
   TTermSide = class(TRALSocketLoopConnection)
   private
@@ -81,6 +95,7 @@ type
     FDeadline: Int64RAL;
     FEnded: boolean;
     FIsClient: boolean;
+    FLocalPort: IntegerRAL;
     FOwner: TRALTLSTerminator;
     FPeer: TTermSide;
     FPending: TBytes;
@@ -105,6 +120,11 @@ type
     function PollEvents: Word; override;
     procedure Serve(ANow: Int64RAL); override;
   end;
+
+function PeerKey(APort: IntegerRAL): string;
+begin
+  Result := Format('%.6d', [APort]);
+end;
 
 { TTermSide }
 
@@ -167,6 +187,11 @@ procedure TTermSide.Closed;
 var
   vPeer: TTermSide;
 begin
+  if FLocalPort <> 0 then
+  begin
+    FOwner.ForgetPeer(FLocalPort);
+    FLocalPort := 0;
+  end;
   try
     if FChannel <> nil then
       FChannel.Close;
@@ -234,6 +259,9 @@ begin
     Exit;
   end;
   vBackend := TTermSide.Create(FOwner, vSocket, False);
+  vBackend.FLocalPort := vSocket.LocalPort;
+  if vBackend.FLocalPort <> 0 then
+    FOwner.RememberPeer(vBackend.FLocalPort, FSocket.PeerAddress, FSocket.PeerPort);
   vBackend.FPeer := Self;
   FPeer := vBackend;
   FState := tsOpen;
@@ -326,12 +354,83 @@ begin
   FALPN := 'http/1.1';
   FBackendHost := '127.0.0.1';
   FHandshakeTimeout := 10000;
+  FPeerLock := TCriticalSection.Create;
+  FPeers := TStringList.Create;
+  FPeers.Sorted := True;
 end;
 
 destructor TRALTLSTerminator.Destroy;
+var
+  vIndex: Integer;
 begin
   Stop;
+  for vIndex := 0 to FPeers.Count - 1 do
+    FPeers.Objects[vIndex].Free;
+  FreeAndNil(FPeers);
+  FreeAndNil(FPeerLock);
   inherited Destroy;
+end;
+
+procedure TRALTLSTerminator.ForgetPeer(ALocalPort: IntegerRAL);
+var
+  vIndex: Integer;
+begin
+  FPeerLock.Enter;
+  try
+    if FPeers.Find(PeerKey(ALocalPort), vIndex) then
+    begin
+      FPeers.Objects[vIndex].Free;
+      FPeers.Delete(vIndex);
+    end;
+  finally
+    FPeerLock.Leave;
+  end;
+end;
+
+function TRALTLSTerminator.PeerOf(ABackendPort: IntegerRAL; out AAddress: StringRAL;
+  out APort: IntegerRAL): boolean;
+var
+  vIndex: Integer;
+begin
+  Result := False;
+  AAddress := '';
+  APort := 0;
+  FPeerLock.Enter;
+  try
+    if FPeers.Find(PeerKey(ABackendPort), vIndex) then
+    begin
+      AAddress := TTermPeer(FPeers.Objects[vIndex]).Address;
+      APort := TTermPeer(FPeers.Objects[vIndex]).Port;
+      Result := True;
+    end;
+  finally
+    FPeerLock.Leave;
+  end;
+end;
+
+procedure TRALTLSTerminator.RememberPeer(ALocalPort: IntegerRAL;
+  const AAddress: StringRAL; APort: IntegerRAL);
+var
+  vIndex: Integer;
+  vPeer: TTermPeer;
+begin
+  FPeerLock.Enter;
+  try
+    if FPeers.Find(PeerKey(ALocalPort), vIndex) then
+    begin
+      TTermPeer(FPeers.Objects[vIndex]).Address := AAddress;
+      TTermPeer(FPeers.Objects[vIndex]).Port := APort;
+    end
+    else
+    begin
+      vPeer := TTermPeer.Create;
+      vPeer.Address := AAddress;
+      vPeer.Port := APort;
+      FPeers.AddObject(PeerKey(ALocalPort), vPeer);
+    end;
+  finally
+    FPeerLock.Leave;
+  end;
 end;
 
 procedure TRALTLSTerminator.Accept(ASocket: TRALSocket; ATag: IntegerRAL);

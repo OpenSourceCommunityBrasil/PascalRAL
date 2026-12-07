@@ -440,7 +440,10 @@ Server.Active := True;
 - **Without OpenSSL the server does not start** and the message says why.
 - **Who takes it:** NgHttp2 (its own TLS, files or PEM), Indy, fpHTTP and
   mORMot2 `smThreads`/`smAsync` (files only; Indy serves TLS 1.2 as the lowest),
-  Sagui and XSocket (PEM, read from the files), and the servers on RAL's own
+  XSocket (PEM, read from the files), Sagui and AdvancedHTTP (through the
+  terminator below, started by the engine itself: the library listens on the
+  loopback only, whatever its own `SSL` says, and with the plugin off or absent
+  by the plugin there is no TLS on the port), and the servers on RAL's own
   sockets: the MQTT broker, SMTP/POP3/IMAP and the balancer. http.sys, MsQuic,
   CGI and UniGUI do not take it yet. A certificate held only as PEM text is
   refused by the engines that load files, with the reason.
@@ -449,6 +452,18 @@ Server.Active := True;
   the public port, ends TLS with the plugin's profile and copies plain bytes to a
   local port. The engine behind sees 127.0.0.1 as the peer: do not list the
   loopback as a trusted proxy in `TRALForwardedPlugin` there.
+
+### The client's plugin: TRALSSLClientPlugin
+
+`TRALSSLClientPlugin.Client` links it to a `TRALClient` or to any client
+component with an `SSL` property (MQTT, MQTT-SN, WebSocket, Redis, SMTP, IMAP,
+POP3). It gives the client its own CAs (`CAFile`/`CAPEM`, plus the system's while
+`UseSystemCAs`), a client certificate for mutual TLS and the lowest version; the
+server certificate is then checked against the chain and the host name, a pin or
+`OnValidateServerCert` still deciding first. `TRALClient` engines that take it:
+Indy, fpHTTP and mORMot2 (files only) and NgHttp2; netHTTP, OkHttp, Kwik, MsQuic
+and XSocket refuse an https call with it on (`ecTLSLayerUnsupported`, 1004). It
+lives in `SSL.TLSLayer` (`IRALTLSClientLayer`, `RALTLSLayer`).
 
 ## Which file does my engine want?
 

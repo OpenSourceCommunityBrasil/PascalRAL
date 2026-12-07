@@ -106,6 +106,7 @@ type
     /// Pins on one line, for CertPolicyKey; rebuilt when the list changes.
     FPinsKey: StringRAL;
     FRequired: boolean;
+    FTLSLayer: IRALTLSClientLayer;
     FVerify: TRALSSLVerify;
 
     function GetPins: TStrings;
@@ -117,6 +118,16 @@ type
     destructor Destroy; override;
 
     procedure Assign(ASource: TPersistent); override;
+    { A client of RALNetPackage (MQTT, WebSocket, mail, Redis) with the layer on
+      gets its context configured by it: True when it did, False when the
+      client goes on with its own CAs and certificate }
+    function UseTLSLayer(AContext: TObject): boolean;
+    { Text that changes when the layer's profile does, for a context kept
+      between connections; empty without a layer that is on }
+    function TLSLayerKey: StringRAL;
+    { The client's TLS plugin (RALPluginSSLPackage), set by the plugin: while it
+      is on, the engines that support it trust its CAs and show its certificate }
+    property TLSLayer: IRALTLSClientLayer read FTLSLayer write FTLSLayer;
   published
     { SHA-256 of the certificates accepted, one per line: alone for any host, or
       after 'host=' or 'host:port=' for that place only. A host with a line
@@ -635,7 +646,6 @@ type
     FSkipCompressTypes: TStrings;
     FSpoolAbove: Int64RAL;
     FSSL: TRALClientSSL;
-    FTLSLayer: IRALTLSClientLayer;
     /// Request threads still running.
     FThreads: TThreadList;
     FUserAgent: StringRAL;
@@ -689,6 +699,7 @@ type
     procedure SetRequestTimeout(AValue: IntegerRAL); virtual;
     procedure SetSkipCompressTypes(AValue: TStrings);
     procedure SetSpoolAbove(AValue: Int64RAL);
+    function GetTLSLayer: IRALTLSClientLayer;
     procedure SetSSL(AValue: TRALClientSSL);
     procedure SetUserAgent(AValue: StringRAL); virtual;
     /// Scheme, host and port of the BaseURL entry AIndexUrl.
@@ -873,9 +884,8 @@ type
     property SpoolAbove: Int64RAL read FSpoolAbove write SetSpoolAbove default 0;
     /// TLS options - see TRALClientSSL.
     property SSL: TRALClientSSL read FSSL write SetSSL;
-    { The TLS plugin of the client (RALPluginSSLPackage), set by the plugin: while it
-      is on, the engines that support it trust its CAs and show its certificate }
-    property TLSLayer: IRALTLSClientLayer read FTLSLayer write FTLSLayer;
+    /// The client's TLS plugin: SSL.TLSLayer.
+    property TLSLayer: IRALTLSClientLayer read GetTLSLayer;
     /// User-Agent of the requests.
     property UserAgent: StringRAL read FUserAgent write SetUserAgent;
   end;
@@ -1918,6 +1928,11 @@ begin
   RALAssignOwned(FCriptoOptions, AValue);
 end;
 
+function TRALClient.GetTLSLayer: IRALTLSClientLayer;
+begin
+  Result := FSSL.TLSLayer;
+end;
+
 procedure TRALClient.SetSSL(AValue: TRALClientSSL);
 begin
   { copies into the object we own, as the other sub-objects do: the component
@@ -2664,6 +2679,21 @@ begin
   for vInt := 0 to Pred(FPins.Count) do
     if RALPinFingerprint(StringRAL(FPins.Strings[vInt])) = '' then
       raise ERALException.Create(ecCertPinInvalid);
+end;
+
+function TRALClientSSL.TLSLayerKey: StringRAL;
+begin
+  if (FTLSLayer <> nil) and FTLSLayer.TLSClientEnabled then
+    Result := FTLSLayer.TLSClientKey
+  else
+    Result := '';
+end;
+
+function TRALClientSSL.UseTLSLayer(AContext: TObject): boolean;
+begin
+  Result := (FTLSLayer <> nil) and FTLSLayer.TLSClientEnabled;
+  if Result then
+    FTLSLayer.ConfigureClientContext(AContext);
 end;
 
 procedure TRALClientSSL.Assign(ASource: TPersistent);

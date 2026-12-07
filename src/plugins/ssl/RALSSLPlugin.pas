@@ -12,8 +12,8 @@ unit RALSSLPlugin;
 interface
 
 uses
-  Classes, SysUtils,
-  RALTypes, RALServer, RALPlugin, RALClient, RALTLSLayer, RALTLS;
+  Classes, SysUtils, TypInfo,
+  RALTypes, RALServer, RALPlugin, RALClient, RALTLSLayer, RALTLS, RALTLSTerminator;
 
 type
   /// The error of the plugin, with the reason in the text.
@@ -30,6 +30,7 @@ type
     FKeyPassword: StringRAL;
     FKeyPEM: StringRAL;
     FMinVersion: TRALTLSVersion;
+    FTerminator: TRALTLSTerminator;
 
     procedure AttachTo(ALayer: IRALTLSLayer);
     procedure CheckLibrary;
@@ -45,6 +46,14 @@ type
     function CreateNativeContext(const AALPN: StringRAL): TObject;
     /// IRALTLSLayer: the plugin's switch.
     function TLSLayerEnabled: boolean;
+    /// IRALTLSLayer: the client behind a terminated connection.
+    function TLSLayerPeer(ABackendPort: IntegerRAL; out AAddress: StringRAL;
+      out APort: IntegerRAL): boolean;
+    /// IRALTLSLayer: ends TLS on APort and forwards to the engine on ABackendPort.
+    function TLSLayerTerminate(APort, ABackendPort: IntegerRAL;
+      const AALPN: StringRAL): boolean;
+    /// IRALTLSLayer: stops the terminator.
+    procedure TLSLayerUnterminate;
     /// IRALTLSLayer: the profile as files, False for PEM text.
     function TLSLayerFiles(out ACertFile, AKeyFile,
       AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
@@ -81,7 +90,8 @@ type
     FCAPEM: StringRAL;
     FCertFile: StringRAL;
     FCertPEM: StringRAL;
-    FClient: TRALClient;
+    FClient: TComponent;
+    FClientSSL: TRALClientSSL;
     FEnabled: boolean;
     FKeyFile: StringRAL;
     FKeyPassword: StringRAL;
@@ -89,7 +99,7 @@ type
     FMinVersion: TRALTLSVersion;
     FUseSystemCAs: boolean;
 
-    procedure SetClient(AValue: TRALClient);
+    procedure SetClient(AValue: TComponent);
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
@@ -114,8 +124,9 @@ type
     property CertFile: StringRAL read FCertFile write FCertFile;
     /// Client certificate chain as PEM text (with KeyPEM); wins over the files.
     property CertPEM: StringRAL read FCertPEM write FCertPEM;
-    /// The client this plugin is the TLS of.
-    property Client: TRALClient read FClient write SetClient;
+    { The component this plugin is the TLS of: a TRALClient or a client of
+      RALNetPackage (MQTT, WebSocket, mail, Redis), anything with an SSL property. }
+    property Client: TComponent read FClient write SetClient;
     /// Whether the plugin is the client's TLS.
     property Enabled: boolean read FEnabled write FEnabled default True;
     /// Private key of the client certificate, PEM file.
@@ -142,6 +153,7 @@ end;
 
 destructor TRALSSLPlugin.Destroy;
 begin
+  TLSLayerUnterminate;
   AttachTo(nil);
   inherited Destroy;
 end;
@@ -173,6 +185,7 @@ end;
 
 procedure TRALSSLPlugin.ServerDeactivating;
 begin
+  TLSLayerUnterminate;
   { stays attached: a switch turned off while stopped must still be heard
     when the server starts again (a disabled plugin is not notified) }
   inherited ServerDeactivating;
@@ -181,6 +194,41 @@ end;
 function TRALSSLPlugin.TLSLayerEnabled: boolean;
 begin
   Result := Enabled;
+end;
+
+function TRALSSLPlugin.TLSLayerPeer(ABackendPort: IntegerRAL;
+  out AAddress: StringRAL; out APort: IntegerRAL): boolean;
+var
+  vTerminator: TRALTLSTerminator;
+begin
+  vTerminator := FTerminator;
+  Result := (vTerminator <> nil) and
+    vTerminator.PeerOf(ABackendPort, AAddress, APort);
+end;
+
+function TRALSSLPlugin.TLSLayerTerminate(APort, ABackendPort: IntegerRAL;
+  const AALPN: StringRAL): boolean;
+begin
+  Result := False;
+  if not Enabled then
+    Exit;
+  TLSLayerUnterminate;
+  CheckLibrary;
+  FTerminator := TRALTLSTerminator.Create(Self);
+  try
+    FTerminator.ALPN := AALPN;
+    FTerminator.BackendHost := '127.0.0.1';
+    FTerminator.Start('', APort, ABackendPort);
+    Result := True;
+  except
+    FreeAndNil(FTerminator);
+    raise;
+  end;
+end;
+
+procedure TRALSSLPlugin.TLSLayerUnterminate;
+begin
+  FreeAndNil(FTerminator);
 end;
 
 function TRALSSLPlugin.TLSLayerFiles(out ACertFile, AKeyFile,
@@ -293,23 +341,35 @@ procedure TRALSSLClientPlugin.Notification(AComponent: TComponent;
 begin
   inherited Notification(AComponent, AOperation);
   if (AOperation = opRemove) and (AComponent = FClient) then
+  begin
     FClient := nil;
+    FClientSSL := nil;
+  end;
 end;
 
-procedure TRALSSLClientPlugin.SetClient(AValue: TRALClient);
+procedure TRALSSLClientPlugin.SetClient(AValue: TComponent);
 begin
   if AValue = FClient then
     Exit;
   if FClient <> nil then
   begin
-    FClient.TLSLayer := nil;
+    FClientSSL.TLSLayer := nil;
+    FClientSSL := nil;
     FClient.RemoveFreeNotification(Self);
   end;
   FClient := AValue;
   if FClient <> nil then
   begin
+    { every client component keeps its TLS options in a published SSL property }
+    if IsPublishedProp(FClient, 'SSL') then
+      FClientSSL := GetObjectProp(FClient, 'SSL', TRALClientSSL) as TRALClientSSL;
+    if FClientSSL = nil then
+    begin
+      FClient := nil;
+      raise ERALSSLPlugin.Create('TLS plugin: the component has no SSL property');
+    end;
     FClient.FreeNotification(Self);
-    FClient.TLSLayer := Self;
+    FClientSSL.TLSLayer := Self;
   end;
 end;
 

@@ -217,11 +217,14 @@ begin
   FTLSContext := TRALTLSContext.Create(mtrClient);
   FTLSContext.SetMinVersion(FSSL.MinVersion);
   FTLSContext.Groups := FSSL.Groups;
-  FTLSContext.LoadSystemCAs;
-  if FSSL.CAFile <> '' then
-    FTLSContext.LoadCAFile(FSSL.CAFile);
-  if FSSL.CertFile <> '' then
-    FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+  if not FSSL.UseTLSLayer(FTLSContext) then
+  begin
+    FTLSContext.LoadSystemCAs;
+    if FSSL.CAFile <> '' then
+      FTLSContext.LoadCAFile(FSSL.CAFile);
+    if FSSL.CertFile <> '' then
+      FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+  end;
   { what was buffered in clear does not count after the handshake (RFC 3207 4.2,
     2595 4): a reply injected behind the go-ahead is dropped (CVE-2011-0411) }
   Clear;

@@ -644,9 +644,12 @@ begin
   // DTLS: the handshake before any MQTT-SN packet
   FreeAndNil(FDTLSContext);
   FDTLSContext := TRALTLSContext.Create(mtrClient, True);
-  FDTLSContext.LoadSystemCAs;
-  FDTLSContext.LoadCAFile(FSSL.CAFile);
-  FDTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+  if not FSSL.UseTLSLayer(FDTLSContext) then
+  begin
+    FDTLSContext.LoadSystemCAs;
+    FDTLSContext.LoadCAFile(FSSL.CAFile);
+    FDTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+  end;
   FDTLSSession := TRALDTLSSession.Create(FDTLSContext, False, FHost);
   vOut := FDTLSSession.TakeOutput;
   if vOut <> nil then

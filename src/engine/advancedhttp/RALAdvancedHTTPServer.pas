@@ -25,7 +25,7 @@ uses
   Classes, SysUtils, SyncObjs, DateUtils,
   AdvancedHTTPServer,
   RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALParams,
-  RALCustomObjects, RALResponseStream, RALMIMETypes, RALTLSLayer;
+  RALCustomObjects, RALResponseStream, RALMIMETypes, RALTLSLayer, RALNetwork;
 
 type
   TRALAdvancedHTTPServer = class;
@@ -77,6 +77,8 @@ type
     FConnectionTimeout: IntegerRAL;
     /// The library's server, alive while the engine is active.
     FHTTP: THTTPServer;
+    /// The TLS plugin ends TLS in front of the library.
+    FTerminate: boolean;
     /// Requests inside the handler now.
     FInFlight: LongInt;
     /// Largest request body, in bytes.
@@ -418,7 +420,8 @@ var
   vContext: TRALAdvancedHTTPContext;
   vStream: TStream;
   vInt, vPos: IntegerRAL;
-  vName, vValue, vCookies, vAddr: StringRAL;
+  vName, vValue, vCookies, vAddr, vLayerIP: StringRAL;
+  vLayerPort: IntegerRAL;
   vHash: QWord;
 begin
   InterLockedIncrement(FInFlight);
@@ -449,6 +452,13 @@ begin
       end
       else
         vRequest.ClientInfo.IP := vAddr;
+      { behind the TLS terminator the peer is the loopback: the layer knows the client }
+      if Assigned(TLSLayer) and
+         TLSLayer.TLSLayerPeer(vRequest.ClientInfo.Port, vLayerIP, vLayerPort) then
+      begin
+        vRequest.ClientInfo.IP := vLayerIP;
+        vRequest.ClientInfo.Port := vLayerPort;
+      end;
       { the library gives no connection: ip and port of the peer name one }
       vHash := 14695981039346656037;
       for vInt := 1 to Length(vAddr) do
@@ -591,8 +601,6 @@ end;
 
 procedure TRALAdvancedHTTPServer.SetActive(const AValue: boolean);
 var
-  vCert, vKey, vPass: StringRAL;
-  vMin13: boolean;
 begin
   if AValue = Active then
     Exit;
@@ -601,22 +609,12 @@ begin
     if GActive > 0 then
       raise Exception.Create(cOneServer);
     inherited SetActive(True);
-    { a TLS plugin on the server rules over the engine's own SSL }
+    { a TLS plugin on the server rules over the engine's own SSL: the library
+      listens on the loopback, plain, and the plugin ends TLS on the public port
+      (StartListening); without it or with it off the engine serves plain }
+    FTerminate := Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
     if Assigned(TLSLayer) then
-    begin
-      SSL.Enabled := TLSLayer.TLSLayerEnabled;
-      if SSL.Enabled then
-      begin
-        if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
-        begin
-          inherited SetActive(False);
-          raise Exception.Create('AdvancedHTTP serves TLS only from certificate ' +
-            'files: give the TLS plugin CertFile and KeyFile');
-        end;
-        SSL.CertFile := vCert;
-        SSL.KeyFile := vKey;
-      end;
-    end;
+      SSL.Enabled := False;
     try
       StartListening;
     except
@@ -660,6 +658,7 @@ procedure TRALAdvancedHTTPServer.StartListening;
 var
   vBind, vHost: string;
   vTry: IntegerRAL;
+  vListen: IntegerRAL;
   vProbe: TSocket;
   vAddr: TInetSockAddr;
   vUp: boolean;
@@ -687,8 +686,14 @@ begin
       Serve(AWriter, ARequest);
     end);
   vBind := string(IPConfig.IPv4Bind);
+  vListen := Port;
+  if FTerminate then
+  begin
+    vBind := '127.0.0.1';
+    vListen := RALFreeTCPPort(rimIPv4);
+  end;
   FThread := TRALAdvancedHTTPThread.Create(Self, FHTTP);
-  FThread.FAddress := vBind + ':' + IntToStr(Port);
+  FThread.FAddress := vBind + ':' + IntToStr(vListen);
   FThread.FTLS := SSL.Enabled;
   FThread.FCertFile := string(SSL.CertFile);
   FThread.FKeyFile := string(SSL.KeyFile);
@@ -708,7 +713,7 @@ begin
     begin
       FillChar(vAddr, SizeOf(vAddr), 0);
       vAddr.sin_family := AF_INET;
-      vAddr.sin_port := htons(Port);
+      vAddr.sin_port := htons(vListen);
       vAddr.sin_addr := StrToNetAddr(vHost);
       vUp := fpconnect(vProbe, @vAddr, SizeOf(vAddr)) = 0;
       CloseSocket(vProbe);
@@ -727,10 +732,15 @@ begin
       vHost := '';
     raise Exception.CreateFmt(cNotListening, [Port, vHost]);
   end;
+  if FTerminate and not TLSLayer.TLSLayerTerminate(Port, vListen, 'http/1.1') then
+    raise Exception.CreateFmt(cNotListening, [Port, ': the TLS plugin could not listen']);
 end;
 
 procedure TRALAdvancedHTTPServer.StopListening;
 begin
+  { a terminator the plugin left running (it was switched off meanwhile) }
+  if Assigned(TLSLayer) then
+    TLSLayer.TLSLayerUnterminate;
   if FThread <> nil then
   begin
     ShutdownRequested := True;

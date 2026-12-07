@@ -354,9 +354,12 @@ begin
     Result.SetMinVersion(ASSL.MinVersion);
     Result.Groups := ASSL.Groups;
     Result.ALPN := ASSL.ALPN;
-    Result.LoadSystemCAs;
-    Result.LoadCAFile(ASSL.CAFile);
-    Result.UseCertificateFiles(ASSL.CertFile, ASSL.KeyFile, ASSL.KeyPassword);
+    if not ASSL.UseTLSLayer(Result) then
+    begin
+      Result.LoadSystemCAs;
+      Result.LoadCAFile(ASSL.CAFile);
+      Result.UseCertificateFiles(ASSL.CertFile, ASSL.KeyFile, ASSL.KeyPassword);
+    end;
   except
     Result.Free;
     raise;
@@ -1268,7 +1271,8 @@ begin
       the settings change: a new one loads every system CA (on Windows the
       whole ROOT store, certificate by certificate) }
     vKey := StringRAL(IntToStr(Ord(FSSL.MinVersion))) + #0 + FSSL.ALPN + #0 + FSSL.CAFile +
-      #0 + FSSL.CertFile + #0 + FSSL.KeyFile + #0 + FSSL.KeyPassword;
+      #0 + FSSL.CertFile + #0 + FSSL.KeyFile + #0 + FSSL.KeyPassword + #0 +
+      FSSL.TLSLayerKey;
     FLock.Acquire;
     try
       if (FTLSContext = nil) or (FTLSKey <> vKey) then

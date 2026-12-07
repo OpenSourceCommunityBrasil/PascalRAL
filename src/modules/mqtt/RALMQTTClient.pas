@@ -2500,9 +2500,12 @@ begin
       FTLSContext.SetMinVersion(FSSL.MinVersion);
       FTLSContext.Groups := FSSL.Groups;
       FTLSContext.ALPN := FSSL.ALPN;
-      FTLSContext.LoadSystemCAs;
-      FTLSContext.LoadCAFile(FSSL.CAFile);
-      FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+      if not FSSL.UseTLSLayer(FTLSContext) then
+      begin
+        FTLSContext.LoadSystemCAs;
+        FTLSContext.LoadCAFile(FSSL.CAFile);
+        FTLSContext.UseCertificateFiles(FSSL.CertFile, FSSL.KeyFile, FSSL.KeyPassword);
+      end;
       vTLS := TRALTLSChannel.Create(vChannel, FTLSContext);
       vChannel := vTLS;
       vName := FSSL.ServerName;
