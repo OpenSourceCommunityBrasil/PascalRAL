@@ -25,7 +25,7 @@ uses
   Classes, SysUtils, SyncObjs, DateUtils,
   AdvancedHTTPServer,
   RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALParams,
-  RALCustomObjects, RALResponseStream, RALMIMETypes;
+  RALCustomObjects, RALResponseStream, RALMIMETypes, RALTLSLayer;
 
 type
   TRALAdvancedHTTPServer = class;
@@ -590,6 +590,9 @@ begin
 end;
 
 procedure TRALAdvancedHTTPServer.SetActive(const AValue: boolean);
+var
+  vCert, vKey, vPass: StringRAL;
+  vMin13: boolean;
 begin
   if AValue = Active then
     Exit;
@@ -598,6 +601,22 @@ begin
     if GActive > 0 then
       raise Exception.Create(cOneServer);
     inherited SetActive(True);
+    { a TLS plugin on the server rules over the engine's own SSL }
+    if Assigned(TLSLayer) then
+    begin
+      SSL.Enabled := TLSLayer.TLSLayerEnabled;
+      if SSL.Enabled then
+      begin
+        if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
+        begin
+          inherited SetActive(False);
+          raise Exception.Create('AdvancedHTTP serves TLS only from certificate ' +
+            'files: give the TLS plugin CertFile and KeyFile');
+        end;
+        SSL.CertFile := vCert;
+        SSL.KeyFile := vKey;
+      end;
+    end;
     try
       StartListening;
     except
