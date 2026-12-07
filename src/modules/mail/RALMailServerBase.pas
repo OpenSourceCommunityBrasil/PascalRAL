@@ -12,7 +12,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALBase64, RALExceptions, RALServer, RALRequest, RALResponse,
-  RALRoutes, RALCustomObjects, RALSocket, RALSocketLoop, RALTLS, RALSCRAM,
+  RALRoutes, RALCustomObjects, RALSocket, RALSocketLoop, RALTLS, RALTLSLayer, RALSCRAM,
   RALMailStore, RALMailMIME;
 
 const
@@ -1126,6 +1126,12 @@ end;
 
 function TRALMailServer.NewTLSContext: TRALTLSContext;
 begin
+  if Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled then
+  begin
+    { the plugin gives the certificate, version and groups }
+    Result := TRALTLSContext(TLSLayer.CreateNativeContext(''));
+    Exit;
+  end;
   Result := TRALTLSContext.Create(mtrServer);
   try
     Result.SetMinVersion(SSL.MinVersion);
@@ -1242,6 +1248,9 @@ begin
       raise ERALException.Create(emMailServerNoStore);
     // plugins and modules first: RALSelfSigned sets the certificate here
     inherited SetActive(True);
+    { a TLS plugin on the server rules over its own SSL }
+    if Assigned(TLSLayer) then
+      SSL.Enabled := TLSLayer.TLSLayerEnabled;
     try
       StartListeners;
     except

@@ -14,7 +14,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALBase64, RALServer, RALRequest, RALResponse,
-  RALRoutes, RALCustomObjects, RALStream, RALSocket, RALSocketLoop, RALTLS,
+  RALRoutes, RALCustomObjects, RALStream, RALSocket, RALSocketLoop, RALTLS, RALTLSLayer,
   RALSCRAM, RALMailMIME;
 
 const
@@ -1790,6 +1790,12 @@ end;
 
 function TRALSMTPServer.NewTLSContext: TRALTLSContext;
 begin
+  if Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled then
+  begin
+    { the plugin gives the certificate, version and groups }
+    Result := TRALTLSContext(TLSLayer.CreateNativeContext(''));
+    Exit;
+  end;
   Result := TRALTLSContext.Create(mtrServer);
   try
     Result.SetMinVersion(SSL.MinVersion);
@@ -1905,6 +1911,9 @@ begin
   begin
     // plugins and modules first: RALSelfSigned sets the certificate here
     inherited SetActive(True);
+    { a TLS plugin on the server rules over its own SSL }
+    if Assigned(TLSLayer) then
+      SSL.Enabled := TLSLayer.TLSLayerEnabled;
     try
       StartListeners;
     except

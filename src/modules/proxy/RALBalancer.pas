@@ -21,7 +21,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALCustomObjects, RALServer, RALRequest,
-  RALResponse, RALParams, RALPlugin, RALSocket, RALTLS, RALSocketLoop, RALProxyCore;
+  RALResponse, RALParams, RALPlugin, RALSocket, RALTLS, RALTLSLayer, RALSocketLoop, RALProxyCore;
 
 const
   /// Default TRALBalancer.MaxConnections.
@@ -3642,15 +3642,22 @@ var
   vInt: IntegerRAL;
   vCert: TRALBalancerCertificate;
 begin
-  Result := TRALTLSContext.Create(mtrServer);
+  if Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled then
+    Result := TRALTLSContext(TLSLayer.CreateNativeContext('http/1.1'))
+  else
+    Result := TRALTLSContext.Create(mtrServer);
   try
-    Result.SetMinVersion(SSL.MinVersion);
-    Result.Groups := SSL.Groups;
-    Result.ALPN := 'http/1.1';
-    if SSL.CertPEM <> '' then
-      Result.UseCertificatePEM(SSL.CertPEM, SSL.KeyPEM)
-    else
-      Result.UseCertificateFiles(SSL.CertFile, SSL.KeyFile, SSL.KeyPassword);
+    { with a TLS plugin the default certificate, version and groups are its }
+    if not (Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled) then
+    begin
+      Result.SetMinVersion(SSL.MinVersion);
+      Result.Groups := SSL.Groups;
+      Result.ALPN := 'http/1.1';
+      if SSL.CertPEM <> '' then
+        Result.UseCertificatePEM(SSL.CertPEM, SSL.KeyPEM)
+      else
+        Result.UseCertificateFiles(SSL.CertFile, SSL.KeyFile, SSL.KeyPassword);
+    end;
     for vInt := 0 to SSL.Certificates.Count - 1 do
     begin
       vCert := TRALBalancerCertificate(SSL.Certificates.Items[vInt]);
@@ -3694,6 +3701,9 @@ begin
   begin
     // plugins and modules first: RALSelfSigned sets the certificate here
     inherited SetActive(True);
+    { a TLS plugin on the server rules over its own SSL }
+    if Assigned(TLSLayer) then
+      SSL.Enabled := TLSLayer.TLSLayerEnabled;
     try
       StartListeners;
     except
