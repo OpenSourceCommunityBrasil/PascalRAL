@@ -99,6 +99,7 @@ contains
   RALYAML in '..\..\..\src\common\RALYAML.pas',
   RALFloatText in '..\..\..\src\common\RALFloatText.pas',
   RALUpgrade in '..\..\..\src\core\RALUpgrade.pas',
-  RALCookieJar in '..\..\..\src\core\RALCookieJar.pas';
+  RALCookieJar in '..\..\..\src\core\RALCookieJar.pas',
+  RALTLSLayer in '..\..\..\src\core\RALTLSLayer.pas';
 
 end.

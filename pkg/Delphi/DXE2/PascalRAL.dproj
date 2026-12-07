@@ -239,6 +239,7 @@
         <DCCReference Include="..\..\..\src\common\RALFloatText.pas"/>
         <DCCReference Include="..\..\..\src\core\RALUpgrade.pas"/>
         <DCCReference Include="..\..\..\src\core\RALCookieJar.pas"/>
+        <DCCReference Include="..\..\..\src\core\RALTLSLayer.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

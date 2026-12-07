@@ -7,7 +7,8 @@ uses
   Classes, SysUtils, StrUtils, TypInfo, DateUtils, SyncObjs,
   RALExceptions, RALErrorCodes, RALAuthBase, RALRoutes, RALTypes, RALTools, RALMIMETypes,
   RALConsts, RALParams, RALRequest, RALResponse, RALThreadSafe, RALCustomObjects,
-  RALResponsePages, RALCompressZLib, RALPlugin, RALResponseStream, RALUpgrade;
+  RALResponsePages, RALCompressZLib, RALPlugin, RALResponseStream, RALUpgrade,
+  RALTLSLayer;
 
 const
   /// Start of the friendly name of the certificates RALSelfSigned makes in the store.
@@ -244,6 +245,7 @@ type
     FBaseModule: TRALModuleRoutes;
     FCookieLife: IntegerRAL;
     FDeveloperIPs: TStrings;
+    FTLSLayer: IRALTLSLayer;
     FDeveloperMode: boolean;
     FEngine: StringRAL;
     FErrorFormat: TRALErrorFormat;
@@ -473,6 +475,10 @@ type
     function TakeUpgrade(ARequest: TRALRequest; AResponse: TRALResponse): TRALUpgradeHandler;
     /// How the engine takes a certificate; tpNone when TLS is not its own.
     function TLSProvisioning: TRALTLSProvisioning; virtual;
+    { The TLS of the RAL (a TLS plugin) the engines ask for; nil when there is
+      none, and then each engine serves its own SSL properties. The plugin sets
+      it when the server activates and clears it when it leaves }
+    property TLSLayer: IRALTLSLayer read FTLSLayer write FTLSLayer;
     { ENGINE API: the status line and the headers of the 101 in AResponse, ending
       with the empty line, as they go on the wire }
     function UpgradeHead(AResponse: TRALResponse): StringRAL;

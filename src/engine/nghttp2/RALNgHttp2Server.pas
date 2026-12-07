@@ -1666,6 +1666,7 @@ end;
 procedure TRALNgHttp2Server.SetActive(const AValue: boolean);
 var
   vInt, vCount: IntegerRAL;
+  vUseTLS: boolean;
 begin
   if AValue = Active then
     Exit;
@@ -1675,7 +1676,15 @@ begin
       raise ERALSocketError.Create(NGHTTP2LoadError);
     inherited SetActive(True);
     try
-      if SSL.Enabled then
+      { a TLS plugin on the server rules: its switch and its profile replace
+        the SSL properties of the engine }
+      if TLSLayer <> nil then
+        vUseTLS := TLSLayer.TLSLayerEnabled
+      else
+        vUseTLS := SSL.Enabled;
+      if vUseTLS and (TLSLayer <> nil) then
+        FTLSContext := TRALTLSContext(TLSLayer.CreateNativeContext(NGHTTP2_PROTO_VERSION_ID))
+      else if vUseTLS then
       begin
         FTLSContext := TRALTLSContext.Create(mtrServer);
         FTLSContext.SetMinVersion(SSL.MinVersion);
@@ -1695,7 +1704,7 @@ begin
         FWorkers.Add(TRALNgHttp2Worker.Create(Self));
       FLoop := TRALSocketLoop.Create;
       FLoop.OnAccept := Accepted;
-      if SSL.Enabled then
+      if vUseTLS then
         FLoop.AddListener(FListener, 1)
       else
         FLoop.AddListener(FListener, 0);

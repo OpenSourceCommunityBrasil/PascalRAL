@@ -13,6 +13,7 @@ description: >
 | situation | path |
 |---|---|
 | HTTPS with nothing prepared | `TRALSelfSignedPlugin` (package `RALPluginTLSPackage`) |
+| One TLS profile (certificate, minimum version, groups) for a server | `TRALSSLPlugin` (package `RALPluginSSLPackage`); linked, it is the server's TLS and the engine's own SSL properties are ignored; so far served by NgHttp2 |
 | I have the certificate files | configure the engine (below) |
 | public server with a domain | a reverse proxy (nginx) in front, RAL on plain http behind it |
 | the client must trust a self-signed server | `SSL.Pins` on the client |
