@@ -1448,6 +1448,8 @@ var
   vAddr: QUIC_ADDR;
   vStatus: QUIC_STATUS;
   vPort: Word;
+  vCert, vKey, vPass: StringRAL;
+  vMin13: boolean;
 begin
   vActive := Active;
 
@@ -1471,8 +1473,14 @@ begin
   { everything that can fail sits inside the try: the base already marked the
     server active }
   try
-    if (SSL.CertificateFile = '') or (SSL.PrivateKeyFile = '') then
+    { QUIC is TLS 1.3 all the way: the certificate is the TLS plugin's alone,
+      the engine's own SSL files are not read }
+    if (TLSLayer = nil) or not TLSLayer.TLSLayerEnabled or
+       not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
       raise ERALException.Create(ecQuicRequiresTLS);
+    SSL.CertificateFile := TFileName(vCert);
+    SSL.PrivateKeyFile := TFileName(vKey);
+    SSL.PrivateKeyPassword := vPass;
     if not FileExists(SSL.CertificateFile) then
       raise ERALException.CreateFmt(ecQuicFileNotFound, [SSL.CertificateFile]);
     if not FileExists(SSL.PrivateKeyFile) then

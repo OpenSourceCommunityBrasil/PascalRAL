@@ -14,7 +14,7 @@ description: >
 |---|---|
 | HTTPS with nothing prepared | `TRALSelfSignedPlugin` (package `RALPluginTLSPackage`) |
 | One TLS profile (certificate, minimum version, groups) for a server | `TRALSSLPlugin` (package `RALPluginSSLPackage`); linked, it is the server's TLS and the engine's own SSL properties are ignored; served by every engine that has TLS and, through `TRALTLSTerminator` started by the engine, by Sagui and AdvancedHTTP; on the client side `TRALSSLClientPlugin` gives a client its CAs and certificate |
-| I have the certificate files | configure the engine (below) |
+| I have the certificate files | `TRALSSLPlugin` with `CertFile`/`KeyFile`; a server's https is the plugin's alone: no plugin or the plugin off is plain http, the engine's own `SSL.Enabled` and certificate properties are not read (only `smHttpSys` keeps the machine store) |
 | public server with a domain | a reverse proxy (nginx) in front, RAL on plain http behind it |
 | the client must trust a self-signed server | `SSL.Pins` on the client |
 
@@ -28,15 +28,18 @@ Server.Active := True;                   // comes up on https
 ShowMessage(RALSelfSignedPlugin1.Fingerprint);   // what clients pin
 ```
 
-It leaves a CA-issued certificate alone, creates or reuses one in `Folder` otherwise,
+It leaves a server that already has a TLS plugin of its own alone, creates or reuses one in `Folder` otherwise,
 and renews it `RenewBeforeDays` before expiry without stopping the server. Settings:
 `HostNames` (**add the machine's LAN address**), `ValidDays`, `RenewBeforeDays`,
 `AutoRenew`/`CheckInterval`, `Folder` (never next to an exe that serves files),
 `FileName`, `KeyBits`. A renewal changes the fingerprint: `OnCertificateRenewed`, and
-pin both during the change. Pure Pascal: no OpenSSL needed to generate it; the engine
-still needs what it always needs for TLS.
+pin both during the change. It serves the certificate through a `TRALSSLPlugin` of its own
+(attached to the server, off when the plugin is off): no `SSL` setting of the engine
+matters. Pure Pascal to generate it; serving it needs OpenSSL (`RALNetPackage`).
 
 ## Certificate files, per engine
+
+What each engine's library wants; since 2.0 the files go to `TRALSSLPlugin`, which hands them to the engine.
 
 | engine | what it takes |
 |---|---|

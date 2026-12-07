@@ -937,17 +937,14 @@ var
   vHttp: ICrossHttpServer;
   vCert, vKey, vPass: StringRAL;
 begin
-  { a TLS plugin on the server rules over the engine's own SSL }
-  if Assigned(TLSLayer) then
+  { TLS is the TLS plugin's alone: the engine's own SSL.Enabled is not read }
+  SSL.Enabled := Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
+  if SSL.Enabled then
   begin
-    SSL.Enabled := TLSLayer.TLSLayerEnabled;
-    if SSL.Enabled then
-    begin
-      if not TLSLayer.TLSLayerPEM(vCert, vKey, vPass) then
-        raise Exception.Create('The TLS plugin has no certificate (CertFile or CertPEM)');
-      SSL.CertPEM := vCert;
-      SSL.KeyPEM := vKey;
-    end;
+    if not TLSLayer.TLSLayerPEM(vCert, vKey, vPass) then
+      raise Exception.Create('The TLS plugin has no certificate (CertFile or CertPEM)');
+    SSL.CertPEM := vCert;
+    SSL.KeyPEM := vKey;
   end;
   vHttp := TCrossHttpServer.Create(FIoThreads, SSL.Enabled);
   vHttp.Addr := string(IPConfig.IPv4Bind);

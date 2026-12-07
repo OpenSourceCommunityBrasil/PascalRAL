@@ -88,7 +88,6 @@ type
 
     /// Splits IncludePaths and ExcludePaths once, when they change.
     procedure PathsChanged(Sender: TObject);
-    procedure SetEnabled(AValue: boolean);
     procedure SetExcludePaths(const AValue: TStrings);
     procedure SetIncludePaths(const AValue: TStrings);
     procedure SetPriority(AValue: IntegerRAL);
@@ -101,6 +100,8 @@ type
     { Phases the plugin acts in; only their hooks are called. A plugin whose
       phases depend on its settings calls Changed when they change. }
     function Phases: TRALPluginPhases; virtual;
+    /// Switches the plugin on or off; a plugin that owns other parts passes it on.
+    procedure SetEnabled(AValue: boolean); virtual;
     /// Called by the host when the plugin is added to it or removed from it.
     procedure SetHost(AHost: TRALPluginHost); virtual;
   public

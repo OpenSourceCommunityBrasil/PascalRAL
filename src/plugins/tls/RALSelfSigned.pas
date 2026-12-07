@@ -16,7 +16,7 @@ uses
   {$ENDIF}
   Classes, SysUtils, SyncObjs, DateUtils,
   RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools, RALPlugin, RALServer,
-  RALRSA, RALX509, RALASN1;
+  RALRSA, RALX509, RALASN1, RALTLSLayer, RALSSLPlugin;
 
 type
   /// Where a TRALSelfSignedPlugin stands
@@ -90,6 +90,10 @@ type
     { set while this plugin restarts its own server: the stop and start it
       causes are its own, and must not stop the watcher or provision again }
     FRestarting: boolean;
+    /// ServerActivating is running: the listener has not opened yet.
+    FActivating: boolean;
+    /// The TLS layer the certificate is served through (RALSSLPlugin), owned.
+    FLayer: TRALSSLPlugin;
     { the password of the PFX of this run, when PfxPassword is empty: the PEM
       files are the lasting copy, the PFX is made again at every start }
     FRunPassword: StringRAL;
@@ -161,6 +165,7 @@ type
     procedure UseOwnFiles(AForceNew: boolean);
   protected
     procedure Loaded; override;
+    procedure SetEnabled(AValue: boolean); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -532,11 +537,23 @@ begin
     destructor, which does not call ServerDeactivating on a plugin that is
     being destroyed }
   StopWatcher;
+  if (FLayer <> nil) and (ServerOf <> nil) and
+     (ServerOf.TLSLayer = (FLayer as IRALTLSLayer)) then
+    ServerOf.TLSLayer := nil;
   inherited Destroy;
+  FreeAndNil(FLayer);
   FreeAndNil(FCertificate);
   FreeAndNil(FKey);
   FreeAndNil(FHostNames);
   FreeAndNil(FLock);
+end;
+
+procedure TRALSelfSignedPlugin.SetEnabled(AValue: boolean);
+begin
+  inherited SetEnabled(AValue);
+  { off, the certificate is no longer served: the layer goes with it }
+  if FLayer <> nil then
+    FLayer.Enabled := AValue;
 end;
 
 procedure TRALSelfSignedPlugin.Loaded;
@@ -836,116 +853,28 @@ end;
 procedure TRALSelfSignedPlugin.Provision;
 var
   vServer: TRALServer;
-  vTLS: TRALTLSCertificate;
-  vCurrent: TRALX509Certificate;
-  vMissing, vOwn: boolean;
-  vProv: TRALTLSProvisioning;
-  vKey: TRALRSAKey;
-  vCert: TRALX509Certificate;
-  vOld: StringRAL;
 begin
   vServer := ServerOf;
   if vServer = nil then
     Exit;
 
-  vProv := vServer.TLSProvisioning;
-  if vProv = tpNone then
+  if vServer.TLSProvisioning = tpNone then
   begin
     FState := sssUnsupported;
     Exit;
   end;
 
-  vCurrent := nil;
-  vMissing := False;
-  if vServer.GetTLSCertificate(vTLS) then
+  { the server already has a TLS layer that is not this plugin's (a
+    TRALSSLPlugin of the application): its certificate is somebody's choice }
+  if (vServer.TLSProvisioning <> tpWindowsStore) and (vServer.TLSLayer <> nil) and
+     ((FLayer = nil) or (vServer.TLSLayer <> (FLayer as IRALTLSLayer))) then
   begin
-    { our own, from an earlier start of this server in this process }
-    vOwn := FOwnFiles and (FCertificate <> nil) and
-      (((vTLS.CertificateFile <> '') and SameFileName(string(vTLS.CertificateFile), FTargetCert)) or
-       ((vTLS.PfxFile <> '') and SameFileName(string(vTLS.PfxFile), FTargetPfx)));
-    if not vOwn then
-    begin
-      vCurrent := ReadEngineCertificate(vTLS, vMissing);
-      if (vCurrent = nil) and not vMissing then
-      begin
-        { a certificate the plugin cannot read - a PKCS#12 off Windows, a
-          protected key: somebody chose it, it is not this plugin's }
-        FState := sssExternal;
-        Exit;
-      end;
-      { this plugin's own, from an earlier run: http.sys keeps a binding after
-        the process ends. Its files decide, as when nothing is configured }
-      if (vCurrent <> nil) and IsOwnCertificate(vCurrent) then
-        FreeAndNil(vCurrent);
-    end;
+    FState := sssExternal;
+    Exit;
   end;
 
-  if vCurrent <> nil then
-  begin
-    try
-      if not vCurrent.IsSelfSigned then
-      begin
-        FState := sssExternal;
-        Exit;
-      end;
-
-      { a self-signed certificate of the application: renewed where it is }
-      FTargetCert := string(vTLS.CertificateFile);
-      FTargetKey := string(vTLS.PrivateKeyFile);
-      FTargetPfx := string(vTLS.PfxFile);
-      FTargetPfxPassword := vTLS.PfxPassword;
-      FOwnFiles := False;
-      { without a key file there is nothing to rewrite in place (PEM text, the
-        Windows store, a PEM holding both): the plugin's own files }
-      if (vProv = tpPEMText) or (vProv = tpWindowsStore) or
-        ((FTargetCert <> '') and (FTargetKey = '')) or
-        ((FTargetCert = '') and (FTargetPfx = '')) then
-      begin
-        FTargetCert := BaseName + '.crt';
-        FTargetKey := BaseName + '.key';
-        FTargetPfx := BaseName + '.pfx';
-        FTargetPfxPassword := EffectivePfxPassword;
-        FOwnFiles := True;
-      end;
-
-      { configured with SSL off it is not what the server serves - for
-        http.sys, a binding somebody left on the port: the plugin's own }
-      if not vServer.SSLEnabled then
-      begin
-        FreeAndNil(vCurrent);
-        UseOwnFiles(False);
-        Apply;
-        FState := sssActive;
-        Exit;
-      end;
-
-      if RALNowUTC < IncDay(vCurrent.NotAfter, -FRenewBeforeDays) then
-      begin
-        { good as it is: used, and watched. Its key is only needed to renew,
-          and renewing makes a new one }
-        FreeAndNil(FKey);
-        FreeAndNil(FCertificate);
-        FCertificate := vCurrent;
-        vCurrent := nil;
-        FState := sssActive;
-        Exit;
-      end;
-
-      vOld := vCurrent.FingerprintSHA256;
-      MakeCertificate(vCurrent.CommonName, vCurrent.HostNames, vKey, vCert);
-      Adopt(vKey, vCert);
-      SaveTarget;
-      Apply;
-      FState := sssActive;
-      if Assigned(FOnCertificateRenewed) then
-        FOnCertificateRenewed(Self, vOld, FCertificate.FingerprintSHA256);
-      Exit;
-    finally
-      vCurrent.Free;
-    end;
-  end;
-
-  { none (or files named that do not exist): the plugin's own }
+  { the plugin's own files: used while they last, new ones when missing or
+    close to expiry }
   UseOwnFiles(False);
   Apply;
   FState := sssActive;
@@ -960,12 +889,40 @@ begin
   if (vServer = nil) or (FCertificate = nil) or (FKey = nil) then
     Exit;
 
-  FillTLS(vTLS);
-  if vServer.SetTLSCertificate(vTLS) = tarRestartNeeded then
+  { http.sys is the one engine RAL's TLS cannot reach: it serves the
+    certificate bound in the machine's store, which the engine takes from here }
+  if vServer.TLSProvisioning = tpWindowsStore then
   begin
-    { the listener opened on plain http (the plugin joined a running server,
-      or the form started it before the plugin was loaded): TLS needs a new
-      listener. The stop and the start are this plugin's own doing }
+    FillTLS(vTLS);
+    if vServer.SetTLSCertificate(vTLS) = tarRestartNeeded then
+    begin
+      FRestarting := True;
+      try
+        vServer.Active := False;
+        vServer.Active := True;
+      finally
+        FRestarting := False;
+      end;
+    end;
+    Exit;
+  end;
+
+  { the certificate reaches every engine through one TLS layer of RAL's own;
+    the engine's SSL properties no longer rule over it }
+  if FLayer = nil then
+    FLayer := TRALSSLPlugin.Create(nil);
+  FLayer.CertFile := StringRAL(FTargetCert);
+  FLayer.KeyFile := StringRAL(FTargetKey);
+  FLayer.CertPEM := '';
+  FLayer.KeyPEM := '';
+  FLayer.Enabled := True;
+  vServer.TLSLayer := FLayer;
+
+  { a listener that is already open serves plain http or the old certificate:
+    the new one needs a new listener. The stop and the start are this
+    plugin's own doing }
+  if vServer.Active and not FActivating and not FRestarting then
+  begin
     FRestarting := True;
     try
       vServer.Active := False;
@@ -982,6 +939,7 @@ begin
     Exit;
 
   FLock.Acquire;
+  FActivating := True;
   try
     try
       FLastError := '';
@@ -995,6 +953,7 @@ begin
       end;
     end;
   finally
+    FActivating := False;
     FLock.Release;
   end;
 

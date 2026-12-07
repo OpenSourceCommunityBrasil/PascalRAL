@@ -31,7 +31,9 @@ package RALPluginTLSPackage;
 {$LIBSUFFIX '180'}
 
 requires
-  PascalRAL;
+  PascalRAL,
+  RALNetPackage,
+  RALPluginSSLPackage;
 
 contains
   RALSelfSigned in '..\..\..\..\src\plugins\tls\RALSelfSigned.pas',

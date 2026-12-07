@@ -26,6 +26,10 @@ templates:
     dependencies:
       - id: OpenSourceCommunityBrasil.PascalRAL
         version: $version$
+      - id: OpenSourceCommunityBrasil.PascalRAL.Net
+        version: $version$
+      - id: OpenSourceCommunityBrasil.PascalRAL.Plugin.SSL
+        version: $version$
     source:
       - src: src/plugins/tls/*.pas
         dest: src/plugins/tls

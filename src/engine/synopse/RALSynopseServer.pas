@@ -661,9 +661,9 @@ begin
 
   { a TLS plugin on the server rules over the engine's own SSL (http.sys keeps
     the machine's certificate store: the plugin does not reach it) }
-  if AValue and Assigned(TLSLayer) and (Mode <> smHttpSys) then
+  if AValue and (Mode <> smHttpSys) then
   begin
-    SSL.Enabled := TLSLayer.TLSLayerEnabled;
+    SSL.Enabled := Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
     if SSL.Enabled then
     begin
       if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then

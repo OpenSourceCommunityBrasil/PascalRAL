@@ -1929,9 +1929,9 @@ begin
 
   { a TLS plugin on the server rules over the engine's own SSL: its switch and
     its certificate files become the SSL the rest of the unit reads }
-  if AValue and Assigned(TLSLayer) then
+  if AValue then
   begin
-    SSL.Enabled := TLSLayer.TLSLayerEnabled;
+    SSL.Enabled := Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
     if SSL.Enabled then
     begin
       if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then

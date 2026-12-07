@@ -5,6 +5,17 @@ every client engine, and how to make the self-signed certificate each one wants 
 the exact `openssl` command, for each engine, and what to do when there is no
 certificate authority in sight.
 
+> **RAL 2.0: the server's https is the TLS plugin's alone.** A server engine no longer
+> reads its own `SSL.Enabled` or its certificate properties. With a TLS plugin
+> (`TRALSSLPlugin`, or `TRALSelfSignedPlugin`, which carries one inside) linked and
+> switched on, the server serves https; with no plugin, or the plugin off, it serves
+> plain http, whatever the engine's `SSL` says. One TLS, the one of `RALNetPackage`,
+> serves every engine. The engine-by-engine sections below describe what each engine's
+> library wants and remain the reference for the client side and for the files; for the
+> server, read `SSL.Enabled` and the `SSL.*Certificate*` lines as "give it to the plugin
+> (`CertFile`/`KeyFile`/`CertPEM`/`KeyPEM`)". The one exception is `smHttpSys`, which
+> serves what the machine's certificate store binds to the port.
+
 Companion to [`HTTP2.md`](HTTP2.md), which covers the protocol version. The two meet in
 one place: **HTTP/2 only ever happens inside a TLS handshake**, so a server that does not
 serve https never serves h2 either.
@@ -293,10 +304,9 @@ It looks at what the engine was given first, and only then decides:
 | The engine has | The plugin |
 |---|---|
 | a certificate issued by a CA (public or your own) | **does nothing** - not even watch the date |
-| a self-signed certificate, valid | uses it as it is, and watches the date |
-| a self-signed certificate, but `SSL.Enabled` is off | treats it as not served: uses its own files and turns SSL on; the application's files are not touched |
-| a self-signed certificate, expired or due (`RenewBeforeDays`) | **renews it** - new key, new certificate with the same CN and names, written over the same files |
-| no certificate (or file names that do not exist) | uses its own files in `Folder` when they are good, makes them otherwise, and points the engine at them |
+| a TLS plugin of the application already on the server | **does nothing** (`State = sssExternal`): that certificate is the application's choice |
+| nothing else on the server | uses its own files in `Folder` when they are good, makes them otherwise (new ones when expired or due, `RenewBeforeDays`), and serves them through a TLS plugin of its own that it attaches to the server: https on every engine, with no `SSL` setting |
+| `smHttpSys` | gives the certificate to the engine, which binds it in the machine's store (`RALHttpSysCert`) |
 | no TLS of its own (CGI, UniGUI) | does nothing - `State = sssUnsupported` |
 
 Without the plugin nothing changes at all. A certificate the plugin cannot read (a
@@ -434,9 +444,9 @@ PluginTLS1.KeyFile := 'key.pem';
 Server.Active := True;
 ```
 
-- **The plugin is sovereign.** With one linked, `SSL.Enabled` and the engine's
-  certificate properties are ignored: `PluginTLS1.Enabled := False` turns HTTPS
-  off even if the engine has a certificate. With no plugin nothing changes.
+- **The plugin is sovereign.** `SSL.Enabled` and the engine's certificate
+  properties are ignored: `PluginTLS1.Enabled := False`, or no plugin at all,
+  means plain http even if the engine has a certificate.
 - **Without OpenSSL the server does not start** and the message says why.
 - **Who takes it:** NgHttp2 (its own TLS, files or PEM), Indy, fpHTTP and
   mORMot2 `smThreads`/`smAsync` (files only; Indy serves TLS 1.2 as the lowest),
@@ -467,8 +477,8 @@ lives in `SSL.TLSLayer` (`IRALTLSClientLayer`, `RALTLSLayer`).
 
 ## Which file does my engine want?
 
-The single table to keep at hand. Every server engine also needs `SSL.Enabled := True`,
-set **before** `Active := True`.
+The single table to keep at hand: what each engine's library wants. Since 2.0 you give
+these to the TLS plugin, not to the engine; the engine's own `SSL.Enabled` is not read.
 
 | Engine | Certificate | Private key | Form | CA / chain |
 |---|---|---|---|---|
@@ -480,9 +490,8 @@ set **before** `Active := True`.
 | **Sagui** | `SSL.Certificate` | `SSL.PrivateKey` | the **PEM text itself** | `SSL.Trust` |
 | **MsQuic** | `SSL.CertificateFile` | `SSL.PrivateKeyFile` | `.pem` **file names** | - |
 
-MsQuic is the exception to `SSL.Enabled`: QUIC carries TLS 1.3 inside the transport and
-has no plain mode, so the listener refuses to start without the two files whatever
-`Enabled` says.
+MsQuic has no plain mode: QUIC carries TLS 1.3 inside the transport, so the listener
+refuses to start without a TLS plugin on, with `CertFile` and `KeyFile`.
 
 Three traps live in that table, and each has cost somebody an afternoon:
 

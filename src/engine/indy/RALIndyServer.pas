@@ -784,25 +784,19 @@ begin
 
   FHttp.Active := False;
 
-  { a TLS plugin on the server rules over the engine's own SSL }
-  if Assigned(TLSLayer) then
-    vUseTLS := AValue and TLSLayer.TLSLayerEnabled
-  else
-    vUseTLS := Assigned(SSL) and SSL.Enabled;
+  { TLS is the TLS plugin's alone: the engine's own SSL.Enabled is not read }
+  vUseTLS := AValue and Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
 
   if vUseTLS then
   begin
-    if Assigned(TLSLayer) then
-    begin
-      if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
-        raise Exception.Create('Indy serves TLS only from certificate files: ' +
-          'give the TLS plugin CertFile and KeyFile');
-      SSL.SSLOptions.CertFile := string(vCert);
-      SSL.SSLOptions.KeyFile := string(vKey);
-      SSL.SSLOptions.Key := vPass;
-      { Indy's OpenSSL has no TLS 1.3 switch: 1.2 is the lowest it serves }
-      SSL.SSLOptions.SSLVersions := [sslvTLSv1_2];
-    end;
+    if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
+      raise Exception.Create('Indy serves TLS only from certificate files: ' +
+        'give the TLS plugin CertFile and KeyFile');
+    SSL.SSLOptions.CertFile := string(vCert);
+    SSL.SSLOptions.KeyFile := string(vKey);
+    SSL.SSLOptions.Key := vPass;
+    { Indy's OpenSSL has no TLS 1.3 switch: 1.2 is the lowest it serves }
+    SSL.SSLOptions.SSLVersions := [sslvTLSv1_2];
     SSL.SSLOptions.AssignTo(FHandlerSSL.SSLOptions);
 
     FHttp.IOHandler := FHandlerSSL;

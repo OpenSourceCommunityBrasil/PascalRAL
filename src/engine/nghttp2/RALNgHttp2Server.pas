@@ -1676,25 +1676,11 @@ begin
       raise ERALSocketError.Create(NGHTTP2LoadError);
     inherited SetActive(True);
     try
-      { a TLS plugin on the server rules: its switch and its profile replace
-        the SSL properties of the engine }
-      if TLSLayer <> nil then
-        vUseTLS := TLSLayer.TLSLayerEnabled
-      else
-        vUseTLS := SSL.Enabled;
-      if vUseTLS and (TLSLayer <> nil) then
-        FTLSContext := TRALTLSContext(TLSLayer.CreateNativeContext(NGHTTP2_PROTO_VERSION_ID))
-      else if vUseTLS then
-      begin
-        FTLSContext := TRALTLSContext.Create(mtrServer);
-        FTLSContext.SetMinVersion(SSL.MinVersion);
-        FTLSContext.Groups := SSL.Groups;
-        FTLSContext.ALPN := NGHTTP2_PROTO_VERSION_ID;
-        if SSL.CertPEM <> '' then
-          FTLSContext.UseCertificatePEM(SSL.CertPEM, SSL.KeyPEM)
-        else
-          FTLSContext.UseCertificateFiles(SSL.CertFile, SSL.KeyFile, SSL.KeyPassword);
-      end;
+      { TLS is the TLS plugin's alone: the SSL properties of the engine are
+        not read }
+      vUseTLS := (TLSLayer <> nil) and TLSLayer.TLSLayerEnabled;
+      if vUseTLS then
+        FTLSContext := TRALTLSContext(TLSLayer.CreateNativeContext(NGHTTP2_PROTO_VERSION_ID));
       FListener := TRALSocket.Create;
       FListener.Listen(IPConfig.IPv4Bind, Port);
       vCount := FPoolCount;

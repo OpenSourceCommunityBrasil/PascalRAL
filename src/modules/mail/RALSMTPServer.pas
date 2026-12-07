@@ -1911,9 +1911,8 @@ begin
   begin
     // plugins and modules first: RALSelfSigned sets the certificate here
     inherited SetActive(True);
-    { a TLS plugin on the server rules over its own SSL }
-    if Assigned(TLSLayer) then
-      SSL.Enabled := TLSLayer.TLSLayerEnabled;
+    { TLS is the TLS plugin's alone: the SSL properties of the server are not read }
+    SSL.Enabled := Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
     try
       StartListeners;
     except
