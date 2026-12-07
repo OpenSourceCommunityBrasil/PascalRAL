@@ -51,6 +51,14 @@ type
     Tag: Byte;
   end;
 
+  /// The OpenPGP version of the keys a keyring generates.
+  TRALPGPKeyVersion = (
+    /// Version 4 keys (RFC 4880): what GnuPG 2.4 reads. The default.
+    pkv4,
+    /// Version 6 keys (RFC 9580): native Ed25519, X25519, Ed448 and X448.
+    pkv6
+  );
+
   /// The content encryption algorithm Encrypt uses.
   TRALPGPCipher = (
     /// AES-256 (the default).
@@ -208,7 +216,7 @@ type
     property CanSign: Boolean read GetCanSign;
     /// When the key was created (UTC).
     property Created: TDateTime read GetCreated;
-    /// The fingerprint in hexadecimal (40 digits).
+    /// The fingerprint in hexadecimal (40 digits, 64 for a version 6 key).
     property Fingerprint: StringRAL read GetFingerprint;
     /// The secret part is present (protected or not).
     property HasSecret: Boolean read GetHasSecret;
@@ -331,7 +339,12 @@ type
       when it is not empty. APostQuantum makes the subkey an ML-KEM-768 + X25519 key
       (RFC 9980, algorithm 35) instead. }
     function GenerateEd25519(const AUserID: StringRAL;
-      const APassphrase: StringRAL = ''; APostQuantum: Boolean = False): TRALPGPCert;
+      const APassphrase: StringRAL = ''; APostQuantum: Boolean = False;
+      AKeyVersion: TRALPGPKeyVersion = pkv4): TRALPGPCert;
+    { A new version 6 certificate with an Ed448 primary key (certify and sign) and an X448
+      subkey (encrypt), kept in the ring. }
+    function GenerateEd448(const AUserID: StringRAL;
+      const APassphrase: StringRAL = ''): TRALPGPCert;
     { A new certificate with an RSA primary key (certify and sign) and an RSA subkey
       (encrypt) of ABits bits, kept in the ring. }
     function GenerateRSA(const AUserID: StringRAL; ABits: IntegerRAL = 3072;
@@ -510,7 +523,10 @@ type
 function RALPGPCRC24(const AData: TBytes): Cardinal;
 { Wraps bytes in an ASCII armor block of a type ('MESSAGE', 'PUBLIC KEY BLOCK',
   'PRIVATE KEY BLOCK', 'SIGNATURE') with the CRC-24 line. }
-function RALPGPArmor(const AData: TBytes; const AType: StringRAL): StringRAL;
+function RALPGPArmor(const AData: TBytes; const AType: StringRAL): StringRAL; overload;
+{ The same, with the CRC-24 line only when AWithCRC: RFC 9580 6.1 says a writer of
+  version 6 material leaves it out. }
+function RALPGPArmor(const AData: TBytes; const AType: StringRAL; AWithCRC: Boolean): StringRAL; overload;
 { Reads the next armor block of the text from APos (from 1); APos moves past it. Returns
   False when there is none. The CRC-24, when present, is checked and raises when wrong. }
 function RALPGPDearmor(const AText: StringRAL; var APos: IntegerRAL; out AType: StringRAL;
@@ -1071,6 +1087,11 @@ begin
 end;
 
 function RALPGPArmor(const AData: TBytes; const AType: StringRAL): StringRAL;
+begin
+  Result := RALPGPArmor(AData, AType, True);
+end;
+
+function RALPGPArmor(const AData: TBytes; const AType: StringRAL; AWithCRC: Boolean): StringRAL;
 var
   vText: StringRAL;
   vOut: TMemoryStream;
@@ -1093,7 +1114,8 @@ begin
       PutStr(vOut, Copy(vText, vPos, 64) + CLF);
       Inc(vPos, 64);
     end;
-    PutStr(vOut, '=' + TRALBase64.Encode(vCrcBytes) + CLF);
+    if AWithCRC then
+      PutStr(vOut, '=' + TRALBase64.Encode(vCrcBytes) + CLF);
     PutStr(vOut, '-----END PGP ' + AType + '-----' + CLF);
     Result := StreamText(vOut);
   finally
@@ -2903,7 +2925,7 @@ end;
 
 function TRALPGPCert.PublicText: StringRAL;
 begin
-  Result := RALPGPArmor(PacketBytes(False), 'PUBLIC KEY BLOCK');
+  Result := RALPGPArmor(PacketBytes(False), 'PUBLIC KEY BLOCK', GetPrimary.FVersion <> 6);
 end;
 
 function TRALPGPCert.SecretBytes: TBytes;
@@ -2915,7 +2937,7 @@ end;
 
 function TRALPGPCert.SecretText: StringRAL;
 begin
-  Result := RALPGPArmor(SecretBytes, 'PRIVATE KEY BLOCK');
+  Result := RALPGPArmor(SecretBytes, 'PRIVATE KEY BLOCK', GetPrimary.FVersion <> 6);
 end;
 
 function TRALPGPCert.SigningKey: TRALPGPKey;
@@ -2966,6 +2988,15 @@ begin
     APrimary.FSigTime := vTime;
     ASub.FSigTime := vTime;
     Result.AddKey(APrimary);
+    if APrimary.FVersion = 6 then
+      { RFC 9580: a version 6 key carries its properties in a direct key signature,
+        so a certificate without user IDs still says what the key does; the features say
+        the keys read version 2 encrypted data, and the AEAD preference lists AES with OCB }
+      Result.AddNode(CTagSig, BuildSig(APrimary, $1F,
+        Cat(SubPacket(27, OneByte($03)), Cat(SubPacket(11, ConstBytes([CSymAES256, CSymAES128])),
+        Cat(SubPacket(21, ConstBytes([CHashSHA512, CHashSHA256])), Cat(SubPacket(30, OneByte($09)),
+        SubPacket(39, ConstBytes([CSymAES256, PGP_AEAD_OCB, CSymAES128, PGP_AEAD_OCB])))))),
+        KeyPrefix(APrimary), vTime));
     Result.AddNode(CTagUserID, StrBytes(AUserID));
     vHashed := Cat(SubPacket(27, OneByte($03)), Cat(SubPacket(11, ConstBytes([CSymAES256, CSymAES192, CSymAES128])),
       Cat(SubPacket(21, ConstBytes([CHashSHA512, CHashSHA384, CHashSHA256, CHashSHA224, CHashSHA1])),
@@ -3113,15 +3144,24 @@ begin
 end;
 
 function TRALPGPKeyRing.GenerateEd25519(const AUserID: StringRAL;
-  const APassphrase: StringRAL; APostQuantum: Boolean): TRALPGPCert;
+  const APassphrase: StringRAL; APostQuantum: Boolean; AKeyVersion: TRALPGPKeyVersion): TRALPGPCert;
 var
   vPrimary, vSub: TRALPGPKey;
   vPub: TBytes;
 begin
+  if APostQuantum and (AKeyVersion = pkv6) then
+    FailUnsupported('post-quantum version 6 keys');
   vPrimary := TRALPGPKey.Create;
   vSub := TRALPGPKey.Create;
   try
-    vPrimary.FAlgorithm := CAlgEdDSA;
+    if AKeyVersion = pkv6 then
+    begin
+      vPrimary.FVersion := 6;
+      vSub.FVersion := 6;
+      vPrimary.FAlgorithm := CAlgEd25519;
+    end
+    else
+      vPrimary.FAlgorithm := CAlgEdDSA;
     vPrimary.FSeed := RandomBytes(32);
     vPrimary.FPoint := RALEd25519PublicKey(vPrimary.FSeed);
     vPrimary.FCreated := UnixNow;
@@ -3137,6 +3177,11 @@ begin
       vSub.FKEMSeed := RandomBytes(64);
       vSub.FKEMPublic := KEMExpand(vSub.FKEMSeed).PubKey;
     end
+    else if AKeyVersion = pkv6 then
+    begin
+      vSub.FAlgorithm := CAlgX25519;
+      vSub.FPoint := RALX25519Base(vSub.FSeed);
+    end
     else
     begin
       vSub.FAlgorithm := CAlgECDH;
@@ -3147,6 +3192,39 @@ begin
       vSub.FKDFHash := CHashSHA256;
       vSub.FKDFSym := CSymAES128;
     end;
+    vSub.FCreated := vPrimary.FCreated;
+    vSub.FFlags := -1;
+    vSub.Compose;
+    vSub.FUnlocked := True;
+  except
+    vPrimary.Free;
+    vSub.Free;
+    raise;
+  end;
+  Result := BuildGenerated(vPrimary, vSub, AUserID, APassphrase);
+  FCerts.Add(Result);
+end;
+
+function TRALPGPKeyRing.GenerateEd448(const AUserID, APassphrase: StringRAL): TRALPGPCert;
+var
+  vPrimary, vSub: TRALPGPKey;
+begin
+  vPrimary := TRALPGPKey.Create;
+  vSub := TRALPGPKey.Create;
+  try
+    vPrimary.FVersion := 6;
+    vSub.FVersion := 6;
+    vPrimary.FAlgorithm := CAlgEd448;
+    vPrimary.FSeed := RandomBytes(57);
+    vPrimary.FPoint := RALEd448PublicKey(vPrimary.FSeed);
+    vPrimary.FCreated := UnixNow;
+    vPrimary.FFlags := -1;
+    vPrimary.Compose;
+    vPrimary.FUnlocked := True;
+    vSub.FIsSub := True;
+    vSub.FAlgorithm := CAlgX448;
+    vSub.FSeed := RandomBytes(56);
+    vSub.FPoint := RALX448Base(vSub.FSeed);
     vSub.FCreated := vPrimary.FCreated;
     vSub.FFlags := -1;
     vSub.Compose;
