@@ -14,7 +14,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALClient, RALRequest, RALResponse, RALParams,
-  RALCustomObjects, RALStream, RALCompress, RALSocket, RALTLS, RALSocketLoop, nghttp2;
+  RALCustomObjects, RALStream, RALCompress, RALSocket, RALTLS, RALSocketLoop, RALTLSLayer, nghttp2;
 
 type
   { The nghttp2 engine of TRALClient (EngineType 'NgHttp2'): every call goes
@@ -34,6 +34,7 @@ type
       AMethod: TRALMethod); override;
     class function SupportsCertPin: boolean; override;
     class function SupportsHTTP2: boolean; override;
+    class function SupportsTLSLayer: boolean; override;
     class function SupportsMethod(AMethod: TRALMethod): boolean; override;
     class function SupportsSharedConnection: boolean; override;
   end;
@@ -899,7 +900,10 @@ begin
         begin
           vContext := TRALTLSContext.Create(mtrClient);
           vContext.ALPN := NGHTTP2_PROTO_VERSION_ID;
-          vContext.LoadSystemCAs;
+          if (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled then
+            Parent.TLSLayer.ConfigureClientContext(vContext)
+          else
+            vContext.LoadSystemCAs;
           vTLS := TRALTLSChannel.Create(vChannel, vContext);
           vChannel := vTLS;
           vTLS.Handshake(vHost, vDeadline - RALSocketNow);
@@ -1146,6 +1150,11 @@ begin
 end;
 
 class function TRALNgHttp2ClientHTTP.SupportsHTTP2: boolean;
+begin
+  Result := True;
+end;
+
+class function TRALNgHttp2ClientHTTP.SupportsTLSLayer: boolean;
 begin
   Result := True;
 end;

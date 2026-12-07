@@ -13,7 +13,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALServer, RALPlugin, RALTLSLayer, RALTLS;
+  RALTypes, RALServer, RALPlugin, RALClient, RALTLSLayer, RALTLS;
 
 type
   /// The error of the plugin, with the reason in the text.
@@ -67,6 +67,67 @@ type
     property KeyPEM: StringRAL read FKeyPEM write FKeyPEM;
     /// Lowest TLS version accepted (TLS 1.2 by default).
     property MinVersion: TRALTLSVersion read FMinVersion write FMinVersion default mtv12;
+  end;
+
+  { A client's TLS profile: the CAs it trusts, the certificate it shows (mutual
+    TLS) and the lowest version. Linked to a client (Client), it is the client's
+    TLS for the engines that support it (Indy, fpHTTP, mORMot2, NgHttp2): the
+    server certificate is checked against these CAs and the host name, unless a
+    pin or OnValidateServerCert decides. Enabled False leaves the engine with
+    its own rules. }
+  TRALSSLClientPlugin = class(TComponent, IRALTLSClientLayer)
+  private
+    FCAFile: StringRAL;
+    FCAPEM: StringRAL;
+    FCertFile: StringRAL;
+    FCertPEM: StringRAL;
+    FClient: TRALClient;
+    FEnabled: boolean;
+    FKeyFile: StringRAL;
+    FKeyPassword: StringRAL;
+    FKeyPEM: StringRAL;
+    FMinVersion: TRALTLSVersion;
+    FUseSystemCAs: boolean;
+
+    procedure SetClient(AValue: TRALClient);
+  protected
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+
+    /// IRALTLSClientLayer: gives a client context the CAs, certificate and version.
+    procedure ConfigureClientContext(AContext: TObject);
+    /// IRALTLSClientLayer: the plugin's switch.
+    function TLSClientEnabled: boolean;
+    /// IRALTLSClientLayer: the profile as files, False for PEM text.
+    function TLSClientFiles(out ACAFile, ACertFile, AKeyFile,
+      AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
+    /// IRALTLSClientLayer: changes when the profile changes.
+    function TLSClientKey: StringRAL;
+  published
+    /// CA certificates to trust, PEM file (besides the system's when UseSystemCAs).
+    property CAFile: StringRAL read FCAFile write FCAFile;
+    /// CA certificates to trust, as PEM text.
+    property CAPEM: StringRAL read FCAPEM write FCAPEM;
+    /// Client certificate chain in PEM, as a file (with KeyFile).
+    property CertFile: StringRAL read FCertFile write FCertFile;
+    /// Client certificate chain as PEM text (with KeyPEM); wins over the files.
+    property CertPEM: StringRAL read FCertPEM write FCertPEM;
+    /// The client this plugin is the TLS of.
+    property Client: TRALClient read FClient write SetClient;
+    /// Whether the plugin is the client's TLS.
+    property Enabled: boolean read FEnabled write FEnabled default True;
+    /// Private key of the client certificate, PEM file.
+    property KeyFile: StringRAL read FKeyFile write FKeyFile;
+    /// Password of an encrypted KeyFile.
+    property KeyPassword: StringRAL read FKeyPassword write FKeyPassword;
+    /// Private key of the client certificate as PEM text.
+    property KeyPEM: StringRAL read FKeyPEM write FKeyPEM;
+    /// Lowest TLS version accepted (TLS 1.2 by default).
+    property MinVersion: TRALTLSVersion read FMinVersion write FMinVersion default mtv12;
+    /// Trusts the system's CAs too (default), not only CAFile and CAPEM.
+    property UseSystemCAs: boolean read FUseSystemCAs write FUseSystemCAs default True;
   end;
 
 implementation
@@ -192,6 +253,87 @@ begin
     raise;
   end;
   Result := vContext;
+end;
+
+{ TRALSSLClientPlugin }
+
+constructor TRALSSLClientPlugin.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FEnabled := True;
+  FMinVersion := mtv12;
+  FUseSystemCAs := True;
+end;
+
+destructor TRALSSLClientPlugin.Destroy;
+begin
+  SetClient(nil);
+  inherited Destroy;
+end;
+
+procedure TRALSSLClientPlugin.ConfigureClientContext(AContext: TObject);
+var
+  vContext: TRALTLSContext;
+begin
+  vContext := AContext as TRALTLSContext;
+  vContext.SetMinVersion(FMinVersion);
+  if FUseSystemCAs or ((FCAFile = '') and (FCAPEM = '')) then
+    vContext.LoadSystemCAs;
+  if FCAFile <> '' then
+    vContext.LoadCAFile(FCAFile);
+  vContext.LoadCAPEM(FCAPEM);
+  if FCertPEM <> '' then
+    vContext.UseCertificatePEM(FCertPEM, FKeyPEM)
+  else if FCertFile <> '' then
+    vContext.UseCertificateFiles(FCertFile, FKeyFile, FKeyPassword);
+end;
+
+procedure TRALSSLClientPlugin.Notification(AComponent: TComponent;
+  AOperation: TOperation);
+begin
+  inherited Notification(AComponent, AOperation);
+  if (AOperation = opRemove) and (AComponent = FClient) then
+    FClient := nil;
+end;
+
+procedure TRALSSLClientPlugin.SetClient(AValue: TRALClient);
+begin
+  if AValue = FClient then
+    Exit;
+  if FClient <> nil then
+  begin
+    FClient.TLSLayer := nil;
+    FClient.RemoveFreeNotification(Self);
+  end;
+  FClient := AValue;
+  if FClient <> nil then
+  begin
+    FClient.FreeNotification(Self);
+    FClient.TLSLayer := Self;
+  end;
+end;
+
+function TRALSSLClientPlugin.TLSClientEnabled: boolean;
+begin
+  Result := FEnabled;
+end;
+
+function TRALSSLClientPlugin.TLSClientFiles(out ACAFile, ACertFile, AKeyFile,
+  AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
+begin
+  ACAFile := FCAFile;
+  ACertFile := FCertFile;
+  AKeyFile := FKeyFile;
+  AKeyPassword := FKeyPassword;
+  AMinTLS13 := FMinVersion = mtv13;
+  Result := (FCAPEM = '') and (FCertPEM = '') and (FKeyPEM = '');
+end;
+
+function TRALSSLClientPlugin.TLSClientKey: StringRAL;
+begin
+  Result := FCAFile + '|' + FCertFile + '|' + IntToStr(Length(FCAPEM)) + '|' +
+    IntToStr(Length(FCertPEM)) + '|' + IntToStr(Ord(FMinVersion)) + '|' +
+    IntToStr(Ord(FUseSystemCAs));
 end;
 
 end.

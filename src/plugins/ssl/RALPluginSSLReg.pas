@@ -19,7 +19,7 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Plugins', [TRALSSLPlugin]);
+  RegisterComponents('RAL - Plugins', [TRALSSLPlugin, TRALSSLClientPlugin]);
 end;
 
 {$IFDEF FPC}

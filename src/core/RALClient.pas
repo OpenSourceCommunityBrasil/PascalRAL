@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, SyncObjs, DateUtils,
   RALExceptions, RALErrorCodes, RALCustomObjects, RALTypes, RALAuthBase, RALRequest,
   RALResponse, RALCompress, RALCripto, RALConsts, RALTools, RALToken, RALJson, RALParams,
-  RALMIMETypes, RALStream, RALSSE, RALCookieJar;
+  RALMIMETypes, RALStream, RALSSE, RALCookieJar, RALTLSLayer;
 
 type
   /// Event that receives the answer of a request, or the message of its failure.
@@ -307,6 +307,8 @@ type
     class function SupportsCertPin: boolean; virtual;
     /// True when the engine can speak HTTP/2; else HTTPVersion rhv2 raises.
     class function SupportsHTTP2: boolean; virtual;
+    /// True when the engine can use the client's TLS plugin; else a plugin that is on raises.
+    class function SupportsTLSLayer: boolean; virtual;
     /// True when the engine carries HTTP; False on the QUIC engines.
     class function SupportsHTTPVersion: boolean; virtual;
     /// True when the engine honours KeepAliveInterval.
@@ -633,6 +635,7 @@ type
     FSkipCompressTypes: TStrings;
     FSpoolAbove: Int64RAL;
     FSSL: TRALClientSSL;
+    FTLSLayer: IRALTLSClientLayer;
     /// Request threads still running.
     FThreads: TThreadList;
     FUserAgent: StringRAL;
@@ -870,6 +873,9 @@ type
     property SpoolAbove: Int64RAL read FSpoolAbove write SetSpoolAbove default 0;
     /// TLS options - see TRALClientSSL.
     property SSL: TRALClientSSL read FSSL write SetSSL;
+    { The TLS plugin of the client (RALPluginSSLPackage), set by the plugin: while it
+      is on, the engines that support it trust its CAs and show its certificate }
+    property TLSLayer: IRALTLSClientLayer read FTLSLayer write FTLSLayer;
     /// User-Agent of the requests.
     property UserAgent: StringRAL read FUserAgent write SetUserAgent;
   end;
@@ -2885,6 +2891,8 @@ begin
   end;
 
   Result := IntToStr(Ord(vVerify)) + ';' + vPins + ';';
+  if (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled then
+    Result := Result + 'L' + Parent.TLSLayer.TLSClientKey + ';';
   if vMethod.Code <> nil then
     Result := Result + IntToHex(NativeUInt(vMethod.Code), 8) + ':' +
                        IntToHex(NativeUInt(vMethod.Data), 8);
@@ -2897,6 +2905,11 @@ begin
 end;
 
 class function TRALClientHTTP.SupportsCertPin: boolean;
+begin
+  Result := False;
+end;
+
+class function TRALClientHTTP.SupportsTLSLayer: boolean;
 begin
   Result := False;
 end;
@@ -3214,6 +3227,16 @@ begin
       SetTransportError(AResponse, rteCertificate, 0,
                         StringRAL(Format(emCertRequiresTLS, [vURL])));
       raise ERALException.CreateFmt(ecCertRequiresTLS, [vURL]);
+    end;
+
+    { a client plugin that is on needs an engine that can use it: refused before
+      a socket is opened, as the pin below }
+    if IsTLSURL(vURL) and (FParent.TLSLayer <> nil) and
+       FParent.TLSLayer.TLSClientEnabled and (not SupportsTLSLayer) then
+    begin
+      SetTransportError(AResponse, rteCertificate, 0,
+                        StringRAL(Format(emTLSLayerUnsupported, [EngineName])));
+      raise ERALException.CreateFmt(ecTLSLayerUnsupported, [EngineName]);
     end;
 
     { only when a pin applies to this connection: a client that talks to

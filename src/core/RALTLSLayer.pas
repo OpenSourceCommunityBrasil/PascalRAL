@@ -36,6 +36,29 @@ type
       AKeyPassword: StringRAL): boolean;
   end;
 
+  { The TLS an engine may ask of its client: whom to trust and which certificate
+    to show, apart from the server's. The reference is not counted: the
+    implementor is a component, which clears it from the client when it goes }
+  IRALTLSClientLayer = interface
+    ['{8B3D6F21-47A9-4C0E-B1D5-9E27C4A06F58}']
+    { Whether the client uses the layer: its switch. Off, the engine goes on
+      with its own rules }
+    function TLSClientEnabled: boolean;
+    { Gives a client context of RALNetPackage (a TRALTLSContext, in AContext)
+      the layer's trust (its CAs, the system's or both), its client
+      certificate and its lowest version }
+    procedure ConfigureClientContext(AContext: TObject);
+    { The profile as files, for an engine whose library loads only files:
+      ACAFile is a PEM bundle (empty: the system's CAs), the certificate and
+      key are empty without a client certificate. False when the layer holds
+      its certificate as PEM text }
+    function TLSClientFiles(out ACAFile, ACertFile, AKeyFile,
+      AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
+    { A text that changes when the profile changes, for the engines that share
+      a connection between clients (never shared between different ones) }
+    function TLSClientKey: StringRAL;
+  end;
+
 implementation
 
 end.

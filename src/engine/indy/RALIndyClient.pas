@@ -12,7 +12,7 @@ uses
   IdCookie, IdCookieManager, IdURI, IdGlobalProtocols,
   IdException, IdExceptionCore, IdStack,
   RALClient, RALParams, RALTypes, RALTools, RALConsts, RALCompress, RALRequest,
-  RALResponse, RALStream, RALNetwork;
+  RALResponse, RALStream, RALNetwork, RALTLSLayer;
 
 type
 
@@ -27,6 +27,8 @@ type
     FCurrent: TRALRequest;
     /// TLS handler of FHttp.
     FHandlerSSL: TIdSSLIOHandlerSocketOpenSSL;
+    /// Password of the key of the client TLS plugin.
+    FLayerPassword: string;
     /// The Indy client.
     FHttp: TIdHTTP;
     /// The Accept TIdHTTP was created with, sent when the request names none
@@ -49,6 +51,8 @@ type
       refused here }
     procedure SelectAuthorization(Sender: TObject;
       var AuthenticationClass: TIdAuthenticationClass; AuthInfo: TIdHeaderList);
+    /// The handler asks the key's password.
+    procedure LayerPassword(var APassword: string);
     /// Judges the server certificate by the client's rule.
     function VerifyPeer(ACertificate: TIdX509; AOk: boolean;
                         ADepth, AError: Integer): boolean;
@@ -66,6 +70,7 @@ type
     procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
                       AMethod: TRALMethod); override;
     class function SupportsCertPin: boolean; override;
+    class function SupportsTLSLayer: boolean; override;
     class function SupportsMethod(AMethod: TRALMethod): boolean; override;
   end;
 
@@ -303,6 +308,16 @@ begin
   FCertRefused := not Result;
 end;
 
+procedure TRALIndyClientHTTP.LayerPassword(var APassword: string);
+begin
+  APassword := FLayerPassword;
+end;
+
+class function TRALIndyClientHTTP.SupportsTLSLayer: boolean;
+begin
+  Result := True;
+end;
+
 constructor TRALIndyClientHTTP.Create(AOwner: TRALClient);
 begin
   inherited Create(AOwner);
@@ -366,6 +381,8 @@ var
   vCookieText: StringRAL;
   vURI: TIdURI;
   vAcceptPos: Integer;
+  vLayerOn, vMin13: boolean;
+  vCA, vCert, vKey, vPass: StringRAL;
 
   { Winsock codes that mean the request never reached a server: connection
     refused, timed out, network or host unreachable, host not found. Anything
@@ -411,7 +428,30 @@ begin
       check plus the host name, which OpenSSL leaves to the caller (see
       VerifyPeer), and anything else leaves VerifyMode empty, which is
       SSL_VERIFY_NONE and what this engine has always done }
-    if CertCheckWanted or (Parent.SSL.Verify = svAlways) then
+    vLayerOn := (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled;
+    if vLayerOn then
+    begin
+      { the client's TLS plugin rules: its CAs (the system's when none),
+        its certificate and its lowest version }
+      if not Parent.TLSLayer.TLSClientFiles(vCA, vCert, vKey, vPass, vMin13) then
+        raise Exception.Create('Indy uses the TLS plugin of the client only from ' +
+          'files: give it CAFile, CertFile and KeyFile');
+      FLayerPassword := string(vPass);
+      FHandlerSSL.OnGetPassword := {$IFDEF FPC}@{$ENDIF}LayerPassword;
+      FHandlerSSL.SSLOptions.RootCertFile := string(vCA);
+      FHandlerSSL.SSLOptions.CertFile := string(vCert);
+      FHandlerSSL.SSLOptions.KeyFile := string(vKey);
+      FHandlerSSL.SSLOptions.SSLVersions := [sslvTLSv1_2];
+    end
+    else
+    begin
+      FHandlerSSL.OnGetPassword := nil;
+      FHandlerSSL.SSLOptions.RootCertFile := '';
+      FHandlerSSL.SSLOptions.CertFile := '';
+      FHandlerSSL.SSLOptions.KeyFile := '';
+      FHandlerSSL.SSLOptions.SSLVersions := [sslvTLSv1, sslvTLSv1_1, sslvTLSv1_2];
+    end;
+    if CertCheckWanted or vLayerOn or (Parent.SSL.Verify = svAlways) then
     begin
       FHandlerSSL.SSLOptions.VerifyMode := [sslvrfPeer];
       FHandlerSSL.SSLOptions.VerifyDepth := 9;

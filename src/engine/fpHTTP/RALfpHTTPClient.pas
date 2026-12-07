@@ -9,7 +9,7 @@ uses
   Classes, SysUtils,
   fphttpclient, fphttp, ssockets, sslsockets, opensslsockets, fpopenssl,
   RALErrorCodes, RALClient, RALTypes, RALConsts, RALParams, RALRequest, RALCompress,
-  RALResponse, RALMIMETypes, RALStream;
+  RALResponse, RALMIMETypes, RALStream, RALTLSLayer;
 
 type
 
@@ -78,6 +78,7 @@ type
     procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
                       AMethod: TRALMethod); override;
     class function SupportsCertPin: boolean; override;
+    class function SupportsTLSLayer: boolean; override;
     class function SupportsMethod(AMethod: TRALMethod): boolean; override;
   end;
 
@@ -436,6 +437,11 @@ end;
 
 { TRALfpHttpClientHTTP }
 
+class function TRALfpHttpClientHTTP.SupportsTLSLayer: boolean;
+begin
+  Result := True;
+end;
+
 class function TRALfpHttpClientHTTP.SupportsCertPin: boolean;
 begin
   // FPC 3.2.0: the certificate event cannot refuse (see OnGetSocketHandler)
@@ -577,6 +583,9 @@ end;
 
 procedure TRALfpHttpClientHTTP.OnGetSocketHandler(Sender: TObject;
   const UseSSL: Boolean; out AHandler: TSocketHandler);
+var
+  vLayerOn, vMin13: boolean;
+  vCA, vCert, vKey, vPass: StringRAL;
 begin
   if not UseSSL then
   begin
@@ -592,8 +601,28 @@ begin
   AHandler := TRALfpNoDelaySSLHandler.Create;
   TRALfpNoDelaySSLHandler(AHandler).Engine := Self;
 
+  { the client's TLS plugin rules: its CAs, its certificate; the certificate
+    is then judged by the chain and the host name like svAlways }
+  vLayerOn := (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled;
+  if vLayerOn then
+  begin
+    if not Parent.TLSLayer.TLSClientFiles(vCA, vCert, vKey, vPass, vMin13) then
+      raise Exception.Create('fpHTTP uses the TLS plugin of the client only from ' +
+        'files: give it CAFile, CertFile and KeyFile');
+    with TSSLSocketHandler(AHandler).CertificateData do
+    begin
+      CertCA.FileName := string(vCA);
+      if vCert <> '' then
+      begin
+        Certificate.FileName := string(vCert);
+        PrivateKey.FileName := string(vKey);
+        KeyPassword := string(vPass);
+      end;
+    end;
+  end;
+
   {$IFDEF RALHasFPCertVerify}
-  if CertCheckWanted or (Parent.SSL.Verify = svAlways) then
+  if CertCheckWanted or vLayerOn or (Parent.SSL.Verify = svAlways) then
     { only the callback, never VerifyPeerCert, which aborts the handshake on an
       unknown CA before a pin can be judged; OpenSSL's verdict stays in
       VerifyResult for the callback }
@@ -604,7 +633,7 @@ begin
     svAlways is OpenSSL's own check }
   if CertCheckWanted then
     raise ERALException.CreateFmt(ecCertPinUnsupported, [EngineName]);
-  if Parent.SSL.Verify = svAlways then
+  if vLayerOn or (Parent.SSL.Verify = svAlways) then
     TSSLSocketHandler(AHandler).VerifyPeerCert := True;
   {$ENDIF}
 end;

@@ -159,6 +159,8 @@ type
     class function GroupsAvailable(const AGroups: StringRAL): boolean;
     /// Trusts the CA certificates in AFile (PEM) besides the system's.
     procedure LoadCAFile(const AFile: StringRAL);
+    /// Trusts the CA certificates of ACerts (PEM text), besides the others.
+    procedure LoadCAPEM(const ACerts: StringRAL);
     /// Trusts the system's CA certificates (the Windows root store included).
     procedure LoadSystemCAs;
     { Server: ask the client for a certificate (mutual TLS); ARequire refuses
@@ -2044,6 +2046,29 @@ begin
     Exit;
   if SSL_CTX_load_verify_locations(FContext, PAnsiChar(AnsiString(AFile)), nil) <> 1 then
     RaiseTLS(Format(emTLSFile, [string(AFile)]));
+end;
+
+procedure TRALTLSContext.LoadCAPEM(const ACerts: StringRAL);
+var
+  vBIO, vX509: Pointer;
+begin
+  if ACerts = '' then
+    Exit;
+  vBIO := BIO_new_mem_buf(Pointer(ACerts), Length(ACerts));
+  if vBIO = nil then
+    RaiseTLS(Format(emTLSFile, ['PEM']));
+  try
+    vX509 := PEM_read_bio_X509(vBIO, nil, nil, nil);
+    while vX509 <> nil do
+    begin
+      X509_STORE_add_cert(SSL_CTX_get_cert_store(FContext), vX509);
+      X509_free(vX509);
+      vX509 := PEM_read_bio_X509(vBIO, nil, nil, nil);
+    end;
+    ERR_clear_error; // the end of the text and duplicates are not failures
+  finally
+    BIO_free(vBIO);
+  end;
 end;
 
 procedure TRALTLSContext.LoadSystemCAs;

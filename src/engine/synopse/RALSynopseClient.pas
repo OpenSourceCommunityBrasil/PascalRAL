@@ -20,6 +20,7 @@ interface
 
 uses
   Classes, SysUtils,
+  RALTLSLayer,
   mormot.net.client, mormot.core.base, mormot.net.sock, mormot.core.os.security,
   {$IFDEF RALSYNOPSE_OPENSSL}
   { only for the certificate fingerprint: mORMot hands the peer over as an
@@ -81,6 +82,7 @@ type
     procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
                       AMethod: TRALMethod); override;
     class function SupportsCertPin: boolean; override;
+    class function SupportsTLSLayer: boolean; override;
     class function SupportsMethod(AMethod: TRALMethod): boolean; override;
   end;
 
@@ -110,6 +112,11 @@ begin
   FreeAndNil(FHttp);
   FServer := '';
   FCertSeen := False;
+end;
+
+class function TRALSynopseClientHTTP.SupportsTLSLayer: boolean;
+begin
+  Result := True;
 end;
 
 class function TRALSynopseClientHTTP.SupportsCertPin: boolean;
@@ -227,6 +234,8 @@ end;
 procedure TRALSynopseClientHTTP.SendUrl(AURL: StringRAL; ARequest: TRALRequest;
   AResponse: TRALResponse; AMethod: TRALMethod);
 var
+  vLayerMin13: boolean;
+  vLayerCA, vLayerCert, vLayerKey, vLayerPass: StringRAL;
   vSource: TStream;
   vBody: TRALBodyStream;
   vSink: TRALClientStreamSink;
@@ -290,6 +299,24 @@ begin
       begin
         RALSplitHostPort(StringRAL(vUri.Server), vHostName, vHostPort);
         FTLS.HostNamesCsv := RawUtf8(vHostName);
+      end;
+
+      { the client's TLS plugin: its CA file (besides the system's), its
+        certificate, from files }
+      if (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled then
+      begin
+        if not Parent.TLSLayer.TLSClientFiles(vLayerCA, vLayerCert, vLayerKey,
+                                              vLayerPass, vLayerMin13) then
+          raise Exception.Create('mORMot2 uses the TLS plugin of the client ' +
+            'only from files: give it CAFile, CertFile and KeyFile');
+        if vLayerCA <> '' then
+          FTLS.CACertificatesFile := RawUtf8(vLayerCA);
+        if vLayerCert <> '' then
+        begin
+          FTLS.CertificateFile := RawUtf8(vLayerCert);
+          FTLS.PrivateKeyFile := RawUtf8(vLayerKey);
+          FTLS.PrivatePassword := RawUtf8(vLayerPass);
+        end;
       end;
 
       FCertSeen := False;

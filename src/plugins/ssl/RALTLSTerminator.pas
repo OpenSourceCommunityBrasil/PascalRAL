@@ -375,7 +375,12 @@ begin
   FBackendPort := ABackendPort;
   FListener := TRALSocket.Create;
   try
-    FListener.Listen(ABindAddress, APort, mifAny);
+    if ABindAddress = '' then
+      FListener.Listen('', APort, mifAny)
+    else if Pos(':', string(ABindAddress)) > 0 then
+      FListener.Listen(ABindAddress, APort, mifIPv6)
+    else
+      FListener.Listen(ABindAddress, APort, mifIPv4);
   except
     FreeAndNil(FListener);
     FreeAndNil(FContext);

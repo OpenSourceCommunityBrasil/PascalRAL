@@ -14,6 +14,7 @@
   emCertNotInspectable = 'El motor %s no pudo inspeccionar el certificado del servidor en esta conexión, por lo que SSL.Pins y OnValidateServerCert no pueden aplicarse. Use el motor Indy.';
   emCertPinInvalid = 'Cada línea de SSL.Pins debe terminar en el SHA-256 del certificado: 64 dígitos hexadecimales, con o sin separadores.';
   emCertPinUnsupported = 'SSL.Pins no es compatible con el motor %s en esta plataforma: no puede leer la huella digital del certificado. Use el motor Indy o decida en OnValidateServerCert.';
+  emTLSLayerUnsupported = 'El motor %s no puede usar el plugin de TLS del cliente: use el motor Indy, fpHTTP, mORMot2 o NgHttp2, o apague el plugin.';
   emRequestCancelled = 'La solicitud fue rechazada por OnBeforeExecute: %s.';
   emConnectionClosedNoResponse = 'El servidor cerró la conexión sin responder: %s.';
   emCertRejected = 'Certificado del servidor rechazado.';

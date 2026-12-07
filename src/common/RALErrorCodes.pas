@@ -325,6 +325,8 @@ const
   ecCertPinInvalid = 1002;
   /// Error identifier for emCertPinUnsupported.
   ecCertPinUnsupported = 1003;
+  /// Error identifier for emTLSLayerUnsupported.
+  ecTLSLayerUnsupported = 1004;
   /// Error identifier for emConnectionClosedNoResponse.
   ecConnectionClosedNoResponse = 1005;
   /// Error identifier for emCertRejected.
@@ -818,6 +820,7 @@ begin
     ecAESKeySize: Result := emAESKeySize;
     ecCertPinInvalid: Result := emCertPinInvalid;
     ecCertPinUnsupported: Result := emCertPinUnsupported;
+    ecTLSLayerUnsupported: Result := emTLSLayerUnsupported;
     ecConnectionClosedNoResponse: Result := emConnectionClosedNoResponse;
     ecCertRejected: Result := emCertRejected;
     ecCertRequiresTLS: Result := emCertRequiresTLS;
