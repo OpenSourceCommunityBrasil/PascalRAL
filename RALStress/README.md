@@ -12,7 +12,7 @@ It is written in Free Pascal and uses the sockets, TLS and nghttp2/msquic bindin
 | `h2` | HTTP/2 over TLS (ALPN); a server that answers HTTP/1.1 is measured as `https1` and the summary says so | needs nghttp2 |
 | `h2c` | HTTP/2 without TLS, prior knowledge | needs nghttp2 |
 | `ralquic` | the QUIC of PascalRAL (ALPN `ralq1`), one frame per stream | only RAL servers speak it; needs msquic (`RALSTRESS_MSQUIC` names the library when it is not on the library path) |
-| `h3` | HTTP/3 | not available yet |
+| `h3` | HTTP/3 through libcurl built with ngtcp2 and nghttp3, one multi handle (one QUIC connection) per thread | `RALSTRESS_LIBCURL` names the library; the system libcurl usually has no HTTP/3. A server that closes the connection after N requests (nginx `keepalive_requests`) fails the step |
 | `fake` | a simulated server, for tests | |
 
 With `h2`, `h2c` and `ralquic`, users are streams: K connections each carry up to `--streams` streams in flight (default 100, capped by what the server announces).

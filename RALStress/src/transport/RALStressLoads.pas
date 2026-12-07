@@ -19,7 +19,7 @@ function StressCreateLoad(var AConfig: TStressConfig; out AWarning: string): TSt
 implementation
 
 uses
-  RALStressFake, RALStressHttp1, RALStressHttp2, RALStressQuic;
+  RALStressFake, RALStressHttp1, RALStressHttp2, RALStressQuic, RALStressH3;
 
 function StressCreateLoad(var AConfig: TStressConfig; out AWarning: string): TStressLoad;
 var
@@ -50,8 +50,7 @@ begin
       end;
     spH2C: Result := TStressHttp2Load.Create(AConfig);
     spRALQuic: Result := TStressQuicLoad.Create(AConfig);
-    spH3:
-      raise EStressConfig.Create(StressProtocolName(AConfig.Protocol) + ': not available yet');
+    spH3: Result := TStressH3Load.Create(AConfig);
   else
     Result := TStressHttp1Load.Create(AConfig);
   end;
