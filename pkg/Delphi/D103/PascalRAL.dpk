@@ -74,6 +74,7 @@ contains
   RALSHA1 in '..\..\..\src\crypto\RALSHA1.pas',
   RALSHA2_32 in '..\..\..\src\crypto\RALSHA2_32.pas',
   RALSHA2_64 in '..\..\..\src\crypto\RALSHA2_64.pas',
+  RALSHA3 in '..\..\..\src\crypto\RALSHA3.pas',
   RALCRC32 in '..\..\..\src\crypto\RALCRC32.pas',
   RALCripto in '..\..\..\src\crypto\RALCripto.pas',
   RALAESCore in '..\..\..\src\crypto\RALAESCore.pas',

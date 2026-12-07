@@ -35,6 +35,7 @@ requires
 contains
   RALMLKEM in '..\..\..\..\src\crypto\pqc\RALMLKEM.pas',
   RALMLDSA in '..\..\..\..\src\crypto\pqc\RALMLDSA.pas',
-  RALSLHDSA in '..\..\..\..\src\crypto\pqc\RALSLHDSA.pas';
+  RALSLHDSA in '..\..\..\..\src\crypto\pqc\RALSLHDSA.pas',
+  RALPQCKeys in '..\..\..\..\src\crypto\pqc\RALPQCKeys.pas';
 
 end.

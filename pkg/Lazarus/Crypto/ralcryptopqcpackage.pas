@@ -8,7 +8,7 @@ unit RALCryptoPQCPackage;
 interface
 
 uses
-  RALMLKEM, RALMLDSA, RALSLHDSA, LazarusPackageIntf;
+  RALMLKEM, RALMLDSA, RALSLHDSA, RALPQCKeys, LazarusPackageIntf;
 
 implementation
 

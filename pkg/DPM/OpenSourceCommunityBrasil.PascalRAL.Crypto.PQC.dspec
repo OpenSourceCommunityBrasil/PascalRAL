@@ -1,0 +1,42 @@
+metadata:
+  id: OpenSourceCommunityBrasil.PascalRAL.Crypto.PQC
+  version: 2.0.0
+  description: 'PascalRAL (Pascal Rapid API Library): post-quantum cryptography (ML-KEM, ML-DSA, SLH-DSA)'
+  authors:
+    - OpenSourceCommunityBrasil
+  projectUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  repositoryUrl: https://github.com/OpenSourceCommunityBrasil/PascalRAL
+  license: MIT
+  readme: README.md
+  tags:
+    - pascalral
+    - rest
+    - api
+variables:
+  packageSource: D$compilershortversion$
+targetPlatforms:
+  - compilers: [XE2, XE5, 10.0, 10.1, 10.2]
+    platforms: [Win32, Win64]
+  - compilers: [10.3]
+    platforms: [Win32, Win64, Linux64]
+  - compilers: [10.4, 11.0, 12.0, 13.0]
+    platforms: [Win32, Win64, Linux64, Android, Android64]
+templates:
+  - name: default
+    dependencies:
+      - id: OpenSourceCommunityBrasil.PascalRAL
+        version: $version$
+    source:
+      - src: src/crypto/pqc/*.pas
+        dest: src/crypto/pqc
+      - src: pkg/Delphi/$packageSource$/Crypto/RALCryptoPQCPackage.dpk
+        dest: pkg/Delphi/$packageSource$/Crypto
+      - src: pkg/Delphi/$packageSource$/Crypto/RALCryptoPQCPackage.dproj
+        dest: pkg/Delphi/$packageSource$/Crypto
+      - src: pkg/Delphi/$packageSource$/Crypto/RALCryptoPQCPackage.res
+        dest: pkg/Delphi/$packageSource$/Crypto
+      - src: src/core/PascalRAL.inc
+        dest: src/core
+      - src: LICENSE
+    build:
+      - project: pkg/Delphi/$packageSource$/Crypto/RALCryptoPQCPackage.dproj

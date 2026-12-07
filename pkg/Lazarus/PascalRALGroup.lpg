@@ -20,6 +20,7 @@
       <Target FileName="Plugins\ralplugintlspackage.lpk"/>
       <Target FileName="Crypto\ralcryptopasswordpackage.lpk"/>
       <Target FileName="Crypto\ralcryptocurvespackage.lpk"/>
+      <Target FileName="Crypto\ralcryptopqcpackage.lpk"/>
       <Target FileName="Plugins\ralpluginobservabilitypackage.lpk"/>
       <Target FileName="Hosting\ralhostingpackage.lpk"/>
       <Target FileName="Hosting\ralhostingjobqueuepackage.lpk"/>

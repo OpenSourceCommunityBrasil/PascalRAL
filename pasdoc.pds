@@ -67,7 +67,7 @@ Item_1=PascalRAL - <a href="https://github.com/OpenSourceCommunityBrasil/PascalR
 Count=0
 
 [IncludeDirectories]
-Count=96
+Count=97
 Item_0=src\core
 Item_1=src\common
 Item_2=src\compress
@@ -164,9 +164,10 @@ Item_92=src\modules\websocket\redis
 Item_93=src\modules\chat\whatsappweb
 Item_94=src\modules\chat\whatsappweb\design
 Item_95=src\engine\unigui\design
+Item_96=src\crypto\pqc
 
 [Files]
-Count=366
+Count=370
 Item_0=src\core\RALTypes.pas
 Item_1=src\core\RALConsts.pas
 Item_2=src\core\RALCustomObjects.pas
@@ -533,6 +534,10 @@ Item_362=src\crypto\RALAESCore.pas
 Item_363=src\common\RALFloatText.pas
 Item_364=src\core\RALCookieJar.pas
 Item_365=src\crypto\RALSHA3.pas
+Item_366=src\crypto\pqc\RALMLKEM.pas
+Item_367=src\crypto\pqc\RALMLDSA.pas
+Item_368=src\crypto\pqc\RALSLHDSA.pas
+Item_369=src\crypto\pqc\RALPQCKeys.pas
 [AdditionalFiles]
 Count=0
 

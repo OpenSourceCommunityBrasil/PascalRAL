@@ -213,6 +213,7 @@
         <DCCReference Include="..\..\..\src\crypto\RALSHA1.pas"/>
         <DCCReference Include="..\..\..\src\crypto\RALSHA2_32.pas"/>
         <DCCReference Include="..\..\..\src\crypto\RALSHA2_64.pas"/>
+        <DCCReference Include="..\..\..\src\crypto\RALSHA3.pas"/>
         <DCCReference Include="..\..\..\src\crypto\RALCRC32.pas"/>
         <DCCReference Include="..\..\..\src\crypto\RALCripto.pas"/>
         <DCCReference Include="..\..\..\src\crypto\RALAESCore.pas"/>

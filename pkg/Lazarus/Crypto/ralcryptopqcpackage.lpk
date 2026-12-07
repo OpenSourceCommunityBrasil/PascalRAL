@@ -26,7 +26,7 @@
     </CompilerOptions>
     <Description Value="PascalRAL | Post-quantum cryptography (ML-KEM, ML-DSA, SLH-DSA)"/>
     <Version Major="2"/>
-    <Files Count="3">
+    <Files Count="4">
       <Item1>
         <Filename Value="..\..\..\src\crypto\pqc\RALMLKEM.pas"/>
         <UnitName Value="RALMLKEM"/>
@@ -39,6 +39,10 @@
         <Filename Value="..\..\..\src\crypto\pqc\RALSLHDSA.pas"/>
         <UnitName Value="RALSLHDSA"/>
       </Item3>
+      <Item4>
+        <Filename Value="..\..\..\src\crypto\pqc\RALPQCKeys.pas"/>
+        <UnitName Value="RALPQCKeys"/>
+      </Item4>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">
