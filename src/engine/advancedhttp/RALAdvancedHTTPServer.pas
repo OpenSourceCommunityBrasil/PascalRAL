@@ -600,7 +600,6 @@ begin
 end;
 
 procedure TRALAdvancedHTTPServer.SetActive(const AValue: boolean);
-var
 begin
   if AValue = Active then
     Exit;
@@ -613,8 +612,8 @@ begin
       listens on the loopback, plain, and the plugin ends TLS on the public port
       (StartListening); without it or with it off the engine serves plain }
     FTerminate := Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
-    if Assigned(TLSLayer) then
-      SSL.Enabled := False;
+    { the library's own TLS is never used }
+    SSL.Enabled := False;
     try
       StartListening;
     except
