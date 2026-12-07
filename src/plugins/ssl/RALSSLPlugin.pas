@@ -23,6 +23,9 @@ type
     and key exchange groups. }
   TRALSSLPlugin = class(TRALPlugin, IRALTLSLayer)
   private
+    FClientCAFile: StringRAL;
+    FRequireClientCert: boolean;
+    FSNICertificates: TStrings;
     FCertFile: StringRAL;
     FCertPEM: StringRAL;
     FGroups: StringRAL;
@@ -34,6 +37,7 @@ type
 
     procedure AttachTo(ALayer: IRALTLSLayer);
     procedure CheckLibrary;
+    procedure SetSNICertificates(AValue: TStrings);
   protected
     procedure ServerActivating; override;
     procedure ServerDeactivating; override;
@@ -65,6 +69,12 @@ type
     property CertFile: StringRAL read FCertFile write FCertFile;
     /// Certificate chain as PEM text (with KeyPEM); wins over the files.
     property CertPEM: StringRAL read FCertPEM write FCertPEM;
+    { Mutual TLS: the PEM file of the CAs the client certificates must come
+      from. With it the server asks the client for a certificate (refusing
+      the handshake without one when RequireClientCert). Served by the TLS of
+      RALNetPackage (NgHttp2, the terminator, MQTT, mail, balancer); the
+      engines that take files only (Indy, fpHTTP, mORMot2) do not ask }
+    property ClientCAFile: StringRAL read FClientCAFile write FClientCAFile;
     { Key exchange groups in order of preference ('X25519MLKEM768:X25519');
       empty keeps the library's own list }
     property Groups: StringRAL read FGroups write FGroups;
@@ -76,6 +86,12 @@ type
     property KeyPEM: StringRAL read FKeyPEM write FKeyPEM;
     /// Lowest TLS version accepted (TLS 1.2 by default).
     property MinVersion: TRALTLSVersion read FMinVersion write FMinVersion default mtv12;
+    /// Whether a client without a certificate is refused (with ClientCAFile).
+    property RequireClientCert: boolean read FRequireClientCert write FRequireClientCert default False;
+    { More identities by SNI, one per line: name=certfile,keyfile ('*.example.com'
+      covers one level). The certificate of CertFile answers every other name.
+      Same engines as ClientCAFile }
+    property SNICertificates: TStrings read FSNICertificates write SetSNICertificates;
   end;
 
   { A client's TLS profile: the CAs it trusts, the certificate it shows (mutual
@@ -149,6 +165,7 @@ constructor TRALSSLPlugin.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FMinVersion := mtv12;
+  FSNICertificates := TStringList.Create;
 end;
 
 destructor TRALSSLPlugin.Destroy;
@@ -156,6 +173,12 @@ begin
   TLSLayerUnterminate;
   AttachTo(nil);
   inherited Destroy;
+  FSNICertificates.Free;
+end;
+
+procedure TRALSSLPlugin.SetSNICertificates(AValue: TStrings);
+begin
+  FSNICertificates.Assign(AValue);
 end;
 
 procedure TRALSSLPlugin.AttachTo(ALayer: IRALTLSLayer);
@@ -281,6 +304,8 @@ end;
 function TRALSSLPlugin.CreateNativeContext(const AALPN: StringRAL): TObject;
 var
   vContext: TRALTLSContext;
+  vInt, vPos: Integer;
+  vLine, vValue: string;
 begin
   Result := nil;
   if not Enabled then
@@ -296,6 +321,20 @@ begin
       vContext.UseCertificatePEM(FCertPEM, FKeyPEM)
     else
       vContext.UseCertificateFiles(FCertFile, FKeyFile, FKeyPassword);
+    for vInt := 0 to FSNICertificates.Count - 1 do
+    begin
+      vLine := FSNICertificates.Names[vInt];
+      vValue := FSNICertificates.ValueFromIndex[vInt];
+      vPos := Pos(',', vValue);
+      if (vLine = '') or (vPos = 0) then
+        raise ERALSSLPlugin.Create('SNICertificates: use name=certfile,keyfile');
+      vContext.AddCertificate(Trim(vLine), Trim(Copy(vValue, 1, vPos - 1)),
+        Trim(Copy(vValue, vPos + 1, MaxInt)), FKeyPassword);
+    end;
+    if FClientCAFile <> '' then
+      vContext.RequestClientCertificate(FRequireClientCert, FClientCAFile)
+    else if FRequireClientCert then
+      raise ERALSSLPlugin.Create('RequireClientCert needs ClientCAFile');
   except
     vContext.Free;
     raise;

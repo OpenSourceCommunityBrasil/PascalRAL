@@ -447,6 +447,18 @@ Server.Active := True;
 - **The plugin is sovereign.** `SSL.Enabled` and the engine's certificate
   properties are ignored: `PluginTLS1.Enabled := False`, or no plugin at all,
   means plain http even if the engine has a certificate.
+- **SNI and mutual TLS.** `SNICertificates` (lines `name=certfile,keyfile`; `*.example.com`
+  covers one level) gives other names their own certificate, and `ClientCAFile` (+
+  `RequireClientCert`) asks the client for a certificate from those CAs. Both are served by
+  the TLS of `RALNetPackage` (NgHttp2, the terminator of Sagui/AdvancedHTTP, MQTT, mail,
+  balancer); Indy, fpHTTP and mORMot2 take files only and do not ask. Measured with
+  `openssl s_client`: the SNI name gets its certificate and any other name the default;
+  without a client certificate, or with one of another CA, the handshake ends in an alert.
+- **Behind the terminator** (Sagui, AdvancedHTTP) the engine listens on the loopback only,
+  so the plain port is not reachable from the network, but any local user can reach it:
+  do not put secrets there. The client address the engine sees is restored by the plugin;
+  `TRALTLSTerminator.MaxConnections` (10000) and `HandshakeTimeout` (10 s) bound idle and
+  half-open connections.
 - **Without OpenSSL the server does not start** and the message says why.
 - **Who takes it:** NgHttp2 (its own TLS, files or PEM), Indy, fpHTTP and
   mORMot2 `smThreads`/`smAsync` (files only; Indy serves TLS 1.2 as the lowest),

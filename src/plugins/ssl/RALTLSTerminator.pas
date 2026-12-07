@@ -31,6 +31,7 @@ type
     FLayer: IRALTLSLayer;
     FListener: TRALSocket;
     FLoop: TRALSocketLoop;
+    FMaxConnections: IntegerRAL;
     FPeerLock: TCriticalSection;
     FPeers: TStringList;
     FThreadCount: IntegerRAL;
@@ -66,6 +67,8 @@ type
     property ConnectionCount: IntegerRAL read GetConnectionCount;
     /// Milliseconds a client has to finish the handshake and a backend to connect.
     property HandshakeTimeout: IntegerRAL read FHandshakeTimeout write FHandshakeTimeout;
+    /// Connections kept at once; a new one is closed beyond it (0 = no limit, 10000 by default).
+    property MaxConnections: IntegerRAL read FMaxConnections write FMaxConnections;
     /// Poll threads (0: one per processor).
     property ThreadCount: IntegerRAL read FThreadCount write FThreadCount;
   end;
@@ -354,6 +357,7 @@ begin
   FALPN := 'http/1.1';
   FBackendHost := '127.0.0.1';
   FHandshakeTimeout := 10000;
+  FMaxConnections := 10000;
   FPeerLock := TCriticalSection.Create;
   FPeers := TStringList.Create;
   FPeers.Sorted := True;
@@ -437,6 +441,11 @@ procedure TRALTLSTerminator.Accept(ASocket: TRALSocket; ATag: IntegerRAL);
 var
   vSide: TTermSide;
 begin
+  if (FMaxConnections > 0) and (FLoop.ConnectionCount >= FMaxConnections) then
+  begin
+    ASocket.Free;
+    Exit;
+  end;
   try
     vSide := TTermSide.Create(Self, ASocket, True);
   except
