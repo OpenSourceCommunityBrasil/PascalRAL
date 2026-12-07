@@ -17,7 +17,7 @@ uses
   {$IFDEF RALWindows}
   RALHttpSysCert,
   {$ENDIF}
-  RALExceptions, RALErrorCodes, RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest, RALResponse,
+  RALExceptions, RALErrorCodes, RALTLSLayer, RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest, RALResponse,
   RALParams, RALTools, RALBase64, RALRSA, RALX509, RALNetwork, RALStream,
   RALResponseStream, RALCustomObjects, RALUpgrade, RALRoutes;
 
@@ -641,6 +641,8 @@ var
   vAddr: StringRAL;
   vOptions: THttpServerOptions;
   vActive: boolean;
+  vCert, vKey, vPass: StringRAL;
+  vMin13: boolean;
   vOnStart, vOnStop: TOnNotifyThread;
   {$IFDEF RALWindows}
   vError: IntegerRAL;
@@ -656,6 +658,22 @@ begin
 
   if AValue = vActive then
     Exit;
+
+  { a TLS plugin on the server rules over the engine's own SSL (http.sys keeps
+    the machine's certificate store: the plugin does not reach it) }
+  if AValue and Assigned(TLSLayer) and (Mode <> smHttpSys) then
+  begin
+    SSL.Enabled := TLSLayer.TLSLayerEnabled;
+    if SSL.Enabled then
+    begin
+      if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
+        raise Exception.Create('mORMot2 serves TLS only from certificate files: ' +
+          'give the TLS plugin CertFile and KeyFile');
+      SSL.CertificateFile := TFileName(vCert);
+      SSL.PrivateKeyFile := TFileName(vKey);
+      SSL.PrivateKeyPassword := string(vPass);
+    end;
+  end;
 
   if AValue then
   begin
