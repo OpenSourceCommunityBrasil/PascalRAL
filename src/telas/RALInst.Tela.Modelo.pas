@@ -52,8 +52,9 @@ type
   private
     FIDE: integer;
     FLanguage: TLanguages;
-    FMouseDown: boolean;
-    FPointMove: TPoint;
+    FArrastando: boolean;
+    FCursorInicial: TPoint;
+    FJanelaInicial: TPoint;
     FTheme: TThemes;
   protected
     /// Places the controls side by side, centered in the page, AEspaco apart
@@ -123,14 +124,23 @@ procedure TTelaModelo.imCloseClick(Sender: TObject);
 begin
   if GetParentForm(Self) <> nil then
     GetParentForm(Self).Close;
+  // no Linux o Close sozinho nao encerrava o programa
+  Application.Terminate;
 end;
 
 procedure TTelaModelo.imBannerMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
+var
+  vJanela: TCustomForm;
 begin
-  FPointMove.X := X;
-  FPointMove.Y := Y;
-  FMouseDown := True;
+  vJanela := GetParentForm(Self);
+  if (Button <> mbLeft) or (vJanela = nil) then
+    Exit;
+  // posicoes de tela (nao relativas ao controle): a janela anda enquanto o
+  // mouse se move, e uma coordenada relativa ao banner oscilaria no Linux
+  FCursorInicial := Mouse.CursorPos;
+  FJanelaInicial := Point(vJanela.Left, vJanela.Top);
+  FArrastando := True;
 end;
 
 procedure TTelaModelo.imBannerMouseMove(Sender: TObject; Shift: TShiftState; X,
@@ -139,17 +149,17 @@ var
   vJanela: TCustomForm;
 begin
   vJanela := GetParentForm(Self);
-  if FMouseDown and (vJanela <> nil) then
+  if FArrastando and (vJanela <> nil) then
   begin
-    vJanela.Left := vJanela.Left + X - FPointMove.X;
-    vJanela.Top := vJanela.Top + Y - FPointMove.Y;
+    vJanela.Left := FJanelaInicial.X + Mouse.CursorPos.X - FCursorInicial.X;
+    vJanela.Top := FJanelaInicial.Y + Mouse.CursorPos.Y - FCursorInicial.Y;
   end;
 end;
 
 procedure TTelaModelo.imBannerMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
-  FMouseDown := False;
+  FArrastando := False;
 end;
 
 procedure TTelaModelo.imThemeClick(Sender: TObject);
