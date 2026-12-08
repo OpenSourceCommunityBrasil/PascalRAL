@@ -190,6 +190,10 @@ begin
     FIcon := GetIconExeFile(FInstancia.ExeFile)
   else
     FIcon := GetIconExeFile(FInstancia.BuildFile);
+  // fora do Windows nao ha icone dentro do executavel (Linux, macOS): o
+  // Lazarus usa o que vem embutido no instalador
+  if (FIcon = nil) and (FInstancia.Tipo = tiLazarus) then
+    FIcon := GetResourceGraphic('LAZARUSICON');
   DetectarExistente(nil);
 end;
 

@@ -39,6 +39,8 @@ function CodigoIdioma(ALanguage: TLanguages): string;
 function GetIconExeFile(AExe: string): TGraphic;
 /// An embedded RCDATA resource; nil when it does not exist
 function GetResource(AResource: string): TStream;
+/// An embedded PNG as a picture; nil when the resource does not exist
+function GetResourceGraphic(AResource: string): TGraphic;
 /// Loads an embedded image into a TImage
 procedure GetResourceImage(AResource: string; AImage: TImage);
 /// TLanguages of a language code; en-US for an unknown one
@@ -94,6 +96,26 @@ begin
   begin
     Result := TResourceStream.Create(HINSTANCE, AResource, RT_RCDATA);
     Result.Position := 0;
+  end;
+end;
+
+function GetResourceGraphic(AResource: string): TGraphic;
+var
+  vStream: TStream;
+begin
+  Result := nil;
+  vStream := GetResource(AResource);
+  if vStream = nil then
+    Exit;
+  try
+    Result := TPortableNetworkGraphic.Create;
+    try
+      Result.LoadFromStream(vStream);
+    except
+      FreeAndNil(Result);
+    end;
+  finally
+    FreeAndNil(vStream);
   end;
 end;
 

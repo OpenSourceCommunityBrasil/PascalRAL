@@ -22,8 +22,6 @@ type
     procedure imLazarusClick(Sender: TObject);
     procedure lbAmbosClick(Sender: TObject);
   private
-    /// Outside Windows: says Delphi does not exist there
-    FAvisoDelphi: TLabel;
     /// Icons centered in the page and the rings around the chosen ones
     procedure Posicionar;
   protected
@@ -32,7 +30,6 @@ type
     function ValidatePageNext: boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
-    procedure AtualizarTextos; override;
   end;
 
 implementation
@@ -51,18 +48,10 @@ begin
   DimensionarImagem(imLazarus, 104, 104);
   DimensionarImagem(imSelDelphi, 112, 112);
   DimensionarImagem(imSelLazarus, 112, 112);
-  // o Delphi so existe no Windows: fora dele a opcao nem aparece, e a tela
-  // diz por que, para ninguem procurar o que nao esta faltando
+  // o Delphi so existe no Windows: fora dele a opcao nem aparece
   {$IFNDEF MSWINDOWS}
   imDelphi.Visible := False;
   lbAmbos.Visible := False;
-  FAvisoDelphi := TLabel.Create(Self);
-  FAvisoDelphi.Parent := Self;
-  FAvisoDelphi.AutoSize := False;
-  FAvisoDelphi.Alignment := taCenter;
-  FAvisoDelphi.WordWrap := True;
-  FAvisoDelphi.Anchors := [akLeft, akRight, akTop];
-  FAvisoDelphi.Font.Color := lbSubTitle.Font.Color;
   {$ENDIF}
 end;
 
@@ -81,13 +70,6 @@ begin
   TelaPrincipal.IDE := 2;
 end;
 
-procedure TTelaIDE.AtualizarTextos;
-begin
-  inherited AtualizarTextos;
-  if FAvisoDelphi <> nil then
-    FAvisoDelphi.Caption := cmDelphiSoNoWindows;
-end;
-
 procedure TTelaIDE.Posicionar;
 begin
   // o Resize chega durante a leitura do .lfm, antes dos icones existirem
@@ -97,10 +79,6 @@ begin
   CentralizarLadoALado([imDelphi, imLazarus], 80);
   EnvolverImagem(imSelDelphi, imDelphi);
   EnvolverImagem(imSelLazarus, imLazarus);
-  if FAvisoDelphi <> nil then
-    FAvisoDelphi.SetBounds(Scale96ToForm(40), imLazarus.Top + imLazarus.Height +
-                           Scale96ToForm(60), ClientWidth - Scale96ToForm(80),
-                           Scale96ToForm(40));
 end;
 
 procedure TTelaIDE.Resize;
