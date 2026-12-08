@@ -117,6 +117,10 @@ begin
   // sobre a figura deles, qualquer que seja a escala da tela
   imBanner.Align := alClient;
   imBanner.Center := True;
+  // o X e o tema ficam sobre o banner (que ocupa a pagina toda): sem isso o
+  // clique no X caia no banner
+  imTheme.BringToFront;
+  imClose.BringToFront;
   imNext.Stretch := True;
   imBack.Stretch := True;
   SobreporRotulo(lbNext, imNext);
@@ -148,6 +152,11 @@ begin
   vJanela := GetParentForm(Self);
   if (Button <> mbLeft) or (vJanela = nil) then
     Exit;
+  if PtInRect(imClose.BoundsRect, Point(X, Y)) then
+  begin
+    imCloseClick(imClose);
+    Exit;
+  end;
   vPos := imBanner.ClientToScreen(Point(X, Y));
   {$IFDEF LCLGTK3}
   // no GTK3 (e no Wayland) o programa nao posiciona a propria janela: quem
