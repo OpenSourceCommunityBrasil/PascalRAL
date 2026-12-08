@@ -2976,7 +2976,7 @@ msgid "o DPM já tem o RAL para o %s (%s): ele carrega os pacotes por projeto, e
 msgstr ""
 
 #: ralmig.tela.mensagens.cmanalisando
-msgid "Analisando o projeto: pode levar um tempo, a janela não travou."
+msgid "Analisando o projeto..."
 msgstr ""
 
 #: ralmig.tela.mensagens.cmprogvalidando
@@ -3057,4 +3057,28 @@ msgstr ""
 
 #: ralmig.relatorio.rmintermediariaitem
 msgid "RAL %s: %s"
+msgstr ""
+
+#: ralmig.tela.mensagens.cmlendoprojeto
+msgid "Lendo o projeto..."
+msgstr ""
+
+#: ralmig.tela.mensagens.cmdetectando
+msgid "Detectando a versão do RAL..."
+msgstr ""
+
+#: ralmig.tela.mensagens.cmgravando
+msgid "Gravando a migração..."
+msgstr ""
+
+#: ralmig.tela.mensagens.emtelatrabalho
+msgid "O trabalho parou com um erro: %s"
+msgstr ""
+
+#: ralmig.tela.mensagens.cmfecharemexecucaotitulo
+msgid "Fechar o migrador"
+msgstr ""
+
+#: ralmig.tela.mensagens.cmfecharemexecucaopergunta
+msgid "O migrador ainda está trabalhando. Fechar agora pode deixar a migração pela metade. Fechar mesmo assim?"
 msgstr ""

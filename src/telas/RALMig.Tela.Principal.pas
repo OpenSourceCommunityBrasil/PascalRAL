@@ -13,21 +13,22 @@ unit RALMig.Tela.Principal;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, ExtCtrls, Graphics,
-  RALInst.Tela.Idioma, RALInst.Tela.Modelo, RALInst.Tela.Temas,
+  Classes, SysUtils, Forms, Controls, ExtCtrls, Graphics, Dialogs,
+  RALInst.Tela.Espera, RALInst.Tela.Idioma, RALInst.Tela.Modelo, RALInst.Tela.Temas,
   RALMig.Tela.Aplicar, RALMig.Tela.Binarios, RALMig.Tela.Conferir,
   RALMig.Tela.Estado, RALMig.Tela.Pagina, RALMig.Tela.Previa, RALMig.Tela.Projeto,
   RALMig.Tela.Relatorio, RALMig.Tela.Versoes;
 
 type
   /// The migrator window.
-  TTelaMigPrincipal = class(TForm, IJanelaModelo)
+  TTelaMigPrincipal = class(TForm, IJanelaModelo, IJanelaEspera)
     ntPages: TNotebook;
     procedure FormCreate(Sender: TObject);
   private
     FArgs: TArgumentosMig;
     FEstado: TEstadoMig;
     FIdioma: TLanguages;
+    FMascara: TMascaraEspera;
     FPagina: integer;
     FPaginas: TList;
     FPgAplicar: TTelaAplicar;
@@ -40,6 +41,8 @@ type
     FPgVersoes: TTelaVersoes;
     FTema: TThemes;
     procedure AutoTeste(AData: PtrInt);
+    /// The X while a job runs: asks first, and leaves at once when confirmed
+    function ConfirmarFechar: boolean;
     /// --capturar=<folder>: every page in both themes and the three languages,
     /// into PNG files, then closes
     procedure Capturar(AData: PtrInt);
@@ -54,6 +57,10 @@ type
     procedure TratarExcecao(Sender: TObject; E: Exception);
   public
     destructor Destroy; override;
+    /// The wait mask over the pages (below the banner), with a bar when
+    /// APercentual is 0 to 100; the pages stop answering until FimEspera
+    procedure Esperar(const ATexto: string; APercentual: integer);
+    procedure FimEspera;
     /// Updates the Previous/Next buttons of the page and the reason for a
     /// blocked Next
     procedure AtualizarNavegacao;
@@ -106,6 +113,8 @@ begin
   FEstado := TEstadoMig.Create;
   FPaginas := TList.Create;
   FPagina := -1;
+  FMascara := TMascaraEspera.Create(Self);
+  PodeFecharAgora := @ConfirmarFechar;
   FPgIdioma := TTelaIdioma(CriarPagina(TTelaIdioma));
   FPgProjeto := TTelaProjeto(CriarPagina(TTelaProjeto));
   FPgVersoes := TTelaVersoes(CriarPagina(TTelaVersoes));
@@ -124,6 +133,39 @@ begin
   // as paginas (do formulario) ja se foram: o estado que elas usavam vai depois
   FPaginas.Free;
   FEstado.Free;
+end;
+
+function TTelaMigPrincipal.ConfirmarFechar: boolean;
+begin
+  Result := True;
+  if not FMascara.Visivel then
+    Exit;
+  // o trabalho corre noutra thread: fechar a janela o interrompe (o processo
+  // termina de uma vez, sem esperar a thread)
+  Result := MessageDlg(cmFecharEmExecucaoTitulo, cmFecharEmExecucaoPergunta,
+    mtConfirmation, [mbYes, mbNo], 0) = mrYes;
+  if Result then
+    Halt(1);
+end;
+
+procedure TTelaMigPrincipal.Esperar(const ATexto: string; APercentual: integer);
+begin
+  if FMascara.Visivel then
+  begin
+    FMascara.TrocarTexto(ATexto);
+    FMascara.TrocarProgresso(APercentual);
+    Exit;
+  end;
+  FMascara.Mostrar(Self, Pagina(0).Panel1.Height, ATexto);
+  FMascara.TrocarProgresso(APercentual);
+  // o teclado tambem fica de fora
+  ntPages.Enabled := False;
+end;
+
+procedure TTelaMigPrincipal.FimEspera;
+begin
+  ntPages.Enabled := True;
+  FMascara.Esconder;
 end;
 
 procedure TTelaMigPrincipal.AtualizarNavegacao;
@@ -149,6 +191,7 @@ var
   end;
 
 begin
+  TrabalhoSincrono := True;
   vLog := TStringList.Create;
   vErro := False;
   try
@@ -209,6 +252,7 @@ var
   vPasta: string;
   vErros: TStringList;
 begin
+  TrabalhoSincrono := True;
   vPasta := PastaCaptura;
   vErros := TStringList.Create;
   try
@@ -284,6 +328,7 @@ end;
 procedure TTelaMigPrincipal.Iniciar(const AArgs: TArgumentosMig);
 var
   vIdioma: string;
+  vSinc: boolean;
 begin
   FArgs := AArgs;
   FEstado.De := VersaoDeLista(AArgs.De);
@@ -295,7 +340,16 @@ begin
     vIdioma := IdiomaDoSistema;
   TrocarIdioma(vIdioma);
   if AArgs.Pasta <> '' then
-    FPgProjeto.DefinirCaminho(AArgs.Pasta);
+  begin
+    // ainda sem janela na tela: sem mascara, na hora
+    vSinc := TrabalhoSincrono;
+    TrabalhoSincrono := True;
+    try
+      FPgProjeto.DefinirCaminho(AArgs.Pasta);
+    finally
+      TrabalhoSincrono := vSinc;
+    end;
+  end;
   if PastaCaptura <> '' then
   begin
     // so as capturas: a primeira pagina mostrada e a que elas escolherem

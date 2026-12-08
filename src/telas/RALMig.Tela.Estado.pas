@@ -112,6 +112,8 @@ type
     /// Binary forms found (relative paths)
     property Binarios: TStringList read FBinarios;
     property Confianca: TConfianca read FConfianca;
+    /// Detectar already ran for this folder
+    property Detectado: boolean read FDetectou;
     property ConverterBinarios: boolean read FConverterBinarios write FConverterBinarios;
     property De: string read FDe write FDe;
     /// The source came from the command line

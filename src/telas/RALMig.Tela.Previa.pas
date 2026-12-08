@@ -8,23 +8,20 @@ unit RALMig.Tela.Previa;
 interface
 
 uses
-  Classes, SysUtils, contnrs, Controls, StdCtrls, ComCtrls, Forms,
+  Classes, SysUtils, contnrs, Controls, StdCtrls, ComCtrls, Forms, Dialogs,
   RALMig.Tipos, RALMig.Tela.Pagina;
 
 type
   /// Preview page.
   TTelaPrevia = class(TTelaMig)
     ckIgnorar: TCheckBox;
-    lbAnalisando: TLabel;
     lbIgnorar: TLabel;
-    lbProgresso: TLabel;
     lbResumo: TLabel;
     lbxArquivos: TListBox;
     mmComportamento: TMemo;
     mmDiff: TMemo;
     mmErros: TMemo;
     mmManual: TMemo;
-    pbProgresso: TProgressBar;
     pcAbas: TPageControl;
     tsArquivos: TTabSheet;
     tsComportamento: TTabSheet;
@@ -36,10 +33,10 @@ type
     FAlterados: TList;
     FAnalisando: boolean;
     FResultado: TResultadoMigracao;
-    /// The bar and its text while the project is analysed (tabs hidden)
-    procedure MostrarAnalise(AAnalisando: boolean);
-    /// Callback of the engine: moves the bar and lets the window repaint
-    procedure Progresso(AAtual, ATotal: integer; const ATexto: string);
+    /// Callback of the engine (worker thread): moves the bar of the mask
+    procedure ProgressoMotor(AAtual, ATotal: integer; const ATexto: string);
+    procedure SimularPronto(Sender: TObject);
+    procedure TrabalhoSimular;
     procedure MostrarComportamento;
     procedure MostrarManual;
     procedure PreencherArquivos;
@@ -79,52 +76,36 @@ end;
 
 procedure TTelaPrevia.AoMostrar;
 begin
-  Screen.Cursor := crHourGlass;
-  // enquanto analisa, nem Proximo nem Anterior: a janela se repinta (a barra
-  // anda) e um clique no meio da analise a quebraria
+  // analisar o codigo demora: em outra thread, sob a mascara com a barra, e
+  // sem Proximo nem Anterior ate acabar
   FAnalisando := True;
-  MostrarAnalise(True);
   Mudou;
-  try
-    FResultado := Estado.Simular(@Progresso);
-    FAlterados.Clear;
-    if Estado.Motor.Conjunto <> nil then
-      Estado.Motor.Conjunto.ListarAlterados(FAlterados);
-    PreencherTextos;
-  finally
-    FAnalisando := False;
-    MostrarAnalise(False);
-    Screen.Cursor := crDefault;
-  end;
-  Mudou;
+  Trabalhar(cmAnalisando, @TrabalhoSimular, @SimularPronto);
 end;
 
-procedure TTelaPrevia.MostrarAnalise(AAnalisando: boolean);
+procedure TTelaPrevia.ProgressoMotor(AAtual, ATotal: integer; const ATexto: string);
 begin
-  lbAnalisando.Visible := AAnalisando;
-  pbProgresso.Visible := AAnalisando;
-  lbProgresso.Visible := AAnalisando;
-  pcAbas.Visible := not AAnalisando;
-  lbResumo.Visible := not AAnalisando;
-  if AAnalisando then
-  begin
-    lbAnalisando.Caption := cmAnalisando;
-    lbProgresso.Caption := '';
-    pbProgresso.Min := 0;
-    pbProgresso.Max := 100;
-    pbProgresso.Position := 0;
-    Repaint;
-    Application.ProcessMessages;
-  end;
-end;
-
-procedure TTelaPrevia.Progresso(AAtual, ATotal: integer; const ATexto: string);
-begin
+  // vem da thread de trabalho
   if ATotal > 0 then
-    pbProgresso.Position := (AAtual * 100) div ATotal;
-  if ATexto <> '' then
-    lbProgresso.Caption := ATexto;
-  Application.ProcessMessages;
+    ProgressoDaTarefa(AAtual * 100 div ATotal, ATexto);
+end;
+
+procedure TTelaPrevia.TrabalhoSimular;
+begin
+  FResultado := Estado.Simular(@ProgressoMotor);
+end;
+
+procedure TTelaPrevia.SimularPronto(Sender: TObject);
+begin
+  if ErroTarefa <> '' then
+    MessageDlg(cmPreviaTitulo, Format(emTelaTrabalho, [ErroTarefa]), mtError, [mbOK], 0);
+  FAlterados.Clear;
+  if Estado.Motor.Conjunto <> nil then
+    Estado.Motor.Conjunto.ListarAlterados(FAlterados);
+  if FResultado <> nil then
+    PreencherTextos;
+  FAnalisando := False;
+  Mudou;
 end;
 
 function TTelaPrevia.PodeVoltar: boolean;

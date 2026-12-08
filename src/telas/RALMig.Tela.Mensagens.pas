@@ -13,6 +13,9 @@ interface
 
 resourcestring
   // RALMig.Tela.Principal
+  cmFecharEmExecucaoTitulo = 'Fechar o migrador';
+  cmFecharEmExecucaoPergunta = 'O migrador ainda está trabalhando. Fechar agora pode ' +
+    'deixar a migração pela metade. Fechar mesmo assim?';
   cmTituloJanela = 'Migrador do RAL';
   cmVersaoMigrador = 'Migrador %s';
   cmTemaClaro = 'Claro';
@@ -91,7 +94,11 @@ resourcestring
   cmAbaComportamento = 'Comportamento (%d)';
   cmAbaErros = 'Erros (%d)';
   cmNenhumAlterado = 'Nenhum arquivo precisa mudar.';
-  cmAnalisando = 'Analisando o projeto: pode levar um tempo, a janela não travou.';
+  cmAnalisando = 'Analisando o projeto...';
+  cmLendoProjeto = 'Lendo o projeto...';
+  cmDetectando = 'Detectando a versão do RAL...';
+  cmGravando = 'Gravando a migração...';
+  emTelaTrabalho = 'O trabalho parou com um erro: %s';
   cmProgValidando = 'Conferindo o resultado contra a API da versão de destino...';
 
   // RALMig.Tela.Aplicar

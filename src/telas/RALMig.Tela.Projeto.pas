@@ -31,6 +31,9 @@ type
     procedure lbPastaClick(Sender: TObject);
   private
     FForaCaminhos: TStringList;
+    FPastaNova: string;
+    procedure RelerPronto(Sender: TObject);
+    procedure TrabalhoReler;
     /// Reads the folder again and fills the lists
     procedure Reler(const APasta: string);
   public
@@ -196,12 +199,20 @@ end;
 
 procedure TTelaProjeto.Reler(const APasta: string);
 begin
-  Screen.Cursor := crHourGlass;
-  try
-    Estado.Pasta := APasta;
-  finally
-    Screen.Cursor := crDefault;
-  end;
+  // varrer uma pasta grande demora: em outra thread, sob a mascara
+  FPastaNova := APasta;
+  Trabalhar(cmLendoProjeto, @TrabalhoReler, @RelerPronto);
+end;
+
+procedure TTelaProjeto.TrabalhoReler;
+begin
+  Estado.Pasta := FPastaNova;
+end;
+
+procedure TTelaProjeto.RelerPronto(Sender: TObject);
+begin
+  if ErroTarefa <> '' then
+    MessageDlg(cmProjetoTitulo, Format(emTelaTrabalho, [ErroTarefa]), mtError, [mbOK], 0);
   Atualizar;
 end;
 

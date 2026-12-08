@@ -21,6 +21,10 @@ type
     lbResumo: TLabel;
     procedure cbModoChange(Sender: TObject);
   private
+    FErroGravar: string;
+    FGravou: boolean;
+    procedure AplicarPronto(Sender: TObject);
+    procedure TrabalhoAplicar;
     procedure MostrarAvisos;
     procedure PreencherModos;
   public
@@ -50,8 +54,10 @@ end;
 function TTelaAplicar.AoAvancar: boolean;
 var
   vQuantos: integer;
-  vErro, vPergunta: string;
+  vPergunta: string;
 begin
+  // so segue para o relatorio quando a gravacao (em outra thread) acabar bem:
+  // AplicarPronto chama NextPage
   Result := False;
   vQuantos := Estado.ContarAlterados;
   Estado.Modo := TModoAplicacao(cbModo.ItemIndex);
@@ -65,14 +71,28 @@ begin
   end;
   if not Confirmar(cmConfirmarTitulo, vPergunta) then
     Exit;
-  Screen.Cursor := crHourGlass;
-  try
-    Result := Estado.Aplicar(vErro);
-  finally
-    Screen.Cursor := crDefault;
+  Trabalhar(cmGravando, @TrabalhoAplicar, @AplicarPronto);
+end;
+
+procedure TTelaAplicar.TrabalhoAplicar;
+begin
+  FGravou := Estado.Aplicar(FErroGravar);
+end;
+
+procedure TTelaAplicar.AplicarPronto(Sender: TObject);
+begin
+  if ErroTarefa <> '' then
+  begin
+    FGravou := False;
+    FErroGravar := ErroTarefa;
   end;
-  if not Result then
-    MessageDlg(cmConfirmarTitulo, Format(emTelaGravar, [vErro]), mtError, [mbOK], 0);
+  if FGravou then
+  begin
+    if Janela <> nil then
+      Janela.NextPage;
+  end
+  else
+    MessageDlg(cmConfirmarTitulo, Format(emTelaGravar, [FErroGravar]), mtError, [mbOK], 0);
 end;
 
 procedure TTelaAplicar.AtualizarTextos;

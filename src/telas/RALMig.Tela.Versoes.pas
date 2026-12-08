@@ -7,7 +7,7 @@ unit RALMig.Tela.Versoes;
 interface
 
 uses
-  Classes, SysUtils, Controls, StdCtrls, Forms,
+  Classes, SysUtils, Controls, StdCtrls, Forms, Dialogs,
   RALMig.Tela.Pagina;
 
 type
@@ -25,6 +25,8 @@ type
     procedure cbDeChange(Sender: TObject);
     procedure ckForcarClick(Sender: TObject);
   private
+    procedure DetectarPronto(Sender: TObject);
+    procedure TrabalhoDetectar;
     procedure MostrarDeteccao;
     procedure SelecionarNoCombo(ACombo: TComboBox; const AVersao: string);
   public
@@ -57,12 +59,22 @@ end;
 
 procedure TTelaVersoes.AoMostrar;
 begin
-  Screen.Cursor := crHourGlass;
-  try
-    Estado.Detectar;
-  finally
-    Screen.Cursor := crDefault;
-  end;
+  // a deteccao le a pasta toda: em outra thread, sob a mascara (uma vez por pasta)
+  if Estado.Detectado then
+    DetectarPronto(Self)
+  else
+    Trabalhar(cmDetectando, @TrabalhoDetectar, @DetectarPronto);
+end;
+
+procedure TTelaVersoes.TrabalhoDetectar;
+begin
+  Estado.Detectar;
+end;
+
+procedure TTelaVersoes.DetectarPronto(Sender: TObject);
+begin
+  if ErroTarefa <> '' then
+    MessageDlg(cmVersoesTitulo, Format(emTelaTrabalho, [ErroTarefa]), mtError, [mbOK], 0);
   // o que veio da linha de comando fica; o resto parte do que se detectou
   if Estado.De = '' then
     Estado.De := VersaoDeLista(Estado.VersaoDetectada);

@@ -696,3 +696,11 @@ com "Sobrescrever arquivos com backup", "Criar uma cópia modificada do projeto"
 `<projeto>_RAL-<destino>`, sem `.git`/`__history`, o original não é tocado, o relatório vai para a
 cópia; `TMotorMigracao.PastaDestino`) e "Sobrescrever direto, sem backup". A `ralmigra` (console) ainda
 não tem a cópia modificada.
+
+**08/12/2026 (trabalho longo em thread).** Ler a pasta (Projeto), detectar a versão (Versões), analisar
+(Prévia), gravar (Aplicar) e compilar (Conferir) rodam numa `TTarefa` sob a máscara de espera
+(`TMascaraEspera`, com barra de progresso na análise), copiadas do instalador junto com `LinhaNoMemo` e
+`PodeFecharAgora` (o X durante o trabalho pergunta e faz `Halt(1)`). A página usa `TTelaMig.Trabalhar`
+(a thread só lê o que a página já tirou dos controles; o `AoTerminar` volta na thread principal); o
+autoteste e as capturas ligam `TrabalhoSincrono` e rodam tudo na hora. `RALInst.Tela.Espera` leva um
+acréscimo local (a barra): ao copiar de novo do instalador, refaça-o.

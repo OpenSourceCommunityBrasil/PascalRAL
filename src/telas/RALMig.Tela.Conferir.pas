@@ -27,7 +27,13 @@ type
     procedure lbxIDEsSelectionChange(Sender: TObject; User: boolean);
   private
     FCompilando: boolean;
+    FErroCompila: string;
     FIDEs: TIDEsConferencia;
+    FIDEEscolhida: TIDEConferencia;
+    FOkCompila: boolean;
+    FProjetoCompila: string;
+    procedure CompilarPronto(Sender: TObject);
+    procedure TrabalhoCompilar;
     procedure LogarLinha(const ALinha: string);
     procedure PreencherIDEs;
     procedure PreencherProjetos;
@@ -45,12 +51,8 @@ implementation
 {$R *.lfm}
 
 uses
-  RALInst.IDE, RALInst.Processo, RALMig.Regras, RALMig.Tela.Mensagens;
-
-procedure ProcessarMensagens;
-begin
-  Application.ProcessMessages;
-end;
+  RALInst.IDE, RALInst.Processo, RALInst.Tela.Fila, RALMig.Regras,
+  RALMig.Tela.Mensagens;
 
 { TTelaConferir }
 
@@ -94,10 +96,6 @@ begin
 end;
 
 procedure TTelaConferir.lbCompilarClick(Sender: TObject);
-var
-  vIDE: TIDEConferencia;
-  vErro: string;
-  vOk: boolean;
 begin
   if FCompilando or not lbCompilar.Enabled then
     Exit;
@@ -111,30 +109,39 @@ begin
     mmSaida.Lines.Add(emConfSemProjeto);
     Exit;
   end;
-  vIDE := FIDEs[lbxIDEs.ItemIndex];
+  // a thread le so o que foi tirado dos controles aqui
+  FIDEEscolhida := FIDEs[lbxIDEs.ItemIndex];
+  FProjetoCompila := ProjetoAbsoluto;
   FCompilando := True;
-  AoEsperarProcesso := @ProcessarMensagens;
-  Screen.Cursor := crHourGlass;
   HabilitarLink(lbCompilar, False);
-  try
-    mmSaida.Clear;
-    mmSaida.Lines.Add(cmCompilando);
-    vOk := CompilarProjeto(vIDE.IDE, ProjetoAbsoluto, vIDE.RaizRAL, vErro,
-      @LogarLinha);
-    mmSaida.Lines.Add('');
-    if vOk then
-      mmSaida.Lines.Add(cmCompilou)
-    else
-    begin
-      mmSaida.Lines.Add(cmNaoCompilou);
-      mmSaida.Lines.Add(vErro);
-    end;
-  finally
-    Screen.Cursor := crDefault;
-    AoEsperarProcesso := nil;
-    HabilitarLink(lbCompilar, True);
-    FCompilando := False;
+  mmSaida.Clear;
+  mmSaida.Lines.Add(cmCompilando);
+  Trabalhar(cmCompilando, @TrabalhoCompilar, @CompilarPronto);
+end;
+
+procedure TTelaConferir.TrabalhoCompilar;
+begin
+  FOkCompila := CompilarProjeto(FIDEEscolhida.IDE, FProjetoCompila,
+    FIDEEscolhida.RaizRAL, FErroCompila, @LogarLinha);
+end;
+
+procedure TTelaConferir.CompilarPronto(Sender: TObject);
+begin
+  if ErroTarefa <> '' then
+  begin
+    FOkCompila := False;
+    FErroCompila := ErroTarefa;
   end;
+  mmSaida.Lines.Add('');
+  if FOkCompila then
+    mmSaida.Lines.Add(cmCompilou)
+  else
+  begin
+    mmSaida.Lines.Add(cmNaoCompilou);
+    mmSaida.Lines.Add(FErroCompila);
+  end;
+  HabilitarLink(lbCompilar, True);
+  FCompilando := False;
 end;
 
 procedure TTelaConferir.lbOutraClick(Sender: TObject);
@@ -174,8 +181,8 @@ end;
 
 procedure TTelaConferir.LogarLinha(const ALinha: string);
 begin
-  mmSaida.Lines.Add(ALinha);
-  Application.ProcessMessages;
+  // vem da thread de compilacao: pela fila
+  LinhaNoMemo(mmSaida, ALinha);
 end;
 
 procedure TTelaConferir.PreencherIDEs;

@@ -2976,8 +2976,8 @@ msgid "o DPM já tem o RAL para o %s (%s): ele carrega os pacotes por projeto, e
 msgstr "DPM ya tiene RAL para %s (%s): carga los paquetes por proyecto, y el IDE rechaza la misma bpl registrada por el instalador. Use solo uno de los dos en este IDE: quite RAL de los proyectos de DPM, o no lo instale aquí"
 
 #: ralmig.tela.mensagens.cmanalisando
-msgid "Analisando o projeto: pode levar um tempo, a janela não travou."
-msgstr "Analizando el proyecto: puede tardar un poco, la ventana no se ha bloqueado."
+msgid "Analisando o projeto..."
+msgstr "Analizando el proyecto..."
 
 #: ralmig.tela.mensagens.cmprogvalidando
 msgid "Conferindo o resultado contra a API da versão de destino..."
@@ -3058,3 +3058,27 @@ msgstr "Versiones intermedias: lo que cambió por el camino y se volvió a cambi
 #: ralmig.relatorio.rmintermediariaitem
 msgid "RAL %s: %s"
 msgstr "RAL %s: %s"
+
+#: ralmig.tela.mensagens.cmlendoprojeto
+msgid "Lendo o projeto..."
+msgstr "Leyendo el proyecto..."
+
+#: ralmig.tela.mensagens.cmdetectando
+msgid "Detectando a versão do RAL..."
+msgstr "Detectando la versión de RAL..."
+
+#: ralmig.tela.mensagens.cmgravando
+msgid "Gravando a migração..."
+msgstr "Grabando la migración..."
+
+#: ralmig.tela.mensagens.emtelatrabalho
+msgid "O trabalho parou com um erro: %s"
+msgstr "El trabajo se detuvo con un error: %s"
+
+#: ralmig.tela.mensagens.cmfecharemexecucaotitulo
+msgid "Fechar o migrador"
+msgstr "Cerrar el migrador"
+
+#: ralmig.tela.mensagens.cmfecharemexecucaopergunta
+msgid "O migrador ainda está trabalhando. Fechar agora pode deixar a migração pela metade. Fechar mesmo assim?"
+msgstr "El migrador sigue trabajando. Cerrar ahora puede dejar la migración a medias. ¿Cerrar de todos modos?"
