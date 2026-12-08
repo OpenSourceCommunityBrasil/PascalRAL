@@ -106,6 +106,8 @@ type
     /// Only propriedade-para-componente: when the new component is created
     CriarQuando: TCondicaoRegra;
     Wiki: string;
+    /// Subject of the behaviour the rule reports (see TItemComportamento.Topico)
+    Topico: string;
     constructor Create;
     destructor Destroy; override;
     function NomeAcao: string;
@@ -138,6 +140,8 @@ type
   public
     Id: string;
     Wiki: string;
+    /// See TItemComportamento.Topico
+    Topico: string;
     Arquivo: string;
     constructor Create;
     destructor Destroy; override;
@@ -287,11 +291,11 @@ const
   // l list of strings, m map, c condition, k array of conditions, t text per
   // language, a array of objects, e enum; "!" = required.
   SpecComum = 'id:s!;acao:s!;onde:l!;condicao:c;descricao:t!;manual:t!;' +
-    'comportamento:t;wiki:s';
+    'comportamento:t;wiki:s;topico:s';
   SpecIdeTres = 'e(delphi|lazarus|ambos)';
   SpecPasso = 'formato:n;origem:s!;de:s!;para:s!;regras:a!;comportamento:a';
   SpecRaiz = 'formato:n;passos:a!';
-  SpecComp = 'id:s!;descricao:t!;fazer:t!;wiki:s';
+  SpecComp = 'id:s!;descricao:t!;fazer:t!;wiki:s;topico:s';
 
 { language and version helpers }
 
@@ -1376,6 +1380,7 @@ begin
   Result.Acao := vAcao;
   Result.Arquivo := FNome;
   Result.Wiki := AObj.Get('wiki', '');
+  Result.Topico := AObj.Get('topico', '');
   CopiarCampos(AObj, vSpec, vOnde, Result);
   Result.Onde.Assign(Result.Lista('onde'));
   ConferirRegra(Result, vOnde, APara);
@@ -1408,6 +1413,7 @@ begin
   Result.Id := vId;
   Result.Arquivo := FNome;
   Result.Wiki := AObj.Get('wiki', '');
+  Result.Topico := AObj.Get('topico', '');
   vTexto := TJSONObject(AObj.Find('descricao'));
   for vInt := 0 to Pred(vTexto.Count) do
     Result.Descricao.Definir(vTexto.Names[vInt], vTexto.Items[vInt].AsString);

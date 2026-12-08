@@ -678,3 +678,21 @@ raiz, as units sem tela em `src/classes` (com as `RALInst.*`), as telas em `src/
 `src/languages`, os dados em `src/api` e `src/regras`, os testes em `tests/` e o apidiff em
 `ferramentas/apidiff`. `AcharPastaMigrador` devolve agora essa `src` (a que tem `api/` e `regras/`);
 os testes e o `--raiz=` apontam para ela, e tudo roda da raiz do branch.
+
+**08/12/2026 (usabilidade, testes do dono no Linux).** Seis ajustes na janela, testados só no Linux
+(GTK2, xvfb); falta o teste no Windows. (1) Arrastar pelo cabeçalho usa `Mouse.CursorPos` (o `X`/`Y`
+relativo ao banner oscilava) e o botão X chama `Application.Terminate`; é o desenho da thread do
+instalador, em `RALInst.Tela.Modelo`: leve igual ao outro branch. (2) "Precisa de você": os itens que
+dizem a mesma coisa (mesma regra, problema e o que fazer, depois de tirar o prefixo "Em arquivo, linha
+N:") viram um bloco com arquivo, linhas (`10, 20, 200-205`) e o texto uma vez; vale na prévia e no
+relatório (`AgruparManuais`, `RALMig.Relatorio`). O trecho pronto, escrito com os nomes do usuário, não
+separa grupos: cada trecho diferente aparece uma vez. (3) Barra de progresso na prévia
+(`TMotorMigracao.OnProgresso`: busca de arquivos, uma unidade por regra, validação). (4) Comportamento:
+as regras e os itens de passo ganharam o campo opcional `topico`; quando o mesmo assunto mudou em mais
+de um passo, só os itens do último passo ficam e os anteriores viram um bloco curto "Versões
+intermediárias" (`ConsolidarComportamentos`). Tópicos hoje: `cors`, `compressao`, `forca-bruta`; um
+assunto novo que muda de novo numa versão seguinte pede o mesmo `topico` nos dois. (5) Aplicar: lista
+com "Sobrescrever arquivos com backup", "Criar uma cópia modificada do projeto" (pasta
+`<projeto>_RAL-<destino>`, sem `.git`/`__history`, o original não é tocado, o relatório vai para a
+cópia; `TMotorMigracao.PastaDestino`) e "Sobrescrever direto, sem backup". A `ralmigra` (console) ainda
+não tem a cópia modificada.

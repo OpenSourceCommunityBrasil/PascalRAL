@@ -939,7 +939,7 @@ begin
         begin
           vTxt := TextoRegra(FRegra, 'manual', FCtx, ['arquivo', vArq.Relativo, 'nome', vObj.Nome]);
           FCtx.Resultado.AdicionarComportamento(FRegra.Id, RotuloDoPasso(FCtx),
-            TextoRegra(FRegra, 'descricao', FCtx, []), vTxt, FRegra.Wiki);
+            TextoRegra(FRegra, 'descricao', FCtx, []), vTxt, FRegra.Wiki, FRegra.Topico);
         end
         else
         begin
@@ -948,7 +948,7 @@ begin
           vTxt := TextoRegra(FRegra, 'comportamento', FCtx, ['nome', vObj.Nome]);
           if vTxt <> '' then
             FCtx.Resultado.AdicionarComportamento(FRegra.Id, RotuloDoPasso(FCtx), vTxt,
-              '', FRegra.Wiki);
+              '', FRegra.Wiki, FRegra.Topico);
         end;
       end;
     end;
@@ -1416,7 +1416,8 @@ begin
       StringReplace(ANomesRemover.CommaText, ',', ', ', [rfReplaceAll])]));
   vTxt := TextoRegra(FRegra, 'comportamento', FCtx, ['nome', ASrv.Nome, 'componente', vNome]);
   if vTxt <> '' then
-    FCtx.Resultado.AdicionarComportamento(FRegra.Id, RotuloDoPasso(FCtx), vTxt, '', FRegra.Wiki);
+    FCtx.Resultado.AdicionarComportamento(FRegra.Id, RotuloDoPasso(FCtx), vTxt, '', FRegra.Wiki,
+      FRegra.Topico);
   if taPas in TiposDaRegra(FRegra) then
     EditarPas(AArq, ASrv, vAnc, vNome);
 end;

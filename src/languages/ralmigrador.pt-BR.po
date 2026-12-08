@@ -791,10 +791,6 @@ msgstr ""
 msgid "Nenhum arquivo muda: só o relatório será gravado."
 msgstr ""
 
-#: ralmig.tela.mensagens.cmfazercopia
-msgid "Fazer cópia de segurança antes de gravar (recomendado)"
-msgstr ""
-
 #: ralmig.tela.mensagens.cmcopiaonde
 msgid "A cópia fica em %s (um .zip por migração) e permite desfazer."
 msgstr ""
@@ -2977,4 +2973,88 @@ msgstr ""
 
 #: ralinst.mensagens.wmralnodpm
 msgid "o DPM já tem o RAL para o %s (%s): ele carrega os pacotes por projeto, e a IDE recusa a mesma bpl registrada pelo instalador. Use um dos dois nesta IDE: remova o RAL dos projetos do DPM, ou não o instale aqui"
+msgstr ""
+
+#: ralmig.tela.mensagens.cmanalisando
+msgid "Analisando o projeto: pode levar um tempo, a janela não travou."
+msgstr ""
+
+#: ralmig.tela.mensagens.cmprogvalidando
+msgid "Conferindo o resultado contra a API da versão de destino..."
+msgstr ""
+
+#: ralmig.tela.mensagens.cmmodotitulo
+msgid "Como realizar a migração:"
+msgstr ""
+
+#: ralmig.tela.mensagens.cmmodobackup
+msgid "Sobrescrever arquivos com backup"
+msgstr ""
+
+#: ralmig.tela.mensagens.cmmodocopia
+msgid "Criar uma cópia modificada do projeto"
+msgstr ""
+
+#: ralmig.tela.mensagens.cmmododireto
+msgid "Sobrescrever direto, sem backup"
+msgstr ""
+
+#: ralmig.tela.mensagens.cmaplicarresumocopia
+msgid "%d arquivo(s) migrado(s) serão gravados na cópia do projeto, em %s"
+msgstr ""
+
+#: ralmig.tela.mensagens.cminfocopiaprojeto
+msgid "O projeto original não é alterado: a pasta %s é criada com uma cópia dele (sem .git nem históricos da IDE) e os arquivos migrados vão para lá, junto com o relatório."
+msgstr ""
+
+#: ralmig.tela.mensagens.cminfodireto
+msgid "Os arquivos são gravados direto, sem nenhuma cópia."
+msgstr ""
+
+#: ralmig.tela.mensagens.cmconfirmarcopia
+msgid "Criar a cópia do projeto com %d arquivo(s) migrado(s) em %s?"
+msgstr ""
+
+#: ralmig.tela.mensagens.cmrelcopiaprojeto
+msgid "O projeto original não foi alterado. A cópia migrada está em: %s"
+msgstr ""
+
+#: ralmig.motor.cmmotorprogbuscando
+msgid "Procurando os arquivos do projeto..."
+msgstr ""
+
+#: ralmig.motor.cmmotorprogpasso
+msgid "Analisando o código (passo %s, regra %d de %d)..."
+msgstr ""
+
+#: ralmig.motor.emmotordestinoexiste
+msgid "A pasta da cópia já existe e não está vazia: %s"
+msgstr ""
+
+#: ralmig.motor.emmotordestinodentro
+msgid "A pasta da cópia não pode ficar dentro da pasta do projeto: %s"
+msgstr ""
+
+#: ralmig.motor.emmotorcopiar
+msgid "Não foi possível copiar o projeto para %s: %s"
+msgstr ""
+
+#: ralmig.relatorio.rmarquivo
+msgid "Arquivo"
+msgstr ""
+
+#: ralmig.relatorio.rmlinhasde
+msgid "Linhas"
+msgstr ""
+
+#: ralmig.relatorio.rmocorrencias
+msgid "%d ocorrência(s)"
+msgstr ""
+
+#: ralmig.relatorio.rmintermediarias
+msgid "Versões intermediárias: o que mudou no caminho e foi mudado de novo até a versão de destino (vale o que está nos itens acima):"
+msgstr ""
+
+#: ralmig.relatorio.rmintermediariaitem
+msgid "RAL %s: %s"
 msgstr ""

@@ -2225,7 +2225,7 @@ begin
       vRotulo := AContexto.Passo.Rotulo;
     AContexto.Resultado.AdicionarComportamento(ARegra.Id, vRotulo,
       TextoOuPadrao(TextoRegra(ARegra, 'descricao', AContexto, vMarcas), rsCodSomenteRelatorio),
-      TextoRegra(ARegra, 'manual', AContexto, vMarcas), ARegra.Wiki);
+      TextoRegra(ARegra, 'manual', AContexto, vMarcas), ARegra.Wiki, ARegra.Topico);
     Exit;
   end;
   vArqs := TList.Create;

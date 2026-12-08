@@ -791,10 +791,6 @@ msgstr "%d file(s) will be written in %s"
 msgid "Nenhum arquivo muda: só o relatório será gravado."
 msgstr "No file changes: only the report will be written."
 
-#: ralmig.tela.mensagens.cmfazercopia
-msgid "Fazer cópia de segurança antes de gravar (recomendado)"
-msgstr "Make a backup before writing (recommended)"
-
 #: ralmig.tela.mensagens.cmcopiaonde
 msgid "A cópia fica em %s (um .zip por migração) e permite desfazer."
 msgstr "The backup is kept in %s (one .zip per migration) and allows undoing."
@@ -2978,3 +2974,87 @@ msgstr "  packages from %s"
 #: ralinst.mensagens.wmralnodpm
 msgid "o DPM já tem o RAL para o %s (%s): ele carrega os pacotes por projeto, e a IDE recusa a mesma bpl registrada pelo instalador. Use um dos dois nesta IDE: remova o RAL dos projetos do DPM, ou não o instale aqui"
 msgstr "DPM already has RAL for %s (%s): it loads the packages per project, and the IDE refuses the same bpl registered by the installer. Use only one of the two in this IDE: remove RAL from the DPM projects, or do not install it here"
+
+#: ralmig.tela.mensagens.cmanalisando
+msgid "Analisando o projeto: pode levar um tempo, a janela não travou."
+msgstr "Analyzing the project: this may take a while, the window did not freeze."
+
+#: ralmig.tela.mensagens.cmprogvalidando
+msgid "Conferindo o resultado contra a API da versão de destino..."
+msgstr "Checking the result against the API of the target version..."
+
+#: ralmig.tela.mensagens.cmmodotitulo
+msgid "Como realizar a migração:"
+msgstr "How to run the migration:"
+
+#: ralmig.tela.mensagens.cmmodobackup
+msgid "Sobrescrever arquivos com backup"
+msgstr "Overwrite files with a backup"
+
+#: ralmig.tela.mensagens.cmmodocopia
+msgid "Criar uma cópia modificada do projeto"
+msgstr "Create a modified copy of the project"
+
+#: ralmig.tela.mensagens.cmmododireto
+msgid "Sobrescrever direto, sem backup"
+msgstr "Overwrite directly, without a backup"
+
+#: ralmig.tela.mensagens.cmaplicarresumocopia
+msgid "%d arquivo(s) migrado(s) serão gravados na cópia do projeto, em %s"
+msgstr "%d migrated file(s) will be written to the project copy, in %s"
+
+#: ralmig.tela.mensagens.cminfocopiaprojeto
+msgid "O projeto original não é alterado: a pasta %s é criada com uma cópia dele (sem .git nem históricos da IDE) e os arquivos migrados vão para lá, junto com o relatório."
+msgstr "The original project is not changed: the folder %s is created with a copy of it (without .git or the IDE history) and the migrated files go there, together with the report."
+
+#: ralmig.tela.mensagens.cminfodireto
+msgid "Os arquivos são gravados direto, sem nenhuma cópia."
+msgstr "The files are written directly, with no copy at all."
+
+#: ralmig.tela.mensagens.cmconfirmarcopia
+msgid "Criar a cópia do projeto com %d arquivo(s) migrado(s) em %s?"
+msgstr "Create the project copy with %d migrated file(s) in %s?"
+
+#: ralmig.tela.mensagens.cmrelcopiaprojeto
+msgid "O projeto original não foi alterado. A cópia migrada está em: %s"
+msgstr "The original project was not changed. The migrated copy is in: %s"
+
+#: ralmig.motor.cmmotorprogbuscando
+msgid "Procurando os arquivos do projeto..."
+msgstr "Looking for the project files..."
+
+#: ralmig.motor.cmmotorprogpasso
+msgid "Analisando o código (passo %s, regra %d de %d)..."
+msgstr "Analyzing the code (step %s, rule %d of %d)..."
+
+#: ralmig.motor.emmotordestinoexiste
+msgid "A pasta da cópia já existe e não está vazia: %s"
+msgstr "The copy folder already exists and is not empty: %s"
+
+#: ralmig.motor.emmotordestinodentro
+msgid "A pasta da cópia não pode ficar dentro da pasta do projeto: %s"
+msgstr "The copy folder cannot be inside the project folder: %s"
+
+#: ralmig.motor.emmotorcopiar
+msgid "Não foi possível copiar o projeto para %s: %s"
+msgstr "Could not copy the project to %s: %s"
+
+#: ralmig.relatorio.rmarquivo
+msgid "Arquivo"
+msgstr "File"
+
+#: ralmig.relatorio.rmlinhasde
+msgid "Linhas"
+msgstr "Lines"
+
+#: ralmig.relatorio.rmocorrencias
+msgid "%d ocorrência(s)"
+msgstr "%d occurrence(s)"
+
+#: ralmig.relatorio.rmintermediarias
+msgid "Versões intermediárias: o que mudou no caminho e foi mudado de novo até a versão de destino (vale o que está nos itens acima):"
+msgstr "Intermediate versions: what changed along the way and was changed again before the target version (what counts is in the items above):"
+
+#: ralmig.relatorio.rmintermediariaitem
+msgid "RAL %s: %s"
+msgstr "RAL %s: %s"

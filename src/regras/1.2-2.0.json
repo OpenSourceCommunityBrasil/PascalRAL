@@ -6,6 +6,7 @@
   "regras": [
     {
       "id": "2.0/plugin-compress",
+      "topico": "compressao",
       "acao": "propriedade-para-componente",
       "onde": ["form", "pas"],
       "classe-dona": "TRAL*Server",
@@ -120,6 +121,7 @@
     },
     {
       "id": "2.0/plugin-cors",
+      "topico": "cors",
       "acao": "propriedade-para-componente",
       "onde": ["form", "pas"],
       "classe-dona": "TRAL*Server",
@@ -1179,6 +1181,7 @@
     },
     {
       "id": "2.0/compress-ignora-comprimidos",
+      "topico": "compressao",
       "descricao": {
         "pt-BR": "Imagem, áudio, vídeo, zip, gzip, 7z, rar, pdf e fontes não são mais comprimidos (SkipCompressedTypes = True), porque já vêm comprimidos.",
         "en-US": "Images, audio, video, zip, gzip, 7z, rar, pdf and fonts are no longer compressed (SkipCompressedTypes = True), because they are already compressed.",
@@ -1235,6 +1238,7 @@
     },
     {
       "id": "2.0/cors-multi-origem",
+      "topico": "cors",
       "descricao": {
         "pt-BR": "AllowOrigin aceita uma lista de sites (separados por espaço ou vírgula), e AllowCredentials não funciona com '*'.",
         "en-US": "AllowOrigin accepts a list of sites (separated by space or comma), and AllowCredentials does not work with '*'.",

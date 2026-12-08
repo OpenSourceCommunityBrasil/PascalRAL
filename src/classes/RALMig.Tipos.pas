@@ -127,6 +127,10 @@ type
     Descricao: string;
     Fazer: string;
     Wiki: string;
+    /// Subject the behaviour is about ('' = its own): when the same subject
+    /// changed again in a later step, only the last one is shown and the
+    /// earlier ones become a short summary of the intermediate versions
+    Topico: string;
   end;
 
   { TResultadoMigracao }
@@ -155,7 +159,7 @@ type
       const AProblema, AFazer, ATrecho, AWiki: string): TItemManual;
     /// The same id twice is kept once
     function AdicionarComportamento(const AId, APasso, ADescricao, AFazer,
-      AWiki: string): TItemComportamento;
+      AWiki: string; const ATopico: string = ''): TItemComportamento;
 
     property De: string read FDe write FDe;
     property Para: string read FPara write FPara;
@@ -584,7 +588,7 @@ begin
 end;
 
 function TResultadoMigracao.AdicionarComportamento(const AId, APasso,
-  ADescricao, AFazer, AWiki: string): TItemComportamento;
+  ADescricao, AFazer, AWiki: string; const ATopico: string): TItemComportamento;
 var
   vInt: integer;
 begin
@@ -597,6 +601,7 @@ begin
   Result.Descricao := ADescricao;
   Result.Fazer := AFazer;
   Result.Wiki := AWiki;
+  Result.Topico := ATopico;
   FComportamentos.Add(Result);
 end;
 

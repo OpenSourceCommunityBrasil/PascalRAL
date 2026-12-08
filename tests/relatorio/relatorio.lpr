@@ -15,7 +15,7 @@ program relatorio;
 
 uses
   {$IFDEF MSWINDOWS} Windows, {$ENDIF}
-  Classes, SysUtils,
+  Classes, SysUtils, contnrs,
   RALInst.Processo, RALInst.SHA256, RALMig.Texto, RALMig.Tipos, RALMig.Relatorio;
 
 var
@@ -210,6 +210,70 @@ end;
 
 { Tests }
 
+procedure TesteConsolidacao;
+const
+  CLINHAS: array[0..11] of integer = (10, 20, 40, 200, 201, 202, 203, 204, 205, 310, 311, 20);
+var
+  vRes: TResultadoMigracao;
+  vGrupos: TObjectList;
+  vGrupo: TGrupoManual;
+  vVis: TList;
+  vResumo: string;
+  vLinhas: TStringList;
+  vInt: integer;
+begin
+  WriteLn('consolidacao');
+  vRes := TResultadoMigracao.Create;
+  try
+    for vInt := 0 to High(CLINHAS) do
+      vRes.AdicionarManual('2.0/x', 'meuprojeto/unit1.pas', CLINHAS[vInt],
+        'A propriedade Blabla não existe mais.', 'Remova.', '', '');
+    vRes.AdicionarManual('2.0/x', 'meuprojeto/unit2.pas', 7,
+      'A propriedade Blabla não existe mais.', 'Remova.', '', '');
+    vRes.AdicionarManual('2.0/y', 'meuprojeto/unit1.pas', 5, 'Outro problema.', '', '', '');
+    vGrupos := AgruparManuais(vRes);
+    try
+      Conferir(vGrupos.Count = 2, 'dois problemas, nao catorze itens');
+      vGrupo := TGrupoManual(vGrupos[1]);
+      Conferir(vGrupo.Total = 13, 'o grupo guarda quantas ocorrencias juntou');
+      Conferir(vGrupo.Arquivos.Count = 2, 'dois arquivos no mesmo grupo');
+      Conferir(vGrupo.Linhas[0] = '10, 20, 40, 200-205, 310-311', 'linhas em faixas: ' + vGrupo.Linhas[0]);
+      Conferir(vGrupo.Linhas[1] = '7', 'linha unica');
+      vLinhas := TStringList.Create;
+      try
+        LinhasDoGrupo(vGrupo, vLinhas);
+        Conferir(vLinhas[0] = 'Arquivo: meuprojeto/unit1.pas', 'arquivo: ' + vLinhas[0]);
+        Conferir(vLinhas[1] = 'Linhas: 10, 20, 40, 200-205, 310-311', 'linhas');
+        Conferir(Pos('Problema: A propriedade Blabla', vLinhas.Text) > 0, 'problema uma vez so');
+        Conferir(Pos('Problema', Copy(vLinhas.Text, Pos('Problema', vLinhas.Text) + 8, MaxInt)) = 0,
+          'o texto do problema nao se repete');
+      finally
+        vLinhas.Free;
+      end;
+    finally
+      vGrupos.Free;
+    end;
+    // versoes intermediarias: o assunto que mudou de novo fica so no ultimo passo
+    vRes.AdicionarComportamento('1.2/cors-fechado', '1.1 → 1.2', 'AllowOrigin comeca vazio. Mais texto.',
+      'x', '', 'cors');
+    vRes.AdicionarComportamento('1.1/aes', '1.0 → 1.1', 'AES virou CBC.', 'y', '');
+    vRes.AdicionarComportamento('2.0/plugin-cors', '1.2 → 2.0', 'O servidor ganhou o plugin.', 'z', '', 'cors');
+    vVis := TList.Create;
+    try
+      ConsolidarComportamentos(vRes, vVis, vResumo);
+      Conferir(vVis.Count = 2, 'o aviso do meio sai da lista');
+      Conferir(TItemComportamento(vVis[0]).Id = '1.1/aes', 'sem topico fica');
+      Conferir(TItemComportamento(vVis[1]).Id = '2.0/plugin-cors', 'o ultimo passo do assunto fica');
+      Conferir((Pos('1.1 → 1.2', vResumo) > 0) and (Pos('AllowOrigin comeca vazio.', vResumo) > 0) and
+        (Pos('Mais texto', vResumo) = 0), 'o do meio vira um resumo curto: ' + vResumo);
+    finally
+      vVis.Free;
+    end;
+  finally
+    vRes.Free;
+  end;
+end;
+
 procedure TesteWiki;
 begin
   WriteLn('link da wiki');
@@ -233,7 +297,8 @@ begin
   Conferir(Tem(AMd, '### Unit1.pas') and Tem(AMd, '### Form1.dfm'), 'feito por arquivo');
   Conferir(Tem(AMd, '`pacote-trocar` 2 alteração(ões)'), 'feito por regra, com contagem');
   Conferir(Tem(AMd, 'linha 12: uses: RALServer'), 'feito com a linha');
-  Conferir(Tem(AMd, '### Unit1.pas:52 - corpo-stream'), 'manual com arquivo:linha');
+  Conferir(Tem(AMd, '### corpo-stream') and Tem(AMd, '- **Arquivo:** `Unit1.pas`') and
+           Tem(AMd, '- **Linhas:** 52'), 'manual com arquivo e linhas');
   Conferir(Tem(AMd, '**Problema:**') and Tem(AMd, '**O que fazer:**'), 'problema e o que fazer');
   Conferir(Tem(AMd, '```pascal' + LineEnding + 'if (a < b) and (c & d) then'), 'trecho em bloco, sem escape');
   Conferir(Tem(AMd, '(wiki/plugins#o-que-mudou-da-12-para-a-20)') or
@@ -606,7 +671,10 @@ begin
   GExe := ExpandFileName(Opcao('exe', 'ralmigra.exe'));
   GRepo := Opcao('repo', 'D:\Projetos\Delphi\OpenSourceCommunityBrasil\PascalRAL\PascalRAL-Samples-2.0');
   if (ParamCount = 0) or (ParamStr(1) = '--testes') then
+  begin
     TesteSintetico;
+    TesteConsolidacao;
+  end;
   if GFazSamples then
   begin
     TesteSamples;

@@ -220,7 +220,7 @@ begin
   Result := '';
   if cbProjeto.ItemIndex < 0 then
     Exit;
-  Result := Estado.PastaProjeto + StringReplace(
+  Result := Estado.PastaResultado + StringReplace(
     cbProjeto.Items[cbProjeto.ItemIndex], '/', PathDelim, [rfReplaceAll]);
 end;
 

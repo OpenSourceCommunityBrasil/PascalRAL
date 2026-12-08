@@ -13,6 +13,15 @@ uses
   RALMig.API, RALMig.Tipos, RALMig.Motor, RALMig.Deteccao;
 
 type
+  /// How the migration reaches the disk
+  TModoAplicacao = (
+    /// Writes over the files, after a safety copy that allows undoing
+    maBackup,
+    /// Leaves the project alone and writes a modified copy of it in a new folder
+    maCopia,
+    /// Writes over the files, with no safety copy
+    maDireto);
+
   /// The command line of the window.
   TArgumentosMig = record
     /// --autoteste: walks through the pages without interaction and exits
@@ -38,7 +47,8 @@ type
     FDeInformado: boolean;
     FDetectou: boolean;
     FEvidencias: TStringList;
-    FFazerCopia: boolean;
+    FModo: TModoAplicacao;
+    FPastaCopia: string;
     FForaProjetos: TStringList;
     FForaUnits: TStringList;
     FForcarDe: boolean;
@@ -59,6 +69,7 @@ type
     procedure ConfigurarMotor;
     procedure Escanear;
     procedure GravarRelatorioDaRodada(AAlterados: integer);
+    function GetFazerCopia: boolean;
     function ProjetoPrincipal(AArq: TArquivoMigrado): boolean;
     procedure Reiniciar;
     procedure SetPasta(const AValue: string);
@@ -80,12 +91,19 @@ type
     function DiffDe(AArq: TArquivoMigrado): string;
     /// Marks (or unmarks) a project or folder outside the folder to come along
     procedure IncluirFora(const ACaminho: string; AIncluir: boolean);
+    /// A folder for the modified copy that does not exist yet:
+    /// <project>_RAL-<target>, then _2, _3...
+    function SugerirPastaCopia: string;
+    /// Where the files of the migration end up: the modified copy, or the
+    /// project itself (with a trailing delimiter)
+    function PastaResultado: string;
     /// The folder the safety copies and the report live in (with a trailing
     /// delimiter)
     function PastaProjeto: string;
     /// Applies the chain in memory and validates the result against the API of
     /// the target (the items of the validation join the manual ones)
-    function Simular: TResultadoMigracao;
+    /// AProgresso (optional) is told how far the work is, for a progress bar
+    function Simular(AProgresso: TProgressoMigracao = nil): TResultadoMigracao;
     /// Is the target older than the source (D-M8)?
     function DestinoMaisVelho: boolean;
 
@@ -99,8 +117,12 @@ type
     /// The source came from the command line
     property DeInformado: boolean read FDeInformado write FDeInformado;
     property Evidencias: TStringList read FEvidencias;
-    /// Make the safety copy before writing (default True)
-    property FazerCopia: boolean read FFazerCopia write FFazerCopia;
+    /// How the migration is written (default: over the files, with a backup)
+    property Modo: TModoAplicacao read FModo write FModo;
+    /// Folder of the modified copy (Modo = maCopia); empty = the suggested one
+    property PastaCopia: string read FPastaCopia write FPastaCopia;
+    /// The safety copy is made before writing (Modo = maBackup)
+    property FazerCopia: boolean read GetFazerCopia;
     /// Projects cited by a group but outside the folder (full paths)
     property ForaProjetos: TStringList read FForaProjetos;
     property ForaUnits: TStringList read FForaUnits;
@@ -204,7 +226,7 @@ begin
   FForaUnits := TStringList.Create;
   FIncluidos := TStringList.Create;
   FProjetos := TStringList.Create;
-  FFazerCopia := True;
+  FModo := maBackup;
   FConverterBinarios := True;
 end;
 
@@ -229,7 +251,14 @@ begin
   if (FMotor = nil) or (FMotor.Conjunto = nil) then
     Exit;
   vAlterados := ContarAlterados;
-  if not FMotor.Gravar(FFazerCopia) then
+  FMotor.PastaDestino := '';
+  if FModo = maCopia then
+  begin
+    if FPastaCopia = '' then
+      FPastaCopia := SugerirPastaCopia;
+    FMotor.PastaDestino := FPastaCopia;
+  end;
+  if not FMotor.Gravar(FModo = maBackup) then
   begin
     AErro := FMotor.ErroGravacao;
     Exit;
@@ -251,6 +280,34 @@ begin
   FMotor.ForcarDe := FForcarDe;
   for vInt := 0 to FIncluidos.Count - 1 do
     FMotor.Incluir(FIncluidos[vInt]);
+end;
+
+function TEstadoMig.GetFazerCopia: boolean;
+begin
+  Result := FModo = maBackup;
+end;
+
+function TEstadoMig.PastaResultado: string;
+begin
+  if (FModo = maCopia) and (FPastaCopia <> '') then
+    Result := IncludeTrailingPathDelimiter(FPastaCopia)
+  else
+    Result := PastaProjeto;
+end;
+
+function TEstadoMig.SugerirPastaCopia: string;
+var
+  vBase: string;
+  vInt: integer;
+begin
+  vBase := ExcludeTrailingPathDelimiter(PastaProjeto) + '_RAL-' + NormalizarVersao(FPara);
+  Result := vBase;
+  vInt := 1;
+  while DirectoryExists(Result) or FileExists(Result) do
+  begin
+    Inc(vInt);
+    Result := vBase + '_' + IntToStr(vInt);
+  end;
 end;
 
 function TEstadoMig.ContarAlterados: integer;
@@ -405,7 +462,7 @@ end;
 procedure TEstadoMig.GravarRelatorioDaRodada(AAlterados: integer);
 var
   vDados: TDadosRelatorio;
-  vErro: string;
+  vErro, vPastaRel: string;
 begin
   FRelatorioMantido := False;
   vDados := DadosRelatorio(FMotor.Resultado, FMotor.Conjunto, FMotor.Conjunto.Pasta,
@@ -418,9 +475,14 @@ begin
     FRelatorioHtml := '';
     Exit;
   end;
-  FRelatorioMd := FMotor.Conjunto.Pasta + NomeRelatorio(FMotor.Resultado.De,
+  // na copia modificada o projeto original nao e tocado: o relatorio vai junto
+  // com os arquivos migrados
+  vPastaRel := FMotor.Conjunto.Pasta;
+  if FMotor.PastaDestino <> '' then
+    vPastaRel := IncludeTrailingPathDelimiter(FMotor.PastaDestino);
+  FRelatorioMd := vPastaRel + NomeRelatorio(FMotor.Resultado.De,
     FMotor.Resultado.Para, 'md');
-  FRelatorioHtml := FMotor.Conjunto.Pasta + NomeRelatorio(FMotor.Resultado.De,
+  FRelatorioHtml := vPastaRel + NomeRelatorio(FMotor.Resultado.De,
     FMotor.Resultado.Para, 'html');
   // nada mudou: o relatorio da rodada que fez o trabalho continua valendo
   if (AAlterados = 0) and FileExists(FRelatorioMd) then
@@ -428,7 +490,7 @@ begin
     FRelatorioMantido := True;
     Exit;
   end;
-  if not GravarRelatorio(FMotor.Conjunto.Pasta, vDados, FRelatorioMd, FRelatorioHtml,
+  if not GravarRelatorio(vPastaRel, vDados, FRelatorioMd, FRelatorioHtml,
        vErro) then
   begin
     FRelatorioMd := '';
@@ -501,21 +563,30 @@ begin
   Escanear;
 end;
 
-function TEstadoMig.Simular: TResultadoMigracao;
+function TEstadoMig.Simular(AProgresso: TProgressoMigracao): TResultadoMigracao;
 var
   vApi: TApi;
 begin
   ConfigurarMotor;
-  Result := FMotor.Simular;
-  if (FMotor.Conjunto = nil) or FMotor.Recusado then
-    Exit;
-  vApi := CarregarApiDaVersao(NormalizarVersao(FPara), FMotor.PastaApi);
+  FMotor.OnProgresso := AProgresso;
   try
-    // so o que o resultado em memoria promete: o que a IDE recusaria
-    if vApi <> nil then
-      ValidarResultado(FMotor.Conjunto, vApi, Result, FMotor.PastaApi);
+    Result := FMotor.Simular;
+    if (FMotor.Conjunto = nil) or FMotor.Recusado then
+      Exit;
+    if Assigned(AProgresso) then
+      AProgresso(FMotor.ProgressoTotal - 1, FMotor.ProgressoTotal, cmProgValidando);
+    vApi := CarregarApiDaVersao(NormalizarVersao(FPara), FMotor.PastaApi);
+    try
+      // so o que o resultado em memoria promete: o que a IDE recusaria
+      if vApi <> nil then
+        ValidarResultado(FMotor.Conjunto, vApi, Result, FMotor.PastaApi);
+    finally
+      vApi.Free;
+    end;
+    if Assigned(AProgresso) then
+      AProgresso(FMotor.ProgressoTotal, FMotor.ProgressoTotal, '');
   finally
-    vApi.Free;
+    FMotor.OnProgresso := nil;
   end;
 end;
 

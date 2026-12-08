@@ -8,20 +8,21 @@ interface
 
 uses
   Classes, SysUtils, Controls, StdCtrls, Forms, Dialogs, Graphics,
-  RALMig.Tela.Pagina;
+  RALMig.Tela.Estado, RALMig.Tela.Pagina;
 
 type
   /// The only page that writes to the disk.
   TTelaAplicar = class(TTelaMig)
-    ckCopia: TCheckBox;
+    cbModo: TComboBox;
     lbAvisoGit: TLabel;
     lbAvisoSemCopia: TLabel;
-    lbCopia: TLabel;
     lbInfoCopia: TLabel;
+    lbModo: TLabel;
     lbResumo: TLabel;
-    procedure ckCopiaClick(Sender: TObject);
+    procedure cbModoChange(Sender: TObject);
   private
     procedure MostrarAvisos;
+    procedure PreencherModos;
   public
     procedure AoMostrar; override;
     function AoAvancar: boolean; override;
@@ -40,7 +41,9 @@ uses
 
 procedure TTelaAplicar.AoMostrar;
 begin
-  ckCopia.Checked := Estado.FazerCopia;
+  // a pasta da copia depende da versao de destino e do que ja existe no disco
+  Estado.PastaCopia := Estado.SugerirPastaCopia;
+  PreencherModos;
   MostrarAvisos;
 end;
 
@@ -51,11 +54,15 @@ var
 begin
   Result := False;
   vQuantos := Estado.ContarAlterados;
-  Estado.FazerCopia := ckCopia.Checked;
-  if Estado.FazerCopia then
-    vPergunta := Format(cmConfirmarCom, [vQuantos, Estado.PastaProjeto])
+  Estado.Modo := TModoAplicacao(cbModo.ItemIndex);
+  case Estado.Modo of
+    maBackup:
+      vPergunta := Format(cmConfirmarCom, [vQuantos, Estado.PastaProjeto]);
+    maCopia:
+      vPergunta := Format(cmConfirmarCopia, [vQuantos, Estado.PastaCopia]);
   else
     vPergunta := Format(cmConfirmarSem, [vQuantos]);
+  end;
   if not Confirmar(cmConfirmarTitulo, vPergunta) then
     Exit;
   Screen.Cursor := crHourGlass;
@@ -72,15 +79,16 @@ procedure TTelaAplicar.AtualizarTextos;
 begin
   inherited AtualizarTextos;
   Titular(cmAplicarTitulo, cmAplicarSub);
-  lbCopia.Caption := cmFazerCopia;
+  lbModo.Caption := cmModoTitulo;
+  PreencherModos;
   if Estado.Pasta <> '' then
     MostrarAvisos;
 end;
 
-procedure TTelaAplicar.ckCopiaClick(Sender: TObject);
+procedure TTelaAplicar.cbModoChange(Sender: TObject);
 begin
-  Estado.FazerCopia := ckCopia.Checked;
-  lbAvisoSemCopia.Visible := not ckCopia.Checked;
+  Estado.Modo := TModoAplicacao(cbModo.ItemIndex);
+  MostrarAvisos;
 end;
 
 procedure TTelaAplicar.MostrarAvisos;
@@ -89,17 +97,45 @@ var
   vDetalhe: string;
 begin
   vQuantos := Estado.ContarAlterados;
-  if vQuantos = 0 then
+  if Estado.Modo = maCopia then
+    lbResumo.Caption := Format(cmAplicarResumoCopia, [vQuantos, Estado.PastaCopia])
+  else if vQuantos = 0 then
     lbResumo.Caption := cmAplicarNada
   else
     lbResumo.Caption := Format(cmAplicarResumo, [vQuantos, Estado.PastaProjeto]);
-  lbInfoCopia.Caption := Format(cmCopiaOnde, [Estado.PastaProjeto + PASTA_COPIAS]);
+  case Estado.Modo of
+    maBackup:
+      lbInfoCopia.Caption := Format(cmCopiaOnde, [Estado.PastaProjeto + PASTA_COPIAS]);
+    maCopia:
+      lbInfoCopia.Caption := Format(cmInfoCopiaProjeto, [Estado.PastaCopia]);
+  else
+    lbInfoCopia.Caption := cmInfoDireto;
+  end;
   lbAvisoSemCopia.Caption := cmSemCopiaAviso;
-  lbAvisoSemCopia.Visible := not ckCopia.Checked;
-  // o git so interessa quando alguma coisa vai ser gravada
-  lbAvisoGit.Visible := (vQuantos > 0) and GitComMudancas(Estado.PastaProjeto, vDetalhe);
+  lbAvisoSemCopia.Visible := Estado.Modo = maDireto;
+  // o git so interessa quando os arquivos do projeto vao ser sobrescritos
+  lbAvisoGit.Visible := (vQuantos > 0) and (Estado.Modo <> maCopia) and
+    GitComMudancas(Estado.PastaProjeto, vDetalhe);
   if lbAvisoGit.Visible then
     lbAvisoGit.Caption := Format(wmGitComMudancas, [vDetalhe]);
+end;
+
+procedure TTelaAplicar.PreencherModos;
+var
+  vModo: integer;
+begin
+  // os textos da lista seguem o idioma: refeitos a cada troca, sem perder a escolha
+  vModo := Ord(Estado.Modo);
+  cbModo.Items.BeginUpdate;
+  try
+    cbModo.Items.Clear;
+    cbModo.Items.Add(cmModoBackup);
+    cbModo.Items.Add(cmModoCopia);
+    cbModo.Items.Add(cmModoDireto);
+  finally
+    cbModo.Items.EndUpdate;
+  end;
+  cbModo.ItemIndex := vModo;
 end;
 
 function TTelaAplicar.RotuloAvancar: string;

@@ -91,13 +91,26 @@ resourcestring
   cmAbaComportamento = 'Comportamento (%d)';
   cmAbaErros = 'Erros (%d)';
   cmNenhumAlterado = 'Nenhum arquivo precisa mudar.';
+  cmAnalisando = 'Analisando o projeto: pode levar um tempo, a janela não travou.';
+  cmProgValidando = 'Conferindo o resultado contra a API da versão de destino...';
 
   // RALMig.Tela.Aplicar
   cmAplicarTitulo = 'Aplicar';
   cmAplicarSub = 'A migração só grava no disco quando você confirmar.';
   cmAplicarResumo = '%d arquivo(s) serão gravados em %s';
   cmAplicarNada = 'Nenhum arquivo muda: só o relatório será gravado.';
-  cmFazerCopia = 'Fazer cópia de segurança antes de gravar (recomendado)';
+  cmModoTitulo = 'Como realizar a migração:';
+  cmModoBackup = 'Sobrescrever arquivos com backup';
+  cmModoCopia = 'Criar uma cópia modificada do projeto';
+  cmModoDireto = 'Sobrescrever direto, sem backup';
+  cmAplicarResumoCopia = '%d arquivo(s) migrado(s) serão gravados na cópia do projeto, ' +
+    'em %s';
+  cmInfoCopiaProjeto = 'O projeto original não é alterado: a pasta %s é criada com ' +
+    'uma cópia dele (sem .git nem históricos da IDE) e os arquivos migrados vão para ' +
+    'lá, junto com o relatório.';
+  cmInfoDireto = 'Os arquivos são gravados direto, sem nenhuma cópia.';
+  cmConfirmarCopia = 'Criar a cópia do projeto com %d arquivo(s) migrado(s) em %s?';
+  cmRelCopiaProjeto = 'O projeto original não foi alterado. A cópia migrada está em: %s';
   cmCopiaOnde = 'A cópia fica em %s (um .zip por migração) e permite desfazer.';
   cmSemCopiaAviso = 'Sem a cópia de segurança não há como desfazer a migração.';
   cmConfirmarTitulo = 'Aplicar a migração';

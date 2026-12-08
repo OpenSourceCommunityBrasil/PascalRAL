@@ -36,7 +36,7 @@ implementation
 {$R *.lfm}
 
 uses
-  LCLIntf, RALMig.Tela.Mensagens;
+  LCLIntf, RALMig.Tela.Estado, RALMig.Tela.Mensagens;
 
 { TTelaRelatorio }
 
@@ -106,13 +106,17 @@ begin
       lbMd.Caption := Format(cmRelMd, [Estado.RelatorioMd]);
     lbHtml.Caption := Format(cmRelHtml, [Estado.RelatorioHtml]);
     vCopia := Estado.Motor.ZipCopia;
-    if vCopia <> '' then
+    if Estado.Modo = maCopia then
+      lbCopia.Caption := Format(cmRelCopiaProjeto, [Estado.PastaCopia])
+    else if vCopia <> '' then
       lbCopia.Caption := Format(cmRelCopia, [vCopia])
     else
       lbCopia.Caption := cmRelSemCopia;
   end;
   lbAbrir.Visible := Estado.Gravado and FileExists(Estado.RelatorioHtml);
-  lbDesfazer.Visible := Estado.ContarCopias > 0;
+  // na copia modificada o original nunca foi tocado: nao ha o que desfazer
+  lbDesfazer.Visible := (Estado.ContarCopias > 0) and not (Estado.Gravado and
+    (Estado.Modo = maCopia));
 end;
 
 function TTelaRelatorio.RotuloAvancar: string;

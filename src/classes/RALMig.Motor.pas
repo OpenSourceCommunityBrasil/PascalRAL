@@ -22,6 +22,9 @@ const
   SAIDA_RECUSADO = 3;
 
 type
+  /// Progress of Simular: AAtual of ATotal units done, and what is being done
+  TProgressoMigracao = procedure(AAtual, ATotal: integer; const ATexto: string) of object;
+
   { TMotorMigracao }
 
   TMotorMigracao = class
@@ -38,7 +41,11 @@ type
     FPara: string;
     FPasta: string;
     FPastaApi: string;
+    FOnProgresso: TProgressoMigracao;
+    FPastaDestino: string;
     FPastaRegras: string;
+    FProgressoAtual: integer;
+    FProgressoTotal: integer;
     FRaizRAL: string;
     FRecusado: boolean;
     FRegras: TConjuntoRegras;
@@ -58,9 +65,11 @@ type
     procedure AdicionarComportamentos(APasso: TPassoMigracao);
     procedure AdicionarIgnorados;
     procedure PularPassosJaFeitos(ACadeia: TListaPassos);
+    procedure Progredir(const ATexto: string);
     procedure Reiniciar;
     function ListaParaCopia(out AForaDaPasta: string): TStringList;
     function GravarArquivos(ALista: TList): boolean;
+    function GravarEmCopia(ALista: TList): boolean;
     procedure CopiarRelatoriosExistentes(ALista: TStrings);
   public
     constructor Create;
@@ -105,6 +114,16 @@ type
     property PastaApi: string read FPastaApi write FPastaApi;
     property Regras: TConjuntoRegras read GetRegras;
     property Conjunto: TConjuntoArquivos read FConjunto;
+    /// Folder of the modified copy of the project (empty = write over the
+    /// project): Gravar then leaves the project alone, copies it here and
+    /// writes the changed files only here
+    property PastaDestino: string read FPastaDestino write FPastaDestino;
+    /// Called while Simular works (the window keeps itself alive and shows a
+    /// progress bar there); the units are the files search, one per rule and a
+    /// last one the caller fills in with ProgressoTotal
+    property OnProgresso: TProgressoMigracao read FOnProgresso write FOnProgresso;
+    /// Units of the last Simular (0 before it knows the chain)
+    property ProgressoTotal: integer read FProgressoTotal;
     /// Confidence of the last Detectar
     property Confianca: TConfianca read FConfianca;
     property Resultado: TResultadoMigracao read FResultado;
@@ -126,6 +145,8 @@ uses
   RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo;
 
 resourcestring
+  cmMotorProgBuscando = 'Procurando os arquivos do projeto...';
+  cmMotorProgPasso = 'Analisando o código (passo %s, regra %d de %d)...';
   emMotorSemClasse = 'Regra %s: a ação %s não tem implementação nesta versão do migrador.';
   emMotorFalhaRegra = 'Regra %s: %s';
   emMotorRegras = 'Regras inválidas ou ausentes: %s';
@@ -136,6 +157,9 @@ resourcestring
   emMotorSemPasta = 'Informe a pasta (ou o projeto) a migrar.';
   emMotorForaDaPasta = 'Arquivo fora da pasta do projeto, sem cópia de segurança possível: %s';
   emMotorGravar = 'Não foi possível gravar %s: %s';
+  emMotorDestinoExiste = 'A pasta da cópia já existe e não está vazia: %s';
+  emMotorDestinoDentro = 'A pasta da cópia não pode ficar dentro da pasta do projeto: %s';
+  emMotorCopiar = 'Não foi possível copiar o projeto para %s: %s';
   wmMotorIgnorado = 'O arquivo %s não foi migrado: %s';
   cmMotorIgnoradoFazer = 'Converta o formulário para texto e rode o migrador de novo.';
   cmMotorIgnoradoCorrigir = 'Abra %s na IDE ou num editor, corrija o que o motivo aponta (linha %d) e rode o migrador de novo.';
@@ -172,6 +196,8 @@ begin
   FSemPassos := False;
   FZipCopia := '';
   FErroGravacao := '';
+  FProgressoAtual := 0;
+  FProgressoTotal := 0;
 end;
 
 function TMotorMigracao.IdiomaEfetivo: string;
@@ -236,7 +262,8 @@ begin
   begin
     vComp := APasso.Comportamento[vInt];
     FResultado.AdicionarComportamento(vComp.Id, APasso.Rotulo,
-      vComp.Texto('descricao', vIdioma), vComp.Texto('fazer', vIdioma), vComp.Wiki);
+      vComp.Texto('descricao', vIdioma), vComp.Texto('fazer', vIdioma), vComp.Wiki,
+      vComp.Topico);
   end;
 end;
 
@@ -279,12 +306,22 @@ begin
   FConjunto.Consolidar;
 end;
 
+procedure TMotorMigracao.Progredir(const ATexto: string);
+begin
+  if Assigned(FOnProgresso) then
+    FOnProgresso(FProgressoAtual, FProgressoTotal, ATexto);
+end;
+
 procedure TMotorMigracao.AplicarPasso(APasso: TPassoMigracao; AAcoes: TStringList);
 var
   vInt: integer;
 begin
   for vInt := 0 to APasso.RegraCount - 1 do
+  begin
+    Progredir(Format(cmMotorProgPasso, [APasso.Rotulo, vInt + 1, APasso.RegraCount]));
     AplicarRegra(APasso.Regras[vInt], APasso, AAcoes);
+    Inc(FProgressoAtual);
+  end;
   AdicionarComportamentos(APasso);
 end;
 
@@ -392,14 +429,26 @@ begin
       FResultado.Erros.Add(vMsg);
       Exit;
     end;
+    // uma unidade para a busca dos arquivos, uma por regra e uma para o que o
+    // chamador faz depois (a validacao contra a API)
+    FProgressoAtual := 0;
+    FProgressoTotal := 2;
+    for vInt := 0 to vCadeia.Count - 1 do
+      Inc(FProgressoTotal, vCadeia[vInt].RegraCount);
+    Progredir(cmMotorProgBuscando);
     FLocalizador := TLocalizadorArquivos.Create(FPasta, FConverterBinarios);
     FLocalizador.Executar;
+    Inc(FProgressoAtual);
     for vInt := 0 to FExtras.Count - 1 do
       FLocalizador.IncluirFora(FExtras[vInt]);
     FConjunto := FLocalizador.Conjunto;
     FResultado.Erros.AddStrings(FLocalizador.Erros);
     AdicionarIgnorados;
     PularPassosJaFeitos(vCadeia);
+    // os passos pulados nao contam
+    FProgressoTotal := 2;
+    for vInt := 0 to vCadeia.Count - 1 do
+      Inc(FProgressoTotal, vCadeia[vInt].RegraCount);
     FSemPassos := (vErro = ceNenhum) and (vCadeia.Count = 0);
     // the report carries the real source: steps already done were skipped
     if vCadeia.Count > 0 then
@@ -475,6 +524,130 @@ begin
   end;
 end;
 
+/// Folders that do not go to the modified copy (history, version control and
+/// the safety copies of earlier runs)
+function PastaNaoCopiada(const ANome: string): boolean;
+begin
+  Result := SameText(ANome, '__history') or SameText(ANome, '__recovery') or
+    SameText(ANome, PASTA_COPIAS) or SameText(ANome, '.git') or
+    SameText(ANome, '.svn') or SameText(ANome, '.hg');
+end;
+
+/// Copies the tree ADe to APara (APara itself is never entered again)
+procedure CopiarArvore(const ADe, APara: string);
+var
+  vBusca: TSearchRec;
+  vOrigem, vDestino: string;
+  vFonte, vSaida: TFileStream;
+  vData: longint;
+begin
+  ForceDirectories(APara);
+  if FindFirst(ADe + '*', faAnyFile, vBusca) <> 0 then
+    Exit;
+  try
+    repeat
+      if (vBusca.Name = '.') or (vBusca.Name = '..') or
+         ((vBusca.Attr and faSymLink) <> 0) then
+        Continue;
+      vOrigem := ADe + vBusca.Name;
+      vDestino := APara + vBusca.Name;
+      if (vBusca.Attr and faDirectory) <> 0 then
+      begin
+        if not PastaNaoCopiada(vBusca.Name) then
+          CopiarArvore(vOrigem + PathDelim, vDestino + PathDelim);
+      end
+      else
+      begin
+        vFonte := TFileStream.Create(vOrigem, fmOpenRead or fmShareDenyNone);
+        vData := FileGetDate(vFonte.Handle);
+        try
+          vSaida := TFileStream.Create(vDestino, fmCreate);
+          try
+            vSaida.CopyFrom(vFonte, 0);
+          finally
+            vSaida.Free;
+          end;
+        finally
+          vFonte.Free;
+        end;
+        FileSetDate(vDestino, vData);
+      end;
+    until FindNext(vBusca) <> 0;
+  finally
+    FindClose(vBusca);
+  end;
+end;
+
+function TMotorMigracao.GravarEmCopia(ALista: TList): boolean;
+var
+  vInt: integer;
+  vArq: TArquivoMigrado;
+  vDestino, vCaminho: string;
+  vBusca: TSearchRec;
+  vVazia: boolean;
+begin
+  Result := False;
+  vDestino := IncludeTrailingPathDelimiter(FPastaDestino);
+  if CaminhoDentro(FConjunto.Pasta, vDestino) or
+     SameText(vDestino, FConjunto.Pasta) then
+  begin
+    FErroGravacao := Format(emMotorDestinoDentro, [vDestino]);
+    Exit;
+  end;
+  // so um arquivo dentro da pasta tem lugar na copia
+  for vInt := 0 to ALista.Count - 1 do
+    if not CaminhoDentro(FConjunto.Pasta, TArquivoMigrado(ALista[vInt]).Caminho) then
+    begin
+      FErroGravacao := Format(emMotorForaDaPasta, [TArquivoMigrado(ALista[vInt]).Caminho]);
+      Exit;
+    end;
+  vVazia := True;
+  if DirectoryExists(vDestino) then
+  begin
+    if FindFirst(vDestino + '*', faAnyFile, vBusca) = 0 then
+    begin
+      try
+        repeat
+          if (vBusca.Name <> '.') and (vBusca.Name <> '..') then
+            vVazia := False;
+        until (not vVazia) or (FindNext(vBusca) <> 0);
+      finally
+        FindClose(vBusca);
+      end;
+    end;
+  end;
+  if not vVazia then
+  begin
+    FErroGravacao := Format(emMotorDestinoExiste, [vDestino]);
+    Exit;
+  end;
+  try
+    CopiarArvore(FConjunto.Pasta, vDestino);
+  except
+    on E: Exception do
+    begin
+      FErroGravacao := Format(emMotorCopiar, [vDestino, E.Message]);
+      Exit;
+    end;
+  end;
+  for vInt := 0 to ALista.Count - 1 do
+  begin
+    vArq := TArquivoMigrado(ALista[vInt]);
+    vCaminho := vDestino + Copy(vArq.Caminho, Length(FConjunto.Pasta) + 1, MaxInt);
+    try
+      ForceDirectories(ExtractFilePath(vCaminho));
+      vArq.Texto.Gravar(vCaminho, True);
+    except
+      on E: Exception do
+      begin
+        FErroGravacao := Format(emMotorGravar, [vArq.Relativo, E.Message]);
+        Exit;
+      end;
+    end;
+  end;
+  Result := True;
+end;
+
 /// A report of an earlier run with the name this run will write is overwritten:
 /// it goes into the copy too, so that undoing brings it back
 procedure TMotorMigracao.CopiarRelatoriosExistentes(ALista: TStrings);
@@ -510,6 +683,10 @@ begin
   vLista := TList.Create;
   try
     FConjunto.ListarAlterados(vLista);
+    // a copia modificada do projeto: o original nao e tocado, nem a copia de
+    // seguranca faz falta; a pasta nova nasce mesmo sem arquivo alterado
+    if FPastaDestino <> '' then
+      Exit(GravarEmCopia(vLista));
     if vLista.Count = 0 then
       Exit(True);
     if ACopia then

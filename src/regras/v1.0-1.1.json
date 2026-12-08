@@ -249,6 +249,7 @@
     },
     {
       "id": "1.1/compress-servidor-vence",
+      "topico": "compressao",
       "descricao": {
         "pt-BR": "CompressType diferente de ctNone no servidor é uma decisão fixa: o cliente não consegue recusar. Só com ctNone o servidor segue o Accept-Encoding do cliente. O cliente passou a mandar Accept-Encoding sempre (antes saía vazio).",
         "en-US": "A CompressType other than ctNone on the server is a fixed decision: the client cannot refuse it. Only with ctNone does the server follow the client's Accept-Encoding. The client now always sends Accept-Encoding (it used to be empty).",
@@ -305,6 +306,7 @@
     },
     {
       "id": "1.1/forca-bruta-maxtry",
+      "topico": "forca-bruta",
       "descricao": {
         "pt-BR": "Antes, uma única senha errada bloqueava o IP até ExpirationTime, ignorando MaxTry. Agora o bloqueio começa a partir de MaxTry falhas (padrão 3).",
         "en-US": "Before, a single wrong password blocked the IP until ExpirationTime, ignoring MaxTry. Blocking now starts after MaxTry failures (default 3).",

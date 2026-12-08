@@ -25,6 +25,7 @@
     },
     {
       "id": "1.2/cors-materializar-asterisco",
+      "topico": "cors",
       "acao": "valor-padrao-materializar",
       "onde": ["form"],
       "classe": "TRAL*Server",
@@ -315,6 +316,7 @@
   "comportamento": [
     {
       "id": "1.2/cors-fechado",
+      "topico": "cors",
       "descricao": {
         "pt-BR": "AllowOrigin começa vazio: nenhuma página de outro site chama o servidor pelo navegador. Também são novos AllowCredentials (só com origem nomeada, nunca com '*') e a lista de origens separadas por espaço ou vírgula.",
         "en-US": "AllowOrigin starts empty: no page from another site calls the server from the browser. Also new are AllowCredentials (only with a named origin, never with '*') and a list of origins separated by space or comma.",
@@ -469,6 +471,7 @@
     },
     {
       "id": "1.2/forca-bruta-conta-segredo",
+      "topico": "forca-bruta",
       "descricao": {
         "pt-BR": "A proteção contra força bruta passa a contar só segredo checado e recusado (Bearer falho, 403 da aplicação e flood não contam). A rota de token tem limite próprio, e um pedido com corpo na rota de token é login, mesmo com Bearer ou cookie.",
         "en-US": "Brute-force protection now counts only a secret that was checked and refused (a failed Bearer, an application 403 and flood do not count). The token route has its own limit, and a request with a body on the token route is a login, even with a Bearer or cookie.",

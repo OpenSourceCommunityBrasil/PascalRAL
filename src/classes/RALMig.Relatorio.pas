@@ -19,7 +19,7 @@ unit RALMig.Relatorio;
 interface
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, contnrs,
   RALMig.Tipos;
 
 const
@@ -41,6 +41,43 @@ type
     Gravado: boolean;
   end;
 
+type
+  /// Manual items that say the same thing (same rule, problem, what to do and
+  /// snippet), gathered into one: the text once, the places as file + lines
+  TGrupoManual = class
+  public
+    Regra: string;
+    Problema: string;
+    Fazer: string;
+    /// The ready snippets of the items (each different one once); they are
+    /// written with the user's own names, so they do not tell groups apart
+    Trechos: TStringList;
+    Wiki: string;
+    /// Files of the group, in order (empty name = the project as a whole)
+    Arquivos: TStringList;
+    /// For each file, its lines already written ('10, 20, 40, 200-205'; empty
+    /// when the item has no line)
+    Linhas: TStringList;
+    /// How many items were gathered
+    Total: integer;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+/// Gathers the manual items of the result into groups, by file and line
+/// (TGrupoManual objects, owned by the list)
+function AgruparManuais(AResultado: TResultadoMigracao): TObjectList;
+/// '10, 20, 40, 200-205': the lines in order, runs of consecutive lines as
+/// ranges; ALinhas holds the numbers as text
+function FormatarLinhas(ALinhas: TStrings): string;
+/// The group as the lines the preview shows: file, lines, problem, what to do
+procedure LinhasDoGrupo(AGrupo: TGrupoManual; ASaida: TStrings);
+/// The behaviours that still matter for the target: when the same subject
+/// (Topico) changed in more than one step, only the last step's items stay in
+/// AVisiveis (not owned); the earlier ones come back in AResumo, one block
+/// of text ('' when nothing was left out)
+procedure ConsolidarComportamentos(AResultado: TResultadoMigracao;
+  AVisiveis: TList; out AResumo: string);
 /// Fills the record (Data = now)
 function DadosRelatorio(AResultado: TResultadoMigracao; AConjunto: TConjuntoArquivos;
   const APasta, AZipCopia: string; AGravado: boolean): TDadosRelatorio;
@@ -89,6 +126,12 @@ resourcestring
   rmProjeto = '(projeto)';
   rmProblema = 'Problema';
   rmFazer = 'O que fazer';
+  rmArquivo = 'Arquivo';
+  rmLinhasDe = 'Linhas';
+  rmOcorrencias = '%d ocorrência(s)';
+  rmIntermediarias = 'Versões intermediárias: o que mudou no caminho e foi ' +
+    'mudado de novo até a versão de destino (vale o que está nos itens acima):';
+  rmIntermediariaItem = 'RAL %s: %s';
   rmTrecho = 'Trecho pronto';
   rmWiki = 'Wiki';
   rmRodape = 'Este relatório foi gravado depois da migração e não faz parte do ' +
@@ -573,10 +616,24 @@ end;
 function LinhaResumo(const ADados: TDadosRelatorio): string;
 var
   vRes: TResultadoMigracao;
+  vGrupos: TObjectList;
+  vVisiveis: TList;
+  vResumo: string;
+  vManuais, vComportamentos: integer;
 begin
   vRes := ADados.Resultado;
+  vGrupos := AgruparManuais(vRes);
+  vVisiveis := TList.Create;
+  try
+    vManuais := vGrupos.Count;
+    ConsolidarComportamentos(vRes, vVisiveis, vResumo);
+    vComportamentos := vVisiveis.Count;
+  finally
+    vVisiveis.Free;
+    vGrupos.Free;
+  end;
   Result := Format(rmResumo, [ContarAlterados(ADados), vRes.FeitoCount,
-    vRes.ManualCount, vRes.ComportamentoCount, vRes.Erros.Count]);
+    vManuais, vComportamentos, vRes.Erros.Count]);
 end;
 
 { Sections }
@@ -737,64 +794,307 @@ begin
   end;
 end;
 
-procedure ItemManual(const ADados: TDadosRelatorio; E: TEscritor; AItem: TItemManual);
-var
-  vOnde, vLink: string;
+{ TGrupoManual }
+
+constructor TGrupoManual.Create;
 begin
-  vOnde := NomeRelativo(ADados, AItem.Arquivo);
-  if vOnde = '' then
-    vOnde := rmProjeto
-  else if AItem.Linha > 0 then
-    vOnde := vOnde + ':' + IntToStr(AItem.Linha);
-  E.Titulo(3, vOnde + ' - ' + AItem.Regra);
-  E.ParagrafoRotulado(rmProblema, AItem.Problema);
-  E.ParagrafoRotulado(rmFazer, AItem.Fazer);
-  if Trim(AItem.Trecho) <> '' then
+  inherited Create;
+  Trechos := TStringList.Create;
+  Arquivos := TStringList.Create;
+  Linhas := TStringList.Create;
+end;
+
+destructor TGrupoManual.Destroy;
+var
+  vInt: integer;
+begin
+  for vInt := 0 to Arquivos.Count - 1 do
+    Arquivos.Objects[vInt].Free;
+  Arquivos.Free;
+  Linhas.Free;
+  Trechos.Free;
+  inherited Destroy;
+end;
+
+function FormatarLinhas(ALinhas: TStrings): string;
+var
+  vNums: array of integer;
+  vInt, vJ, vTmp, vIni, vFim: integer;
+  vParte: string;
+begin
+  Result := '';
+  SetLength(vNums, 0);
+  for vInt := 0 to ALinhas.Count - 1 do
   begin
-    E.Paragrafo(rmTrecho + ':');
-    E.Bloco(AItem.Trecho);
+    vTmp := StrToIntDef(ALinhas[vInt], 0);
+    if vTmp <= 0 then
+      Continue;
+    SetLength(vNums, Length(vNums) + 1);
+    vNums[High(vNums)] := vTmp;
   end;
-  vLink := LinkDaWiki(AItem.Wiki);
+  // ordenar (insercao: sao poucas linhas) e tirar repetidas
+  for vInt := 1 to High(vNums) do
+  begin
+    vTmp := vNums[vInt];
+    vJ := vInt - 1;
+    while (vJ >= 0) and (vNums[vJ] > vTmp) do
+    begin
+      vNums[vJ + 1] := vNums[vJ];
+      Dec(vJ);
+    end;
+    vNums[vJ + 1] := vTmp;
+  end;
+  vInt := 0;
+  while vInt <= High(vNums) do
+  begin
+    vIni := vNums[vInt];
+    vFim := vIni;
+    while (vInt < High(vNums)) and (vNums[vInt + 1] <= vFim + 1) do
+    begin
+      Inc(vInt);
+      vFim := vNums[vInt];
+    end;
+    if vFim > vIni then
+      vParte := IntToStr(vIni) + '-' + IntToStr(vFim)
+    else
+      vParte := IntToStr(vIni);
+    if Result <> '' then
+      Result := Result + ', ';
+    Result := Result + vParte;
+    Inc(vInt);
+  end;
+end;
+
+/// The text without its place: rules write 'In File.pas, line 13: do this'; what
+/// follows the colon is the same for every place, so that is what is compared
+/// and shown (the file and the lines are listed once, apart)
+function TextoSemLugar(const ATexto, AArquivo: string; ALinha: integer): string;
+var
+  vPos: integer;
+  vPrefixo: string;
+begin
+  Result := ATexto;
+  vPos := Pos(': ', ATexto);
+  if (vPos <= 0) or (vPos > 260) or (AArquivo = '') then
+    Exit;
+  vPrefixo := Copy(ATexto, 1, vPos - 1);
+  if (Pos(ExtractFileName(StringReplace(AArquivo, '\', '/', [rfReplaceAll])), vPrefixo) = 0) and
+     (Pos(AArquivo, vPrefixo) = 0) then
+    Exit;
+  if (ALinha > 0) and (Pos(IntToStr(ALinha), vPrefixo) = 0) then
+    Exit;
+  Result := Trim(Copy(ATexto, vPos + 2, MaxInt));
+  if Result <> '' then
+    Result[1] := UpCase(Result[1]);
+end;
+
+function ChaveDoGrupo(AItem: TItemManual): string;
+begin
+  Result := AItem.Regra + #1 +
+    TextoSemLugar(AItem.Problema, AItem.Arquivo, AItem.Linha) + #1 +
+    TextoSemLugar(AItem.Fazer, AItem.Arquivo, AItem.Linha) + #1 + AItem.Wiki;
+end;
+
+function AgruparManuais(AResultado: TResultadoMigracao): TObjectList;
+var
+  vOrdem, vChaves: TStringList;
+  vInt, vInd, vArq: integer;
+  vItem: TItemManual;
+  vGrupo: TGrupoManual;
+  vLista: TStringList;
+begin
+  Result := TObjectList.Create(True);
+  vChaves := TStringList.Create;
+  vOrdem := OrdemDosManuais(AResultado);
+  try
+    // as linhas de cada arquivo ficam em TStringList (numeros como texto)
+    for vInt := 0 to vOrdem.Count - 1 do
+    begin
+      vItem := AResultado.Manuais[PtrInt(vOrdem.Objects[vInt])];
+      vInd := vChaves.IndexOf(ChaveDoGrupo(vItem));
+      if vInd < 0 then
+      begin
+        vGrupo := TGrupoManual.Create;
+        vGrupo.Regra := vItem.Regra;
+        vGrupo.Problema := TextoSemLugar(vItem.Problema, vItem.Arquivo, vItem.Linha);
+        vGrupo.Fazer := TextoSemLugar(vItem.Fazer, vItem.Arquivo, vItem.Linha);
+        vGrupo.Wiki := vItem.Wiki;
+        Result.Add(vGrupo);
+        vChaves.AddObject(ChaveDoGrupo(vItem), vGrupo);
+      end
+      else
+        vGrupo := TGrupoManual(vChaves.Objects[vInd]);
+      Inc(vGrupo.Total);
+      if (Trim(vItem.Trecho) <> '') and (vGrupo.Trechos.IndexOf(vItem.Trecho) < 0) then
+        vGrupo.Trechos.Add(vItem.Trecho);
+      vArq := vGrupo.Arquivos.IndexOf(vItem.Arquivo);
+      if vArq < 0 then
+        vArq := vGrupo.Arquivos.AddObject(vItem.Arquivo, TStringList.Create);
+      vLista := TStringList(vGrupo.Arquivos.Objects[vArq]);
+      if vItem.Linha > 0 then
+        vLista.Add(IntToStr(vItem.Linha));
+    end;
+    for vInt := 0 to Result.Count - 1 do
+    begin
+      vGrupo := TGrupoManual(Result[vInt]);
+      for vArq := 0 to vGrupo.Arquivos.Count - 1 do
+        vGrupo.Linhas.Add(FormatarLinhas(TStringList(vGrupo.Arquivos.Objects[vArq])));
+    end;
+  finally
+    vOrdem.Free;
+    vChaves.Free;
+  end;
+end;
+
+procedure LinhasDoGrupo(AGrupo: TGrupoManual; ASaida: TStrings);
+var
+  vInt: integer;
+begin
+  for vInt := 0 to AGrupo.Arquivos.Count - 1 do
+  begin
+    if AGrupo.Arquivos[vInt] <> '' then
+      ASaida.Add(rmArquivo + ': ' + StringReplace(AGrupo.Arquivos[vInt], '\', '/',
+        [rfReplaceAll]))
+    else
+      ASaida.Add(rmArquivo + ': ' + rmProjeto);
+    if AGrupo.Linhas[vInt] <> '' then
+      ASaida.Add(rmLinhasDe + ': ' + AGrupo.Linhas[vInt]);
+  end;
+  ASaida.Add(rmProblema + ': ' + AGrupo.Problema);
+end;
+
+procedure ItemManual(const ADados: TDadosRelatorio; E: TEscritor; AGrupo: TGrupoManual);
+var
+  vInt: integer;
+  vArquivo, vLink: string;
+begin
+  if AGrupo.Total > 1 then
+    E.Titulo(3, AGrupo.Regra + ' - ' + Format(rmOcorrencias, [AGrupo.Total]))
+  else
+    E.Titulo(3, AGrupo.Regra);
+  for vInt := 0 to AGrupo.Arquivos.Count - 1 do
+  begin
+    vArquivo := NomeRelativo(ADados, AGrupo.Arquivos[vInt]);
+    if vArquivo = '' then
+      vArquivo := rmProjeto;
+    E.ItemRotulado(rmArquivo, vArquivo, True);
+    if AGrupo.Linhas[vInt] <> '' then
+      E.ItemRotulado(rmLinhasDe, AGrupo.Linhas[vInt], False);
+  end;
+  E.ParagrafoRotulado(rmProblema, AGrupo.Problema);
+  E.ParagrafoRotulado(rmFazer, AGrupo.Fazer);
+  if AGrupo.Trechos.Count > 0 then
+    E.Paragrafo(rmTrecho + ':');
+  for vInt := 0 to AGrupo.Trechos.Count - 1 do
+    E.Bloco(AGrupo.Trechos[vInt]);
+  vLink := LinkDaWiki(AGrupo.Wiki);
   if vLink <> '' then
     E.Ligacao(rmWiki, vLink);
 end;
 
 procedure SecaoManual(const ADados: TDadosRelatorio; E: TEscritor);
 var
-  vOrdem: TStringList;
+  vGrupos: TObjectList;
   vInt: integer;
 begin
   E.Titulo(2, rmSecManual);
   if ADados.Resultado.ManualCount = 0 then
     E.Paragrafo(rmNenhumManual);
-  vOrdem := OrdemDosManuais(ADados.Resultado);
+  vGrupos := AgruparManuais(ADados.Resultado);
   try
-    for vInt := 0 to vOrdem.Count - 1 do
-      ItemManual(ADados, E, ADados.Resultado.Manuais[PtrInt(vOrdem.Objects[vInt])]);
+    for vInt := 0 to vGrupos.Count - 1 do
+      ItemManual(ADados, E, TGrupoManual(vGrupos[vInt]));
   finally
-    vOrdem.Free;
+    vGrupos.Free;
   end;
+end;
+
+/// First sentence of a text, to summarise it
+function PrimeiraFrase(const ATexto: string): string;
+var
+  vPos: integer;
+begin
+  Result := Trim(UmaLinha(ATexto));
+  vPos := Pos('. ', Result);
+  if vPos > 0 then
+    Result := Copy(Result, 1, vPos);
+  if Length(Result) > 220 then
+    Result := Copy(Result, 1, 217) + '...';
+end;
+
+procedure ConsolidarComportamentos(AResultado: TResultadoMigracao;
+  AVisiveis: TList; out AResumo: string);
+var
+  vInt, vOutro: integer;
+  vItem: TItemComportamento;
+  vUltimo: string;
+begin
+  AResumo := '';
+  for vInt := 0 to AResultado.ComportamentoCount - 1 do
+  begin
+    vItem := AResultado.Comportamentos[vInt];
+    vUltimo := vItem.Passo;
+    if vItem.Topico <> '' then
+      // o ultimo passo que falou do assunto e o que vale para o destino
+      for vOutro := AResultado.ComportamentoCount - 1 downto vInt + 1 do
+        if SameText(AResultado.Comportamentos[vOutro].Topico, vItem.Topico) then
+        begin
+          vUltimo := AResultado.Comportamentos[vOutro].Passo;
+          Break;
+        end;
+    if SameText(vUltimo, vItem.Passo) then
+      AVisiveis.Add(vItem)
+    else
+    begin
+      if AResumo <> '' then
+        AResumo := AResumo + LineEnding;
+      AResumo := AResumo + '- ' + Format(rmIntermediariaItem,
+        [vItem.Passo, PrimeiraFrase(vItem.Descricao)]);
+    end;
+  end;
+  if AResumo <> '' then
+    AResumo := rmIntermediarias + LineEnding + AResumo;
 end;
 
 procedure SecaoComportamento(const ADados: TDadosRelatorio; E: TEscritor);
 var
   vInt: integer;
   vItem: TItemComportamento;
-  vLink: string;
+  vLink, vResumo: string;
+  vVisiveis: TList;
+  vLinhas: TStringList;
 begin
   E.Titulo(2, rmSecComportamento);
   if ADados.Resultado.ComportamentoCount = 0 then
     E.Paragrafo(rmNenhumComportamento);
-  for vInt := 0 to ADados.Resultado.ComportamentoCount - 1 do
+  vVisiveis := TList.Create;
+  try
+    ConsolidarComportamentos(ADados.Resultado, vVisiveis, vResumo);
+    for vInt := 0 to vVisiveis.Count - 1 do
+    begin
+      vItem := TItemComportamento(vVisiveis[vInt]);
+      E.Titulo(3, vItem.Id);
+      E.Paragrafo(vItem.Descricao);
+      if Trim(vItem.Fazer) <> '' then
+        E.ParagrafoRotulado(rmFazer, vItem.Fazer);
+      vLink := LinkDaWiki(vItem.Wiki);
+      if vLink <> '' then
+        E.Ligacao(rmWiki, vLink);
+    end;
+  finally
+    vVisiveis.Free;
+  end;
+  if vResumo <> '' then
   begin
-    vItem := ADados.Resultado.Comportamentos[vInt];
-    E.Titulo(3, vItem.Id);
-    E.Paragrafo(vItem.Descricao);
-    if Trim(vItem.Fazer) <> '' then
-      E.ParagrafoRotulado(rmFazer, vItem.Fazer);
-    vLink := LinkDaWiki(vItem.Wiki);
-    if vLink <> '' then
-      E.Ligacao(rmWiki, vLink);
+    vLinhas := TStringList.Create;
+    try
+      vLinhas.Text := vResumo;
+      E.Paragrafo(vLinhas[0]);
+      for vInt := 1 to vLinhas.Count - 1 do
+        E.Item(0, Copy(vLinhas[vInt], 3, MaxInt));
+    finally
+      vLinhas.Free;
+    end;
   end;
 end;
 
