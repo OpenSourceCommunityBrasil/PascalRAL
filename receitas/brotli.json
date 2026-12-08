@@ -19,5 +19,18 @@
         "arquivos": ["bin/win64/brotlicommon.dll", "bin/win64/brotlidec.dll",
                      "bin/win64/brotlienc.dll"] }
     ]
+  },
+  "lazarus": {
+    "comentario": "o Lazarus liga a libbrotli.a que vem com o RAL (submodulo pascal_brotli) e nao precisa de DLL; as DLLs so acompanham o programa no Windows. No Linux e no macOS a receita so baixa o brotli e nao copia nada",
+    "acoes": [
+      { "acao": "copiar-arquivo", "plataforma": "win32",
+        "arquivos": ["bin/win32/brotlicommon.dll", "bin/win32/brotlidec.dll",
+                     "bin/win32/brotlienc.dll"],
+        "sistemas": ["windows"] },
+      { "acao": "copiar-arquivo", "plataforma": "win64",
+        "arquivos": ["bin/win64/brotlicommon.dll", "bin/win64/brotlidec.dll",
+                     "bin/win64/brotlienc.dll"],
+        "sistemas": ["windows"] }
+    ]
   }
 }

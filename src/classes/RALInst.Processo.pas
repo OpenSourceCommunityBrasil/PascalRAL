@@ -64,6 +64,11 @@ function Executar(const AExecutavel: string; AParametros: TStrings;
 /// Where the installer keeps cache, receipts and logs; the same for the
 /// installer and the test tools, whatever the executable name
 function PastaDadosInstalador: string;
+/// Where everything the installer downloads goes (zips, API answers, the
+/// staging of a run): the "temp" folder beside the executable, so no file is
+/// left scattered on the user's machine. When that folder cannot be written
+/// (executable in a protected place), "temp" inside PastaDadosInstalador
+function PastaTempInstalador: string;
 /// Is a process with one of these executable names ('bds.exe', 'lazarus.exe')
 /// running from APasta? Writing to the configuration of an open IDE is lost: it
 /// rewrites everything when it closes. Without access to the process path it
@@ -177,6 +182,27 @@ function PastaDadosInstalador: string;
 begin
   Result := ExtractFilePath(ExcludeTrailingPathDelimiter(GetAppConfigDir(False))) +
             'RALInstaller' + PathDelim;
+end;
+
+function PastaTempInstalador: string;
+var
+  vArquivo: string;
+  vTeste: TFileStream;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'temp' + PathDelim;
+  vArquivo := Result + '.escrita';
+  try
+    if ForceDirectories(Result) then
+    begin
+      vTeste := TFileStream.Create(vArquivo, fmCreate);
+      vTeste.Free;
+      SysUtils.DeleteFile(vArquivo);
+      Exit;
+    end;
+  except
+    // sem permissao na pasta do executavel: cai para a pasta de dados
+  end;
+  Result := PastaDadosInstalador + 'temp' + PathDelim;
 end;
 
 function CaminhoLongo(const ACaminho: string): string;

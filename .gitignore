@@ -80,3 +80,6 @@ cli/ralcli
 cli/ralcli.res
 # os .res que o lazbuild gera para cada programa (o instalador)
 RALInstaller.res
+
+# downloads do instalador (zips, respostas da API, preparo)
+/temp/

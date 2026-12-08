@@ -332,7 +332,7 @@ begin
     if DirectoryExists(vPasta) and (TamanhoPasta(vPasta) > 0) then
       Acrescentar(vPasta, tsCache, True);
     // o preparo de uma rodada que caiu no meio
-    vPasta := PastaDadosInstalador + 'preparo';
+    vPasta := PastaTempInstalador + 'preparo';
     if DirectoryExists(vPasta) then
       Acrescentar(vPasta, tsPreparo, True);
   finally

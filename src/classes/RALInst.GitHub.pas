@@ -112,7 +112,7 @@ const
 
 /// Compares versions the way tags come: 'v1.10' > '1.9' > '1.9-beta'
 function CompararTags(const A, B: string): integer;
-/// The installer's cache folder
+/// The installer's cache folder: the "temp" beside the executable
 function PastaCacheInstalador: string;
 /// 'https://github.com/owner/repo(.git)' -> owner and repo; False if not GitHub
 function RepoDaURL(const AURL: string; out ADono, ARepo: string): boolean;
@@ -125,7 +125,7 @@ uses
 
 function PastaCacheInstalador: string;
 begin
-  Result := PastaDadosInstalador + 'cache' + PathDelim;
+  Result := PastaTempInstalador;
 end;
 
 function SemV(const ATag: string): string;
