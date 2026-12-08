@@ -2,7 +2,9 @@
 /// sob Wayland a janela de dica do LCL e uma janela de verdade: ao aparecer a
 /// janela principal perde o foco e o LCL esconde a dica na hora. Esta dica e um
 /// painel filho do formulario, que nao mexe no foco e nao some sozinho antes
-/// do tempo.
+/// do tempo. Enquanto o mouse anda sobre o mesmo controle e o texto da dica nao
+/// muda, a dica fica onde esta (nao pisca); mudou o texto (um controle que
+/// troca o Hint conforme o item sob o mouse), a dica nova toma o lugar.
 unit RALInst.Tela.Dicas;
 
 {$mode ObjFPC}{$H+}
@@ -10,7 +12,8 @@ unit RALInst.Tela.Dicas;
 interface
 
 uses
-  Classes, SysUtils, Controls, Forms, ExtCtrls, StdCtrls, Graphics, LMessages;
+  Classes, SysUtils, Types, Controls, Forms, ExtCtrls, StdCtrls, Graphics,
+  LCLType, LCLIntf, LMessages;
 
 type
 
@@ -22,6 +25,10 @@ type
     FPainel: TPanel;
     FRotulo: TLabel;
     FTempo: TTimer;
+    FTexto: string;
+    FUltimoControle: TControl;
+    FUltimoX: integer;
+    FUltimoY: integer;
     procedure Esconder;
     procedure EntradaDoUsuario(Sender: TObject; var Msg: TLMessage);
     procedure Mostrar(var HintStr: string; var CanShow: boolean;
@@ -36,6 +43,8 @@ const
   /// How long a hint stays on screen, besides the time to read each character
   TempoDicaMs = 12000;
   TempoDicaPorLetraMs = 60;
+  /// Widest hint, in pixels
+  LarguraMaximaDica = 320;
 
 implementation
 
@@ -65,17 +74,25 @@ procedure TDicaPropria.Esconder;
 begin
   FTempo.Enabled := False;
   FControle := nil;
+  FTexto := '';
   if FPainel <> nil then
     FPainel.Visible := False;
 end;
 
 procedure TDicaPropria.EntradaDoUsuario(Sender: TObject; var Msg: TLMessage);
 begin
+  if (Msg.Msg = LM_MOUSEMOVE) and (Sender is TControl) then
+  begin
+    FUltimoControle := TControl(Sender);
+    FUltimoX := TLMMouse(Msg).XPos;
+    FUltimoY := TLMMouse(Msg).YPos;
+  end;
   if FControle = nil then
     Exit;
-  // o mouse andando sobre o mesmo controle mantem a dica; qualquer outra
-  // entrada (clique, tecla, outro controle) a esconde
-  if (Msg.Msg = LM_MOUSEMOVE) and (Sender = FControle) then
+  // o mouse andando sobre o mesmo controle, com o mesmo texto, mantem a dica;
+  // qualquer outra entrada (clique, tecla, outro controle, outro texto) a esconde
+  if (Msg.Msg = LM_MOUSEMOVE) and (Sender = FControle) and
+    (FControle.Hint = FTexto) then
     Exit;
   Esconder;
 end;
@@ -84,8 +101,9 @@ procedure TDicaPropria.Mostrar(var HintStr: string; var CanShow: boolean;
   var HintInfo: THintInfo);
 var
   vForm: TCustomForm;
-  vControle: TControl;
-  vX, vY, vLargura: integer;
+  vControle, vNo: TControl;
+  vX, vY, vLargura, vAltura: integer;
+  vRect: TRect;
 begin
   vControle := HintInfo.HintControl;
   if vControle = nil then
@@ -93,6 +111,17 @@ begin
   vForm := GetParentForm(vControle);
   if (vForm = nil) or (HintStr = '') then
     Exit;
+  // a dica do LCL fica de fora
+  CanShow := False;
+  // o mesmo controle com o mesmo texto: so renova o tempo (nada de piscar)
+  if (FPainel <> nil) and FPainel.Visible and (FControle = vControle) and
+    (FTexto = HintStr) then
+  begin
+    FTempo.Enabled := False;
+    FTempo.Enabled := True;
+    Exit;
+  end;
+
   if FPainel = nil then
   begin
     FPainel := TPanel.Create(Self);
@@ -102,39 +131,52 @@ begin
     FPainel.ParentBackground := False;
     FRotulo := TLabel.Create(FPainel);
     FRotulo.Parent := FPainel;
+    FRotulo.AutoSize := False;
     FRotulo.WordWrap := True;
-    FRotulo.AutoSize := True;
     FRotulo.Font.Color := clInfoText;
-    FRotulo.SetBounds(6, 4, 300, 20);
   end;
   FPainel.Visible := False;
   FPainel.Parent := vForm;
+
+  // o tamanho do texto, com quebra de linha, medido na mao (o AutoSize do
+  // TLabel so recalcula depois do layout e deixava o quadro cortando o texto)
   vForm.Canvas.Font.Assign(FRotulo.Font);
-  vLargura := vForm.Canvas.TextWidth(HintStr) + 4;
-  if vLargura > 300 then
-    vLargura := 300;
-  FRotulo.AutoSize := False;
-  FRotulo.Width := vLargura;
+  vRect := Rect(0, 0, LarguraMaximaDica, 0);
+  DrawText(vForm.Canvas.Handle, PChar(HintStr), Length(HintStr), vRect,
+    DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
+  vLargura := vRect.Right - vRect.Left + 4;
+  vAltura := vRect.Bottom - vRect.Top + 2;
+  FRotulo.SetBounds(6, 4, vLargura, vAltura);
   FRotulo.Caption := HintStr;
-  FRotulo.AutoSize := True;
-  FPainel.SetBounds(0, 0, FRotulo.Width + 12, FRotulo.Height + 8);
+  FPainel.SetBounds(0, 0, vLargura + 12, vAltura + 8);
 
   // posicao relativa ao formulario (sem coordenadas de tela, que o Wayland
-  // nao entrega): embaixo do controle, dentro da janela
-  vX := 0;
-  vY := vControle.Height + 2;
-  while (vControle <> nil) and (vControle <> vForm) do
+  // nao entrega): perto do mouse num controle grande (arvore, lista), embaixo
+  // do controle num pequeno
+  if (FUltimoControle = HintInfo.HintControl) and
+    ((vControle.Height > 60) or (vControle.Width > 320)) then
   begin
-    Inc(vX, vControle.Left);
-    Inc(vY, vControle.Top);
-    vControle := vControle.Parent;
+    vX := FUltimoX + 12;
+    vY := FUltimoY + 22;
+  end
+  else
+  begin
+    vX := 0;
+    vY := vControle.Height + 2;
+  end;
+  vNo := vControle;
+  while (vNo <> nil) and (vNo <> vForm) do
+  begin
+    Inc(vX, vNo.Left);
+    Inc(vY, vNo.Top);
+    vNo := vNo.Parent;
   end;
   if vX + FPainel.Width > vForm.ClientWidth then
     vX := vForm.ClientWidth - FPainel.Width;
   if vX < 0 then
     vX := 0;
   if vY + FPainel.Height > vForm.ClientHeight then
-    vY := vY - FPainel.Height - HintInfo.HintControl.Height - 4;
+    vY := vY - FPainel.Height - 44;
   if vY < 0 then
     vY := 0;
   FPainel.Left := vX;
@@ -142,12 +184,11 @@ begin
   FPainel.Visible := True;
   FPainel.BringToFront;
 
-  FControle := HintInfo.HintControl;
+  FControle := vControle;
+  FTexto := HintStr;
   FTempo.Enabled := False;
   FTempo.Interval := TempoDicaMs + TempoDicaPorLetraMs * Length(HintStr);
   FTempo.Enabled := True;
-  // a dica do LCL fica de fora
-  CanShow := False;
 end;
 
 procedure TDicaPropria.TempoEsgotado(Sender: TObject);

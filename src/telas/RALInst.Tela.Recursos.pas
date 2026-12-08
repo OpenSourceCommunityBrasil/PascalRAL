@@ -70,6 +70,8 @@ type
     procedure tvRecursosDblClick(Sender: TObject);
     procedure tvRecursosKeyDown(Sender: TObject; var Key: Word;
       Shift: TShiftState);
+    procedure tvRecursosMouseMove(Sender: TObject; Shift: TShiftState; X,
+      Y: Integer);
   private
     /// What the background thread is loading
     FCarga: TCarga;
@@ -552,6 +554,24 @@ begin
   if (vNode = nil) or (vNode.Data = nil) then
     Exit;
   Alternar(TPacote(vNode.Data), vNode.ImageIndex <> ImgMarcado);
+end;
+
+procedure TTelaRecursos.tvRecursosMouseMove(Sender: TObject;
+  Shift: TShiftState; X, Y: Integer);
+var
+  vNode: TTreeNode;
+  vTexto: string;
+begin
+  // a dica e o texto inteiro do item sob o mouse, so quando ele nao cabe na
+  // linha; a dica propria so troca quando o item muda
+  vTexto := '';
+  vNode := tvRecursos.GetNodeAt(X, Y);
+  if (vNode <> nil) and (vNode.Data <> nil) and
+    (tvRecursos.Canvas.TextWidth(vNode.Text) + vNode.DisplayRect(True).Left >
+    tvRecursos.ClientWidth - 24) then
+    vTexto := vNode.Text;
+  if tvRecursos.Hint <> vTexto then
+    tvRecursos.Hint := vTexto;
 end;
 
 procedure TTelaRecursos.tvRecursosKeyDown(Sender: TObject; var Key: Word;

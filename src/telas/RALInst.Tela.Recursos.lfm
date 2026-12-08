@@ -113,7 +113,8 @@ inherited TelaRecursos: TTelaRecursos
     TabOrder = 0
     OnDblClick = tvRecursosDblClick
     OnKeyDown = tvRecursosKeyDown
-    Options = [tvoAutoItemHeight, tvoHideSelection, tvoKeepCollapsedNodes, tvoReadOnly, tvoShowButtons, tvoToolTips, tvoThemedDraw]
+    OnMouseMove = tvRecursosMouseMove
+    Options = [tvoAutoItemHeight, tvoHideSelection, tvoKeepCollapsedNodes, tvoReadOnly, tvoShowButtons, tvoThemedDraw]
   end
   object ckSomentePaths: TCheckBox[15]
     Left = 48
