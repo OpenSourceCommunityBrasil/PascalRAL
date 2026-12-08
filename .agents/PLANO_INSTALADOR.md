@@ -2051,3 +2051,22 @@ só aceita uma pasta por BDS, e o Indy reparte os pacotes em três).
   o Zeos intacto, aviso do DPM só no 13; desfazer devolve a chave ao que era.
 - Falta: com o dono, as duas IDEs abertas ao mesmo tempo com a paleta do RAL (carga real das bpl
   pela IDE) e a desinstalação pela tela; o `tests/fechamento` completo contra a 2.0 final.
+
+## Ajustes de usabilidade (08/12)
+
+Teste de usabilidade do dono no Linux; onze itens corrigidos (nada testado no Windows ainda).
+
+1. Arrastar a janela pelo banner: usa `Mouse.CursorPos` (coordenadas de tela) em vez do X/Y do evento, que anda junto com a janela (`RALInst.Tela.Modelo`).
+2. Botão "X": `Close` + `Application.Terminate`; o destrutor da `TelaPrincipal` não espera mais a thread da rede.
+3. Ícone do Lazarus na lista de IDEs: recurso `LAZARUSICON` embutido, `GetResourceGraphic` em `RALInst.Tela.Temas`, usado em `RALInst.Tela.Instalacao`.
+4. Texto "o Delphi só existe no Windows" removido (`cmDelphiSoNoWindows` e os `.po`).
+5. `HintHidePause = 30000` no `FormCreate` da `TelaPrincipal`.
+6. Labels da tela de recursos realinhados (`RALInst.Tela.Recursos.lfm`: `lbDestino` com `WordWrap`, árvore menor); o rótulo do `TLabeledEdit` agora também recebe a cor do tema (estava ilegível no tema claro).
+7. Descrições dos pacotes traduzidas: `RALInst.Descricoes` + `manifesto/descricoes.json` (recurso `DESCRICOES`; um `descricoes.json` ao lado do exe complementa).
+8. Só runtime: os pacotes de design/assistentes saem da árvore e de `Escolha.Pacotes` (`SoDesignNoRuntime`).
+9. `receitas/brotli.json` ganhou o bloco `lazarus` (como o zstd): o brotli é baixado em vez de aparecer "FALTA brotli".
+10. "Próximo" só libera com o mínimo marcado; o link "Desinstalar o RAL destas IDEs" só aparece com nenhum recurso marcado.
+11. Downloads (cache de zips/API e "preparo") em `temp/` ao lado do executável (`PastaTempInstalador`, com fallback para a pasta de dados; `temp/` no `.gitignore`).
+
+Provado (Linux, Lazarus 5.0 / FPC 3.2.3): `RALInstaller.lpi` e `cli/ralcli.lpi` compilam; `tests/` traducao, catalogo, existente, situacao e atualizacao passam; `DescricaoLocalizada('PascalRAL | Core')` devolve `PascalRAL | Núcleo` em pt-BR (pelo `descricoes.json`); `--capturar` gerou as páginas e os labels da tela de recursos ficam alinhados; `ralcli plano --so-runtime` contra a 2.0 não lista pacotes de design ("fica de fora: ... só de design") e o brotli sai como "instalar de .../dependencias/brotli/...".
+Não provado: arrastar e fechar com mouse real (a captura não gera eventos), hints, o fluxo completo no Windows, o download real do brotli.
