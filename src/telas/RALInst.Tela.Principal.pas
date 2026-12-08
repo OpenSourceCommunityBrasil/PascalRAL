@@ -123,6 +123,9 @@ end;
 
 procedure TTelaPrincipal.FormCreate(Sender: TObject);
 begin
+  // a dica fica na tela o tempo de ler (o padrao, 2,5 s, some antes)
+  Application.HintHidePause := 30000;
+  Application.HintPause := 300;
   FPgIdioma := TTelaIdioma(CriarPagina(TTelaIdioma));
   FPgIDE := TTelaIDE(CriarPagina(TTelaIDE));
   FPgIDEVersions := TTelaVersoesIDE(CriarPagina(TTelaVersoesIDE));
@@ -259,11 +262,13 @@ end;
 
 destructor TTelaPrincipal.Destroy;
 begin
-  // a consulta pode ainda estar na rede: espera por ela antes de liberar
-  if FTarefaAtualizacao <> nil then
-    FTarefaAtualizacao.WaitFor;
-  FreeAndNil(FTarefaAtualizacao);
-  FreeAndNil(FAtualizacao);
+  // a consulta pode ainda estar na rede
+  // (fechar a janela nao espera a rede: o processo termina junto)
+  if (FTarefaAtualizacao <> nil) and FTarefaAtualizacao.Finished then
+  begin
+    FreeAndNil(FTarefaAtualizacao);
+    FreeAndNil(FAtualizacao);
+  end;
   inherited Destroy;
 end;
 function TTelaPrincipal.CriarPagina(AClass: TTelaModeloClass): TTelaModelo;

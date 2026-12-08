@@ -52,8 +52,11 @@ type
   private
     FIDE: integer;
     FLanguage: TLanguages;
-    FMouseDown: boolean;
-    FPointMove: TPoint;
+    /// Window drag: the cursor and the window at the mouse down, in screen
+    /// coordinates (the X/Y of the event move with the window)
+    FArrastando: boolean;
+    FCursorInicial: TPoint;
+    FJanelaInicial: TPoint;
     FTheme: TThemes;
   protected
     /// Places the controls side by side, centered in the page, AEspaco apart
@@ -120,17 +123,29 @@ begin
 end;
 
 procedure TTelaModelo.imCloseClick(Sender: TObject);
+var
+  vJanela: TCustomForm;
 begin
-  if GetParentForm(Self) <> nil then
-    GetParentForm(Self).Close;
+  vJanela := GetParentForm(Self);
+  if vJanela = nil then
+    Exit;
+  vJanela.Close;
+  // a janela sem borda no Linux nem sempre sai so com o Close
+  Application.Terminate;
 end;
 
 procedure TTelaModelo.imBannerMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
+var
+  vJanela: TCustomForm;
 begin
-  FPointMove.X := X;
-  FPointMove.Y := Y;
-  FMouseDown := True;
+  vJanela := GetParentForm(Self);
+  if (Button <> mbLeft) or (vJanela = nil) then
+    Exit;
+  // coordenadas de tela: as do evento andam junto com a janela
+  FCursorInicial := Mouse.CursorPos;
+  FJanelaInicial := Point(vJanela.Left, vJanela.Top);
+  FArrastando := True;
 end;
 
 procedure TTelaModelo.imBannerMouseMove(Sender: TObject; Shift: TShiftState; X,
@@ -139,17 +154,17 @@ var
   vJanela: TCustomForm;
 begin
   vJanela := GetParentForm(Self);
-  if FMouseDown and (vJanela <> nil) then
+  if FArrastando and (vJanela <> nil) then
   begin
-    vJanela.Left := vJanela.Left + X - FPointMove.X;
-    vJanela.Top := vJanela.Top + Y - FPointMove.Y;
+    vJanela.Left := FJanelaInicial.X + Mouse.CursorPos.X - FCursorInicial.X;
+    vJanela.Top := FJanelaInicial.Y + Mouse.CursorPos.Y - FCursorInicial.Y;
   end;
 end;
 
 procedure TTelaModelo.imBannerMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
-  FMouseDown := False;
+  FArrastando := False;
 end;
 
 procedure TTelaModelo.imThemeClick(Sender: TObject);
@@ -300,7 +315,11 @@ begin
 
   for vInt := 0 to Pred(ComponentCount) do
     if (Components[vInt] is TLabel) and (TLabel(Components[vInt]).Tag >= 0) then
-      TLabel(Components[vInt]).Font.Color := Themes[AValue].FontColor;
+      TLabel(Components[vInt]).Font.Color := Themes[AValue].FontColor
+    else if Components[vInt] is TCustomLabeledEdit then
+      // o rotulo do TLabeledEdit pertence ao campo, nao a tela
+      TCustomLabeledEdit(Components[vInt]).EditLabel.Font.Color :=
+        Themes[AValue].FontColor;
   DicaDoTema;
 end;
 
