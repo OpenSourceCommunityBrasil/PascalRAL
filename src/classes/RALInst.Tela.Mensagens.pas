@@ -16,8 +16,6 @@ resourcestring
   cmVersaoInstalador = 'Instalador versão %s';
 
   // RALInst.Tela.IDE
-  cmDelphiSoNoWindows = 'O Delphi só existe no Windows: este instalador instala o ' +
-    'PascalRAL no Lazarus.';
   cmEscolhaIDE = 'Escolha uma IDE.';
 
   // RALInst.Tela.ItemIDE
@@ -89,6 +87,8 @@ resourcestring
   cmLendoVersao = 'Lendo a versão %s...';
   cmInstaladoEm = '  (instalado em %s)';
   cmInstaladoNaIDE = '  (instalado)';
+  cmMarqueRecursoMinimo = 'Marque ao menos um recurso: nenhuma IDE marcada tem o RAL para ' +
+    'desinstalar.';
   cmMarqueUmRecurso = 'Marque ao menos um recurso. Sem nenhum marcado, o ' +
     'instalador desinstala o RAL das IDEs que já o têm, e nenhuma das IDEs ' +
     'marcadas tem.';

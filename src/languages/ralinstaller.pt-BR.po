@@ -1386,10 +1386,6 @@ msgstr ""
 msgid "Instalador versão %s"
 msgstr ""
 
-#: ralinst.tela.mensagens.cmdelphisonowindows
-msgid "O Delphi só existe no Windows: este instalador instala o PascalRAL no Lazarus."
-msgstr ""
-
 #: ralinst.tela.mensagens.cmescolhaide
 msgid "Escolha uma IDE."
 msgstr ""
@@ -2359,4 +2355,8 @@ msgstr ""
 
 #: ralinst.mensagens.wmralnodpm
 msgid "o DPM já tem o RAL para o %s (%s): ele carrega os pacotes por projeto, e a IDE recusa a mesma bpl registrada pelo instalador. Use um dos dois nesta IDE: remova o RAL dos projetos do DPM, ou não o instale aqui"
+msgstr ""
+
+#: ralinst.tela.mensagens.cmmarquerecursominimo
+msgid "Marque ao menos um recurso: nenhuma IDE marcada tem o RAL para desinstalar."
 msgstr ""

@@ -1,0 +1,526 @@
+{
+ "Complete component suite for quick development of n-tier applications featuring modern server, client, security, documentation and many more tools!": {
+  "pt-BR": "Suíte completa de componentes para o desenvolvimento rápido de aplicações n-tier, com servidor, cliente, segurança, documentação e muitas outras ferramentas modernas!",
+  "es-ES": "¡Suite completa de componentes para el desarrollo rápido de aplicaciones n-tier, con servidor, cliente, seguridad, documentación y muchas otras herramientas modernas!"
+ },
+ "Folder of the AdvancedHTTPServer library (the one that holds src); without a value, the ADVANCEDHTTPSERVER environment variable": {
+  "pt-BR": "Pasta da biblioteca AdvancedHTTPServer (a que contém o src); sem valor, vale a variável de ambiente ADVANCEDHTTPSERVER",
+  "es-ES": "Carpeta de la biblioteca AdvancedHTTPServer (la que contiene src); sin valor, rige la variable de entorno ADVANCEDHTTPSERVER"
+ },
+ "Pacakge for enabling brotli compression on RALServer components of PascalRAL.": {
+  "pt-BR": "Pacote para habilitar a compressão brotli nos componentes RALServer do PascalRAL.",
+  "es-ES": "Paquete para habilitar la compresión brotli en los componentes RALServer de PascalRAL."
+ },
+ "Package for BSON support for PascalRAL.": {
+  "pt-BR": "Pacote com o suporte a BSON do PascalRAL.",
+  "es-ES": "Paquete con el soporte de BSON de PascalRAL."
+ },
+ "Package for DBWare components for PascalRAL.": {
+  "pt-BR": "Pacote dos componentes DBWare do PascalRAL.",
+  "es-ES": "Paquete de los componentes DBWare de PascalRAL."
+ },
+ "Package for Installing Indy data engine components for PascalRAL.": {
+  "pt-BR": "Pacote para instalar os componentes do motor de dados Indy do PascalRAL.",
+  "es-ES": "Paquete para instalar los componentes del motor de datos Indy de PascalRAL."
+ },
+ "Package for SQLDB's DBWare components for PascalRAL.": {
+  "pt-BR": "Pacote dos componentes DBWare do SQLDB para o PascalRAL.",
+  "es-ES": "Paquete de los componentes DBWare de SQLDB para PascalRAL."
+ },
+ "Package for ZeosDBO's DBWare components for PascalRAL.": {
+  "pt-BR": "Pacote dos componentes DBWare do ZeosDBO para o PascalRAL.",
+  "es-ES": "Paquete de los componentes DBWare de ZeosDBO para PascalRAL."
+ },
+ "Package for enabling ZSTD compression on RALServer components of PascalRAL.": {
+  "pt-BR": "Pacote para habilitar a compressão ZSTD nos componentes RALServer do PascalRAL.",
+  "es-ES": "Paquete para habilitar la compresión ZSTD en los componentes RALServer de PascalRAL."
+ },
+ "Package for installing CGI data engine components for PascalRAL.": {
+  "pt-BR": "Pacote para instalar os componentes do motor de dados CGI do PascalRAL.",
+  "es-ES": "Paquete para instalar los componentes del motor de datos CGI de PascalRAL."
+ },
+ "Package for installing IDE Wizards to quickly create startup PascalRAL applications.": {
+  "pt-BR": "Pacote para instalar os assistentes da IDE que criam rapidamente aplicações PascalRAL iniciais.",
+  "es-ES": "Paquete para instalar los asistentes del IDE que crean rápidamente aplicaciones PascalRAL iniciales."
+ },
+ "Package for installing MsQuic (QUIC, RFC 9000) engine components for PascalRAL.": {
+  "pt-BR": "Pacote para instalar os componentes do motor MsQuic (QUIC, RFC 9000) do PascalRAL.",
+  "es-ES": "Paquete para instalar los componentes del motor MsQuic (QUIC, RFC 9000) de PascalRAL."
+ },
+ "Package for installing fpHttp data engine components for PascalRAL.": {
+  "pt-BR": "Pacote para instalar os componentes do motor de dados fpHttp do PascalRAL.",
+  "es-ES": "Paquete para instalar los componentes del motor de datos fpHttp de PascalRAL."
+ },
+ "Package for installing libsagui data engine components for PascalRAL.": {
+  "pt-BR": "Pacote para instalar os componentes do motor de dados libsagui do PascalRAL.",
+  "es-ES": "Paquete para instalar los componentes del motor de datos libsagui de PascalRAL."
+ },
+ "Package for installing mORMot2 data engine components for PascalRAL.": {
+  "pt-BR": "Pacote para instalar os componentes do motor de dados mORMot2 do PascalRAL.",
+  "es-ES": "Paquete para instalar los componentes del motor de datos mORMot2 de PascalRAL."
+ },
+ "Pascal RAL | Wizard": {
+  "pt-BR": "Pascal RAL | Assistente",
+  "es-ES": "Pascal RAL | Asistente"
+ },
+ "PascalRAL Components": {
+  "pt-BR": "Componentes do PascalRAL",
+  "es-ES": "Componentes de PascalRAL"
+ },
+ "PascalRAL Components Runtime": {
+  "pt-BR": "Componentes do PascalRAL (runtime)",
+  "es-ES": "Componentes de PascalRAL (runtime)"
+ },
+ "PascalRAL | Authentication plugins (Basic, JWT, Digest, OAuth2)": {
+  "pt-BR": "PascalRAL | Plugins de autenticação (Basic, JWT, Digest, OAuth2)",
+  "es-ES": "PascalRAL | Plugins de autenticación (Basic, JWT, Digest, OAuth2)"
+ },
+ "PascalRAL | BSON storage": {
+  "pt-BR": "PascalRAL | Armazenamento BSON",
+  "es-ES": "PascalRAL | Almacenamiento BSON"
+ },
+ "PascalRAL | Behind a proxy: the forwarded plugin": {
+  "pt-BR": "PascalRAL | Atrás de um proxy: o plugin forwarded",
+  "es-ES": "PascalRAL | Detrás de un proxy: el plugin forwarded"
+ },
+ "PascalRAL | Brotli Compression Library": {
+  "pt-BR": "PascalRAL | Biblioteca de compressão Brotli",
+  "es-ES": "PascalRAL | Biblioteca de compresión Brotli"
+ },
+ "PascalRAL | Brotli compression": {
+  "pt-BR": "PascalRAL | Compressão Brotli",
+  "es-ES": "PascalRAL | Compresión Brotli"
+ },
+ "PascalRAL | CGI engine": {
+  "pt-BR": "PascalRAL | Motor CGI",
+  "es-ES": "PascalRAL | Motor CGI"
+ },
+ "PascalRAL | Certificate plugins": {
+  "pt-BR": "PascalRAL | Plugins de certificado",
+  "es-ES": "PascalRAL | Plugins de certificado"
+ },
+ "PascalRAL | Chat channel: Discord": {
+  "pt-BR": "PascalRAL | Canal de chat: Discord",
+  "es-ES": "PascalRAL | Canal de chat: Discord"
+ },
+ "PascalRAL | Chat channel: Discord (design time)": {
+  "pt-BR": "PascalRAL | Canal de chat: Discord (tempo de projeto)",
+  "es-ES": "PascalRAL | Canal de chat: Discord (tiempo de diseño)"
+ },
+ "PascalRAL | Chat channel: Slack": {
+  "pt-BR": "PascalRAL | Canal de chat: Slack",
+  "es-ES": "PascalRAL | Canal de chat: Slack"
+ },
+ "PascalRAL | Chat channel: Slack (design time)": {
+  "pt-BR": "PascalRAL | Canal de chat: Slack (tempo de projeto)",
+  "es-ES": "PascalRAL | Canal de chat: Slack (tiempo de diseño)"
+ },
+ "PascalRAL | Chat channel: Teams": {
+  "pt-BR": "PascalRAL | Canal de chat: Teams",
+  "es-ES": "PascalRAL | Canal de chat: Teams"
+ },
+ "PascalRAL | Chat channel: Teams (design time)": {
+  "pt-BR": "PascalRAL | Canal de chat: Teams (tempo de projeto)",
+  "es-ES": "PascalRAL | Canal de chat: Teams (tiempo de diseño)"
+ },
+ "PascalRAL | Chat channel: Telegram": {
+  "pt-BR": "PascalRAL | Canal de chat: Telegram",
+  "es-ES": "PascalRAL | Canal de chat: Telegram"
+ },
+ "PascalRAL | Chat channel: Telegram (design time)": {
+  "pt-BR": "PascalRAL | Canal de chat: Telegram (tempo de projeto)",
+  "es-ES": "PascalRAL | Canal de chat: Telegram (tiempo de diseño)"
+ },
+ "PascalRAL | Chat channel: WhatsApp Web (design time)": {
+  "pt-BR": "PascalRAL | Canal de chat: WhatsApp Web (tempo de projeto)",
+  "es-ES": "PascalRAL | Canal de chat: WhatsApp Web (tiempo de diseño)"
+ },
+ "PascalRAL | Chat channel: WhatsApp Web (no official API)": {
+  "pt-BR": "PascalRAL | Canal de chat: WhatsApp Web (sem API oficial)",
+  "es-ES": "PascalRAL | Canal de chat: WhatsApp Web (sin API oficial)"
+ },
+ "PascalRAL | Chat channels: Meta (WhatsApp Cloud API, Messenger, Instagram)": {
+  "pt-BR": "PascalRAL | Canais de chat: Meta (WhatsApp Cloud API, Messenger, Instagram)",
+  "es-ES": "PascalRAL | Canales de chat: Meta (WhatsApp Cloud API, Messenger, Instagram)"
+ },
+ "PascalRAL | Chat channels: Meta (WhatsApp Cloud API, Messenger, Instagram) (design time)": {
+  "pt-BR": "PascalRAL | Canais de chat: Meta (WhatsApp Cloud API, Messenger, Instagram) (tempo de projeto)",
+  "es-ES": "PascalRAL | Canales de chat: Meta (WhatsApp Cloud API, Messenger, Instagram) (tiempo de diseño)"
+ },
+ "PascalRAL | Chat module (design time)": {
+  "pt-BR": "PascalRAL | Módulo de chat (tempo de projeto)",
+  "es-ES": "PascalRAL | Módulo de chat (tiempo de diseño)"
+ },
+ "PascalRAL | Chat module (message model, bot, webhook, outbound queue)": {
+  "pt-BR": "PascalRAL | Módulo de chat (modelo de mensagem, bot, webhook, fila de saída)",
+  "es-ES": "PascalRAL | Módulo de chat (modelo de mensaje, bot, webhook, cola de salida)"
+ },
+ "PascalRAL | Chat: bot store in a database": {
+  "pt-BR": "PascalRAL | Chat: armazenamento do bot em banco de dados",
+  "es-ES": "PascalRAL | Chat: almacén del bot en base de datos"
+ },
+ "PascalRAL | Controllers by attributes and the interface client (Delphi 2010 and later)": {
+  "pt-BR": "PascalRAL | Controllers por atributos e o cliente por interface (Delphi 2010 em diante)",
+  "es-ES": "PascalRAL | Controllers por atributos y el cliente por interfaz (Delphi 2010 en adelante)"
+ },
+ "PascalRAL | Core": {
+  "pt-BR": "PascalRAL | Núcleo",
+  "es-ES": "PascalRAL | Núcleo"
+ },
+ "PascalRAL | Core (design time)": {
+  "pt-BR": "PascalRAL | Núcleo (tempo de projeto)",
+  "es-ES": "PascalRAL | Núcleo (tiempo de diseño)"
+ },
+ "PascalRAL | Curve25519, Ed25519, HKDF and AES-GCM": {
+  "pt-BR": "PascalRAL | Curve25519, Ed25519, HKDF e AES-GCM",
+  "es-ES": "PascalRAL | Curve25519, Ed25519, HKDF y AES-GCM"
+ },
+ "PascalRAL | Curve25519, Ed25519, X448, Ed448, HKDF, AES-GCM, AES-OCB and AES-EAX": {
+  "pt-BR": "PascalRAL | Curve25519, Ed25519, X448, Ed448, HKDF, AES-GCM, AES-OCB e AES-EAX",
+  "es-ES": "PascalRAL | Curve25519, Ed25519, X448, Ed448, HKDF, AES-GCM, AES-OCB y AES-EAX"
+ },
+ "PascalRAL | DBWare": {
+  "pt-BR": "PascalRAL | DBWare",
+  "es-ES": "PascalRAL | DBWare"
+ },
+ "PascalRAL | DBWare (design time)": {
+  "pt-BR": "PascalRAL | DBWare (tempo de projeto)",
+  "es-ES": "PascalRAL | DBWare (tiempo de diseño)"
+ },
+ "PascalRAL | DBWare for FireDAC": {
+  "pt-BR": "PascalRAL | DBWare para FireDAC",
+  "es-ES": "PascalRAL | DBWare para FireDAC"
+ },
+ "PascalRAL | DBWare for FireDAC (design time)": {
+  "pt-BR": "PascalRAL | DBWare para FireDAC (tempo de projeto)",
+  "es-ES": "PascalRAL | DBWare para FireDAC (tiempo de diseño)"
+ },
+ "PascalRAL | DBWare for SQLdb": {
+  "pt-BR": "PascalRAL | DBWare para SQLdb",
+  "es-ES": "PascalRAL | DBWare para SQLdb"
+ },
+ "PascalRAL | DBWare for SQLdb (design time)": {
+  "pt-BR": "PascalRAL | DBWare para SQLdb (tempo de projeto)",
+  "es-ES": "PascalRAL | DBWare para SQLdb (tiempo de diseño)"
+ },
+ "PascalRAL | DBWare for Zeos": {
+  "pt-BR": "PascalRAL | DBWare para Zeos",
+  "es-ES": "PascalRAL | DBWare para Zeos"
+ },
+ "PascalRAL | DBWare for Zeos (design time)": {
+  "pt-BR": "PascalRAL | DBWare para Zeos (tempo de projeto)",
+  "es-ES": "PascalRAL | DBWare para Zeos (tiempo de diseño)"
+ },
+ "PascalRAL | Database Components": {
+  "pt-BR": "PascalRAL | Componentes de banco de dados",
+  "es-ES": "PascalRAL | Componentes de base de datos"
+ },
+ "PascalRAL | Dataset storage (BIN, JSON, CSV)": {
+  "pt-BR": "PascalRAL | Armazenamento de dataset (BIN, JSON, CSV)",
+  "es-ES": "PascalRAL | Almacenamiento de dataset (BIN, JSON, CSV)"
+ },
+ "PascalRAL | Event bus": {
+  "pt-BR": "PascalRAL | Barramento de eventos",
+  "es-ES": "PascalRAL | Bus de eventos"
+ },
+ "PascalRAL | Event bus bridge to MQTT": {
+  "pt-BR": "PascalRAL | Ponte do barramento de eventos para MQTT",
+  "es-ES": "PascalRAL | Puente del bus de eventos hacia MQTT"
+ },
+ "PascalRAL | FastCGI engine": {
+  "pt-BR": "PascalRAL | Motor FastCGI",
+  "es-ES": "PascalRAL | Motor FastCGI"
+ },
+ "PascalRAL | FireDAC Client Links": {
+  "pt-BR": "PascalRAL | Links de cliente FireDAC",
+  "es-ES": "PascalRAL | Enlaces de cliente FireDAC"
+ },
+ "PascalRAL | FireDAC DAO": {
+  "pt-BR": "PascalRAL | DAO FireDAC",
+  "es-ES": "PascalRAL | DAO FireDAC"
+ },
+ "PascalRAL | Firedac DAO": {
+  "pt-BR": "PascalRAL | DAO FireDAC",
+  "es-ES": "PascalRAL | DAO FireDAC"
+ },
+ "PascalRAL | GraphQL from DBWare tables": {
+  "pt-BR": "PascalRAL | GraphQL a partir das tabelas do DBWare",
+  "es-ES": "PascalRAL | GraphQL a partir de las tablas de DBWare"
+ },
+ "PascalRAL | GraphQL module": {
+  "pt-BR": "PascalRAL | Módulo GraphQL",
+  "es-ES": "PascalRAL | Módulo GraphQL"
+ },
+ "PascalRAL | HTTP/2 server and client on nghttp2": {
+  "pt-BR": "PascalRAL | Servidor e cliente HTTP/2 sobre o nghttp2",
+  "es-ES": "PascalRAL | Servidor y cliente HTTP/2 sobre nghttp2"
+ },
+ "PascalRAL | Hosting: background job queue": {
+  "pt-BR": "PascalRAL | Hospedagem: fila de trabalhos em segundo plano",
+  "es-ES": "PascalRAL | Alojamiento: cola de trabajos en segundo plano"
+ },
+ "PascalRAL | Hosting: background tasks": {
+  "pt-BR": "PascalRAL | Hospedagem: tarefas em segundo plano",
+  "es-ES": "PascalRAL | Alojamiento: tareas en segundo plano"
+ },
+ "PascalRAL | Hosting: job queue store in a database": {
+  "pt-BR": "PascalRAL | Hospedagem: armazenamento da fila de trabalhos em banco de dados",
+  "es-ES": "PascalRAL | Alojamiento: almacén de la cola de trabajos en base de datos"
+ },
+ "PascalRAL | Hosting: service and daemon, system log, configuration, scheduler": {
+  "pt-BR": "PascalRAL | Hospedagem: serviço e daemon, log do sistema, configuração, agendador",
+  "es-ES": "PascalRAL | Alojamiento: servicio y daemon, log del sistema, configuración, planificador"
+ },
+ "PascalRAL | Hosting: service container": {
+  "pt-BR": "PascalRAL | Hospedagem: contêiner de serviços",
+  "es-ES": "PascalRAL | Alojamiento: contenedor de servicios"
+ },
+ "PascalRAL | ISAPI and Apache module engine": {
+  "pt-BR": "PascalRAL | Motor de módulo ISAPI e Apache",
+  "es-ES": "PascalRAL | Motor de módulo ISAPI y Apache"
+ },
+ "PascalRAL | In-memory engine (tests without a port)": {
+  "pt-BR": "PascalRAL | Motor em memória (testes sem porta)",
+  "es-ES": "PascalRAL | Motor en memoria (pruebas sin puerto)"
+ },
+ "PascalRAL | Indy Components": {
+  "pt-BR": "PascalRAL | Componentes Indy",
+  "es-ES": "PascalRAL | Componentes Indy"
+ },
+ "PascalRAL | Indy engine": {
+  "pt-BR": "PascalRAL | Motor Indy",
+  "es-ES": "PascalRAL | Motor Indy"
+ },
+ "PascalRAL | JSON-RPC 2.0 module": {
+  "pt-BR": "PascalRAL | Módulo JSON-RPC 2.0",
+  "es-ES": "PascalRAL | Módulo JSON-RPC 2.0"
+ },
+ "PascalRAL | Kwik QUIC Components (Android)": {
+  "pt-BR": "PascalRAL | Componentes Kwik QUIC (Android)",
+  "es-ES": "PascalRAL | Componentes Kwik QUIC (Android)"
+ },
+ "PascalRAL | Kwik engine (QUIC, Android)": {
+  "pt-BR": "PascalRAL | Motor Kwik (QUIC, Android)",
+  "es-ES": "PascalRAL | Motor Kwik (QUIC, Android)"
+ },
+ "PascalRAL | LiveBindings over JSON": {
+  "pt-BR": "PascalRAL | LiveBindings sobre JSON",
+  "es-ES": "PascalRAL | LiveBindings sobre JSON"
+ },
+ "PascalRAL | MCP (Model Context Protocol) module": {
+  "pt-BR": "PascalRAL | Módulo MCP (Model Context Protocol)",
+  "es-ES": "PascalRAL | Módulo MCP (Model Context Protocol)"
+ },
+ "PascalRAL | MCP DBWare bridge": {
+  "pt-BR": "PascalRAL | Ponte MCP para o DBWare",
+  "es-ES": "PascalRAL | Puente MCP hacia DBWare"
+ },
+ "PascalRAL | MQTT (design time)": {
+  "pt-BR": "PascalRAL | MQTT (tempo de projeto)",
+  "es-ES": "PascalRAL | MQTT (tiempo de diseño)"
+ },
+ "PascalRAL | MQTT and MQTT-SN: client, broker, gateway": {
+  "pt-BR": "PascalRAL | MQTT e MQTT-SN: cliente, broker, gateway",
+  "es-ES": "PascalRAL | MQTT y MQTT-SN: cliente, broker, gateway"
+ },
+ "PascalRAL | MQTT backplane of the WebSocket hubs": {
+  "pt-BR": "PascalRAL | Backplane MQTT dos hubs WebSocket",
+  "es-ES": "PascalRAL | Backplane MQTT de los hubs WebSocket"
+ },
+ "PascalRAL | MQTT messages in a dataset": {
+  "pt-BR": "PascalRAL | Mensagens MQTT em um dataset",
+  "es-ES": "PascalRAL | Mensajes MQTT en un dataset"
+ },
+ "PascalRAL | MQTT messages in a dataset (design time)": {
+  "pt-BR": "PascalRAL | Mensagens MQTT em um dataset (tempo de projeto)",
+  "es-ES": "PascalRAL | Mensajes MQTT en un dataset (tiempo de diseño)"
+ },
+ "PascalRAL | Mail module (MIME, SMTP client and server, queue, DKIM)": {
+  "pt-BR": "PascalRAL | Módulo de e-mail (MIME, cliente e servidor SMTP, fila, DKIM)",
+  "es-ES": "PascalRAL | Módulo de correo (MIME, cliente y servidor SMTP, cola, DKIM)"
+ },
+ "PascalRAL | Mail module (design time)": {
+  "pt-BR": "PascalRAL | Módulo de e-mail (tempo de projeto)",
+  "es-ES": "PascalRAL | Módulo de correo (tiempo de diseño)"
+ },
+ "PascalRAL | Module: hypermedia (HAL, JSON:API, HTML)": {
+  "pt-BR": "PascalRAL | Módulo: hipermídia (HAL, JSON:API, HTML)",
+  "es-ES": "PascalRAL | Módulo: hipermedia (HAL, JSON:API, HTML)"
+ },
+ "PascalRAL | Module: resources with state": {
+  "pt-BR": "PascalRAL | Módulo: recursos com estado",
+  "es-ES": "PascalRAL | Módulo: recursos con estado"
+ },
+ "PascalRAL | MsQuic Components": {
+  "pt-BR": "PascalRAL | Componentes MsQuic",
+  "es-ES": "PascalRAL | Componentes MsQuic"
+ },
+ "PascalRAL | MsQuic engine (QUIC)": {
+  "pt-BR": "PascalRAL | Motor MsQuic (QUIC)",
+  "es-ES": "PascalRAL | Motor MsQuic (QUIC)"
+ },
+ "PascalRAL | NetHttp Components": {
+  "pt-BR": "PascalRAL | Componentes NetHttp",
+  "es-ES": "PascalRAL | Componentes NetHttp"
+ },
+ "PascalRAL | Network: sockets, TLS and DTLS, WebSocket, proxies": {
+  "pt-BR": "PascalRAL | Rede: sockets, TLS e DTLS, WebSocket, proxies",
+  "es-ES": "PascalRAL | Red: sockets, TLS y DTLS, WebSocket, proxies"
+ },
+ "PascalRAL | Objects: serializer, formatters, binding, validation, typed client, OpenAPI import": {
+  "pt-BR": "PascalRAL | Objetos: serializador, formatadores, binding, validação, cliente tipado, importação OpenAPI",
+  "es-ES": "PascalRAL | Objetos: serializador, formateadores, binding, validación, cliente tipado, importación OpenAPI"
+ },
+ "PascalRAL | Observability plugins": {
+  "pt-BR": "PascalRAL | Plugins de observabilidade",
+  "es-ES": "PascalRAL | Plugins de observabilidad"
+ },
+ "PascalRAL | OkHttp Components (Android)": {
+  "pt-BR": "PascalRAL | Componentes OkHttp (Android)",
+  "es-ES": "PascalRAL | Componentes OkHttp (Android)"
+ },
+ "PascalRAL | OkHttp engine (Android)": {
+  "pt-BR": "PascalRAL | Motor OkHttp (Android)",
+  "es-ES": "PascalRAL | Motor OkHttp (Android)"
+ },
+ "PascalRAL | Password hashing: Argon2id, bcrypt, scrypt, PBKDF2": {
+  "pt-BR": "PascalRAL | Hash de senhas: Argon2id, bcrypt, scrypt, PBKDF2",
+  "es-ES": "PascalRAL | Hash de contraseñas: Argon2id, bcrypt, scrypt, PBKDF2"
+ },
+ "PascalRAL | Plugin: feature flags": {
+  "pt-BR": "PascalRAL | Plugin: feature flags",
+  "es-ES": "PascalRAL | Plugin: feature flags"
+ },
+ "PascalRAL | Post-quantum cryptography (ML-KEM, ML-DSA, SLH-DSA)": {
+  "pt-BR": "PascalRAL | Criptografia pós-quântica (ML-KEM, ML-DSA, SLH-DSA)",
+  "es-ES": "PascalRAL | Criptografía poscuántica (ML-KEM, ML-DSA, SLH-DSA)"
+ },
+ "PascalRAL | Project wizards": {
+  "pt-BR": "PascalRAL | Assistentes de projeto",
+  "es-ES": "PascalRAL | Asistentes de proyecto"
+ },
+ "PascalRAL | Protocol Buffers": {
+  "pt-BR": "PascalRAL | Protocol Buffers",
+  "es-ES": "PascalRAL | Protocol Buffers"
+ },
+ "PascalRAL | Redis client and store": {
+  "pt-BR": "PascalRAL | Cliente e armazenamento Redis",
+  "es-ES": "PascalRAL | Cliente y almacén Redis"
+ },
+ "PascalRAL | Response cache plugin": {
+  "pt-BR": "PascalRAL | Plugin de cache de respostas",
+  "es-ES": "PascalRAL | Plugin de caché de respuestas"
+ },
+ "PascalRAL | Reverse proxy and load balancing": {
+  "pt-BR": "PascalRAL | Proxy reverso e balanceamento de carga",
+  "es-ES": "PascalRAL | Proxy inverso y balanceo de carga"
+ },
+ "PascalRAL | Reverse proxy and load balancing (design time)": {
+  "pt-BR": "PascalRAL | Proxy reverso e balanceamento de carga (tempo de projeto)",
+  "es-ES": "PascalRAL | Proxy inverso y balanceo de carga (tiempo de diseño)"
+ },
+ "PascalRAL | SCGI engine": {
+  "pt-BR": "PascalRAL | Motor SCGI",
+  "es-ES": "PascalRAL | Motor SCGI"
+ },
+ "PascalRAL | SOAP module": {
+  "pt-BR": "PascalRAL | Módulo SOAP",
+  "es-ES": "PascalRAL | Módulo SOAP"
+ },
+ "PascalRAL | SOAP module (design time)": {
+  "pt-BR": "PascalRAL | Módulo SOAP (tempo de projeto)",
+  "es-ES": "PascalRAL | Módulo SOAP (tiempo de diseño)"
+ },
+ "PascalRAL | Sagui Components": {
+  "pt-BR": "PascalRAL | Componentes Sagui",
+  "es-ES": "PascalRAL | Componentes Sagui"
+ },
+ "PascalRAL | Sagui engine": {
+  "pt-BR": "PascalRAL | Motor Sagui",
+  "es-ES": "PascalRAL | Motor Sagui"
+ },
+ "PascalRAL | SignalR module": {
+  "pt-BR": "PascalRAL | Módulo SignalR",
+  "es-ES": "PascalRAL | Módulo SignalR"
+ },
+ "PascalRAL | Swagger module": {
+  "pt-BR": "PascalRAL | Módulo Swagger",
+  "es-ES": "PascalRAL | Módulo Swagger"
+ },
+ "PascalRAL | Synopse Components": {
+  "pt-BR": "PascalRAL | Componentes Synopse",
+  "es-ES": "PascalRAL | Componentes Synopse"
+ },
+ "PascalRAL | TLS plugin": {
+  "pt-BR": "PascalRAL | Plugin TLS",
+  "es-ES": "PascalRAL | Plugin TLS"
+ },
+ "PascalRAL | Traffic plugins": {
+  "pt-BR": "PascalRAL | Plugins de tráfego",
+  "es-ES": "PascalRAL | Plugins de tráfico"
+ },
+ "PascalRAL | UniGUI Components": {
+  "pt-BR": "PascalRAL | Componentes UniGUI",
+  "es-ES": "PascalRAL | Componentes UniGUI"
+ },
+ "PascalRAL | UniGUI engine": {
+  "pt-BR": "PascalRAL | Motor UniGUI",
+  "es-ES": "PascalRAL | Motor UniGUI"
+ },
+ "PascalRAL | UniGUI engine (design time)": {
+  "pt-BR": "PascalRAL | Motor UniGUI (tempo de projeto)",
+  "es-ES": "PascalRAL | Motor UniGUI (tiempo de diseño)"
+ },
+ "PascalRAL | Web module": {
+  "pt-BR": "PascalRAL | Módulo Web",
+  "es-ES": "PascalRAL | Módulo Web"
+ },
+ "PascalRAL | WebSocket hubs over Redis": {
+  "pt-BR": "PascalRAL | Hubs WebSocket sobre Redis",
+  "es-ES": "PascalRAL | Hubs WebSocket sobre Redis"
+ },
+ "PascalRAL | WebSocket routes, client and hubs": {
+  "pt-BR": "PascalRAL | Rotas WebSocket, cliente e hubs",
+  "es-ES": "PascalRAL | Rutas WebSocket, cliente y hubs"
+ },
+ "PascalRAL | XML module": {
+  "pt-BR": "PascalRAL | Módulo XML",
+  "es-ES": "PascalRAL | Módulo XML"
+ },
+ "PascalRAL | XSocket engine (Delphi-Cross-Socket)": {
+  "pt-BR": "PascalRAL | Motor XSocket (Delphi-Cross-Socket)",
+  "es-ES": "PascalRAL | Motor XSocket (Delphi-Cross-Socket)"
+ },
+ "PascalRAL | ZStd Compression Library": {
+  "pt-BR": "PascalRAL | Biblioteca de compressão ZStd",
+  "es-ES": "PascalRAL | Biblioteca de compresión ZStd"
+ },
+ "PascalRAL | ZStd compression": {
+  "pt-BR": "PascalRAL | Compressão ZStd",
+  "es-ES": "PascalRAL | Compresión ZStd"
+ },
+ "PascalRAL | Zeos Client Links": {
+  "pt-BR": "PascalRAL | Links de cliente Zeos",
+  "es-ES": "PascalRAL | Enlaces de cliente Zeos"
+ },
+ "PascalRAL | fpHTTP engine": {
+  "pt-BR": "PascalRAL | Motor fpHTTP",
+  "es-ES": "PascalRAL | Motor fpHTTP"
+ },
+ "PascalRAL | gRPC and gRPC-Web module and client": {
+  "pt-BR": "PascalRAL | Módulo e cliente gRPC e gRPC-Web",
+  "es-ES": "PascalRAL | Módulo y cliente gRPC y gRPC-Web"
+ },
+ "PascalRAL | mORMot2 engine": {
+  "pt-BR": "PascalRAL | Motor mORMot2",
+  "es-ES": "PascalRAL | Motor mORMot2"
+ },
+ "PascalRAL | netHTTP engine": {
+  "pt-BR": "PascalRAL | Motor netHTTP",
+  "es-ES": "PascalRAL | Motor netHTTP"
+ },
+ "PascalRAL | uwsgi engine": {
+  "pt-BR": "PascalRAL | Motor uwsgi",
+  "es-ES": "PascalRAL | Motor uwsgi"
+ }
+}

@@ -170,6 +170,9 @@ type
     function IndisponivelEmTodos(APacote: TPacote): string;
     /// Builds the features tree
     procedure MontarArvore;
+    /// Only runtime is checked and the package only serves the IDE (design
+    /// time, wizards): it is neither shown nor compiled
+    function SoDesignNoRuntime(APacote: TPacote): boolean;
     /// Main thread: shows the download progress
     procedure MostrarProgresso;
     /// The chosen ones that exist in a kind, with the catalog's name
@@ -239,7 +242,7 @@ implementation
 
 uses
   StrUtils,
-  RALInst.Dependencias, RALInst.Fontes, RALInst.Heranca, RALInst.Mensagens,
+  RALInst.Dependencias, RALInst.Descricoes, RALInst.Fontes, RALInst.Heranca, RALInst.Mensagens,
   RALInst.Motores, RALInst.Tela.Imagens, RALInst.Tela.Mensagens, RALInst.Verificadas,
   RALInst.Zip;
 
@@ -407,7 +410,11 @@ begin
   // so runtime compila os pacotes; somente library path nao compila nada
   if ckSoRuntime.Checked then
     ckSomentePaths.Checked := False;
-  AtualizarBloqueio;
+  // os pacotes de design saem da lista (ou voltam a ela)
+  if not Carregando and (FCatalogo.Count > 0) then
+    MontarArvore
+  else
+    AtualizarBloqueio;
 end;
 
 procedure TTelaRecursos.lbSoRuntimeClick(Sender: TObject);
@@ -424,10 +431,26 @@ var
 begin
   lbBloqueio.Caption := '';
   lbBloqueio.Hint := '';
-  // nada marcado desinstala; sem catalogo, o Avancar explica
-  if Carregando or (FCatalogo.Count = 0) or (FEscolhidos.Count = 0) then
+  // sem catalogo, o Avancar explica
+  if Carregando or (FCatalogo.Count = 0) then
   begin
     PermitirAvancar(True);
+    Exit;
+  end;
+  // nada marcado so serve para desinstalar: sem RAL em nenhuma IDE marcada nao
+  // ha o que fazer, e o Proximo fica apagado ate marcar o minimo
+  if FEscolhidos.Count = 0 then
+  begin
+    vMotivos := TStringList.Create;
+    try
+      PermitirAvancar(IDEsComRAL(vMotivos));
+      if lbNext.Enabled then
+        lbBloqueio.Caption := ''
+      else
+        lbBloqueio.Caption := cmMarqueRecursoMinimo;
+    finally
+      vMotivos.Free;
+    end;
     Exit;
   end;
   vIDEs := TList.Create;
@@ -1043,6 +1066,9 @@ end;
 function TTelaRecursos.Escolha: TEscolhaInstalacao;
 var
   vFontes: TFontesRAL;
+  vTipoPacote: TTipoPacote;
+  vIndice: integer;
+  vPacoteEscolha: TPacote;
 begin
   if FCatalogoInstalar <> nil then
     FEscolha.Catalogo := FCatalogoInstalar
@@ -1054,6 +1080,15 @@ begin
   FEscolha.PastaFontes := PastaFontes;
   FEscolha.Pacotes.Assign(FEscolhidos);
   FEscolha.Desinstalar := FEscolhidos.Count = 0;
+  // so runtime: os pacotes de design nao entram na rodada (nao se compilam)
+  if ckSoRuntime.Checked and not (ckSomentePaths.Visible and ckSomentePaths.Checked) then
+    for vTipoPacote in Tipos do
+      for vIndice := Pred(FEscolha.Pacotes.Count) downto 0 do
+      begin
+        vPacoteEscolha := FCatalogo.Buscar(vTipoPacote, FEscolha.Pacotes[vIndice]);
+        if (vPacoteEscolha <> nil) and SoDesignNoRuntime(vPacoteEscolha) then
+          FEscolha.Pacotes.Delete(vIndice);
+      end;
   FEscolha.SomenteLibraryPath := ckSomentePaths.Visible and ckSomentePaths.Checked;
   FEscolha.SoRuntime := ckSoRuntime.Checked and not FEscolha.SomenteLibraryPath;
   FEscolha.Win64 := ckWin64.Visible and ckWin64.Checked;
@@ -1309,6 +1344,12 @@ begin
     Result := '';
 end;
 
+function TTelaRecursos.SoDesignNoRuntime(APacote: TPacote): boolean;
+begin
+  Result := ckSoRuntime.Checked and not (ckSomentePaths.Visible and ckSomentePaths.Checked) and
+            ((APacote.Uso = upDesign) or (CategoriaDoPacote(APacote) = cpAssistentes));
+end;
+
 procedure TTelaRecursos.MontarArvore;
 var
   vLista, vFechamento, vVisiveis: TList;
@@ -1355,7 +1396,13 @@ begin
     begin
       vPacote := TPacote(vChaves.Objects[vInt]);
       vMotivo := IndisponivelEmTodos(vPacote);
-      if vMotivo = '' then
+      if (vMotivo = '') and SoDesignNoRuntime(vPacote) then
+      begin
+        // so runtime: o que serve so a IDE nem aparece e nao compila; a
+        // escolha fica guardada para quando a opcao sair
+        vOcultos.Add(vPacote.Nome + ': ' + cmForaSoRuntime);
+      end
+      else if vMotivo = '' then
         vVisiveis.Add(vPacote)
       else
       begin
@@ -1410,10 +1457,11 @@ begin
       end;
 
       vTexto := vPacote.Nome;
+      // a descricao vem do .lpk/.dpk, em ingles: sai no idioma da tela
       if vPacote.Descricao <> '' then
-        vTexto := vTexto + '  —  ' + vPacote.Descricao
+        vTexto := vTexto + '  —  ' + DescricaoLocalizada(vPacote.Descricao)
       else if (vPar <> nil) and (vPar.Descricao <> '') then
-        vTexto := vTexto + '  —  ' + vPar.Descricao;
+        vTexto := vTexto + '  —  ' + DescricaoLocalizada(vPar.Descricao);
       // com as duas IDEs, o que so existe de um lado diz qual
       if vDoisTipos and (vPar = nil) then
         vTexto := vTexto + Format(cmSoDoTipo, [NomeTipoPacote(vPacote.Tipo)]);

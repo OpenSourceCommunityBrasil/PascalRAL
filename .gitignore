@@ -82,4 +82,4 @@ cli/ralcli.res
 RALInstaller.res
 
 # downloads do instalador (zips, respostas da API, preparo)
-/temp/
+temp/
