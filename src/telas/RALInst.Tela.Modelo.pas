@@ -9,7 +9,8 @@ unit RALInst.Tela.Modelo;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, ExtCtrls, StdCtrls, Graphics,
+  Classes, SysUtils, Types, Forms, Controls, ExtCtrls, StdCtrls, Graphics,
+  {$IFDEF LCLGTK3} Gtk3Widgets, LazGLib2, LazGtk3, LazGdk3, {$ENDIF}
   RALInst.Tela.Temas;
 
 type
@@ -138,33 +139,73 @@ procedure TTelaModelo.imBannerMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
   vJanela: TCustomForm;
+  vPos: TPoint;
+  {$IFDEF LCLGTK3}
+  vEvento: PGdkEvent;
+  vRaizX, vRaizY: gdouble;
+  {$ENDIF}
 begin
   vJanela := GetParentForm(Self);
   if (Button <> mbLeft) or (vJanela = nil) then
     Exit;
-  // coordenadas de tela: as do evento andam junto com a janela
-  FCursorInicial := Mouse.CursorPos;
+  vPos := imBanner.ClientToScreen(Point(X, Y));
+  {$IFDEF LCLGTK3}
+  // no GTK3 (e no Wayland) o programa nao posiciona a propria janela: quem
+  // move e o gerenciador de janelas, a partir do clique
+  vRaizX := vPos.X;
+  vRaizY := vPos.Y;
+  vEvento := gtk_get_current_event;
+  if vEvento <> nil then
+  begin
+    gdk_event_get_root_coords(vEvento, @vRaizX, @vRaizY);
+    gdk_event_free(vEvento);
+  end;
+  FArrastando := False;
+  gtk_window_begin_move_drag(PGtkWindow(TGtk3Widget(vJanela.Handle).Widget), 1,
+    Round(vRaizX), Round(vRaizY), gtk_get_current_event_time);
+  Exit;
+  {$ENDIF}
+  FCursorInicial := vPos;
   FJanelaInicial := Point(vJanela.Left, vJanela.Top);
   FArrastando := True;
+  SetCaptureControl(imBanner);
 end;
 
 procedure TTelaModelo.imBannerMouseMove(Sender: TObject; Shift: TShiftState; X,
   Y: Integer);
 var
   vJanela: TCustomForm;
+  vPos, vNovo: TPoint;
+  vTela: TRect;
 begin
   vJanela := GetParentForm(Self);
-  if FArrastando and (vJanela <> nil) then
-  begin
-    vJanela.Left := FJanelaInicial.X + Mouse.CursorPos.X - FCursorInicial.X;
-    vJanela.Top := FJanelaInicial.Y + Mouse.CursorPos.Y - FCursorInicial.Y;
-  end;
+  if (not FArrastando) or (vJanela = nil) or not (ssLeft in Shift) then
+    Exit;
+  vPos := imBanner.ClientToScreen(Point(X, Y));
+  vTela := Screen.DesktopRect;
+  // coordenada fora da area de trabalho e lixo do widgetset: ignora
+  if not PtInRect(vTela, vPos) then
+    Exit;
+  vNovo.X := FJanelaInicial.X + vPos.X - FCursorInicial.X;
+  vNovo.Y := FJanelaInicial.Y + vPos.Y - FCursorInicial.Y;
+  // sempre sobra um pedaco do banner dentro da area de trabalho
+  if vNovo.X + vJanela.Width < vTela.Left + 60 then
+    vNovo.X := vTela.Left + 60 - vJanela.Width;
+  if vNovo.X > vTela.Right - 60 then
+    vNovo.X := vTela.Right - 60;
+  if vNovo.Y < vTela.Top then
+    vNovo.Y := vTela.Top;
+  if vNovo.Y > vTela.Bottom - 40 then
+    vNovo.Y := vTela.Bottom - 40;
+  if (vNovo.X <> vJanela.Left) or (vNovo.Y <> vJanela.Top) then
+    vJanela.SetBounds(vNovo.X, vNovo.Y, vJanela.Width, vJanela.Height);
 end;
 
 procedure TTelaModelo.imBannerMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
   FArrastando := False;
+  SetCaptureControl(nil);
 end;
 
 procedure TTelaModelo.imThemeClick(Sender: TObject);
