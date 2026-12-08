@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, Buttons,
-  RALInst.Tela.IDE, RALInst.Tela.Idioma, RALInst.Tela.Instalar, RALInst.Tela.Modelo,
+  RALInst.Tela.IDE, RALInst.Tela.Idioma, RALInst.Tela.Instalar, RALInst.Tela.Modelo, RALInst.Tela.Dicas,
   RALInst.AutoAtualizacao, RALInst.Situacao, RALInst.Tela.Recursos, RALInst.Tela.Tarefa,
   RALInst.Tela.Temas, RALInst.Tela.VersoesIDE;
 
@@ -126,6 +126,8 @@ begin
   // a dica fica na tela o tempo de ler (o padrao, 2,5 s, some antes)
   Application.HintHidePause := 30000;
   Application.HintPause := 300;
+  // a dica e um painel da propria janela: a do LCL some no GTK3/Wayland
+  TDicaPropria.Create(Self);
   FPgIdioma := TTelaIdioma(CriarPagina(TTelaIdioma));
   FPgIDE := TTelaIDE(CriarPagina(TTelaIDE));
   FPgIDEVersions := TTelaVersoesIDE(CriarPagina(TTelaVersoesIDE));
