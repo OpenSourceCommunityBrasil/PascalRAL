@@ -2360,3 +2360,27 @@ msgstr "DPM ya tiene RAL para %s (%s): carga los paquetes por proyecto, y el IDE
 #: ralinst.tela.mensagens.cmmarquerecursominimo
 msgid "Marque ao menos um recurso: nenhuma IDE marcada tem o RAL para desinstalar."
 msgstr "Marque al menos un recurso: ninguno de los IDE marcados tiene RAL para desinstalar."
+
+#: ralinst.tela.mensagens.cmcalculandoplano
+msgid "Calculando o plano..."
+msgstr "Calculando el plan..."
+
+#: ralinst.tela.mensagens.cminstalando
+msgid "Instalando..."
+msgstr "Instalando..."
+
+#: ralinst.tela.mensagens.cmdesinstalando
+msgid "Desinstalando..."
+msgstr "Desinstalando..."
+
+#: ralinst.tela.mensagens.cmerronarodada
+msgid "Erro: %s"
+msgstr "Error: %s"
+
+#: ralinst.tela.mensagens.cmfecharemexecucaotitulo
+msgid "Fechar o instalador"
+msgstr "Cerrar el instalador"
+
+#: ralinst.tela.mensagens.cmfecharemexecucaopergunta
+msgid "O instalador ainda está trabalhando. Fechar agora pode deixar a instalação pela metade. Fechar mesmo assim?"
+msgstr "El instalador sigue trabajando. Cerrar ahora puede dejar la instalación a medias. ¿Cerrar de todos modos?"

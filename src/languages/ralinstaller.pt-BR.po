@@ -2360,3 +2360,27 @@ msgstr ""
 #: ralinst.tela.mensagens.cmmarquerecursominimo
 msgid "Marque ao menos um recurso: nenhuma IDE marcada tem o RAL para desinstalar."
 msgstr ""
+
+#: ralinst.tela.mensagens.cmcalculandoplano
+msgid "Calculando o plano..."
+msgstr ""
+
+#: ralinst.tela.mensagens.cminstalando
+msgid "Instalando..."
+msgstr ""
+
+#: ralinst.tela.mensagens.cmdesinstalando
+msgid "Desinstalando..."
+msgstr ""
+
+#: ralinst.tela.mensagens.cmerronarodada
+msgid "Erro: %s"
+msgstr ""
+
+#: ralinst.tela.mensagens.cmfecharemexecucaotitulo
+msgid "Fechar o instalador"
+msgstr ""
+
+#: ralinst.tela.mensagens.cmfecharemexecucaopergunta
+msgid "O instalador ainda está trabalhando. Fechar agora pode deixar a instalação pela metade. Fechar mesmo assim?"
+msgstr ""

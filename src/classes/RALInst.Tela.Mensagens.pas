@@ -15,6 +15,15 @@ resourcestring
   cmTemaEscuro = 'Escuro';
   cmVersaoInstalador = 'Instalador versão %s';
 
+  // RALInst.Tela.Espera / thread de trabalho
+  cmCalculandoPlano = 'Calculando o plano...';
+  cmInstalando = 'Instalando...';
+  cmDesinstalando = 'Desinstalando...';
+  cmErroNaRodada = 'Erro: %s';
+  cmFecharEmExecucaoTitulo = 'Fechar o instalador';
+  cmFecharEmExecucaoPergunta = 'O instalador ainda está trabalhando. Fechar agora ' +
+    'pode deixar a instalação pela metade. Fechar mesmo assim?';
+
   // RALInst.Tela.IDE
   cmEscolhaIDE = 'Escolha uma IDE.';
 
