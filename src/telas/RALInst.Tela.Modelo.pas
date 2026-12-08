@@ -117,6 +117,10 @@ begin
   // sobre a figura deles, qualquer que seja a escala da tela
   imBanner.Align := alClient;
   imBanner.Center := True;
+  // com o banner em alClient, os botoes do canto tem que ficar por cima dele,
+  // senao o clique cai no banner (que arrasta a janela)
+  imTheme.BringToFront;
+  imClose.BringToFront;
   imNext.Stretch := True;
   imBack.Stretch := True;
   SobreporRotulo(lbNext, imNext);
@@ -148,6 +152,12 @@ begin
   vJanela := GetParentForm(Self);
   if (Button <> mbLeft) or (vJanela = nil) then
     Exit;
+  // o X sobre o banner: o arrasto engoliria o clique
+  if PtInRect(imClose.BoundsRect, Point(X, Y)) then
+  begin
+    imCloseClick(imClose);
+    Exit;
+  end;
   vPos := imBanner.ClientToScreen(Point(X, Y));
   {$IFDEF LCLGTK3}
   // no GTK3 (e no Wayland) o programa nao posiciona a propria janela: quem
