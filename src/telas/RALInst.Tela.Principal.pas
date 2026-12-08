@@ -192,6 +192,30 @@ begin
   end;
 end;
 
+/// The reason the update check failed goes to <data>/logs/atualizacao.log (it
+/// is technical: network, GitHub API limit), never to the screen
+procedure RegistrarErroAtualizacao(const AErro: string);
+var
+  vArquivo: string;
+  vTexto: TStringList;
+begin
+  vTexto := TStringList.Create;
+  try
+    try
+      ForceDirectories(PastaDadosInstalador + 'logs');
+      vArquivo := PastaDadosInstalador + 'logs' + PathDelim + 'atualizacao.log';
+      if FileExists(vArquivo) then
+        vTexto.LoadFromFile(vArquivo);
+      vTexto.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + ' ' + AErro);
+      vTexto.SaveToFile(vArquivo);
+    except
+      // o log e so um registro: falhar nele nao muda nada para o usuario
+    end;
+  finally
+    vTexto.Free;
+  end;
+end;
+
 procedure TTelaPrincipal.AtualizacaoConsultada(Sender: TObject);
 var
   vNovo, vNovoMigrador: string;
@@ -203,8 +227,9 @@ begin
       begin
         // sem internet ou sem cota nao e "esta atualizado": diz que nao deu
         Caption := 'RAL Installer ' + VersaoInstalador + cmNaoVerificouVersao;
-        Hint := FAtualizacao.Erro;
-        ShowHint := True;
+        // o motivo (rede, limite da API do GitHub) e tecnico: vai para o log,
+        // nunca para uma dica que as paginas herdariam
+        RegistrarErroAtualizacao(FAtualizacao.Erro);
         Exit;
       end;
   end;
