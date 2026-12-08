@@ -14,6 +14,10 @@ uses
   RALInst.Tela.Temas;
 
 type
+  /// Asked before the window closes by the X button: False keeps it open
+  /// (while a run is on the user is asked first)
+  TPodeFechar = function: boolean of object;
+
   /// What a page asks of the window it lives in (the installer's and the
   /// migrator's).
   IJanelaModelo = interface
@@ -104,6 +108,10 @@ type
   /// Class of a page, to create them all the same way.
   TTelaModeloClass = class of TTelaModelo;
 
+var
+  /// Set by the main window
+  PodeFecharAgora: TPodeFechar = nil;
+
 implementation
 
 {$R *.lfm}
@@ -133,6 +141,8 @@ var
 begin
   vJanela := GetParentForm(Self);
   if vJanela = nil then
+    Exit;
+  if Assigned(PodeFecharAgora) and not PodeFecharAgora() then
     Exit;
   vJanela.Close;
   // a janela sem borda no Linux nem sempre sai so com o Close

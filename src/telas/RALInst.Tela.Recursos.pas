@@ -80,6 +80,10 @@ type
     FCatalogo: TCatalogo;
     /// The one of the final folder, after the download: it is what installs
     FCatalogoInstalar: TCatalogo;
+    /// A worker thread is running: Escolha and Versao answer from what
+    /// Congelar read in the main thread, and never touch the controls
+    FCongelado: boolean;
+    FVersaoCongelada: TVersaoRAL;
     /// Catalog read by the background thread, swapped in at the end
     FCatalogoLido: TCatalogo;
     FChaveCarga: string;
@@ -209,6 +213,10 @@ type
     /// the packages depending on it stay out at installation
     function BaixarDependencias(ALog: TLogLinha): boolean;
     /// The complete choice, for the installation engines
+    /// Reads the controls once (main thread) before a worker thread plans or
+    /// installs; until Descongelar nothing here reads a control
+    procedure Congelar;
+    procedure Descongelar;
     function Escolha: TEscolhaInstalacao;
     /// Where the sources are, or will be after the download
     function PastaFontes: string;
@@ -1097,6 +1105,10 @@ begin
   FEscolha.Receitas := FReceitas;
   FEscolha.Manifesto := FManifesto;
   FEscolha.PastasDependencias.Assign(FDependencias);
+  // numa thread de trabalho o resto (que le os controles) ja foi tirado na
+  // thread principal, por Congelar
+  if FCongelado then
+    Exit(FEscolha);
   FEscolha.PastaFontes := PastaFontes;
   FEscolha.Pacotes.Assign(FEscolhidos);
   FEscolha.Desinstalar := FEscolhidos.Count = 0;
@@ -1648,7 +1660,6 @@ begin
   vExigidas := TStringList.Create;
   // nome@versao = para quais pacotes; Objects = a receita
   vPedidas := TStringList.Create;
-  Screen.Cursor := crHourGlass;
   try
     // cada IDE pede o que ela nao tem, na versao que ela aceita (o Zeos do
     // FPC 3.3 nao e o do Delphi); o que nao cabe nela nao pede nada
@@ -1716,7 +1727,6 @@ begin
       end;
     end;
   finally
-    Screen.Cursor := crDefault;
     vPedidas.Free;
     vExigidas.Free;
     vNomes.Free;
@@ -2000,9 +2010,25 @@ begin
     Result := FManifesto.VersaoRAL;
 end;
 
+procedure TTelaRecursos.Congelar;
+begin
+  // a escolha completa, lendo os controles, enquanto so a thread principal roda
+  Escolha;
+  FVersaoCongelada := Versao;
+  FCongelado := True;
+end;
+
+procedure TTelaRecursos.Descongelar;
+begin
+  FCongelado := False;
+  FVersaoCongelada := nil;
+end;
+
 function TTelaRecursos.Versao: TVersaoRAL;
 begin
   Result := nil;
+  if FCongelado then
+    Exit(FVersaoCongelada);
   if (cbVersao.ItemIndex >= 0) and not FModoLocal and
      (cbVersao.Items.Objects[cbVersao.ItemIndex] <> FSeparador) then
     Result := TVersaoRAL(cbVersao.Items.Objects[cbVersao.ItemIndex]);

@@ -144,7 +144,8 @@ type
 implementation
 
 uses
-  RALInst.Processo, RALInst.Recibos, RALInst.Tela.Mensagens, RALInst.Tela.Temas;
+  RALInst.Processo, RALInst.Recibos, RALInst.Tela.Fila, RALInst.Tela.Mensagens,
+  RALInst.Tela.Temas;
 
 { TEscolhaInstalacao }
 
@@ -324,8 +325,8 @@ procedure TIDETela.LogarLinha(const ALinha: string);
 begin
   if FLog = nil then
     Exit;
-  FLog.Lines.Add(ALinha);
-  Application.ProcessMessages;
+  // a rodada corre numa thread: a linha vai pela fila, nunca direto no memo
+  LinhaNoMemo(FLog, ALinha);
 end;
 
 function TIDETela.PastaDependencia(AReceita: TReceita;

@@ -2070,3 +2070,16 @@ Teste de usabilidade do dono no Linux; onze itens corrigidos (nada testado no Wi
 
 Provado (Linux, Lazarus 5.0 / FPC 3.2.3): `RALInstaller.lpi` e `cli/ralcli.lpi` compilam; `tests/` traducao, catalogo, existente, situacao e atualizacao passam; `DescricaoLocalizada('PascalRAL | Core')` devolve `PascalRAL | Núcleo` em pt-BR (pelo `descricoes.json`); `--capturar` gerou as páginas e os labels da tela de recursos ficam alinhados; `ralcli plano --so-runtime` contra a 2.0 não lista pacotes de design ("fica de fora: ... só de design") e o brotli sai como "instalar de .../dependencias/brotli/...".
 Não provado: arrastar e fechar com mouse real (a captura não gera eventos), hints, o fluxo completo no Windows, o download real do brotli.
+
+## Execução em thread e máscara de espera (08/12)
+
+O dono viu "processo não está respondendo" ao clicar em Próximo (plano) e em Instalar (rodada). Agora nenhum dos dois roda na thread principal.
+
+- `RALInst.Tela.Espera` (`TMascaraEspera`): controle com janela própria sobre a página, abaixo do banner (o X continua alcançável): retrato escurecido da janela (`GetFormImage`, escurecido pixel a pixel; se o widgetset entregar preto, cinza pontilhado), caixa "Calculando o plano..." com spinner por `TTimer`. Engole cliques e teclado (`ntPages.Enabled := False`). `TelaPrincipal.Esperar/FimEspera`.
+- `RALInst.Tela.Fila` (`LinhaNoMemo`): log da thread de trabalho entra numa lista com trava e um `TThread.Queue` despeja em lote no memo; na thread principal escreve direto. `TIDETela.LogarLinha` e `TTelaInstalar.LogarLinha` usam isso; `Application.ProcessMessages`/`AoEsperarProcesso` saíram do caminho da rodada.
+- A thread nunca lê controle: `TelaPrincipal.CongelarEscolhas` (thread principal) tira `Escolha`, `Versao` e a lista de IDEs marcadas (`TTelaRecursos.Congelar`, `TTelaVersoesIDE.Congelar`) e `DescongelarEscolhas` devolve ao normal quando a tarefa acaba. `PlanejarDependencias` perdeu o `Screen.Cursor`.
+- `TTelaInstalar`: `MostrarPlano`, `Executar`, `lbDesinstalarClick` e `lbReinstalarClick` criam um `TTarefa`; o `AoTerminar` (thread principal) preenche memo e botões. Erro na thread vai para o memo e a tela é liberada (a máscara nunca fica presa). Durante o trabalho `Bloquear` desliga Anterior, Próximo e os links; `mLogInstall` já era somente leitura.
+- X durante o trabalho: `PodeFecharAgora` (em `RALInst.Tela.Modelo`) pergunta "Fechar mesmo assim?"; sim = `Halt(1)` (a thread e o processo filho não são esperados).
+
+Provado (Linux, Xephyr): plano com `Sleep(8000)` temporário: máscara aparece, spinner anda (a janela segue respondendo) e a página volta com os botões; rodada simulada de 30 linhas: o memo enche em tempo real com Anterior/Próximo apagados e eles voltam no fim, com o log salvo. `RALInstaller.lpi` e `cli/ralcli.lpi` compilam; traducao, catalogo, existente, situacao e atualizacao passam.
+Não provado: rodada real (lazbuild/dcc), o download real, a pergunta de fechar durante o trabalho, o Windows, e se a imagem escurecida (em vez do cinza pontilhado) sai no GTK3/Wayland do dono.

@@ -42,6 +42,9 @@ type
     FContador: integer;
     /// Before an mbPasta search: the list size and whether the folder was known
     FContagemAntes: integer;
+    /// A worker thread is running: ListarMarcadas answers from FCongeladas
+    FCongelado: boolean;
+    FCongeladas: TList;
     FJaConhecida: boolean;
     /// The instances found belong to this list; the rows only show them
     FLista: TIDEList;
@@ -85,6 +88,11 @@ type
     function ContarMudancas(AMudancas: TMudancasRAL): integer;
     /// False when some checked IDE failed
     function InstallRAL(ALog: TMemo; AEscolha: TEscolhaInstalacao): boolean;
+    /// Takes the list of checked IDEs before a worker thread starts, so the
+    /// thread never reads the check boxes
+    procedure Congelar;
+    /// Back to reading the check boxes (main thread, after the worker)
+    procedure Descongelar;
     /// The checked IDEs (TIDETela, owned by this page)
     procedure ListarMarcadas(ALista: TList);
     /// How many IDEs are checked
@@ -185,6 +193,7 @@ begin
   CancelarEsperar;
   TThread.RemoveQueuedEvents(@MostrarPasta);
   LimparVersoes;
+  FreeAndNil(FCongeladas);
   FreeAndNil(FLista);
   DoneCriticalSection(FSecao);
   inherited Destroy;
@@ -336,13 +345,20 @@ end;
 function TTelaVersoesIDE.InstallRAL(ALog: TMemo; AEscolha: TEscolhaInstalacao): boolean;
 var
   vInt: integer;
+  vLista: TList;
 begin
-  // uma IDE que falha nao impede as outras: cada uma tem o seu relatorio
+  // uma IDE que falha nao impede as outras: cada uma tem o seu relatorio.
+  // Corre numa thread: nao toca nos controles, so nas IDEs marcadas
   Result := True;
-  for vInt := 0 to Pred(sbIDEVersions.ControlCount) do
-    if sbIDEVersions.Controls[vInt] is TItemIDE then
-      if not TItemIDE(sbIDEVersions.Controls[vInt]).InstallRAL(ALog, AEscolha) then
+  vLista := TList.Create;
+  try
+    ListarMarcadas(vLista);
+    for vInt := 0 to Pred(vLista.Count) do
+      if not TIDETela(vLista[vInt]).InstallRAL(ALog, AEscolha) then
         Result := False;
+  finally
+    vLista.Free;
+  end;
 end;
 
 procedure TTelaVersoesIDE.LimparVersoes;
@@ -355,12 +371,32 @@ begin
   FTop := 0;
 end;
 
+procedure TTelaVersoesIDE.Congelar;
+begin
+  FreeAndNil(FCongeladas);
+  FCongeladas := TList.Create;
+  ListarMarcadas(FCongeladas);
+  FCongelado := True;
+end;
+
+procedure TTelaVersoesIDE.Descongelar;
+begin
+  FCongelado := False;
+  FreeAndNil(FCongeladas);
+end;
+
 procedure TTelaVersoesIDE.ListarMarcadas(ALista: TList);
 var
   vInt: integer;
   vItem: TItemIDE;
 begin
   ALista.Clear;
+  // numa thread de trabalho vale a lista tirada na thread principal
+  if FCongelado then
+  begin
+    ALista.Assign(FCongeladas);
+    Exit;
+  end;
   for vInt := 0 to Pred(sbIDEVersions.ControlCount) do
     if sbIDEVersions.Controls[vInt] is TItemIDE then
     begin

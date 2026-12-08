@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, Buttons,
-  RALInst.Tela.IDE, RALInst.Tela.Idioma, RALInst.Tela.Instalar, RALInst.Tela.Modelo, RALInst.Tela.Dicas,
+  RALInst.Tela.IDE, RALInst.Tela.Idioma, RALInst.Tela.Instalar, RALInst.Tela.Modelo, RALInst.Tela.Dicas, RALInst.Tela.Espera,
   RALInst.AutoAtualizacao, RALInst.Situacao, RALInst.Tela.Recursos, RALInst.Tela.Tarefa,
   RALInst.Tela.Temas, RALInst.Tela.VersoesIDE;
 
@@ -23,6 +23,7 @@ type
   private
     FAtualizacao: TAtualizacao;
     FIDE: integer;
+    FMascara: TMascaraEspera;
     FLanguage: TLanguages;
     FPage: integer;
     FPgIDE: TTelaIDE;
@@ -48,6 +49,8 @@ type
     procedure GerarPO(const ALang: string);
     /// The pages, in order
     function Paginas: TList;
+    /// X button: asks first while a run or a plan is on
+    function ConfirmarFechar: boolean;
     procedure SetIDE(AValue: integer);
     procedure SetLanguage(AValue: TLanguages);
     procedure SetPage(AValue: integer);
@@ -56,6 +59,16 @@ type
     procedure VerificarAtualizacao(AData: PtrInt);
   public
     destructor Destroy; override;
+    /// A worker thread is about to read the choices: takes them from the
+    /// controls now (main thread); DescongelarEscolhas when it ends
+    procedure CongelarEscolhas;
+    procedure DescongelarEscolhas;
+    /// The wait mask over the pages (below the banner) with ATexto; the pages
+    /// stop answering until FimEspera
+    procedure Esperar(const ATexto: string);
+    procedure FimEspera;
+    /// A run or a wait is on
+    function Ocupado: boolean;
     /// Removes RAL from the checked IDEs: the installer's receipts, newest first,
     /// then what was installed by hand
     function DesinstalarRAL: boolean;
@@ -128,6 +141,8 @@ begin
   Application.HintPause := 300;
   // a dica e um painel da propria janela: a do LCL some no GTK3/Wayland
   TDicaPropria.Create(Self);
+  FMascara := TMascaraEspera.Create(Self);
+  PodeFecharAgora := @ConfirmarFechar;
   FPgIdioma := TTelaIdioma(CriarPagina(TTelaIdioma));
   FPgIDE := TTelaIDE(CriarPagina(TTelaIDE));
   FPgIDEVersions := TTelaVersoesIDE(CriarPagina(TTelaVersoesIDE));
@@ -260,6 +275,54 @@ end;
 procedure TTelaPrincipal.ConsultarAtualizacao;
 begin
   FResultadoAtualizacao := FAtualizacao.Verificar;
+end;
+
+procedure TTelaPrincipal.CongelarEscolhas;
+begin
+  FPgRecursos.Congelar;
+  FPgIDEVersions.Congelar;
+end;
+
+function TTelaPrincipal.ConfirmarFechar: boolean;
+begin
+  Result := True;
+  if not Ocupado then
+    Exit;
+  // a rodada corre noutra thread: fechar a janela a interrompe (o processo
+  // termina de uma vez, sem esperar a thread)
+  Result := MessageDlg(cmFecharEmExecucaoTitulo, cmFecharEmExecucaoPergunta,
+    mtConfirmation, [mbYes, mbNo], 0) = mrYes;
+  if Result then
+    Halt(1);
+end;
+
+procedure TTelaPrincipal.DescongelarEscolhas;
+begin
+  FPgIDEVersions.Descongelar;
+  FPgRecursos.Descongelar;
+end;
+
+procedure TTelaPrincipal.Esperar(const ATexto: string);
+begin
+  if FMascara.Visivel then
+  begin
+    FMascara.TrocarTexto(ATexto);
+    Exit;
+  end;
+  FMascara.Mostrar(Self, FPgInstall.Panel1.Height, ATexto);
+  // o teclado tambem fica de fora
+  ntPages.Enabled := False;
+end;
+
+procedure TTelaPrincipal.FimEspera;
+begin
+  ntPages.Enabled := True;
+  FMascara.Esconder;
+end;
+
+function TTelaPrincipal.Ocupado: boolean;
+begin
+  Result := FMascara.Visivel or FPgInstall.Ocupado;
 end;
 
 destructor TTelaPrincipal.Destroy;

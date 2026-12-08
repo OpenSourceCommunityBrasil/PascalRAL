@@ -15,7 +15,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls,
-  RALInst.Tela.Modelo;
+  RALInst.Tela.Modelo, RALInst.Tela.Tarefa;
 
 type
   /// Plan, installation and uninstallation page.
@@ -34,6 +34,16 @@ type
     FDesinstalar: boolean;
     FExistentes: string;
     FInstalling: boolean;
+    /// Result of the worker thread (read in the main thread when it ends)
+    FOkRodada: boolean;
+    /// A reinstall: the plan runs first (thread), then the run
+    FReinstalando: boolean;
+    /// What the worker thread is doing: the plan, the run or the uninstall
+    FTarefa: TTarefa;
+    /// Between Bloquear and Liberar: a worker is on (the task object itself
+    /// is freed after its AoTerminar, never inside it)
+    FEmTrabalho: boolean;
+    FTarefaVelha: TTarefa;
     /// F21: the RAL versions the migrator converts the projects between
     FMigrarDe: string;
     FMigrarPara: string;
@@ -42,10 +52,28 @@ type
     FPlano: string;
     /// A run happened since the plan was shown: the plan is old
     FPlanoVelho: boolean;
+    /// Main thread: the buttons and links stop answering during a worker
+    procedure Bloquear;
+    /// Main thread: the worker ended; frees it and gives the buttons back
+    procedure Liberar;
+    procedure LiberarTarefa(AData: PtrInt);
     /// Runs the plan (already shown and confirmed)
     procedure Executar;
+    /// Main thread, end of the run
+    procedure ExecutarPronto(Sender: TObject);
     /// Computes and shows the plan; the button and the links follow it
     procedure MostrarPlano;
+    /// Main thread, end of the plan
+    procedure PlanoPronto(Sender: TObject);
+    /// Main thread, end of the plan of a reinstall: goes on to the run
+    procedure PlanoReinstalarPronto(Sender: TObject);
+    /// Main thread, end of the uninstall
+    procedure DesinstalarPronto(Sender: TObject);
+    /// Worker thread: only calls the engines and logs through the queue
+    procedure TrabalhoDesinstalar;
+    procedure TrabalhoExecutar;
+    procedure TrabalhoPlano;
+    procedure TrabalhoPlanoReinstalar;
     /// F19: what the installer downloaded and nobody uses any more, after an
     /// uninstall; deletes what the user keeps checked
     procedure OferecerLimpeza;
@@ -57,6 +85,9 @@ type
     constructor Create(AOwner: TComponent); override;
     /// On entering the page: the plan, before any write
     procedure AoMostrar; override;
+    destructor Destroy; override;
+    /// A worker thread (plan, run or uninstall) is on
+    function Ocupado: boolean;
     /// One line in the run log (the download stage writes here too)
     procedure LogarLinha(const ALinha: string);
   end;
@@ -67,13 +98,8 @@ implementation
 
 uses
   RALInst.Limpeza, RALInst.Migrador, RALInst.Processo, RALInst.Situacao,
-  RALInst.Tela.Limpeza, RALInst.Tela.Mensagens, RALInst.Tela.Principal,
-  RALInst.Traducao;
-
-procedure ProcessarMensagens;
-begin
-  Application.ProcessMessages;
-end;
+  RALInst.Tela.Fila, RALInst.Tela.Limpeza, RALInst.Tela.Mensagens,
+  RALInst.Tela.Principal, RALInst.Traducao;
 
 { TTelaInstalar }
 
@@ -94,25 +120,40 @@ begin
 end;
 
 procedure TTelaInstalar.lbDesinstalarClick(Sender: TObject);
-var
-  vOk: boolean;
-  vLog: string;
 begin
-  if FInstalling or (FExistentes = '') then
+  if Ocupado or (FExistentes = '') then
     Exit;
   if MessageDlg(cmDesinstalarTitulo, Format(cmDesinstalarPergunta, [FExistentes]),
        mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
     Exit;
 
   FInstalling := True;
-  AoEsperarProcesso := @ProcessarMensagens;
-  Screen.Cursor := crHourGlass;
+  Bloquear;
+  mLogInstall.Clear;
+  // as escolhas saem dos controles aqui; a thread so le o que foi tirado
+  TelaPrincipal.CongelarEscolhas;
+  FTarefa := TTarefa.Create(@TrabalhoDesinstalar, @DesinstalarPronto);
+end;
+
+procedure TTelaInstalar.TrabalhoDesinstalar;
+begin
+  FOkRodada := TelaPrincipal.DesinstalarRAL;
+end;
+
+procedure TTelaInstalar.DesinstalarPronto(Sender: TObject);
+var
+  vLog: string;
+begin
+  DrenarLinhas;
   try
-    mLogInstall.Clear;
-    vOk := TelaPrincipal.DesinstalarRAL;
+    if FTarefa.Erro <> '' then
+    begin
+      FOkRodada := False;
+      mLogInstall.Lines.Add(Format(cmErroNaRodada, [FTarefa.Erro]));
+    end;
     vLog := SalvarLog('desinstalacao');
     mLogInstall.Lines.Add('');
-    if vOk then
+    if FOkRodada then
       mLogInstall.Lines.Add(cmDesinstalacaoConcluida)
     else
       mLogInstall.Lines.Add(cmDesinstalacaoComErros);
@@ -121,15 +162,15 @@ begin
       mLogInstall.Lines.Add(Format(cmLog, [vLog]));
       mLogInstall.Lines.SaveToFile(vLog);
     end;
+    TelaPrincipal.DescongelarEscolhas;
     FExistentes := TelaPrincipal.InstalacoesExistentes;
+    FPlanoVelho := True;
+  finally
+    FInstalling := False;
+    Liberar;
     lbDesinstalar.Visible := (FExistentes <> '') and FDesinstalar;
     lbReinstalar.Visible := False;
     lbMigrador.Visible := False;
-    FPlanoVelho := True;
-  finally
-    Screen.Cursor := crDefault;
-    AoEsperarProcesso := nil;
-    FInstalling := False;
   end;
   // F19: o que ficou para tras (versoes, dependencias, cache) e ninguem usa
   OferecerLimpeza;
@@ -163,7 +204,7 @@ procedure TTelaInstalar.lbMigradorClick(Sender: TObject);
 var
   vErro: string;
 begin
-  if FInstalling then
+  if Ocupado then
     Exit;
   if not AbrirMigrador(FMigrarDe, FMigrarPara, IdiomaAtual, vErro) then
     ShowMessage(vErro);
@@ -173,7 +214,7 @@ procedure TTelaInstalar.lbNextClick(Sender: TObject);
 var
   vTitulo: string;
 begin
-  if FInstalling then
+  if Ocupado then
     Exit;
   // depois de uma rodada, o plano mostrado ja nao vale: primeiro o novo
   if FPlanoVelho then
@@ -203,66 +244,95 @@ end;
 
 procedure TTelaInstalar.lbReinstalarClick(Sender: TObject);
 begin
-  if FInstalling or FDesinstalar then
+  if Ocupado or FDesinstalar then
     Exit;
   if MessageDlg(cmReinstalarTitulo, cmReinstalarPergunta, mtConfirmation,
        [mbYes, mbNo], 0) <> mrYes then
     Exit;
-  // o plano de novo, agora pedindo tudo: e ele que vai para o log
+  // o plano de novo, agora pedindo tudo: e ele que vai para o log (numa
+  // thread; ao fim dela a rodada comeca)
   TelaPrincipal.Reinstalar(True);
-  try
-    Screen.Cursor := crHourGlass;
-    try
-      FPlano := TelaPrincipal.PlanoInstalacao;
-    finally
-      Screen.Cursor := crDefault;
-    end;
-    Executar;
-  finally
+  FReinstalando := True;
+  Bloquear;
+  TelaPrincipal.Esperar(cmCalculandoPlano);
+  TelaPrincipal.CongelarEscolhas;
+  FTarefa := TTarefa.Create(@TrabalhoPlanoReinstalar, @PlanoReinstalarPronto);
+end;
+
+procedure TTelaInstalar.TrabalhoPlanoReinstalar;
+begin
+  FPlano := TelaPrincipal.PlanoInstalacao;
+end;
+
+procedure TTelaInstalar.PlanoReinstalarPronto(Sender: TObject);
+var
+  vErro: string;
+begin
+  vErro := FTarefa.Erro;
+  TelaPrincipal.DescongelarEscolhas;
+  TelaPrincipal.FimEspera;
+  Liberar;
+  if vErro <> '' then
+  begin
+    mLogInstall.Lines.Text := Format(cmErroNaRodada, [vErro]);
+    FReinstalando := False;
     TelaPrincipal.Reinstalar(False);
+    Exit;
   end;
+  Executar;
 end;
 
 procedure TTelaInstalar.AoMostrar;
 begin
-  if FInstalling then
+  if Ocupado then
     Exit;
   MostrarPlano;
 end;
 
 procedure TTelaInstalar.Executar;
-var
-  vOk: boolean;
-  vLog: string;
 begin
   FInstalling := True;
-  AoEsperarProcesso := @ProcessarMensagens;
-  Screen.Cursor := crHourGlass;
+  Bloquear;
+  mLogInstall.Clear;
+  mLogInstall.Lines.Add(cmPlanoTitulo);
+  mLogInstall.Lines.Add(TrimRight(FPlano));
+  mLogInstall.Lines.Add('');
+  // F21: de qual versao para qual, antes que a rodada mude o que a IDE tem
+  TelaPrincipal.VersoesMigracao(FMigrarDe, FMigrarPara);
+  // as escolhas saem dos controles aqui; a thread so le o que foi tirado
+  TelaPrincipal.CongelarEscolhas;
+  FTarefa := TTarefa.Create(@TrabalhoExecutar, @ExecutarPronto);
+end;
+
+procedure TTelaInstalar.TrabalhoExecutar;
+begin
+  // thread de trabalho: nenhum controle aqui; o log vai pela fila
+  FOkRodada := TelaPrincipal.InstallRAL(mLogInstall);
+end;
+
+procedure TTelaInstalar.ExecutarPronto(Sender: TObject);
+var
+  vLog: string;
+begin
+  DrenarLinhas;
   try
-    mLogInstall.Clear;
-    mLogInstall.Lines.Add(cmPlanoTitulo);
-    mLogInstall.Lines.Add(TrimRight(FPlano));
-    mLogInstall.Lines.Add('');
-    Application.ProcessMessages;
-    // F21: de qual versao para qual, antes que a rodada mude o que a IDE tem
-    TelaPrincipal.VersoesMigracao(FMigrarDe, FMigrarPara);
-
-    vOk := TelaPrincipal.InstallRAL(mLogInstall);
-
+    if FTarefa.Erro <> '' then
+    begin
+      FOkRodada := False;
+      mLogInstall.Lines.Add(Format(cmErroNaRodada, [FTarefa.Erro]));
+    end;
+    TelaPrincipal.DescongelarEscolhas;
     vLog := SalvarLog('instalacao');
     mLogInstall.Lines.Add('');
     // o que acabou de ser instalado passa a poder ser desfeito daqui
     FExistentes := TelaPrincipal.InstalacoesExistentes;
-    lbDesinstalar.Visible := (FExistentes <> '') and FDesinstalar;
-    lbReinstalar.Visible := False;
     FPlanoVelho := True;
-    if vOk then
+    if FOkRodada then
       mLogInstall.Lines.Add(cmInstalacaoConcluida)
     else
       mLogInstall.Lines.Add(cmInstalacaoComErros);
     // F21: os projetos do usuario seguem a versao nova pelo migrador
-    lbMigrador.Visible := FMigrarPara <> '';
-    if lbMigrador.Visible then
+    if FMigrarPara <> '' then
     begin
       lbMigrador.Caption := Format(cmMigrarProjetos, [FMigrarPara]);
       mLogInstall.Lines.Add(Format(cmMigrarDica, [FMigrarDe, FMigrarPara]));
@@ -273,24 +343,56 @@ begin
       mLogInstall.Lines.SaveToFile(vLog);
     end;
   finally
-    Screen.Cursor := crDefault;
-    AoEsperarProcesso := nil;
+    if FReinstalando then
+    begin
+      FReinstalando := False;
+      TelaPrincipal.Reinstalar(False);
+    end;
     FInstalling := False;
+    Liberar;
+    lbDesinstalar.Visible := (FExistentes <> '') and FDesinstalar;
+    lbReinstalar.Visible := False;
+    lbMigrador.Visible := FMigrarPara <> '';
   end;
 end;
 
 procedure TTelaInstalar.MostrarPlano;
-var
-  vComMudanca, vAtualizacoes: integer;
 begin
   FPlanoVelho := False;
   lbMigrador.Visible := False;
-  Screen.Cursor := crHourGlass;
-  try
-    FDesinstalar := TelaPrincipal.ModoDesinstalar;
-    FPlano := TelaPrincipal.PlanoInstalacao;
-  finally
-    Screen.Cursor := crDefault;
+  // o plano consulta a rede (versoes das dependencias) e as IDEs: numa thread,
+  // com a mascara de espera sobre a pagina
+  Bloquear;
+  TelaPrincipal.Esperar(cmCalculandoPlano);
+  TelaPrincipal.CongelarEscolhas;
+  FTarefa := TTarefa.Create(@TrabalhoPlano, @PlanoPronto);
+end;
+
+procedure TTelaInstalar.TrabalhoPlano;
+begin
+  // thread de trabalho: so calcula textos, nada de controle
+  FDesinstalar := TelaPrincipal.ModoDesinstalar;
+  FPlano := TelaPrincipal.PlanoInstalacao;
+end;
+
+procedure TTelaInstalar.PlanoPronto(Sender: TObject);
+var
+  vComMudanca, vAtualizacoes: integer;
+  vErro: string;
+begin
+  vErro := FTarefa.Erro;
+  TelaPrincipal.DescongelarEscolhas;
+  TelaPrincipal.FimEspera;
+  Liberar;
+  if vErro <> '' then
+  begin
+    // nunca deixa a pagina presa: o erro vai para o log e o Anterior volta
+    FPlano := '';
+    FNadaAFazer := True;
+    mLogInstall.Lines.Text := Format(cmErroNaRodada, [vErro]);
+    lbDesinstalar.Visible := False;
+    lbReinstalar.Visible := False;
+    Exit;
   end;
   FNadaAFazer := False;
   if FDesinstalar then
@@ -330,10 +432,64 @@ begin
   mLogInstall.SelStart := 0;
 end;
 
+procedure TTelaInstalar.Bloquear;
+begin
+  FEmTrabalho := True;
+  PermitirAvancar(False);
+  lbBack.Enabled := False;
+  imBack.Enabled := False;
+  imBack.Cursor := crNo;
+  lbBack.Cursor := crNo;
+  lbDesinstalar.Enabled := False;
+  lbReinstalar.Enabled := False;
+  lbMigrador.Enabled := False;
+end;
+
+procedure TTelaInstalar.LiberarTarefa(AData: PtrInt);
+begin
+  if FTarefaVelha <> nil then
+  begin
+    FTarefaVelha.WaitFor;
+    FreeAndNil(FTarefaVelha);
+  end;
+end;
+
+procedure TTelaInstalar.Liberar;
+begin
+  FEmTrabalho := False;
+  // estamos dentro do AoTerminar da tarefa: ela e liberada logo depois
+  if FTarefa <> nil then
+  begin
+    LiberarTarefa(0);
+    FTarefaVelha := FTarefa;
+    FTarefa := nil;
+    Application.QueueAsyncCall(@LiberarTarefa, 0);
+  end;
+  PermitirAvancar(True);
+  lbBack.Enabled := True;
+  imBack.Enabled := True;
+  imBack.Cursor := crHandPoint;
+  lbBack.Cursor := crHandPoint;
+  lbDesinstalar.Enabled := True;
+  lbReinstalar.Enabled := True;
+  lbMigrador.Enabled := True;
+end;
+
+destructor TTelaInstalar.Destroy;
+begin
+  // o processo termina com a janela: a thread, se ainda corre, e abandonada
+  inherited Destroy;
+end;
+
+function TTelaInstalar.Ocupado: boolean;
+begin
+  Result := FInstalling or FEmTrabalho;
+end;
+
 procedure TTelaInstalar.LogarLinha(const ALinha: string);
 begin
-  mLogInstall.Lines.Add(ALinha);
-  Application.ProcessMessages;
+  // pode vir da thread de trabalho: pela fila
+  LinhaNoMemo(mLogInstall, ALinha);
 end;
 
 function TTelaInstalar.SalvarLog(const APrefixo: string): string;
@@ -354,7 +510,7 @@ end;
 
 function TTelaInstalar.ValidatePagePrior: boolean;
 begin
-  Result := not FInstalling;
+  Result := not Ocupado;
 end;
 
 end.
