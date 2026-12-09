@@ -10,10 +10,10 @@ interface
 
 const
   /// Version of this installer
-  VersaoInstalador = '0.9.0';
+  VersaoInstalador = '1.0';
 
   /// Where the installer releases live: the RAL repository itself, with tags of
-  /// their own (RAL uses v1.0, 1.1...; the installer, instalador-v0.9.0)
+  /// their own (RAL uses v1.0, 1.1...; the installer, instalador-v1.0)
   DonoInstalador = 'OpenSourceCommunityBrasil';
   PrefixoTagInstalador = 'instalador-v';
   RepoInstalador = 'PascalRAL';

@@ -189,6 +189,7 @@ begin
     Conferir(vAtu.URLAsset = 'http://x/095', 'o binario deste sistema');
     Conferir(vAtu.Tamanho = 20, 'com o tamanho');
     Conferir(vAtu.EscolherDe(vJSON, '0.9.5') = rvAtualizado, 'na 0.9.5 esta atualizado');
+    Conferir(vAtu.EscolherDe(vJSON, '1.0') = rvAtualizado, 'a 1.0 (duas partes) esta acima da 0.9.5');
     Conferir(vAtu.EscolherDe(vJSON, '0.10.0') = rvAtualizado, 'uma versao mais nova que a publicada tambem');
   finally
     vAtu.Free;

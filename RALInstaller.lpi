@@ -46,7 +46,7 @@
     </i18n>
     <VersionInfo>
       <UseVersionInfo Value="True"/>
-      <MinorVersionNr Value="9"/>
+      <MajorVersionNr Value="1"/>
       <StringTable CompanyName="Pascal RAL"/>
     </VersionInfo>
     <BuildModes>
