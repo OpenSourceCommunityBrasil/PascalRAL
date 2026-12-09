@@ -169,6 +169,8 @@ resourcestring
   cmReinstalarTitulo = 'Reinstalar o PascalRAL';
 
   // F19: limpar o que ninguém usa (RALInst.Tela.Limpeza)
+  cmProcurandoSobras = 'Procurando o que ficou para trás...';
+  cmLimpandoSobrasEspera = 'Apagando o que ficou para trás...';
   cmLimpandoSobras = '==== Apagando o que nenhuma IDE usa mais';
   cmLimpezaApagar = 'Apagar os marcados';
   cmLimpezaComErros = 'Algo não pôde ser apagado (veja o log acima).';

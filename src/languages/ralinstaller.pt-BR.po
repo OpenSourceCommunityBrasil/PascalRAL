@@ -2549,3 +2549,11 @@ msgstr ""
 #: ralinst.mensagens.cmlazarusunleashedpasta
 msgid "%s — %s"
 msgstr ""
+
+#: ralinst.tela.mensagens.cmprocurandosobras
+msgid "Procurando o que ficou para trás..."
+msgstr ""
+
+#: ralinst.tela.mensagens.cmlimpandosobrasespera
+msgid "Apagando o que ficou para trás..."
+msgstr ""

@@ -15,7 +15,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls,
-  RALInst.Tela.Modelo, RALInst.Tela.Tarefa;
+  RALInst.Limpeza, RALInst.Tela.Modelo, RALInst.Tela.Tarefa;
 
 type
   /// Plan, installation and uninstallation page.
@@ -54,6 +54,11 @@ type
     /// The run ended well and moved the RAL between versions: the question
     /// about the migrator waits for the window to be the active one
     FMigrarPendente: boolean;
+    /// The leftovers found after an uninstall wait for the question
+    FSobras: TSobras;
+    FBasesSobras: TStringList;
+    FSobrasPendentes: boolean;
+    FApagouOk: boolean;
     /// The question "migrate a project to this version?" (an update only)
     procedure PerguntarMigrar(AData: PtrInt);
     /// The button of a finished run: closes the installer
@@ -81,8 +86,14 @@ type
     procedure TrabalhoPlano;
     procedure TrabalhoPlanoReinstalar;
     /// F19: what the installer downloaded and nobody uses any more, after an
-    /// uninstall; deletes what the user keeps checked
+    /// uninstall: the search (thread, wait mask), the question (main thread,
+    /// only with the window active) and the deletion (thread) are three steps
     procedure OferecerLimpeza;
+    procedure TrabalhoListarSobras;
+    procedure ListarSobrasPronto(Sender: TObject);
+    procedure PerguntarLimpeza(AData: PtrInt);
+    procedure TrabalhoApagarSobras;
+    procedure ApagarSobrasPronto(Sender: TObject);
     /// Saves the memo into <data>\logs\<prefix>-<date>.log; '' on failure
     /// The memo line saying how many compiler hints/notes only went to the file
     procedure AvisarRuido;
@@ -110,7 +121,7 @@ implementation
 {$R *.lfm}
 
 uses
-  RALInst.Limpeza, RALInst.Migrador, RALInst.Processo, RALInst.Situacao,
+  RALInst.Migrador, RALInst.Processo, RALInst.Situacao,
   RALInst.Tela.Fila, RALInst.Tela.Limpeza, RALInst.Tela.Mensagens,
   RALInst.Tela.Principal, RALInst.Traducao;
 
@@ -123,6 +134,8 @@ end;
 
 procedure TTelaInstalar.AoAtivarJanela;
 begin
+  if FSobrasPendentes then
+    Application.QueueAsyncCall(@PerguntarLimpeza, 0);
   if FMigrarPendente then
     Application.QueueAsyncCall(@PerguntarMigrar, 0);
 end;
@@ -232,27 +245,83 @@ begin
 end;
 
 procedure TTelaInstalar.OferecerLimpeza;
-var
-  vSobras: TSobras;
-  vBases: TStringList;
 begin
-  vSobras := TSobras.Create(True);
-  vBases := TStringList.Create;
-  try
-    vBases.Add(TelaPrincipal.PastaInstalacao);
-    vSobras.Listar(vBases, PastaDadosInstalador + 'recibos');
-    if not ConfirmarLimpeza(vSobras) then
-      Exit;
-    mLogInstall.Lines.Add('');
-    mLogInstall.Lines.Add(cmLimpandoSobras);
-    if vSobras.Apagar(PastaDadosInstalador + 'recibos', @LogarLinha) then
-      mLogInstall.Lines.Add(Format(cmLimpezaFeita, [DescreverTamanho(vSobras.TotalBytes)]))
-    else
-      mLogInstall.Lines.Add(cmLimpezaComErros);
-  finally
-    vBases.Free;
-    vSobras.Free;
+  // a varredura das pastas (tamanhos, recibos) pode demorar: thread, com a
+  // mascara de espera, nunca na thread da interface
+  FreeAndNil(FSobras);
+  FreeAndNil(FBasesSobras);
+  FSobras := TSobras.Create(True);
+  FBasesSobras := TStringList.Create;
+  FBasesSobras.Add(TelaPrincipal.PastaInstalacao);
+  Bloquear;
+  TelaPrincipal.Esperar(cmProcurandoSobras);
+  FTarefa := TTarefa.Create(@TrabalhoListarSobras, @ListarSobrasPronto);
+end;
+
+procedure TTelaInstalar.TrabalhoListarSobras;
+begin
+  // thread de trabalho: so le o disco
+  FSobras.Listar(FBasesSobras, PastaDadosInstalador + 'recibos');
+end;
+
+procedure TTelaInstalar.ListarSobrasPronto(Sender: TObject);
+begin
+  TelaPrincipal.FimEspera;
+  Liberar;
+  if (FTarefaVelha <> nil) and (FTarefaVelha.Erro <> '') then
+    FSobras.Clear;
+  if FSobras.Count = 0 then
+  begin
+    FreeAndNil(FSobras);
+    FreeAndNil(FBasesSobras);
+    Exit;
   end;
+  // o dialogo e modal: com a janela sem foco ficaria escondido e prenderia a
+  // principal; espera o foco (AoAtivarJanela)
+  FSobrasPendentes := True;
+  Application.QueueAsyncCall(@PerguntarLimpeza, 0);
+end;
+
+procedure TTelaInstalar.PerguntarLimpeza(AData: PtrInt);
+begin
+  if (not FSobrasPendentes) or (not Application.Active) or Ocupado then
+    Exit;
+  FSobrasPendentes := False;
+  if not ConfirmarLimpeza(FSobras) then
+  begin
+    FreeAndNil(FSobras);
+    FreeAndNil(FBasesSobras);
+    Exit;
+  end;
+  mLogInstall.Lines.Add('');
+  mLogInstall.Lines.Add(cmLimpandoSobras);
+  Bloquear;
+  TelaPrincipal.Esperar(cmLimpandoSobrasEspera);
+  FTarefa := TTarefa.Create(@TrabalhoApagarSobras, @ApagarSobrasPronto);
+end;
+
+procedure TTelaInstalar.TrabalhoApagarSobras;
+begin
+  // thread de trabalho: o log vai pela fila
+  FApagouOk := FSobras.Apagar(PastaDadosInstalador + 'recibos', @LogarLinha);
+end;
+
+procedure TTelaInstalar.ApagarSobrasPronto(Sender: TObject);
+var
+  vTotal: int64;
+begin
+  DrenarLinhas;
+  vTotal := FSobras.TotalBytes;
+  if FTarefa.Erro <> '' then
+    FApagouOk := False;
+  if FApagouOk then
+    mLogInstall.Lines.Add(Format(cmLimpezaFeita, [DescreverTamanho(vTotal)]))
+  else
+    mLogInstall.Lines.Add(cmLimpezaComErros);
+  FreeAndNil(FSobras);
+  FreeAndNil(FBasesSobras);
+  TelaPrincipal.FimEspera;
+  Liberar;
 end;
 
 procedure TTelaInstalar.lbMigradorClick(Sender: TObject);

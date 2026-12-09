@@ -2147,3 +2147,11 @@ Não provado: uma rodada real até o Finalizar e a pergunta de migração (a rod
 - `TItemIDE.AplicarTema` pinta só o texto (nome na cor do tema; caminho/anotações $404040 claro, $C8C8C8 escuro); os painéis voltaram a ser transparentes (o fundo sólido foi recusado pelo dono). Checkbox afastado do separador (painel 36 px).
 - A página `VersoesIDE` tinha `BorderSpacing.Right = 20` na raiz: ficava 20 px mais estreita que as outras (a faixa à direita). Removido.
 - Lazarus de desenvolvimento (minor ≥ 90, p.ex. 5.99 de trunk/fixes/FPC 3.3.1) saía todo como "Lazarus 5.99": o nome ganha o FPC e a pasta pai (`Lazarus 5.99 (desenvolvimento, FPC 3.3.1) — 0_trunk_trunk`); com FPC Unleashed detectado, acrescenta só a pasta. Compartilhado com o migrador: `RALInst.IDE.Lazarus`, `RALInst.Mensagens` e os `.po` (cópia manual lá, se quiser o mesmo).
+
+## Limpeza pós-desinstalação sem travar a janela (09/12/2026)
+
+Bug do dono: depois de desinstalar, o diálogo "Limpar o que ficou para trás" fazia o GNOME mostrar "não está respondendo" e nada clicava. Causas prováveis (lidas no código, não reproduzidas com folga): `OferecerLimpeza` rodava na thread da interface a varredura recursiva (`TSobras.Listar`: tamanhos de pastas e recibos) e a exclusão (`Apagar`), e abria o diálogo modal mesmo com a janela sem foco (o usuário muda de janela durante a desinstalação; sob Wayland/GNOME o modal fica escondido e a principal presa).
+
+Agora são três passos: procurar (`TTarefa` + máscara de espera `cmProcurandoSobras`), perguntar (só na thread principal e só com `Application.Active`; senão `FSobrasPendentes` espera `AoAtivarJanela`) e apagar (`TTarefa` + máscara `cmLimpandoSobrasEspera`; log pela fila). Botões bloqueados por `Bloquear` durante cada passo.
+
+Provado: compila; desinstalação completa na IDE falsa (Xephyr) termina em "Finalizar" sem o link antigo; `tests/traducao` e `fechamento` passam. Não provado: o diálogo com sobras de verdade na GUI (não montei sobras com a marca nesta sessão), Wayland.
