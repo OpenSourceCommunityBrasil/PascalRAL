@@ -151,26 +151,6 @@ msgctxt "TTelaRelatorio.imTheme.Hint"
 msgid "Claro"
 msgstr ""
 
-#: TTelaConferir.lbNext.Caption
-msgctxt "TTelaConferir.lbNext.Caption"
-msgid "Próximo >"
-msgstr ""
-
-#: TTelaConferir.lbBack.Caption
-msgctxt "TTelaConferir.lbBack.Caption"
-msgid "< Anterior"
-msgstr ""
-
-#: TTelaConferir.lVersion.Caption
-msgctxt "TTelaConferir.lVersion.Caption"
-msgid "Instalador Versão 1.0"
-msgstr ""
-
-#: TTelaConferir.imTheme.Hint
-msgctxt "TTelaConferir.imTheme.Hint"
-msgid "Claro"
-msgstr ""
-
 #: ralmig.console.mensagens.emcliuso
 msgid "Uso: ralmigra detectar|previa|aplicar|desfazer|conferir|inventario <pasta> [opções]. Use ralmigra --ajuda para ver tudo."
 msgstr ""
@@ -857,70 +837,6 @@ msgstr ""
 
 #: ralmig.tela.mensagens.cmdesfazer
 msgid "Desfazer a migração"
-msgstr ""
-
-#: ralmig.tela.mensagens.cmconftitulo
-msgid "Conferir compilando"
-msgstr ""
-
-#: ralmig.tela.mensagens.cmconfsub
-msgid "Opcional: compila o projeto migrado numa pasta temporária."
-msgstr ""
-
-#: ralmig.tela.mensagens.cmconfdica
-msgid "Nada é registrado na IDE nem é gravado no projeto: a compilação usa uma cópia dele e os fontes do RAL de destino."
-msgstr ""
-
-#: ralmig.tela.mensagens.cmconfides
-msgid "IDEs com o RAL %s instalado pelo instalador:"
-msgstr ""
-
-#: ralmig.tela.mensagens.cmconfnenhuma
-msgid "Nenhuma IDE com o RAL %s nos recibos do instalador. Escolha uma IDE e a pasta do RAL de destino."
-msgstr ""
-
-#: ralmig.tela.mensagens.cmconfoutraide
-msgid "Outra IDE..."
-msgstr ""
-
-#: ralmig.tela.mensagens.cmconfprojeto
-msgid "Projeto a compilar:"
-msgstr ""
-
-#: ralmig.tela.mensagens.cmcompilar
-msgid "Compilar"
-msgstr ""
-
-#: ralmig.tela.mensagens.cmcompilando
-msgid "Compilando..."
-msgstr ""
-
-#: ralmig.tela.mensagens.cmcompilou
-msgid "Compilou sem erros."
-msgstr ""
-
-#: ralmig.tela.mensagens.cmnaocompilou
-msgid "Não compilou. O primeiro erro de cada arquivo:"
-msgstr ""
-
-#: ralmig.tela.mensagens.cmescolherraizide
-msgid "Pasta de instalação da IDE"
-msgstr ""
-
-#: ralmig.tela.mensagens.cmescolherraizral
-msgid "Pasta do RAL de destino (a que tem src e pkg)"
-msgstr ""
-
-#: ralmig.tela.mensagens.emconfsemide
-msgid "Escolha uma IDE na lista."
-msgstr ""
-
-#: ralmig.tela.mensagens.emconfsemprojeto
-msgid "Esta IDE não tem projeto correspondente (Delphi: .dpr ou .dproj; Lazarus: .lpi)."
-msgstr ""
-
-#: ralmig.tela.mensagens.emideinvalida
-msgid "Esta pasta não é uma IDE, ou a pasta do RAL não tem src."
 msgstr ""
 
 #: ralmig.tela.mensagens.emtelasemcopia

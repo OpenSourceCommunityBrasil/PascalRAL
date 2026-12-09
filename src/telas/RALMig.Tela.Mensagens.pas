@@ -139,27 +139,6 @@ resourcestring
   cmAbrirRelatorio = 'Abrir o relatório (HTML)';
   cmDesfazer = 'Desfazer a migração';
 
-  // RALMig.Tela.Conferir
-  cmConfTitulo = 'Conferir compilando';
-  cmConfSub = 'Opcional: compila o projeto migrado numa pasta temporária.';
-  cmConfDica = 'Nada é registrado na IDE nem é gravado no projeto: a compilação ' +
-    'usa uma cópia dele e os fontes do RAL de destino.';
-  cmConfIDEs = 'IDEs com o RAL %s instalado pelo instalador:';
-  cmConfNenhuma = 'Nenhuma IDE com o RAL %s nos recibos do instalador. Escolha uma IDE ' +
-    'e a pasta do RAL de destino.';
-  cmConfOutraIDE = 'Outra IDE...';
-  cmConfProjeto = 'Projeto a compilar:';
-  cmCompilar = 'Compilar';
-  cmCompilando = 'Compilando...';
-  cmCompilou = 'Compilou sem erros.';
-  cmNaoCompilou = 'Não compilou. O primeiro erro de cada arquivo:';
-  cmEscolherRaizIDE = 'Pasta de instalação da IDE';
-  cmEscolherRaizRAL = 'Pasta do RAL de destino (a que tem src e pkg)';
-  emConfSemIDE = 'Escolha uma IDE na lista.';
-  emConfSemProjeto = 'Esta IDE não tem projeto correspondente (Delphi: .dpr ou .dproj; ' +
-    'Lazarus: .lpi).';
-  emIDEInvalida = 'Esta pasta não é uma IDE, ou a pasta do RAL não tem src.';
-
   // RALMig.Tela.Estado
   emTelaSemCopia = 'Não há cópia de segurança em %s: não há como desfazer.';
   cmTelaDesfeito = 'Migração desfeita com %s.';

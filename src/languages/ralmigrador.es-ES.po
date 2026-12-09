@@ -151,26 +151,6 @@ msgctxt "TTelaRelatorio.imTheme.Hint"
 msgid "Claro"
 msgstr "Claro"
 
-#: TTelaConferir.lbNext.Caption
-msgctxt "TTelaConferir.lbNext.Caption"
-msgid "Próximo >"
-msgstr "Siguiente >"
-
-#: TTelaConferir.lbBack.Caption
-msgctxt "TTelaConferir.lbBack.Caption"
-msgid "< Anterior"
-msgstr "< Anterior"
-
-#: TTelaConferir.lVersion.Caption
-msgctxt "TTelaConferir.lVersion.Caption"
-msgid "Instalador Versão 1.0"
-msgstr "Instalador Versión 1.0"
-
-#: TTelaConferir.imTheme.Hint
-msgctxt "TTelaConferir.imTheme.Hint"
-msgid "Claro"
-msgstr "Claro"
-
 #: ralmig.console.mensagens.emcliuso
 msgid "Uso: ralmigra detectar|previa|aplicar|desfazer|conferir|inventario <pasta> [opções]. Use ralmigra --ajuda para ver tudo."
 msgstr "Uso: ralmigra detectar|previa|aplicar|desfazer|conferir|inventario <carpeta> [opciones]. Use ralmigra --ajuda para verlo todo."
@@ -858,70 +838,6 @@ msgstr "Abrir el informe (HTML)"
 #: ralmig.tela.mensagens.cmdesfazer
 msgid "Desfazer a migração"
 msgstr "Deshacer la migración"
-
-#: ralmig.tela.mensagens.cmconftitulo
-msgid "Conferir compilando"
-msgstr "Comprobar compilando"
-
-#: ralmig.tela.mensagens.cmconfsub
-msgid "Opcional: compila o projeto migrado numa pasta temporária."
-msgstr "Opcional: compila el proyecto migrado en una carpeta temporal."
-
-#: ralmig.tela.mensagens.cmconfdica
-msgid "Nada é registrado na IDE nem é gravado no projeto: a compilação usa uma cópia dele e os fontes do RAL de destino."
-msgstr "No se registra nada en el IDE ni se graba en el proyecto: la compilación usa una copia de él y los fuentes del RAL de destino."
-
-#: ralmig.tela.mensagens.cmconfides
-msgid "IDEs com o RAL %s instalado pelo instalador:"
-msgstr "IDEs con el RAL %s instalado por el instalador:"
-
-#: ralmig.tela.mensagens.cmconfnenhuma
-msgid "Nenhuma IDE com o RAL %s nos recibos do instalador. Escolha uma IDE e a pasta do RAL de destino."
-msgstr "Ningún IDE con el RAL %s en los recibos del instalador. Elija un IDE y la carpeta del RAL de destino."
-
-#: ralmig.tela.mensagens.cmconfoutraide
-msgid "Outra IDE..."
-msgstr "Otro IDE..."
-
-#: ralmig.tela.mensagens.cmconfprojeto
-msgid "Projeto a compilar:"
-msgstr "Proyecto a compilar:"
-
-#: ralmig.tela.mensagens.cmcompilar
-msgid "Compilar"
-msgstr "Compilar"
-
-#: ralmig.tela.mensagens.cmcompilando
-msgid "Compilando..."
-msgstr "Compilando..."
-
-#: ralmig.tela.mensagens.cmcompilou
-msgid "Compilou sem erros."
-msgstr "Compiló sin errores."
-
-#: ralmig.tela.mensagens.cmnaocompilou
-msgid "Não compilou. O primeiro erro de cada arquivo:"
-msgstr "No compiló. El primer error de cada archivo:"
-
-#: ralmig.tela.mensagens.cmescolherraizide
-msgid "Pasta de instalação da IDE"
-msgstr "Carpeta de instalación del IDE"
-
-#: ralmig.tela.mensagens.cmescolherraizral
-msgid "Pasta do RAL de destino (a que tem src e pkg)"
-msgstr "Carpeta del RAL de destino (la que tiene src y pkg)"
-
-#: ralmig.tela.mensagens.emconfsemide
-msgid "Escolha uma IDE na lista."
-msgstr "Elija un IDE de la lista."
-
-#: ralmig.tela.mensagens.emconfsemprojeto
-msgid "Esta IDE não tem projeto correspondente (Delphi: .dpr ou .dproj; Lazarus: .lpi)."
-msgstr "Este IDE no tiene proyecto correspondiente (Delphi: .dpr o .dproj; Lazarus: .lpi)."
-
-#: ralmig.tela.mensagens.emideinvalida
-msgid "Esta pasta não é uma IDE, ou a pasta do RAL não tem src."
-msgstr "Esta carpeta no es un IDE, o la carpeta de RAL no tiene src."
 
 #: ralmig.tela.mensagens.emtelasemcopia
 msgid "Não há cópia de segurança em %s: não há como desfazer."

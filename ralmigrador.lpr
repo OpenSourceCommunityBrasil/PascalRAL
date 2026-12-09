@@ -37,7 +37,7 @@ uses
   RALMig.Console.Mensagens,
   RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo,
   RALInst.Tela.Captura, RALInst.Tela.Idioma, RALInst.Tela.Modelo,
-  RALMig.Tela.Aplicar, RALMig.Tela.Binarios, RALMig.Tela.Conferir,
+  RALMig.Tela.Aplicar, RALMig.Tela.Binarios,
   RALMig.Tela.Estado, RALMig.Tela.GeradorPO, RALMig.Tela.Mensagens,
   RALMig.Tela.Pagina, RALMig.Tela.Previa, RALMig.Tela.Principal,
   RALMig.Tela.Projeto, RALMig.Tela.Relatorio, RALMig.Tela.Versoes;
