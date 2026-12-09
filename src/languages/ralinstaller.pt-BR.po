@@ -1963,13 +1963,23 @@ msgctxt "TTelaRecursos.lbSoRuntime.Caption"
 msgid "Instalar sem componentes na IDE (só runtime: compila os pacotes para os projetos)"
 msgstr ""
 
-#: TTelaRecursos.lbMarcarTodos.Caption
-msgctxt "TTelaRecursos.lbMarcarTodos.Caption"
+#: TTelaRecursos.ckSoRuntime.Hint
+msgctxt "TTelaRecursos.ckSoRuntime.Hint"
+msgid "Marcar essa opção não instala componente, só aponta os caminhos no projeto"
+msgstr ""
+
+#: TTelaRecursos.lbSoRuntime.Hint
+msgctxt "TTelaRecursos.lbSoRuntime.Hint"
+msgid "Marcar essa opção não instala componente, só aponta os caminhos no projeto"
+msgstr ""
+
+#: TTelaRecursos.bMarcarTodos.Caption
+msgctxt "TTelaRecursos.bMarcarTodos.Caption"
 msgid "Selecionar todos"
 msgstr ""
 
-#: TTelaRecursos.lbDesmarcarTodos.Caption
-msgctxt "TTelaRecursos.lbDesmarcarTodos.Caption"
+#: TTelaRecursos.bDesmarcarTodos.Caption
+msgctxt "TTelaRecursos.bDesmarcarTodos.Caption"
 msgid "Desmarcar todos"
 msgstr ""
 

@@ -38,19 +38,18 @@ type
   /// Features page.
   TTelaRecursos = class(TTelaModelo)
     bAddVersion: TSpeedButton;
+    bDesmarcarTodos: TButton;
+    bMarcarTodos: TButton;
     cbVersao: TComboBox;
     ckSomentePaths: TCheckBox;
     ckSoRuntime: TCheckBox;
     ckWin64: TCheckBox;
     dirSelect: TSelectDirectoryDialog;
     Label2: TLabel;
-    lbDestino: TLabel;
     lbBloqueio: TLabel;
     lbedDownloadPath: TLabeledEdit;
-    lbDesmarcarTodos: TLabel;
     lbInfo: TLabel;
     lbInstalada: TLabel;
-    lbMarcarTodos: TLabel;
     lbSomentePaths: TLabel;
     lbSoRuntime: TLabel;
     lbSubTitle: TLabel;
@@ -61,9 +60,9 @@ type
     procedure cbVersaoChange(Sender: TObject);
     procedure ckSomentePathsChange(Sender: TObject);
     procedure ckSoRuntimeChange(Sender: TObject);
-    procedure lbDesmarcarTodosClick(Sender: TObject);
+    procedure bDesmarcarTodosClick(Sender: TObject);
     procedure lbedDownloadPathEditingDone(Sender: TObject);
-    procedure lbMarcarTodosClick(Sender: TObject);
+    procedure bMarcarTodosClick(Sender: TObject);
     procedure lbSomentePathsClick(Sender: TObject);
     procedure lbSoRuntimeClick(Sender: TObject);
     procedure lbWin64Click(Sender: TObject);
@@ -506,7 +505,7 @@ begin
   AtualizarSituacao;
 end;
 
-procedure TTelaRecursos.lbMarcarTodosClick(Sender: TObject);
+procedure TTelaRecursos.bMarcarTodosClick(Sender: TObject);
 var
   vLista: TList;
   vInt: integer;
@@ -535,7 +534,7 @@ begin
   MontarArvore;
 end;
 
-procedure TTelaRecursos.lbDesmarcarTodosClick(Sender: TObject);
+procedure TTelaRecursos.bDesmarcarTodosClick(Sender: TObject);
 begin
   if Carregando or (FCatalogo.Count = 0) then
     Exit;
@@ -680,15 +679,15 @@ end;
 
 procedure TTelaRecursos.AtualizarDestino;
 begin
+  // o campo ja mostra a pasta; o que ela significa fica na dica dele
   if FModoLocal then
-    lbDestino.Caption := cmDestinoLocal
+    lbedDownloadPath.Hint := cmDestinoLocal
   else if PastaFontes <> '' then
-    lbDestino.Caption := Format(cmDestinoPasta,
-                                [ExcludeTrailingPathDelimiter(PastaFontes)])
+    lbedDownloadPath.Hint := Format(cmDestinoPasta,
+                                    [ExcludeTrailingPathDelimiter(PastaFontes)])
   else
-    lbDestino.Caption := cmDestinoEscolha;
-  lbDestino.Hint := lbDestino.Caption;
-  lbDestino.ShowHint := True;
+    lbedDownloadPath.Hint := cmDestinoEscolha;
+  lbedDownloadPath.ShowHint := True;
 end;
 
 function TTelaRecursos.FontesEscolhidas: TFontesRAL;
@@ -795,6 +794,11 @@ begin
   lbSomentePaths.Visible := vDelphi;
   ckWin64.Visible := vDelphi;
   lbWin64.Visible := vDelphi;
+  // sem as opcoes do Delphi, o aviso sobe para logo abaixo da linha dos botoes
+  if vDelphi then
+    lbBloqueio.Top := ckWin64.Top + ckWin64.Height + 4
+  else
+    lbBloqueio.Top := lbSoRuntime.Top + lbSoRuntime.Height + 6;
 end;
 
 procedure TTelaRecursos.AtualizarTextos;
@@ -961,7 +965,7 @@ begin
   FCarga := cgCatalogo;
   lbInfo.Caption := Format(cmLendoVersao, [vVersao.Ref]);
   cbVersao.Enabled := False;
-  Screen.Cursor := crAppStart;
+  Cursor := crAppStart;
   FTarefa := TTarefa.Create(@Carregar, @CargaTerminou);
 end;
 
@@ -970,7 +974,7 @@ var
   vInt: integer;
   vAntes: TStringList;
 begin
-  Screen.Cursor := crDefault;
+  Cursor := crDefault;
   cbVersao.Enabled := True;
   if FCarga = cgVersoes then
   begin
@@ -994,8 +998,10 @@ begin
     begin
       // sem rede e sem cache: sobra a pasta local
       cbVersao.ItemIndex := cbVersao.Items.Count - 1;
-      lbInfo.Caption := '';
-      ShowMessage(Format(cmSemVersoes, [FErroCarga]));
+      // sem janela modal: aberta com a janela sem foco, ela travaria a tela
+      lbInfo.Caption := Format(cmSemVersoes, [FErroCarga]);
+      lbInfo.Hint := lbInfo.Caption;
+      lbInfo.ShowHint := True;
     end
     else
     begin
@@ -1053,7 +1059,7 @@ begin
   FCarga := cgVersoes;
   lbInfo.Caption := cmConsultandoVersoes;
   cbVersao.Enabled := False;
-  Screen.Cursor := crAppStart;
+  Cursor := crAppStart;
   FTarefa := TTarefa.Create(@Carregar, @CargaTerminou);
 end;
 
