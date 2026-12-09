@@ -2384,3 +2384,11 @@ msgstr ""
 #: ralinst.tela.mensagens.cmfecharemexecucaopergunta
 msgid "O instalador ainda está trabalhando. Fechar agora pode deixar a instalação pela metade. Fechar mesmo assim?"
 msgstr ""
+
+#: ralinst.mensagens.emdadosmigrados
+msgid "Dados da versão anterior copiados de %s para %s (os originais continuam lá)."
+msgstr ""
+
+#: ralinst.mensagens.empastadadosusuario
+msgid "A pasta do instalador (%s) não aceita gravação: os dados ficam em %s."
+msgstr ""

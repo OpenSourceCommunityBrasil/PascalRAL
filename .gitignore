@@ -83,3 +83,9 @@ RALInstaller.res
 
 # downloads do instalador (zips, respostas da API, preparo)
 temp/
+
+# pastas do instalador (dados persistentes e temporarios ao lado do executavel)
+/dados/
+/temp/
+cli/dados/
+cli/temp/

@@ -142,6 +142,9 @@ begin
   // a dica e um painel da propria janela: a do LCL some no GTK3/Wayland
   TDicaPropria.Create(Self);
   FMascara := TMascaraEspera.Create(Self);
+  // onde ficam os dados (e a migracao da pasta antiga) vai para o log
+  if AvisoPastaDados <> '' then
+    RegistrarNoLogInstalador(AvisoPastaDados);
   PodeFecharAgora := @ConfirmarFechar;
   FPgIdioma := TTelaIdioma(CriarPagina(TTelaIdioma));
   FPgIDE := TTelaIDE(CriarPagina(TTelaIDE));

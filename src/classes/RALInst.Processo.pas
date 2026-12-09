@@ -61,13 +61,24 @@ function CriarPastas(const APasta: string): boolean;
 /// Shortcut: runs and returns True if the exit code was 0
 function Executar(const AExecutavel: string; AParametros: TStrings;
   ALog: TLogLinha; const APastaTrabalho: string = ''): boolean;
-/// Where the installer keeps cache, receipts and logs; the same for the
-/// installer and the test tools, whatever the executable name
+/// Where the installer keeps what must survive (receipts, logs, the folders of
+/// the IDEs, the verified versions, the user's recipes): the "dados" folder
+/// beside the executable. RALINSTALADOR_DADOS (a folder) replaces the one
+/// beside the executable, for the tests and CI: "dados" and "temp" go inside
+/// it. When the executable's folder cannot be written (installed in a
+/// protected place) the user's configuration folder is used, as before, and
+/// AvisoPastaDados says so
 function PastaDadosInstalador: string;
+/// '' normally; the warning when the data folder fell back to the user's
+/// folder, and what the one-time migration copied
+function AvisoPastaDados: string;
+/// Appends a line (with date and time) to dados/logs/instalador.log
+procedure RegistrarNoLogInstalador(const ALinha: string);
 /// Where everything the installer downloads goes (zips, API answers, the
-/// staging of a run): the "temp" folder beside the executable, so no file is
-/// left scattered on the user's machine. When that folder cannot be written
-/// (executable in a protected place), "temp" inside PastaDadosInstalador
+/// staging of a run, copies of an IDE configuration): the "temp" folder beside
+/// the executable (or inside RALINSTALADOR_DADOS), so no file is left
+/// scattered on the user's machine. Disposable; when the executable's folder
+/// cannot be written, "temp" inside the user's data folder
 function PastaTempInstalador: string;
 /// Is a process with one of these executable names ('bds.exe', 'lazarus.exe')
 /// running from APasta? Writing to the configuration of an open IDE is lost: it
@@ -178,31 +189,171 @@ end;
 {$ENDIF}
 {$ENDIF}
 
-function PastaDadosInstalador: string;
-begin
-  Result := ExtractFilePath(ExcludeTrailingPathDelimiter(GetAppConfigDir(False))) +
-            'RALInstaller' + PathDelim;
-end;
+var
+  GRaiz: string = '';
+  GDados: string = '';
+  GAviso: string = '';
+  GUsuario: boolean = False;
 
-function PastaTempInstalador: string;
+function PastaGravavel(const APasta: string): boolean;
 var
   vArquivo: string;
   vTeste: TFileStream;
 begin
-  Result := ExtractFilePath(ParamStr(0)) + 'temp' + PathDelim;
-  vArquivo := Result + '.escrita';
+  Result := False;
+  vArquivo := APasta + '.escrita';
   try
-    if ForceDirectories(Result) then
+    if ForceDirectories(APasta) then
     begin
       vTeste := TFileStream.Create(vArquivo, fmCreate);
       vTeste.Free;
       SysUtils.DeleteFile(vArquivo);
-      Exit;
+      Result := True;
     end;
   except
-    // sem permissao na pasta do executavel: cai para a pasta de dados
+    Result := False;
   end;
-  Result := PastaDadosInstalador + 'temp' + PathDelim;
+end;
+
+/// Copies one file (the original stays)
+procedure CopiarArquivo(const AOrigem, ADestino: string);
+var
+  vDe, vPara: TFileStream;
+begin
+  try
+    vDe := TFileStream.Create(AOrigem, fmOpenRead or fmShareDenyWrite);
+    try
+      vPara := TFileStream.Create(ADestino, fmCreate);
+      try
+        vPara.CopyFrom(vDe, 0);
+      finally
+        vPara.Free;
+      end;
+    finally
+      vDe.Free;
+    end;
+  except
+    // a migracao e so uma gentileza: o que nao deu para copiar fica la
+  end;
+end;
+
+/// Copies the files of one folder (receipts are flat), never deleting anything
+procedure CopiarArquivos(const AOrigem, ADestino: string);
+var
+  vBusca: TSearchRec;
+begin
+  if not DirectoryExists(AOrigem) then
+    Exit;
+  ForceDirectories(ADestino);
+  if FindFirst(IncludeTrailingPathDelimiter(AOrigem) + '*', faAnyFile, vBusca) = 0 then
+  try
+    repeat
+      if (vBusca.Attr and faDirectory) = 0 then
+        CopiarArquivo(IncludeTrailingPathDelimiter(AOrigem) + vBusca.Name,
+                      IncludeTrailingPathDelimiter(ADestino) + vBusca.Name);
+    until FindNext(vBusca) <> 0;
+  finally
+    FindClose(vBusca);
+  end;
+end;
+
+/// One time: the first run with a "dados" folder that does not exist yet copies
+/// the receipts, the verified versions and the folders of the IDEs from where
+/// older versions kept them, so uninstalling still finds the installations
+procedure MigrarDadosAntigos(const ADados: string);
+var
+  vAntiga: string;
+  vNomes: array[0..1] of string;
+  vInt: integer;
+begin
+  vAntiga := ExtractFilePath(ExcludeTrailingPathDelimiter(GetAppConfigDir(False))) +
+             'RALInstaller' + PathDelim;
+  if (vAntiga = ADados) or not DirectoryExists(vAntiga) then
+    Exit;
+  CopiarArquivos(vAntiga + 'recibos', ADados + 'recibos');
+  vNomes[0] := 'verificadas.json';
+  vNomes[1] := 'pastas-ide.txt';
+  for vInt := 0 to High(vNomes) do
+    if FileExists(vAntiga + vNomes[vInt]) then
+      CopiarArquivo(vAntiga + vNomes[vInt], ADados + vNomes[vInt]);
+  GAviso := GAviso + Format(emDadosMigrados, [ExcludeTrailingPathDelimiter(vAntiga),
+                                              ExcludeTrailingPathDelimiter(ADados)]);
+end;
+
+procedure DefinirPastas;
+var
+  vEnv: string;
+  vNovo: boolean;
+begin
+  if GRaiz <> '' then
+    Exit;
+  vEnv := Trim(GetEnvironmentVariable('RALINSTALADOR_DADOS'));
+  if vEnv <> '' then
+    GRaiz := IncludeTrailingPathDelimiter(ExpandFileName(vEnv))
+  else
+    GRaiz := ExtractFilePath(ParamStr(0));
+  if PastaGravavel(GRaiz) then
+  begin
+    GDados := GRaiz + 'dados' + PathDelim;
+    vNovo := not DirectoryExists(GDados);
+    ForceDirectories(GDados);
+    // so a primeira vez, e nunca com a pasta apontada por RALINSTALADOR_DADOS
+    // (os testes), para nao copiar a configuracao real
+    if vNovo and (vEnv = '') then
+      MigrarDadosAntigos(GDados);
+    Exit;
+  end;
+  // executavel em lugar protegido: a pasta do usuario, como antes
+  GUsuario := True;
+  GRaiz := ExtractFilePath(ExcludeTrailingPathDelimiter(GetAppConfigDir(False))) +
+           'RALInstaller' + PathDelim;
+  GDados := GRaiz;
+  GAviso := Format(emPastaDadosUsuario,
+    [ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))),
+     ExcludeTrailingPathDelimiter(GDados)]);
+end;
+
+function PastaDadosInstalador: string;
+begin
+  DefinirPastas;
+  Result := GDados;
+end;
+
+function AvisoPastaDados: string;
+begin
+  DefinirPastas;
+  Result := GAviso;
+end;
+
+procedure RegistrarNoLogInstalador(const ALinha: string);
+var
+  vArquivo: string;
+  vTexto: TStringList;
+begin
+  vTexto := TStringList.Create;
+  try
+    try
+      ForceDirectories(PastaDadosInstalador + 'logs');
+      vArquivo := PastaDadosInstalador + 'logs' + PathDelim + 'instalador.log';
+      if FileExists(vArquivo) then
+        vTexto.LoadFromFile(vArquivo);
+      vTexto.Add(FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + ' ' + ALinha);
+      vTexto.SaveToFile(vArquivo);
+    except
+      // o log e so um registro
+    end;
+  finally
+    vTexto.Free;
+  end;
+end;
+
+function PastaTempInstalador: string;
+begin
+  DefinirPastas;
+  if GUsuario then
+    Result := GDados + 'temp' + PathDelim
+  else
+    Result := GRaiz + 'temp' + PathDelim;
 end;
 
 function CaminhoLongo(const ACaminho: string): string;

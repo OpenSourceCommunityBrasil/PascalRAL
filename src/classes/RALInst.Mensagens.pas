@@ -498,6 +498,8 @@ resourcestring
   cmCompilandoPacoteLazarus = '[lazbuild] %s';
   cmPlanoSoRuntimeLazarus = '  modo: só runtime (os pacotes só são registrados: os ' +
     'projetos podem exigi-los; nada vai para a IDE, que não é reconstruída)';
+  emDadosMigrados = 'Dados da versão anterior copiados de %s para %s (os originais continuam lá).';
+  emPastaDadosUsuario = 'A pasta do instalador (%s) não aceita gravação: os dados ficam em %s.';
   emCopiaConfiguracao = 'não foi possível copiar a configuração para %s';
   emRegistroIncompleto = 'uma escrita no registro falhou; o registro e os arquivos ' +
     'voltaram ao que eram';
