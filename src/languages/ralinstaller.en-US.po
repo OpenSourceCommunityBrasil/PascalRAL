@@ -1863,11 +1863,6 @@ msgctxt "TTelaInstalar.lbSubTitle.Caption"
 msgid "Instalação dos Componentes"
 msgstr "Component installation"
 
-#: TTelaInstalar.lbDesinstalar.Caption
-msgctxt "TTelaInstalar.lbDesinstalar.Caption"
-msgid "Desinstalar o RAL destas IDEs"
-msgstr "Uninstall RAL from these IDEs"
-
 #: TTelaInstalar.lbReinstalar.Caption
 msgctxt "TTelaInstalar.lbReinstalar.Caption"
 msgid "Reinstalar mesmo assim"

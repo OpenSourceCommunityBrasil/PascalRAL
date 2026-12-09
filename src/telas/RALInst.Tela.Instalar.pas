@@ -20,7 +20,6 @@ uses
 type
   /// Plan, installation and uninstallation page.
   TTelaInstalar = class(TTelaModelo)
-    lbDesinstalar: TLabel;
     lbMigrador: TLabel;
     lbReinstalar: TLabel;
     lbSubTitle: TLabel;
@@ -225,7 +224,6 @@ begin
   finally
     FInstalling := False;
     Liberar;
-    lbDesinstalar.Visible := (FExistentes <> '') and FDesinstalar;
     lbReinstalar.Visible := False;
     lbMigrador.Visible := False;
   end;
@@ -411,7 +409,6 @@ begin
     end;
     FInstalling := False;
     Liberar;
-    lbDesinstalar.Visible := (FExistentes <> '') and FDesinstalar;
     lbReinstalar.Visible := False;
     lbMigrador.Visible := FMigrarPara <> '';
   end;
@@ -458,7 +455,6 @@ begin
     FNadaAFazer := True;
     lbNext.Caption := cmBotaoInstalar;
     mLogInstall.Lines.Text := Format(cmErroNaRodada, [vErro]);
-    lbDesinstalar.Visible := False;
     lbReinstalar.Visible := False;
     Exit;
   end;
@@ -493,7 +489,6 @@ begin
   FExistentes := TelaPrincipal.InstalacoesExistentes;
   // so no modo desinstalar (nenhum recurso marcado) o texto aparece; com
   // algum recurso marcado a pagina instala e o texto some
-  lbDesinstalar.Visible := (FExistentes <> '') and FDesinstalar;
   // reinstalar so muda algo onde a versao e a mesma
   lbReinstalar.Visible := not FDesinstalar and
                           (TelaPrincipal.ContarMudancas([mrNada, mrModificar]) > 0);
@@ -508,7 +503,6 @@ begin
   imBack.Enabled := False;
   imBack.Cursor := crNo;
   lbBack.Cursor := crNo;
-  lbDesinstalar.Enabled := False;
   lbReinstalar.Enabled := False;
   lbMigrador.Enabled := False;
 end;
@@ -538,7 +532,6 @@ begin
   imBack.Enabled := True;
   imBack.Cursor := crHandPoint;
   lbBack.Cursor := crHandPoint;
-  lbDesinstalar.Enabled := True;
   lbReinstalar.Enabled := True;
   lbMigrador.Enabled := True;
 end;
