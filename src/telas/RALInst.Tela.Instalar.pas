@@ -78,6 +78,11 @@ type
     /// uninstall; deletes what the user keeps checked
     procedure OferecerLimpeza;
     /// Saves the memo into <data>\logs\<prefix>-<date>.log; '' on failure
+    /// The memo line saying how many compiler hints/notes only went to the file
+    procedure AvisarRuido;
+    /// Writes the log file: the memo's lines with the hints and notes it does
+    /// not show put back in place
+    procedure GravarLog(const AArquivo: string);
     function SalvarLog(const APrefixo: string): string;
   protected
     function ValidatePagePrior: boolean; override;
@@ -130,6 +135,7 @@ begin
   FInstalling := True;
   Bloquear;
   mLogInstall.Clear;
+  LimparRuido(mLogInstall);
   // as escolhas saem dos controles aqui; a thread so le o que foi tirado
   TelaPrincipal.CongelarEscolhas;
   FTarefa := TTarefa.Create(@TrabalhoDesinstalar, @DesinstalarPronto);
@@ -152,6 +158,7 @@ begin
       mLogInstall.Lines.Add(Format(cmErroNaRodada, [FTarefa.Erro]));
     end;
     vLog := SalvarLog('desinstalacao');
+    AvisarRuido;
     mLogInstall.Lines.Add('');
     if FOkRodada then
       mLogInstall.Lines.Add(cmDesinstalacaoConcluida)
@@ -160,7 +167,7 @@ begin
     if vLog <> '' then
     begin
       mLogInstall.Lines.Add(Format(cmLog, [vLog]));
-      mLogInstall.Lines.SaveToFile(vLog);
+      GravarLog(vLog);
     end;
     TelaPrincipal.DescongelarEscolhas;
     FExistentes := TelaPrincipal.InstalacoesExistentes;
@@ -294,6 +301,7 @@ begin
   FInstalling := True;
   Bloquear;
   mLogInstall.Clear;
+  LimparRuido(mLogInstall);
   mLogInstall.Lines.Add(cmPlanoTitulo);
   mLogInstall.Lines.Add(TrimRight(FPlano));
   mLogInstall.Lines.Add('');
@@ -323,6 +331,7 @@ begin
     end;
     TelaPrincipal.DescongelarEscolhas;
     vLog := SalvarLog('instalacao');
+    AvisarRuido;
     mLogInstall.Lines.Add('');
     // o que acabou de ser instalado passa a poder ser desfeito daqui
     FExistentes := TelaPrincipal.InstalacoesExistentes;
@@ -340,7 +349,7 @@ begin
     if vLog <> '' then
     begin
       mLogInstall.Lines.Add(Format(cmLog, [vLog]));
-      mLogInstall.Lines.SaveToFile(vLog);
+      GravarLog(vLog);
     end;
   finally
     if FReinstalando then
@@ -492,6 +501,25 @@ begin
   LinhaNoMemo(mLogInstall, ALinha);
 end;
 
+procedure TTelaInstalar.AvisarRuido;
+begin
+  if TotalRuido(mLogInstall) > 0 then
+    mLogInstall.Lines.Add(Format(cmRuidoSoNoArquivo, [TotalRuido(mLogInstall)]));
+end;
+
+procedure TTelaInstalar.GravarLog(const AArquivo: string);
+var
+  vLinhas: TStringList;
+begin
+  vLinhas := TStringList.Create;
+  try
+    LinhasCompletas(mLogInstall, vLinhas);
+    vLinhas.SaveToFile(AArquivo);
+  finally
+    vLinhas.Free;
+  end;
+end;
+
 function TTelaInstalar.SalvarLog(const APrefixo: string): string;
 var
   vPasta: string;
@@ -502,7 +530,7 @@ begin
     ForceDirectories(vPasta);
     Result := IncludeTrailingPathDelimiter(vPasta) +
               APrefixo + '-' + FormatDateTime('yyyymmdd-hhnnss', Now) + '.log';
-    mLogInstall.Lines.SaveToFile(Result);
+    GravarLog(Result);
   except
     Result := '';
   end;

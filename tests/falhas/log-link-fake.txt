@@ -1,0 +1,58 @@
+(3104) Compiling ide/lazarus.pp
+(9022) Compiling resource /home/x/lazarus/lazarus/units/x86_64-linux/gtk3/lazarus.or
+(9015) Linking /home/x/lazarus/lazarus/lazarus
+/usr/bin/ld: /home/x/ral/PascalRAL/2.0/compiled/lazarus/x86_64-linux/webbrokerral/RALWebBrokerServer.o: na função "ReadHeaders":
+/home/x/ral/PascalRAL/2.0/pkg/Lazarus/Engine//../../../src/engine/webbroker/RALWebBrokerServer_FPC.inc:98:(.text.n_ralwebbrokerserver_$$_readheaders$trequest$tralrequest+0xb3): referência não definida para "apr_table_elts"
+/usr/bin/ld: /home/x/ral/PascalRAL/2.0/compiled/lazarus/x86_64-linux/webbrokerral/RALWebBrokerServer.o: na função "FillFromApache":
+/home/x/ral/PascalRAL/2.0/pkg/Lazarus/Engine//../../../src/engine/webbroker/RALWebBrokerServer_FPC.inc:262:(.text.n_ralwebbrokerserver$_$tralapacherequest_$__$$_fillfromapache+0xdb): referência não definida para "apr_table_get"
+/usr/bin/ld: /home/x/ral/PascalRAL/2.0/pkg/Lazarus/Engine//../../../src/engine/webbroker/RALWebBrokerServer_FPC.inc:274:(.text.n_ralwebbrokerserver$_$tralapacherequest_$__$$_fillfromapache+0x269): referência não definida para "ap_get_server_port"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/fcl-web/custapache24.o: na função "CUSTAPACHE24_$$_REGISTERAPACHEHOOKS$PAPR_POOL_T":
+custapache24.pp:(.text.n_custapache24_$$_registerapachehooks$papr_pool_t+0x46): referência não definida para "ap_hook_handler"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/fcl-web/custapache24.o: na função "CUSTAPACHE24$_$TAPACHEHANDLER_$__$$_LOGERRORMESSAGE$ANSISTRING$LONGINT":
+custapache24.pp:(.text.n_custapache24$_$tapachehandler_$__$$_logerrormessage$ansistring$longint+0x8f): referência não definida para "ap_log_error_"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/fcl-web/custapache24.o: na função "CUSTAPACHE24$_$TAPACHEREQUEST_$__$$_GETFIELDVALUE$LONGINT$$ANSISTRING":
+custapache24.pp:(.text.n_custapache24$_$tapacherequest_$__$$_getfieldvalue$longint$$ansistring+0xa9): referência não definida para "apr_table_get"
+/usr/bin/ld: custapache24.pp:(.text.n_custapache24$_$tapacherequest_$__$$_getfieldvalue$longint$$ansistring+0x228): referência não definida para "ap_get_remote_host"
+/usr/bin/ld: custapache24.pp:(.text.n_custapache24$_$tapacherequest_$__$$_getfieldvalue$longint$$ansistring+0x2ff): referência não definida para "ap_get_server_port"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/fcl-web/custapache24.o: na função "CUSTAPACHE24$_$TAPACHEREQUEST_$__$$_READCONTENT":
+custapache24.pp:(.text.n_custapache24$_$tapacherequest_$__$$_readcontent+0x59): referência não definida para "ap_setup_client_block"
+/usr/bin/ld: custapache24.pp:(.text.n_custapache24$_$tapacherequest_$__$$_readcontent+0x6a): referência não definida para "ap_should_client_block"
+/usr/bin/ld: custapache24.pp:(.text.n_custapache24$_$tapacherequest_$__$$_readcontent+0xdb): referência não definida para "ap_get_client_block"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/fcl-web/custapache24.o: na função "CUSTAPACHE24$_$TAPACHERESPONSE_$__$$_DOSENDHEADERS$TSTRINGS":
+custapache24.pp:(.text.n_custapache24$_$tapacheresponse_$__$$_dosendheaders$tstrings+0x14a): referência não definida para "apr_table_set"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/fcl-web/custapache24.o: na função "CUSTAPACHE24$_$TAPACHERESPONSE_$__$$_DOSENDCONTENT":
+custapache24.pp:(.text.n_custapache24$_$tapacheresponse_$__$$_dosendcontent+0x7c): referência não definida para "apr_pstrdup"
+/usr/bin/ld: custapache24.pp:(.text.n_custapache24$_$tapacheresponse_$__$$_dosendcontent+0xc0): referência não definida para "apr_pstrdup"
+/usr/bin/ld: custapache24.pp:(.text.n_custapache24$_$tapacheresponse_$__$$_dosendcontent+0x19e): referência não definida para "ap_rwrite"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/fcl-web/custapache24.o: na função "CUSTAPACHE24$_$TAPACHERESPONSE_$__$$_SENDSTREAM$TSTREAM":
+custapache24.pp:(.text.n_custapache24$_$tapacheresponse_$__$$_sendstream$tstream+0x53): referência não definida para "ap_rwrite"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/fcl-web/custapache24.o: na função "CUSTAPACHE24$_$TCUSTOMAPACHEAPPLICATION_$__$$_SHOWEXCEPTION$EXCEPTION":
+custapache24.pp:(.text.n_custapache24$_$tcustomapacheapplication_$__$$_showexception$exception+0x54): referência não definida para "ap_log_error_"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_AP_ESCAPE_URI$PAPR_POOL_T$PCHAR$$PCHAR":
+httpd24.pas:(.text.n_httpd24_$$_ap_escape_uri$papr_pool_t$pchar$$pchar+0xb): referência não definida para "ap_os_escape_path"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_AP_ESCAPE_HTML$PAPR_POOL_T$PCHAR$$PCHAR":
+httpd24.pas:(.text.n_httpd24_$$_ap_escape_html$papr_pool_t$pchar$$pchar+0x8): referência não definida para "ap_escape_html2"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_APR_BUCKET_IS_FLUSH$PAPR_BUCKET$$BOOLEAN":
+httpd24.pas:(.text.n_httpd24_$$_apr_bucket_is_flush$papr_bucket$$boolean+0x3): referência não definida para "apr_bucket_type_flush"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_APR_BUCKET_IS_EOS$PAPR_BUCKET$$BOOLEAN":
+httpd24.pas:(.text.n_httpd24_$$_apr_bucket_is_eos$papr_bucket$$boolean+0x3): referência não definida para "apr_bucket_type_eos"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_APR_BUCKET_IS_FILE$PAPR_BUCKET$$BOOLEAN":
+httpd24.pas:(.text.n_httpd24_$$_apr_bucket_is_file$papr_bucket$$boolean+0x3): referência não definida para "apr_bucket_type_file"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_APR_BUCKET_IS_PIPE$PAPR_BUCKET$$BOOLEAN":
+httpd24.pas:(.text.n_httpd24_$$_apr_bucket_is_pipe$papr_bucket$$boolean+0x3): referência não definida para "apr_bucket_type_pipe"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_APR_BUCKET_IS_SOCKET$PAPR_BUCKET$$BOOLEAN":
+httpd24.pas:(.text.n_httpd24_$$_apr_bucket_is_socket$papr_bucket$$boolean+0x3): referência não definida para "apr_bucket_type_socket"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_APR_BUCKET_IS_HEAP$PAPR_BUCKET$$BOOLEAN":
+httpd24.pas:(.text.n_httpd24_$$_apr_bucket_is_heap$papr_bucket$$boolean+0x3): referência não definida para "apr_bucket_type_heap"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_APR_BUCKET_IS_TRANSIENT$PAPR_BUCKET$$BOOLEAN":
+httpd24.pas:(.text.n_httpd24_$$_apr_bucket_is_transient$papr_bucket$$boolean+0x3): referência não definida para "apr_bucket_type_transient"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_APR_BUCKET_IS_IMMORTAL$PAPR_BUCKET$$BOOLEAN":
+httpd24.pas:(.text.n_httpd24_$$_apr_bucket_is_immortal$papr_bucket$$boolean+0x3): referência não definida para "apr_bucket_type_immortal"
+/usr/bin/ld: /home/x/lazarus/fpc/units/x86_64-linux/httpd24/httpd24.o: na função "HTTPD24_$$_APR_BUCKET_IS_POOL$PAPR_BUCKET$$BOOLEAN":
+httpd24.pas:(.text.n_httpd24_$$_apr_bucket_is_pool$papr_bucket$$boolean+0x3): referência não definida para "apr_bucket_type_pool"
+/home/x/lazarus/lazarus/ide/lazarus.pp(182,1) Error: (9013) Error while linking
+/home/x/lazarus/lazarus/ide/lazarus.pp(182,1) Fatal: (10026) There were 1 errors compiling module, stopping
+Fatal: (1018) Compilation aborted
+Error: /home/x/lazarus/fpc/bin/x86_64-linux/ppcx64 returned an error exitcode
+Error: (lazarus) Build IDE: stopped with exit code 1
+Error: (lazbuild) Building IDE: Building IDE failed

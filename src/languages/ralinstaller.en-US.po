@@ -2392,3 +2392,103 @@ msgstr "Data of the previous version copied from %s to %s (the originals stay th
 #: ralinst.mensagens.empastadadosusuario
 msgid "A pasta do instalador (%s) não aceita gravação: os dados ficam em %s."
 msgstr "The installer folder (%s) is not writable: data is kept in %s."
+
+#: ralinst.mensagens.cmfalhastitulo
+msgid "==== Falhas (o que deu errado e o que fazer)"
+msgstr "==== Failures (what went wrong and what to do)"
+
+#: ralinst.mensagens.cmfalhalinha
+msgid "FALHA: %s — CAUSA: %s — O QUE FAZER: %s"
+msgstr "FAILURE: %s — CAUSE: %s — WHAT TO DO: %s"
+
+#: ralinst.mensagens.cmfalhaerro
+msgid "    primeira linha do erro: %s"
+msgstr "    first line of the error: %s"
+
+#: ralinst.mensagens.cmfalhapacotefora
+msgid "%s ficou de fora"
+msgstr "%s was left out"
+
+#: ralinst.mensagens.cmfalhasemunit
+msgid "falta a unit %s, que o pacote usa"
+msgstr "unit %s, which the package uses, is missing"
+
+#: ralinst.mensagens.cmfalhaacaosemunitdep
+msgid "confira se a dependência (%s) foi baixada e se o pacote dela está registrado na IDE; refaça a instalação com a dependência marcada"
+msgstr "check that the dependency (%s) was downloaded and that its package is registered in the IDE; install again with the dependency checked"
+
+#: ralinst.mensagens.cmfalhaacaosemunit
+msgid "confira se o pacote que traz essa unit está instalado e registrado na IDE"
+msgstr "check that the package that provides this unit is installed and registered in the IDE"
+
+#: ralinst.mensagens.cmfalhaapidependencia
+msgid "a versão baixada de %s parece incompatível com este RAL (o código usa algo que ela não tem)"
+msgstr "the downloaded version of %s seems incompatible with this RAL (the code uses something it does not have)"
+
+#: ralinst.mensagens.cmfalhaacaoapidependencia
+msgid "instale a versão de %s que este RAL pede (seção dependencias do manifesto/ral.json) ou mande este bloco ao mantenedor do RAL; o resto da instalação não depende dele"
+msgstr "install the version of %s that this RAL asks for (the dependencias section of manifesto/ral.json) or send this block to the RAL maintainer; the rest of the installation does not depend on it"
+
+#: ralinst.mensagens.cmfalhacompilador
+msgid "o compilador recusou o pacote"
+msgstr "the compiler refused the package"
+
+#: ralinst.mensagens.cmfalhaacaocompilador
+msgid "veja a linha do erro: se for de uma unit do RAL, a versão do RAL ou do compilador não combina; mande este bloco ao mantenedor"
+msgstr "see the error line: if it is in a RAL unit, the RAL version and the compiler do not match; send this block to the maintainer"
+
+#: ralinst.mensagens.cmfalhareconstruiride
+msgid "a reconstrução da IDE (lazbuild --build-ide)"
+msgstr "rebuilding the IDE (lazbuild --build-ide)"
+
+#: ralinst.mensagens.cmfalharefsimbolo
+msgid "referência não definida para \"%s\" (units: %s)"
+msgstr "undefined reference to \"%s\" (units: %s)"
+
+#: ralinst.mensagens.cmfalhalinkcausa
+msgid "o link da IDE não achou os símbolos %s, vindos de %s: biblioteca nativa que a IDE não tem"
+msgstr "the IDE link did not find the symbols %s, coming from %s: a native library that the IDE does not have"
+
+#: ralinst.mensagens.cmfalhalinkcausagenerica
+msgid "o compilador não conseguiu ligar o executável da IDE"
+msgstr "the compiler could not link the IDE executable"
+
+#: ralinst.mensagens.cmfalhalinksemunit
+msgid "units sem pacote do RAL"
+msgstr "units with no RAL package"
+
+#: ralinst.mensagens.cmfalhalinkacaorefeito
+msgid "nada a fazer para a IDE: ela foi refeita sem %s (ficam só registrados, sem entrar na IDE); os projetos que os usam compilam normalmente"
+msgstr "nothing to do for the IDE: it was rebuilt without %s (they stay only registered, outside the IDE); the projects that use them compile normally"
+
+#: ralinst.mensagens.cmfalhalinkacaopacotes
+msgid "o pacote ligado à IDE que puxa a biblioteca é %s: deixe-o só registrado (manifesto/ral.json, \"sem-ide\") ou instale a biblioteca no sistema"
+msgstr "the package linked into the IDE that pulls the library is %s: leave it only registered (manifesto/ral.json, \"sem-ide\") or install the library on the system"
+
+#: ralinst.mensagens.cmfalhalinkacao
+msgid "veja os símbolos acima e instale a biblioteca que os traz, ou tire do conjunto o pacote que a usa"
+msgstr "see the symbols above and install the library that provides them, or take the package that uses it out of the set"
+
+#: ralinst.mensagens.cmlinkrefeito
+msgid "A IDE não ligou com %s (bibliotecas que ela não tem): reconstruindo sem eles na lista da IDE; ficam só registrados."
+msgstr "The IDE did not link with %s (libraries it does not have): rebuilding without them in the IDE list; they stay only registered."
+
+#: ralinst.mensagens.emlazbuildsemmensagem
+msgid "o compilador falhou em %s sem dizer o erro (veja o log)"
+msgstr "the compiler failed on %s without saying the error (see the log)"
+
+#: ralinst.mensagens.emmanifestosemidesemmotivo
+msgid "uma regra \"sem-ide\" precisa de \"motivo\""
+msgstr "a \"sem-ide\" rule needs a \"motivo\""
+
+#: ralinst.mensagens.cmplanosoregistrarsemide
+msgid "    %s  (só registrar: %s)"
+msgstr "    %s  (register only: %s)"
+
+#: ralinst.mensagens.cmsaisemide
+msgid "só registrar, fora da lista da IDE: %s"
+msgstr "register only, outside the IDE list: %s"
+
+#: ralinst.tela.mensagens.cmruidosonoarquivo
+msgid "(%d linhas de avisos e notas do compilador estão só no arquivo de log)"
+msgstr "(%d lines of compiler warnings and notes are only in the log file)"

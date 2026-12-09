@@ -174,7 +174,8 @@ implementation
 
 uses
   StrUtils,
-  RALInst.Dependencias, RALInst.Fontes, RALInst.Instalar.Lazarus, RALInst.Mensagens,
+  RALInst.Dependencias, RALInst.Falhas, RALInst.Fontes, RALInst.Instalar.Lazarus,
+  RALInst.Mensagens,
   RALInst.Recibos, RALInst.Verificadas, RALInst.Zip, RALInst.Motores;
 
 { TRodada }
@@ -826,7 +827,7 @@ var
   vDelphi: TInstalacaoDelphi;
   {$ENDIF}
 
-  procedure Relatar(ARelatorio, AAvisos: TStrings; AOk: boolean;
+  procedure Relatar(ARelatorio, AAvisos: TStrings; AFalhas: TFalhas; AOk: boolean;
     AMudanca: TMudancaRAL; const ATexto: string);
   var
     vI: integer;
@@ -835,6 +836,12 @@ var
     Logar('');
     for vI := 0 to Pred(ARelatorio.Count) do
       Logar(ARelatorio[vI]);
+    // o que deu errado, em palavras, antes do resumo
+    if AFalhas.Count > 0 then
+    begin
+      Logar('');
+      Logar(TrimRight(AFalhas.Bloco));
+    end;
     // o que a rodada fez nesta IDE: instalar, atualizar, nada...
     vEstado := IfThen(AOk, cmEstadoOk, cmTerminouComErro);
     // F14: a IDE ficou como estava; a primeira linha do relatorio diz por que
@@ -886,7 +893,8 @@ begin
         vLaz.CommitNovo := CommitEscolhido;
         vLaz.Log := FLog;
         Result := vLaz.Executar;
-        Relatar(vLaz.Relatorio, vLaz.Avisos, Result, vLaz.Mudanca, vLaz.TextoMudanca);
+        Relatar(vLaz.Relatorio, vLaz.Avisos, vLaz.Falhas, Result, vLaz.Mudanca,
+                vLaz.TextoMudanca);
         if vLaz.NadaMudou then
           FIDEsIntactas.Values[AIDE.Nome] := vLaz.MotivoNadaMudou;
       finally
@@ -919,8 +927,8 @@ begin
         vDelphi.CommitNovo := CommitEscolhido;
         vDelphi.Log := FLog;
         Result := vDelphi.Executar;
-        Relatar(vDelphi.Relatorio, vDelphi.Avisos, Result, vDelphi.Mudanca,
-                vDelphi.TextoMudanca);
+        Relatar(vDelphi.Relatorio, vDelphi.Avisos, vDelphi.Falhas, Result,
+                vDelphi.Mudanca, vDelphi.TextoMudanca);
         if vDelphi.NadaMudou then
           FIDEsIntactas.Values[AIDE.Nome] := vDelphi.MotivoNadaMudou;
       finally

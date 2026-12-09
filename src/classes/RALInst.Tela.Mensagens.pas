@@ -147,6 +147,7 @@ resourcestring
     'Continuar?';
   cmInstalarTitulo = 'Instalar o PascalRAL';
   cmLog = 'Log: %s';
+  cmRuidoSoNoArquivo = '(%d linhas de avisos e notas do compilador estão só no arquivo de log)';
   cmNadaAFazerTodas = 'Nada a fazer: as IDEs marcadas já têm esta versão do RAL com ' +
     'estes recursos. Para compilar e registrar tudo de novo, use "Reinstalar mesmo ' +
     'assim".';

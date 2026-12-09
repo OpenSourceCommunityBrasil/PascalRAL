@@ -757,11 +757,13 @@ var
   GVerbo: string;
 
 begin
+  // os textos do nucleo sao UTF-8, como na tela (a LazUTF8 faz o mesmo la):
+  // sem isto o WriteLn os converteria de novo, como se fossem da pagina do
+  // sistema, e o que vem de um JSON (o motivo do manifesto) sairia com
+  // acentos quebrados tambem no Linux
+  DefaultSystemCodePage := CP_UTF8;
   {$IFDEF MSWINDOWS}
   SetConsoleOutputCP(CP_UTF8);
-  // os textos do nucleo sao UTF-8, como na tela (a LazUTF8 faz o mesmo la):
-  // sem isto o WriteLn os converteria de novo, como se fossem da pagina do sistema
-  DefaultSystemCodePage := CP_UTF8;
   SetTextCodePage(Output, CP_UTF8);
   SetTextCodePage(StdErr, CP_UTF8);
   {$ENDIF}

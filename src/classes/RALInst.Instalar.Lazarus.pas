@@ -25,8 +25,8 @@ interface
 
 uses
   Classes, SysUtils,
-  RALInst.Catalogo, RALInst.Compatibilidade, RALInst.Existente, RALInst.IDE,
-  RALInst.Processo, RALInst.Receitas, RALInst.Situacao;
+  RALInst.Catalogo, RALInst.Compatibilidade, RALInst.Existente, RALInst.Falhas,
+  RALInst.IDE, RALInst.Processo, RALInst.Receitas, RALInst.Situacao;
 
 type
   /// Installs the chosen RAL packages (and their dependencies) in one Lazarus.
@@ -40,6 +40,8 @@ type
     /// name=encontrada|where or name=instalada|folder (version)
     FDepsRecibo: TStringList;
     FExigirIDEFechada: boolean;
+    /// What went wrong, in words (the block before the summary)
+    FFalhas: TFalhas;
     /// Names of the run's packages that enter the IDE list
     FFaltamIDE: TStringList;
     /// Names of the run's packages whose link is written
@@ -51,6 +53,8 @@ type
     FInstaladosAntes: TStringList;
     FLinksAntes: TStringList;
     FLog: TLogLinha;
+    /// Output of the last lazbuild run
+    FUltimaSaida: TStringList;
     FManifesto: TManifesto;
     FManterInstalados: boolean;
     FMotivoNadaMudou: string;
@@ -74,6 +78,9 @@ type
     FSaemIDE: TStringList;
     /// RAL names whose link leaves the configuration (name=reason)
     FSaemLinks: TStringList;
+    /// name=reason of the run's packages that are only registered (manifest
+    /// "sem-ide"): they link libraries that the IDE does not have
+    FSemIDE: TStringList;
     FSimular: boolean;
     FSoRuntime: boolean;
     FVersaoNova: string;
@@ -96,8 +103,15 @@ type
     /// A link file as a path ($(LazarusDir) expanded)
     function ExpandirLink(const AArquivo: string): string;
 
+    /// The dependencies (downloaded) a package uses, for the failure block:
+    /// 'mORMot2 master 18b2c46'
+    function DescricaoDependencias(APacote: TPacote): string;
     /// Runs lazbuild; False when it failed
     function Lazbuild(AParams: TStrings): boolean;
+    /// The IDE rebuild failed at the link: puts out of the IDE's list the
+    /// packages that pull the missing libraries and rebuilds once more; True
+    /// when that worked (the packages stay registered)
+    function RefazerSemCulpados(AAdd: TStrings; AInstalar: TList): boolean;
     /// Passes the line to Log when assigned
     procedure Logar(const ALinha: string);
     /// The packages this IDE already knows: those shipped with it
@@ -211,6 +225,8 @@ type
     /// Links, installs and rebuilds everything even with the same sources and
     /// packages
     property Reinstalar: boolean read FReinstalar write FReinstalar;
+    /// What went wrong, in words: FALHA / CAUSA / O QUE FAZER
+    property Falhas: TFalhas read FFalhas;
     property Relatorio: TStringList read FRelatorio;
     property Simular: boolean read FSimular write FSimular;
     /// F18: only links the packages (--add-package-link): the user's projects
@@ -310,6 +326,8 @@ begin
   FInstaladosAntes := TStringList.Create;
   FInstaladosAntes.CaseSensitive := False;
   FDepsRecibo := TStringList.Create;
+  FFalhas := TFalhas.Create;
+  FUltimaSaida := TStringList.Create;
   FFaltamIDE := TStringList.Create;
   FFaltamIDE.CaseSensitive := False;
   FFaltamLinks := TStringList.Create;
@@ -318,16 +336,21 @@ begin
   FSaemIDE.CaseSensitive := False;
   FSaemLinks := TStringList.Create;
   FSaemLinks.CaseSensitive := False;
+  FSemIDE := TStringList.Create;
+  FSemIDE.CaseSensitive := False;
   FRedist := TStringList.Create;
 end;
 
 destructor TInstalacaoLazarus.Destroy;
 begin
   FRedist.Free;
+  FSemIDE.Free;
   FSaemLinks.Free;
   FSaemIDE.Free;
   FFaltamLinks.Free;
   FFaltamIDE.Free;
+  FUltimaSaida.Free;
+  FFalhas.Free;
   FDepsRecibo.Free;
   FInstaladosAntes.Free;
   FLinksAntes.Free;
@@ -445,10 +468,151 @@ begin
       Exit(True);
     end;
     Result := vExec.Executar;
+    FUltimaSaida.Assign(vExec.Saida);
     if not Result and (vExec.Erro = '') then
       Logar(Format(emLazbuildCodigo, [vExec.CodigoSaida]));
   finally
     vExec.Free;
+  end;
+end;
+
+function TInstalacaoLazarus.RefazerSemCulpados(AAdd: TStrings;
+  AInstalar: TList): boolean;
+var
+  vSaida: TStringList;
+  vPacotes, vUnidades, vSimbolos, vCulpados, vInstalados, vParams: TStringList;
+  vInt, vOutro, vDep: integer;
+  vPacote: TPacote;
+  vMudou: boolean;
+  vErro: string;
+begin
+  Result := False;
+  if FSimular then
+    Exit;
+  vSaida := TStringList.Create;
+  vPacotes := TStringList.Create;
+  vUnidades := TStringList.Create;
+  vSimbolos := TStringList.Create;
+  vCulpados := TStringList.Create;
+  vCulpados.CaseSensitive := False;
+  vInstalados := TStringList.Create;
+  vInstalados.CaseSensitive := False;
+  vParams := TStringList.Create;
+  try
+    vSaida.Assign(FUltimaSaida);
+    if not FalhaDeLink(vSaida) then
+    begin
+      FFalhas.AdicionarGenerica(cmFalhaReconstruirIDE, vSaida,
+                                cmFalhaLinkCausaGenerica, cmFalhaLinkAcao);
+      Exit;
+    end;
+    CulpadosDoLink(vSaida, FCatalogo, vPacotes, vUnidades, vSimbolos);
+    // so o que esta rodada pos na lista da IDE
+    for vInt := 0 to Pred(vPacotes.Count) do
+      if FFaltamIDE.IndexOf(vPacotes[vInt]) >= 0 then
+        vCulpados.Add(vPacotes[vInt]);
+    // e quem exige um deles (a IDE o ligaria junto)
+    repeat
+      vMudou := False;
+      for vInt := 0 to Pred(AInstalar.Count) do
+      begin
+        vPacote := TPacote(AInstalar[vInt]);
+        if (vCulpados.IndexOf(vPacote.Nome) >= 0) or
+           (FFaltamIDE.IndexOf(vPacote.Nome) < 0) then
+          Continue;
+        for vDep := 0 to Pred(vPacote.Internos.Count) do
+          if vCulpados.IndexOf(vPacote.Internos[vDep]) >= 0 then
+          begin
+            vCulpados.Add(vPacote.Nome);
+            vMudou := True;
+            Break;
+          end;
+      end;
+    until not vMudou;
+    if vCulpados.Count = 0 then
+    begin
+      FFalhas.AdicionarLink(vSaida, vPacotes, vUnidades, False);
+      Exit;
+    end;
+
+    Logar(Format(cmLinkRefeito, [vCulpados.CommaText]));
+    // fora da lista da IDE (o link continua: so registrado)
+    LerInstalados(FIDE.ConfigDir, vInstalados);
+    for vInt := 0 to Pred(vCulpados.Count) do
+    begin
+      vOutro := vInstalados.IndexOf(vCulpados[vInt]);
+      if vOutro >= 0 then
+        vInstalados.Delete(vOutro);
+      for vOutro := 0 to Pred(AInstalar.Count) do
+        if SameText(TPacote(AInstalar[vOutro]).Nome, vCulpados[vInt]) then
+        begin
+          vPacote := TPacote(AInstalar[vOutro]);
+          if AAdd.IndexOf(Arquivo(vPacote)) >= 0 then
+            AAdd.Delete(AAdd.IndexOf(Arquivo(vPacote)));
+        end;
+      if FFaltamIDE.IndexOf(vCulpados[vInt]) >= 0 then
+        FFaltamIDE.Delete(FFaltamIDE.IndexOf(vCulpados[vInt]));
+    end;
+    if not GravarInstalados(FIDE.ConfigDir, vInstalados, vErro) then
+    begin
+      Logar(Format(emDevolverConfiguracao, [vErro]));
+      FFalhas.AdicionarLink(vSaida, vPacotes, vUnidades, False);
+      Exit;
+    end;
+    vParams.Clear;
+    ParametrosBase(vParams);
+    vParams.Add('--build-ide=');
+    if Lazbuild(vParams) then
+    begin
+      Result := True;
+      FFalhas.AdicionarLink(vSaida, vCulpados, vUnidades, True);
+      FAvisos.Add(Format(cmLinkRefeito, [vCulpados.CommaText]));
+    end
+    else
+      FFalhas.AdicionarLink(vSaida, vPacotes, vUnidades, False);
+  finally
+    vParams.Free;
+    vInstalados.Free;
+    vCulpados.Free;
+    vSimbolos.Free;
+    vUnidades.Free;
+    vPacotes.Free;
+    vSaida.Free;
+  end;
+end;
+
+function TInstalacaoLazarus.DescricaoDependencias(APacote: TPacote): string;
+var
+  vInt: integer;
+  vReceita: TReceita;
+  vInfo, vRaiz, vRepo, vVersao, vCommit: string;
+begin
+  Result := '';
+  if FReceitas = nil then
+    Exit;
+  for vInt := 0 to Pred(FReceitas.Count) do
+  begin
+    vReceita := FReceitas[vInt];
+    if not vReceita.Atende(APacote) then
+      Continue;
+    vInfo := FDepsRecibo.Values[vReceita.Nome];
+    if vInfo = '' then
+      Continue;
+    // 'instalada|<pasta> (<versao>)': a marca da pasta diz a versao e o commit
+    vRaiz := Copy(vInfo, Pos('|', vInfo) + 1, MaxInt);
+    if Pos(' (', vRaiz) > 0 then
+      vRaiz := Copy(vRaiz, 1, Pos(' (', vRaiz) - 1);
+    vVersao := '';
+    vCommit := '';
+    if Copy(vInfo, 1, 8) = 'instalada' then
+      LerMarca(vRaiz, vRepo, vVersao, vCommit);
+    if Result <> '' then
+      Result := Result + ', ';
+    Result := Result + vReceita.Nome;
+    if vVersao <> '' then
+      Result := Result + ' ' + vVersao;
+    if vCommit <> '' then
+      Result := Result + ' ' + Copy(vCommit, 1, 7);
   end;
 end;
 
@@ -527,6 +691,7 @@ begin
   FFaltamLinks.Clear;
   FSaemIDE.Clear;
   FSaemLinks.Clear;
+  FSemIDE.Clear;
   vExistente := Existente;
   vLinks := TStringList.Create;
   vLinks.CaseSensitive := False;
@@ -555,7 +720,14 @@ begin
       vNomes.AddObject(vPacote.Nome, vPacote);
       // F18: so runtime nao poe nada na lista da IDE
       if vPacote.Instalavel and not vPacote.LazRuntimeOnly and not FSoRuntime then
-        vDesign.Add(vPacote.Nome);
+      begin
+        // o manifesto ("sem-ide"): liga bibliotecas que a IDE nao tem; so link
+        vNome := Compat.MotivoSemIDE(vPacote, FIDE);
+        if vNome <> '' then
+          FSemIDE.Values[vPacote.Nome] := vNome
+        else
+          vDesign.Add(vPacote.Nome);
+      end;
     end;
 
     // links do RAL que nao ficam: de pacote que a rodada nao mantem, ou para
@@ -582,6 +754,8 @@ begin
         Continue;
       if FSoRuntime and (vNomes.IndexOf(vNome) >= 0) then
         FSaemIDE.Values[vNome] := cmSaiSoRuntime
+      else if FSemIDE.IndexOfName(vNome) >= 0 then
+        FSaemIDE.Values[vNome] := Format(cmSaiSemIDE, [FSemIDE.Values[vNome]])
       else
         FSaemIDE.Values[vNome] := Motivo(vNome);
     end;
@@ -855,6 +1029,7 @@ begin
             vMotivo := PrimeiroErroFPC(vExec.Saida);
             if vMotivo = '' then
               vMotivo := Format(emLazbuildCodigo, [vExec.CodigoSaida]);
+            FFalhas.AdicionarCompilacao(vNome, vExec.Saida, DescricaoDependencias(vPacote));
           end;
         end;
         if vMotivo = '' then
@@ -1192,7 +1367,13 @@ begin
       if FFaltamIDE.IndexOf(vPacote.Nome) >= 0 then
         vPlano.Add(Format(cmPlanoInstalarNaIDE, [vPacote.Nome]))
       else if FFaltamLinks.IndexOf(vPacote.Nome) >= 0 then
-        vPlano.Add(Format(cmPlanoSoRegistrar, [vPacote.Nome]))
+      begin
+        if FSemIDE.IndexOfName(vPacote.Nome) >= 0 then
+          vPlano.Add(Format(cmPlanoSoRegistrarSemIDE,
+                            [vPacote.Nome, FSemIDE.Values[vPacote.Nome]]))
+        else
+          vPlano.Add(Format(cmPlanoSoRegistrar, [vPacote.Nome]));
+      end
       else
         vPlano.Add(Format(cmPlanoJaInstalado, [vPacote.Nome]));
     end;
@@ -1406,6 +1587,9 @@ var
 begin
   Result := False;
   FRelatorio.Clear;
+  FFalhas.Limpar;
+  // avisos do compilador sobre as fontes da propria IDE nao interessam
+  AcrescentarRaizDeRuido(FIDE.RootDir);
   FAvisos.Clear;
   FNadaMudou := False;
   FMotivoNadaMudou := '';
@@ -1559,9 +1743,14 @@ begin
       vDesconhecidos.Add('--build-ide=');
       if not Lazbuild(vDesconhecidos) then
       begin
-        Logar(emLazbuildReconstruir);
-        Reverter;
-        Result := False;
+        // falhou no link por causa de uma biblioteca que a IDE nao tem: refaz
+        // sem os pacotes que a puxam, que ficam so registrados
+        if not RefazerSemCulpados(vAdd, vInstalar) then
+        begin
+          Logar(emLazbuildReconstruir);
+          Reverter;
+          Result := False;
+        end;
       end;
     end;
 

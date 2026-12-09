@@ -16,7 +16,7 @@ interface
 uses
   Classes, SysUtils,
   RALInst.Build.Delphi, RALInst.Catalogo, RALInst.Compatibilidade, RALInst.Existente,
-  RALInst.IDE,
+  RALInst.Falhas, RALInst.IDE,
   RALInst.Processo, RALInst.Promocao, RALInst.Receitas, RALInst.Registro.Delphi,
   RALInst.Situacao;
 
@@ -38,6 +38,8 @@ type
     /// The catalog the run was given (F22: the whole tree)
     FCatalogoArvore: TCatalogo;
     FChaveRegistro: string;
+    /// What went wrong, in words (the block before the summary)
+    FFalhas: TFalhas;
     FCommitNovo: string;
     FCompat: TCompatibilidade;
     /// Run with the same sources: 'win32 IndyRAL' of what is compiled
@@ -301,6 +303,8 @@ type
     /// Compiles and registers everything even with the same sources and
     /// packages
     property Reinstalar: boolean read FReinstalar write FReinstalar;
+    /// What went wrong, in words: FALHA / CAUSA / O QUE FAZER
+    property Falhas: TFalhas read FFalhas;
     property Relatorio: TStringList read FRelatorio;
     property Simular: boolean read FSimular write FSimular;
     /// Only points the sources in the library path, compiling nothing
@@ -380,6 +384,7 @@ begin
   FUsarIDE64 := True;
   FCaminhosExtras := TStringList.Create;
   FRelatorio := TStringList.Create;
+  FFalhas := TFalhas.Create;
   FAvisos := TStringList.Create;
   FExigirIDEFechada := True;
   FNomeVariavel := 'PascalRAL';
@@ -951,6 +956,7 @@ begin
   FPastasDependencias.Free;
   FRegistro.Free;
   FAvisos.Free;
+  FFalhas.Free;
   FRelatorio.Free;
   FCaminhosExtras.Free;
   FPlataformas.Free;
@@ -2031,6 +2037,7 @@ begin
   FMotivoNadaMudou := '';
   PrepararIDE64;
   FRelatorio.Clear;
+  FFalhas.Limpar;
   FAvisos.Clear;
   FRecibo := '';
   FreeAndNil(FRegistro);
@@ -2223,6 +2230,11 @@ begin
               vOkWin32.Values[vResultado.Nome] := vBpl;
             if vResultado.Ok and not vResultado.Pulado and SameText(vPlat, 'win64') then
               vOkWin64.Values[vResultado.Nome] := vBpl;
+            if not vResultado.Ok and (vResultado.Motivo <> '') and
+               (vMotivos.IndexOfName(vResultado.Nome) < 0) then
+              FFalhas.Adicionar(Format(cmFalhaPacoteFora, [vResultado.Nome]),
+                                cmFalhaCompilador, cmFalhaAcaoCompilador,
+                                vResultado.Motivo);
             if not vResultado.Ok and (vResultado.Motivo <> '') and
                (vMotivos.IndexOfName(vResultado.Nome) < 0) then
               vMotivos.Values[vResultado.Nome] := IfThen(SameText(vPlat, 'win32'),

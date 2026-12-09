@@ -14,8 +14,19 @@ uses
 procedure LinhaNoMemo(AMemo: TMemo; const ALinha: string);
 /// Main thread: writes into the memo what the worker queued so far
 procedure DrenarLinhas;
+/// Main thread: forgets the lines kept out of the memo (call with the memo's Clear)
+procedure LimparRuido(AMemo: TMemo);
+/// Main thread: how many lines were kept out of the memo (compiler hints and
+/// notes: RALInst.Falhas.LinhaRuido) and only go to the log file
+function TotalRuido(AMemo: TMemo): integer;
+/// Main thread: the memo's lines with the ones kept out put back in their
+/// places: what goes to the log file
+procedure LinhasCompletas(AMemo: TMemo; ADestino: TStrings);
 
 implementation
+
+uses
+  RALInst.Falhas;
 
 type
   TPendente = record
@@ -24,6 +35,10 @@ type
   end;
 
 var
+  /// Lines kept out of the memo and the memo's line count when each came
+  /// (main thread only)
+  GRuido: TStringList;
+  GRuidoMemo: TMemo;
   GSecao: TRTLCriticalSection;
   GFila: array of TPendente;
   GAgendado: boolean = False;
@@ -33,6 +48,58 @@ type
   TAjudante = class
     procedure Drenar;
   end;
+
+procedure Acrescentar(AMemo: TMemo; const ALinha: string);
+begin
+  if LinhaRuido(ALinha) then
+  begin
+    if GRuidoMemo <> AMemo then
+    begin
+      GRuido.Clear;
+      GRuidoMemo := AMemo;
+    end;
+    GRuido.AddObject(ALinha, TObject(PtrInt(AMemo.Lines.Count)));
+  end
+  else
+    AMemo.Lines.Add(ALinha);
+end;
+
+procedure LimparRuido(AMemo: TMemo);
+begin
+  if GRuidoMemo = AMemo then
+    GRuido.Clear;
+end;
+
+function TotalRuido(AMemo: TMemo): integer;
+begin
+  if GRuidoMemo = AMemo then
+    Result := GRuido.Count
+  else
+    Result := 0;
+end;
+
+procedure LinhasCompletas(AMemo: TMemo; ADestino: TStrings);
+var
+  vInt, vLinha: integer;
+begin
+  ADestino.Clear;
+  vInt := 0;
+  if GRuidoMemo <> AMemo then
+  begin
+    ADestino.AddStrings(AMemo.Lines);
+    Exit;
+  end;
+  for vLinha := 0 to AMemo.Lines.Count do
+  begin
+    while (vInt < GRuido.Count) and (PtrInt(GRuido.Objects[vInt]) <= vLinha) do
+    begin
+      ADestino.Add(GRuido[vInt]);
+      Inc(vInt);
+    end;
+    if vLinha < AMemo.Lines.Count then
+      ADestino.Add(AMemo.Lines[vLinha]);
+  end;
+end;
 
 procedure DrenarLinhas;
 var
@@ -58,7 +125,7 @@ begin
       vMemo := vLote[vInt].Memo;
       vMemo.Lines.BeginUpdate;
     end;
-    vMemo.Lines.Add(vLote[vInt].Linha);
+    Acrescentar(vMemo, vLote[vInt].Linha);
   end;
   if vMemo <> nil then
   begin
@@ -84,7 +151,7 @@ begin
   begin
     // o que a thread ja enfileirou vem antes
     DrenarLinhas;
-    AMemo.Lines.Add(ALinha);
+    Acrescentar(AMemo, ALinha);
     Exit;
   end;
   EnterCriticalSection(GSecao);
@@ -103,10 +170,12 @@ end;
 
 initialization
   InitCriticalSection(GSecao);
+  GRuido := TStringList.Create;
   GAjudante := TAjudante.Create;
 
 finalization
   GAjudante.Free;
+  GRuido.Free;
   DoneCriticalSection(GSecao);
 
 end.

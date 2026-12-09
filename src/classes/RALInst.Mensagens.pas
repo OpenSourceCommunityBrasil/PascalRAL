@@ -290,6 +290,31 @@ resourcestring
   cmPlanoPacotes = '  pacotes, na ordem:';
   cmPlanoReconstroi = '  reconstrói a IDE no fim (lazbuild --build-ide)';
   cmPlanoSoRegistrar = '    %s  (só registrar)';
+  // falhas: o bloco FALHA / CAUSA / O QUE FAZER do fim do log
+  cmFalhasTitulo = '==== Falhas (o que deu errado e o que fazer)';
+  cmFalhaLinha = 'FALHA: %s — CAUSA: %s — O QUE FAZER: %s';
+  cmFalhaErro = '    primeira linha do erro: %s';
+  cmFalhaPacoteFora = '%s ficou de fora';
+  cmFalhaSemUnit = 'falta a unit %s, que o pacote usa';
+  cmFalhaAcaoSemUnitDep = 'confira se a dependência (%s) foi baixada e se o pacote dela está registrado na IDE; refaça a instalação com a dependência marcada';
+  cmFalhaAcaoSemUnit = 'confira se o pacote que traz essa unit está instalado e registrado na IDE';
+  cmFalhaApiDependencia = 'a versão baixada de %s parece incompatível com este RAL (o código usa algo que ela não tem)';
+  cmFalhaAcaoApiDependencia = 'instale a versão de %s que este RAL pede (seção dependencias do manifesto/ral.json) ou mande este bloco ao mantenedor do RAL; o resto da instalação não depende dele';
+  cmFalhaCompilador = 'o compilador recusou o pacote';
+  cmFalhaAcaoCompilador = 'veja a linha do erro: se for de uma unit do RAL, a versão do RAL ou do compilador não combina; mande este bloco ao mantenedor';
+  cmFalhaReconstruirIDE = 'a reconstrução da IDE (lazbuild --build-ide)';
+  cmFalhaRefSimbolo = 'referência não definida para "%s" (units: %s)';
+  cmFalhaLinkCausa = 'o link da IDE não achou os símbolos %s, vindos de %s: biblioteca nativa que a IDE não tem';
+  cmFalhaLinkCausaGenerica = 'o compilador não conseguiu ligar o executável da IDE';
+  cmFalhaLinkSemUnit = 'units sem pacote do RAL';
+  cmFalhaLinkAcaoRefeito = 'nada a fazer para a IDE: ela foi refeita sem %s (ficam só registrados, sem entrar na IDE); os projetos que os usam compilam normalmente';
+  cmFalhaLinkAcaoPacotes = 'o pacote ligado à IDE que puxa a biblioteca é %s: deixe-o só registrado (manifesto/ral.json, "sem-ide") ou instale a biblioteca no sistema';
+  cmFalhaLinkAcao = 'veja os símbolos acima e instale a biblioteca que os traz, ou tire do conjunto o pacote que a usa';
+  cmLinkRefeito = 'A IDE não ligou com %s (bibliotecas que ela não tem): reconstruindo sem eles na lista da IDE; ficam só registrados.';
+  emLazbuildSemMensagem = 'o compilador falhou em %s sem dizer o erro (veja o log)';
+
+  cmPlanoSoRegistrarSemIDE = '    %s  (só registrar: %s)';
+  cmSaiSemIDE = 'só registrar, fora da lista da IDE: %s';
   cmSubmoduloAusente = 'submódulo ausente: %s';
   emDevolverConfiguracao = 'ERRO: não consegui devolver a configuração: %s';
   emLazarusAberto = 'ERRO: %s está aberto. Feche a IDE antes de instalar: ela regrava ' +
@@ -538,6 +563,7 @@ resourcestring
   cmMotivoVersaoBloqueada = 'esta versão do RAL não serve nesta IDE: %s';
   emVersaoNaoServe = '%s não recebe esta versão do RAL: %s';
   emManifestoBloqueioSemMotivo = 'um bloqueio precisa de "motivo"';
+  emManifestoSemIDESemMotivo = 'uma regra "sem-ide" precisa de "motivo"';
 
   // F19: limpar o que ninguem usa
   cmSobraApagada = '  apagado: %s (%s)';

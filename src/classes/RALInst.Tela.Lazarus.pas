@@ -117,6 +117,12 @@ begin
       LogarLinha('');
       LogarLinha(TrimRight(vInst.Relatorio.Text));
     end;
+    // o que deu errado, em palavras, antes do resumo
+    if vInst.Falhas.Count > 0 then
+    begin
+      LogarLinha('');
+      LogarLinha(TrimRight(vInst.Falhas.Bloco));
+    end;
     Resumir(Result, vInst.Avisos);
     // F14: a configuracao ficou como estava, e o resumo diz por que
     if vInst.NadaMudou then
