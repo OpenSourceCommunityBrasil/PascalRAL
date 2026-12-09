@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls, Buttons,
-  RALInst.IDE, RALInst.Situacao, RALInst.Tela.Instalacao, RALInst.Tela.ItemIDE,
+  RALInst.IDE, RALInst.Situacao, RALInst.Tela.Instalacao, RALInst.Tela.ItemIDE, RALInst.Tela.Temas,
   RALInst.Tela.Modelo, RALInst.Tela.Tarefa;
 
 type
@@ -76,6 +76,7 @@ type
     function Procurando: boolean;
   protected
     procedure SetIDE(AValue: integer); override;
+    procedure SetTheme(AValue: TThemes); override;
     function ValidatePageNext: boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -218,6 +219,18 @@ end;
 procedure TTelaVersoesIDE.bStopBuscaClick(Sender: TObject);
 begin
   FCancelBusca := True;
+end;
+
+procedure TTelaVersoesIDE.SetTheme(AValue: TThemes);
+var
+  vInt: integer;
+begin
+  inherited SetTheme(AValue);
+  if sbIDEVersions = nil then
+    Exit;
+  for vInt := 0 to Pred(sbIDEVersions.ControlCount) do
+    if sbIDEVersions.Controls[vInt] is TItemIDE then
+      TItemIDE(sbIDEVersions.Controls[vInt]).AplicarTema(AValue);
 end;
 
 procedure TTelaVersoesIDE.AtualizarTextos;
@@ -469,6 +482,7 @@ begin
         vItem := TItemIDE.Create(Self, vObj);
         vItem.Name := 'ItemIDE' + IntToStr(vInt);
         vItem.Parent := sbIDEVersions;
+        vItem.AplicarTema(Theme);
         vItem.Top := FTop;
         vItem.Align := alTop;
         if vDesmarcadas.IndexOf(vIDE.RootDir) >= 0 then

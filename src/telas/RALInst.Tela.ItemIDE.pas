@@ -8,7 +8,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls,
-  RALInst.IDE, RALInst.Tela.Instalacao;
+  Graphics, RALInst.IDE, RALInst.Tela.Instalacao, RALInst.Tela.Temas;
 
 type
   /// Row of the IDE list; the IDE shell belongs to the row.
@@ -31,6 +31,9 @@ type
     /// Rewrites the texts from the instance (the warnings change when another
     /// IDE enters the list, and the language may have changed)
     procedure Atualizar;
+    /// The row does not belong to the page, so the page's theme loop never
+    /// reaches it: name, folder, panels and borders follow the theme here
+    procedure AplicarTema(ATema: TThemes);
     /// False when the IDE is checked and the installation failed
     function InstallRAL(ALog: TMemo; AEscolha: TEscolhaInstalacao): boolean;
 
@@ -57,6 +60,19 @@ begin
   // a TIDEInstance pertence a lista da tela; so a casca e liberada aqui
   FreeAndNil(FObjectData);
   inherited Destroy;
+end;
+
+procedure TItemIDE.AplicarTema(ATema: TThemes);
+const
+  // sobre o fundo solido do painel: contraste de ~12:1 (claro) e ~9:1 (escuro)
+  FUNDO: array[TThemes] of TColor = ($00FBF7F6, $002D2D2D);
+  CAMINHO: array[TThemes] of TColor = ($00404040, $00C8C8C8);
+begin
+  Panel1.Color := FUNDO[ATema];
+  Panel2.Color := FUNDO[ATema];
+  Color := FUNDO[ATema];
+  lbIDEName.Font.Color := Themes[ATema].FontColor;
+  lbPath.Font.Color := CAMINHO[ATema];
 end;
 
 procedure TItemIDE.Atualizar;
