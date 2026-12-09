@@ -311,7 +311,7 @@ var
 function PastaTemporaria: string;
 begin
   Inc(GSequencia);
-  Result := IncludeTrailingPathDelimiter(GetTempDir) + 'ralmig-conferir-' +
+  Result := PastaTempInstalador + 'ralmig-conferir-' +
             IntToStr(GetProcessID) + '-' + IntToStr(GSequencia) + PathDelim;
 end;
 

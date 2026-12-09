@@ -92,7 +92,7 @@ implementation
 {$R *.lfm}
 
 uses
-  RALInst.Traducao, RALInst.Versao, RALInst.Tela.Captura, RALInst.Tela.Traducao,
+  RALInst.Processo, RALInst.Traducao, RALInst.Versao, RALInst.Tela.Captura, RALInst.Tela.Traducao,
   RALMig.Regras, RALMig.Tela.GeradorPO, RALMig.Tela.Mensagens;
 
 const
@@ -114,6 +114,9 @@ begin
   FPaginas := TList.Create;
   FPagina := -1;
   FMascara := TMascaraEspera.Create(Self);
+  // onde ficam os dados (e a migracao da pasta antiga) vai para o log
+  if AvisoPastaDados <> '' then
+    RegistrarNoLogInstalador(AvisoPastaDados);
   PodeFecharAgora := @ConfirmarFechar;
   FPgIdioma := TTelaIdioma(CriarPagina(TTelaIdioma));
   FPgProjeto := TTelaProjeto(CriarPagina(TTelaProjeto));
@@ -233,7 +236,7 @@ begin
         vErro := True;
       end;
     end;
-    vLog.SaveToFile(IncludeTrailingPathDelimiter(GetTempDir) + 'ralmigrador-autoteste.log');
+    vLog.SaveToFile(PastaTempInstalador + 'ralmigrador-autoteste.log');
   finally
     vLog.Free;
   end;
@@ -456,8 +459,7 @@ begin
   vLog := TStringList.Create;
   try
     vLog.Add('EXCECAO: ' + E.ClassName + ': ' + E.Message);
-    vLog.SaveToFile(IncludeTrailingPathDelimiter(GetTempDir) +
-      'ralmigrador-autoteste.log');
+    vLog.SaveToFile(PastaTempInstalador + 'ralmigrador-autoteste.log');
   finally
     vLog.Free;
   end;

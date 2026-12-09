@@ -82,3 +82,6 @@ ralmigrador.res
 ralmigrador_*
 ferramentas/apidiff/apidiff.res
 ferramentas/apidiff/apidiff
+# pastas do migrador (dados persistentes e temporarios ao lado do executavel)
+/dados/
+/temp/

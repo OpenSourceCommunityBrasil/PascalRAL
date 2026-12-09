@@ -85,7 +85,7 @@ end;
 
 function PastaPreparo(const ANome: string): string;
 begin
-  Result := IncludeTrailingPathDelimiter(PastaDadosInstalador + 'preparo' + PathDelim +
+  Result := IncludeTrailingPathDelimiter(PastaTempInstalador + 'preparo' + PathDelim +
                                          ANome);
 end;
 

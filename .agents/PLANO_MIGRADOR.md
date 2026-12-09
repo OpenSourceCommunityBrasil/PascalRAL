@@ -704,3 +704,6 @@ não tem a cópia modificada.
 (a thread só lê o que a página já tirou dos controles; o `AoTerminar` volta na thread principal); o
 autoteste e as capturas ligam `TrabalhoSincrono` e rodam tudo na hora. `RALInst.Tela.Espera` leva um
 acréscimo local (a barra): ao copiar de novo do instalador, refaça-o.
+
+## 09/12/2026 - dados/ e temp/ ao lado do executavel
+O migrador grava logs/config em `dados/` e temporarios (compilacao de conferencia, log do autoteste) em `temp/`, como o instalador (RALINST_DADOS / RALINSTALADOR_DADOS). Units RALInst.Processo/GitHub/Promocao copiadas do instalador. Testar no Windows e no Linux.

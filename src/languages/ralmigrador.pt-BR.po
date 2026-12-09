@@ -3082,3 +3082,11 @@ msgstr ""
 #: ralmig.tela.mensagens.cmfecharemexecucaopergunta
 msgid "O migrador ainda está trabalhando. Fechar agora pode deixar a migração pela metade. Fechar mesmo assim?"
 msgstr ""
+
+#: ralinst.mensagens.emdadosmigrados
+msgid "Dados da versão anterior copiados de %s para %s (os originais continuam lá)."
+msgstr ""
+
+#: ralinst.mensagens.empastadadosusuario
+msgid "A pasta do instalador (%s) não aceita gravação: os dados ficam em %s."
+msgstr ""
