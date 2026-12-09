@@ -22,6 +22,9 @@ type
     procedure FormCreate(Sender: TObject);
   private
     FAtualizacao: TAtualizacao;
+    /// The answer of the update check came while the window was not the active
+    /// one: the question waits for the focus to come back
+    FAtualizacaoPendente: boolean;
     FIDE: integer;
     FMascara: TMascaraEspera;
     FLanguage: TLanguages;
@@ -41,6 +44,12 @@ type
     procedure Capturar(AData: PtrInt);
     /// Main thread: the update check finished; offers the new version
     procedure AtualizacaoConsultada(Sender: TObject);
+    /// The focus came back: the update question that waited is asked now
+    procedure AtualizacaoPerguntar(AData: PtrInt);
+    /// The application got the focus back: no grab survives, the pages answer
+    procedure AoAtivar(Sender: TObject);
+    /// The application lost the focus: no click is left half done
+    procedure AoDesativar(Sender: TObject);
     /// Background thread: asks GitHub for a newer installer
     procedure ConsultarAtualizacao;
     /// Creates a page inside the notebook
@@ -172,6 +181,10 @@ begin
   // que a janela aparece
   LimparAtualizacaoAnterior;
   Application.QueueAsyncCall(@VerificarAtualizacao, 0);
+  // a janela que perde o foco no meio de um clique nao pode ficar com o
+  // mouse preso (nem a que volta); so com a tela inteira montada
+  Application.AddOnActivateHandler(@AoAtivar);
+  Application.AddOnDeactivateHandler(@AoDesativar);
 end;
 
 procedure TTelaPrincipal.AplicarLanguage(AValue: TLanguages);
@@ -237,20 +250,28 @@ begin
       end;
   end;
 
+  // uma pergunta que abre com a janela sem foco fica escondida atras das
+  // outras (no Wayland nem ganha o foco) e a janela, bloqueada por ela, deixa
+  // de responder: espera o foco voltar
+  if not Application.Active then
+  begin
+    FAtualizacaoPendente := True;
+    Exit;
+  end;
   if MessageDlg(cmVersaoNovaTitulo,
        Format(cmVersaoNovaDisponivel, [FAtualizacao.VersaoNova, VersaoInstalador]) +
        LineEnding + LineEnding + Copy(FAtualizacao.Notas, 1, 600) + LineEnding +
        LineEnding + cmBaixarReiniciar, mtInformation, [mbYes, mbNo], 0) <> mrYes then
     Exit;
 
-  Screen.Cursor := crHourGlass;
+  Cursor := crHourGlass;
   try
     // F21: os dois executaveis baixados e conferidos antes de trocar qualquer um
     if not FAtualizacao.Baixar(vNovo) or
        not FAtualizacao.BaixarMigrador(vNovoMigrador) or
        not FAtualizacao.Trocar(vNovo) then
     begin
-      Screen.Cursor := crDefault;
+      Cursor := crDefault;
       SysUtils.DeleteFile(vNovo);
       SysUtils.DeleteFile(vNovoMigrador);
       ShowMessage(Format(cmAtualizacaoNaoFeita, [FAtualizacao.Erro, VersaoInstalador]));
@@ -260,16 +281,40 @@ begin
     if not FAtualizacao.TrocarMigrador(vNovoMigrador) and
        FAtualizacao.MigradorPendente then
     begin
-      Screen.Cursor := crDefault;
+      Cursor := crDefault;
       ShowMessage(FAtualizacao.Erro);
     end;
   finally
-    Screen.Cursor := crDefault;
+    Cursor := crDefault;
   end;
   if FAtualizacao.Reiniciar(['--pos-atualizacao']) then
     Application.Terminate
   else
     ShowMessage(Format(cmAbraDeNovo, [FAtualizacao.VersaoNova, FAtualizacao.Erro]));
+end;
+
+procedure TTelaPrincipal.AtualizacaoPerguntar(AData: PtrInt);
+begin
+  AtualizacaoConsultada(nil);
+end;
+
+
+procedure TTelaPrincipal.AoAtivar(Sender: TObject);
+begin
+  SoltarEntrada;
+  // so a mascara de espera desabilita as paginas
+  if (FMascara <> nil) and not FMascara.Visivel then
+    ntPages.Enabled := True;
+  if FAtualizacaoPendente then
+  begin
+    FAtualizacaoPendente := False;
+    Application.QueueAsyncCall(@AtualizacaoPerguntar, 0);
+  end;
+end;
+
+procedure TTelaPrincipal.AoDesativar(Sender: TObject);
+begin
+  SoltarEntrada;
 end;
 
 procedure TTelaPrincipal.Capturar(AData: PtrInt);

@@ -237,7 +237,7 @@ var
   vErro: string;
 begin
   vErro := TTarefa(Sender).Erro;
-  Screen.Cursor := crDefault;
+  Cursor := crDefault;
   bAutoBusca.Enabled := True;
   bAddVersion.Enabled := True;
   bStopBusca.Visible := False;
@@ -338,7 +338,7 @@ begin
   bAddVersion.Enabled := False;
   bStopBusca.Visible := True;
   lbFind.Caption := cmProcurandoIDEs;
-  Screen.Cursor := crAppStart;
+  Cursor := crAppStart;
   FTarefa := TTarefa.Create(@Buscar, @BuscaTerminou);
 end;
 

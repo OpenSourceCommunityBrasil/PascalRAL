@@ -112,9 +112,40 @@ var
   /// Set by the main window
   PodeFecharAgora: TPodeFechar = nil;
 
+/// Lets go of every mouse capture and toolkit grab the window may still hold.
+/// A click cut short by the focus leaving the window (or by a window-manager
+/// drag, on Wayland) never gets its mouse-up, and the grab it left behind
+/// swallows every later click: the window looks alive and answers nothing.
+/// Called when the application loses and regains the focus.
+procedure SoltarEntrada;
+
 implementation
 
 {$R *.lfm}
+
+procedure SoltarEntrada;
+{$IFDEF LCLGTK3}
+var
+  vGrab: PGtkWidget;
+  vInt: integer;
+  vModal: boolean;
+{$ENDIF}
+begin
+  if GetCaptureControl <> nil then
+    SetCaptureControl(nil);
+  {$IFDEF LCLGTK3}
+  // o grab de uma janela modal aberta nao e perdido: e ele que a prende
+  vModal := False;
+  for vInt := 0 to Pred(Screen.CustomFormCount) do
+    if fsModal in Screen.CustomForms[vInt].FormState then
+      vModal := True;
+  if vModal then
+    Exit;
+  vGrab := gtk_grab_get_current;
+  if vGrab <> nil then
+    gtk_grab_remove(vGrab);
+  {$ENDIF}
+end;
 
 { TTelaModelo }
 
