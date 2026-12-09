@@ -18,7 +18,6 @@ type
     lbDesfazer: TLabel;
     lbHtml: TLabel;
     lbMd: TLabel;
-    lbNota: TLabel;
     lbResumo: TLabel;
     procedure lbAbrirClick(Sender: TObject);
     procedure lbDesfazerClick(Sender: TObject);
@@ -51,7 +50,6 @@ begin
   Titular(cmRelTitulo, cmRelSub);
   lbAbrir.Caption := cmAbrirRelatorio;
   lbDesfazer.Caption := cmDesfazer;
-  lbNota.Caption := cmRelNota;
   Preencher;
 end;
 
@@ -121,7 +119,7 @@ end;
 
 function TTelaRelatorio.RotuloAvancar: string;
 begin
-  Result := cmConferir;
+  Result := cmFinalizar;
 end;
 
 end.

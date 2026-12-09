@@ -15,7 +15,7 @@ interface
 uses
   Classes, SysUtils, Forms, Controls, ExtCtrls, Graphics, Dialogs,
   RALInst.Tela.Espera, RALInst.Tela.Idioma, RALInst.Tela.Modelo, RALInst.Tela.Temas,
-  RALMig.Tela.Aplicar, RALMig.Tela.Binarios, RALMig.Tela.Conferir,
+  RALMig.Tela.Aplicar, RALMig.Tela.Binarios,
   RALMig.Tela.Estado, RALMig.Tela.Pagina, RALMig.Tela.Previa, RALMig.Tela.Projeto,
   RALMig.Tela.Relatorio, RALMig.Tela.Versoes;
 
@@ -33,7 +33,6 @@ type
     FPaginas: TList;
     FPgAplicar: TTelaAplicar;
     FPgBinarios: TTelaBinarios;
-    FPgConferir: TTelaConferir;
     FPgIdioma: TTelaIdioma;
     FPgPrevia: TTelaPrevia;
     FPgProjeto: TTelaProjeto;
@@ -108,7 +107,6 @@ const
   PG_PREVIA = 4;
   PG_APLICAR = 5;
   PG_RELATORIO = 6;
-  PG_CONFERIR = 7;
 
 { TTelaMigPrincipal }
 
@@ -129,7 +127,6 @@ begin
   FPgPrevia := TTelaPrevia(CriarPagina(TTelaPrevia));
   FPgAplicar := TTelaAplicar(CriarPagina(TTelaAplicar));
   FPgRelatorio := TTelaRelatorio(CriarPagina(TTelaRelatorio));
-  FPgConferir := TTelaConferir(CriarPagina(TTelaConferir));
   FTema := tLight;
   SetTheme(tDark);
   // a janela que perde o foco no meio de um clique nao pode ficar com o
@@ -248,8 +245,7 @@ begin
         end;
       end;
       Mostrar(PG_RELATORIO);
-      Mostrar(PG_CONFERIR);
-      Anotar('relatorio e conferir ok');
+      Anotar('relatorio ok');
     except
       on E: Exception do
       begin

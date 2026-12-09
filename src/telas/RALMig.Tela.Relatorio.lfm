@@ -65,13 +65,4 @@ inherited TelaRelatorio: TTelaRelatorio
     Visible = False
     OnClick = lbDesfazerClick
   end
-  object lbNota: TLabel[15]
-    Left = 48
-    Height = 48
-    Top = 392
-    Width = 604
-    AutoSize = False
-    ParentColor = False
-    WordWrap = True
-  end
 end

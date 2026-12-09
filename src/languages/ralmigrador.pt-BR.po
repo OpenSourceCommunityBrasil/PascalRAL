@@ -551,9 +551,9 @@ msgstr ""
 msgid "Aplicar"
 msgstr ""
 
-#: ralmig.tela.mensagens.cmconferir
-msgid "Conferir >"
-msgstr ""
+#: ralmig.tela.mensagens.cmfinalizar
+msgid "Finalizar"
+msgstr "Finalizar"
 
 #: ralmig.tela.mensagens.cmconcluir
 msgid "Concluir"
@@ -857,10 +857,6 @@ msgstr ""
 
 #: ralmig.tela.mensagens.cmdesfazer
 msgid "Desfazer a migração"
-msgstr ""
-
-#: ralmig.tela.mensagens.cmrelnota
-msgid "A próxima etapa é opcional: compilar o projeto migrado contra o RAL de destino. Pode fechar a janela se não quiser."
 msgstr ""
 
 #: ralmig.tela.mensagens.cmconftitulo

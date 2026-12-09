@@ -23,7 +23,7 @@ resourcestring
   cmAvancar = 'Próximo >';
   cmVoltar = '< Anterior';
   cmAplicar = 'Aplicar';
-  cmConferir = 'Conferir >';
+  cmFinalizar = 'Finalizar';
   cmConcluir = 'Concluir';
 
   // RALMig.Tela.Pagina
@@ -138,8 +138,6 @@ resourcestring
   cmRelSemCopia = 'Sem cópia de segurança: não há como desfazer.';
   cmAbrirRelatorio = 'Abrir o relatório (HTML)';
   cmDesfazer = 'Desfazer a migração';
-  cmRelNota = 'A próxima etapa é opcional: compilar o projeto migrado contra o RAL de ' +
-    'destino. Pode fechar a janela se não quiser.';
 
   // RALMig.Tela.Conferir
   cmConfTitulo = 'Conferir compilando';

@@ -710,3 +710,6 @@ O migrador grava logs/config em `dados/` e temporarios (compilacao de conferenci
 
 ## 09/12/2026 - foco no GTK3/Wayland
 SoltarEntrada (RALInst.Tela.Modelo, copiada do instalador 8947f03d) chamada ao ativar/desativar a aplicacao; Conferir usa Cursor em vez de Screen.Cursor. Pendente: perguntas de erro ao fim de threads ainda nao esperam Application.Active; nao confirmado no Wayland real.
+
+## 09/12/2026 - encerra no relatorio
+Removida a pagina Conferir do fluxo (a unit continua no projeto, sem uso na janela); o botao do relatorio virou 'Finalizar' e fecha a aplicacao; label da proxima etapa opcional removido.
