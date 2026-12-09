@@ -465,7 +465,7 @@ registro do Delphi 12; ligado na tela; falta a verificação na IDE de verdade.
 - O mesmo `.bpl` registrado de outra pasta sai de `Known Packages` (a IDE
   carregaria os dois). Outra cópia do RAL no library path vira aviso, com a
   unidade que denunciou.
-- **Recibo** em JSON (`<AppConfigDir>\recibos\delphi-<bds>-<data>.json`): IDE,
+- **Recibo** em JSON (`dados/recibos (ao lado do executável)\delphi-<bds>-<data>.json`): IDE,
   fontes, resultado por pacote e plataforma, e cada valor do registro com o
   antes e o depois. `DesfazerRecibo` volta o registro ao que era — conferido:
   instalar e desfazer na cópia dá **0** diferenças contra o registro original.
@@ -847,7 +847,7 @@ banco, compressão), marcar um pacote marca o que ele exige ("necessário"),
 indisponível diz o porquê (submódulo ausente). Opções do Delphi: somente
 library path e Win64. A tela de instalação mostra o **plano** de cada IDE
 marcada antes de executar, pede confirmação, e grava o log da rodada em
-`<AppConfigDir>\logs`. IDE Delphi sem chave em HKCU não pode ser marcada.
+`dados/logs` (ao lado do executável). IDE Delphi sem chave em HKCU não pode ser marcada.
 Continua uma IDE de um tipo por rodada, e a origem é pasta local — baixar a
 versão escolhida é a F8.
 
@@ -2083,3 +2083,19 @@ O dono viu "processo não está respondendo" ao clicar em Próximo (plano) e em 
 
 Provado (Linux, Xephyr): plano com `Sleep(8000)` temporário: máscara aparece, spinner anda (a janela segue respondendo) e a página volta com os botões; rodada simulada de 30 linhas: o memo enche em tempo real com Anterior/Próximo apagados e eles voltam no fim, com o log salvo. `RALInstaller.lpi` e `cli/ralcli.lpi` compilam; traducao, catalogo, existente, situacao e atualizacao passam.
 Não provado: rodada real (lazbuild/dcc), o download real, a pergunta de fechar durante o trabalho, o Windows, e se a imagem escurecida (em vez do cinza pontilhado) sai no GTK3/Wayland do dono.
+
+## Tudo ao lado do executável
+
+Pedido do dono (09/12/2026): nada do instalador se espalha pela máquina; tudo que ele grava fica numa subpasta de onde ele está.
+
+- `PastaDadosInstalador` = `<pasta do exe>/dados/` (persistente): `recibos/`, `logs/` (instalação, `atualizacao.log`, `instalador.log`), `pastas-ide.txt`, `verificadas.json`, `receitas/` do usuário.
+- `PastaTempInstalador` = `<pasta do exe>/temp/` (descartável): `api/` e `zip/` (cache), `preparo/` (rodadas, cópia da configuração do Lazarus do "compilar numa cópia"), exe baixado da auto-atualização e o migrador.
+- `RALINSTALADOR_DADOS=<pasta>` troca a raiz (`dados/` e `temp/` dentro dela): usada pelos testes (`tests/rodar.sh` cria uma pasta descartável) e pela CI.
+- Pasta do exe sem permissão de gravação: volta ao local antigo (`~/.config/RALInstaller`) e `AvisoPastaDados` registra o aviso uma vez em `dados/logs/instalador.log`.
+- Migração única: se `dados/` ainda não existe e a pasta antiga existe, COPIA (não apaga) `recibos/`, `verificadas.json` e `pastas-ide.txt`, e registra uma linha. Não roda com `RALINSTALADOR_DADOS`.
+- Fica onde está de propósito, por ser o produto: configuração da IDE (Lazarus `environmentoptions`/`packagelinks`, registro do Delphi), a pasta de instalação do RAL escolhida (padrão `~/RAL`) e as DLLs redistribuíveis. O instalador só LÊ `%APPDATA%\.dpm`, `GITHUB_TOKEN` etc.
+- `.gitignore`: `/dados/`, `/temp/`, `cli/dados/`, `cli/temp/`.
+- Migrador: tem cópia manual de `RALInst.Processo` e `PrefixoPO`; precisa copiar `DefinirPastas`, `PastaGravavel`, `CopiarArquivo(s)`, `MigrarDadosAntigos`, `PastaDadosInstalador`, `AvisoPastaDados`, `PastaTempInstalador`, `RegistrarNoLogInstalador` e as 2 mensagens `emDadosMigrados`/`emPastaDadosUsuario` (+ `.po`).
+
+Provado (Linux): `ralcli ides/plano/recibos/versoes` rodados de `/tmp/ralinst-teste/ralinstaller-x86_64-linux` criam só `dados/` e `temp/` ali; `find -newer` em `~/.config/RALInstaller` não achou nada novo; a migração copiou `pastas-ide.txt` (igual ao original, que ficou). Compilam `RALInstaller.lpi` e `cli/ralcli.lpi`; passam traducao, catalogo, existente, situacao, atualizacao, recibos e desinstalar (com `tests/rodar.sh`).
+Não provado: Windows, a GUI exibindo o aviso/migração no log, rodada real.
