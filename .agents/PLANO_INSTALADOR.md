@@ -2167,3 +2167,13 @@ Pedidos do dono: (1) o que já está baixado não deve gerar consulta nem downlo
 **Segundo defeito achado na reprodução.** O extra `mormot2static.tgz` consulta o release estável pela API; sem cota a mensagem era só "não achei release estável". Agora usa a lista guardada (qualquer idade) antes de perguntar e, se a API recusar, a mensagem traz o motivo (limite, quando volta).
 
 Provado: `tests/cache_github` (35 casos, sem rede); na IDE falsa um mORMot2 sem marca registrado foi recusado, o commit certo baixado e o link trocado (uma só entrada), e a segunda rodada deu "nada a fazer". Não provado: compilação do lado Delphi (VM sem ssh nesta sessão); o fluxo com a API do GitHub respondendo (cota esgotada aqui, usei a lista guardada); mORMot2 antigo com marca do instalador em outro commit só nos testes unitários.
+
+## 1.2 → 2.0: SynopseRAL órfão na IDE (09/12/2026)
+
+Log do dono (Lazarus 5.0.2): o plano dizia "FALTA mORMot2 ... SynopseRAL fica de fora", o link do SynopseRAL 1.2 saía e o `lazbuild --build-ide` abortava com "Unable to open the package SynopseRAL" (a IDE ainda o tinha na lista de instalados). O instalador devolveu a configuração ao que era (rollback, o log confirma): a IDE do dono ficou como antes da rodada.
+
+Causas: (1) `TTelaRecursos.FDeteccoes` (detecção de dependência já instalada) só era limpa quando mudava a seleção de IDEs, não quando mudava a versão/manifesto: a detecção feita sob o 1.2 (qualquer mORMot2 serve) valia no 2.0 (commit fixado), o plano não baixava o mORMot2 e o motor recusava a cópia depois. Agora a detecção e o `FCompat` são refeitos ao carregar o manifesto da versão (Recursos e Rodada). (2) um pacote que fica de fora da rodada continuava na lista da IDE: `TInstalacaoLazarus.TirarForaDaIDE` o põe em `FSaemIDE` (e força a reconstrução). Assim, falhando o download da dependência, o 2.0 instala sem o motor e avisa, em vez de abortar a IDE inteira.
+
+Também: `RALInst.Processo` não compilava no Windows (FindClose/GetEnvironmentVariable ambíguos com a unit Windows); corrigido. Compilado e testado na VM (Lazarus 5.0 win64): RALInstaller, ralcli, tests/cache_github, tests/traducao.
+
+Provado: reprodução offline (`unshare -rn`, `tests/dependencia_fora.sh`) com SynopseRAL na lista da IDE de teste e mORMot2 fora do ar: SynopseRAL sai da lista e a rodada termina. Não provado: o `--build-ide` real depois disso (usei `--sem-reconstruir`), a tela (GUI) com troca de versão 1.2→2.0 com cópia antiga do mORMot2, o lado Delphi em execução.

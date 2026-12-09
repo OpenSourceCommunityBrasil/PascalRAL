@@ -2589,3 +2589,7 @@ msgstr "  %s registrada en el IDE sin carpeta conocida; esta versión de RAL exi
 #: ralinst.mensagens.emsemreleaseextramotivo
 msgid "%s: não achei release estável para o extra %s (%s)"
 msgstr "%s: no encontré un release estable para el extra %s (%s)"
+
+#: ralinst.mensagens.cmsaificadefora
+msgid "fica de fora desta rodada (veja o motivo no aviso)"
+msgstr "queda fuera de esta ronda (vea el motivo en el aviso)"

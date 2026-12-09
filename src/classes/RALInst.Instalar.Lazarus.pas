@@ -123,6 +123,9 @@ type
     function PastaNaIDE(AIDE: TIDEInstance; AReceita: TReceita): string;
     /// For each required dependency, uses the one already there, or puts its
     /// .lpk files before RAL's; what depends on a missing one goes to AFora
+    /// A package left out of the run (AFora: 'name: reason') that the IDE has
+    /// installed leaves the IDE list too
+    procedure TirarForaDaIDE(AFora: TStrings);
     procedure PrepararDependencias(AInstalar: TList; ALinks, AAdd, AFornecidos,
       AFora: TStrings);
     /// The configuration goes back to what it was before this run (lazbuild
@@ -1223,6 +1226,35 @@ begin
   end;
 end;
 
+procedure TInstalacaoLazarus.TirarForaDaIDE(AFora: TStrings);
+var
+  vInstalados: TStringList;
+  vInt: integer;
+  vNome: string;
+begin
+  if AFora.Count = 0 then
+    Exit;
+  vInstalados := TStringList.Create;
+  vInstalados.CaseSensitive := False;
+  try
+    LerInstalados(FIDE.ConfigDir, vInstalados);
+    for vInt := 0 to Pred(AFora.Count) do
+    begin
+      vNome := Trim(Copy(AFora[vInt], 1, Pos(':', AFora[vInt]) - 1));
+      if (vNome <> '') and (vInstalados.IndexOf(vNome) >= 0) and
+         (FSaemIDE.IndexOfName(vNome) < 0) then
+      begin
+        FSaemIDE.Values[vNome] := cmSaiFicaDeFora;
+        FReconstruir := True;
+        if FMudanca = mrNada then
+          FMudanca := mrModificar;
+      end;
+    end;
+  finally
+    vInstalados.Free;
+  end;
+end;
+
 procedure TInstalacaoLazarus.PrepararDependencias(AInstalar: TList; ALinks, AAdd,
   AFornecidos, AFora: TStrings);
 var
@@ -1690,6 +1722,10 @@ begin
       Logar(Format(cmFicaDeForaLinha, [vFora[vInt]]));
       FAvisos.Add(vFora[vInt]);
     end;
+    // o que ficou de fora nao pode continuar na lista da IDE: o RAL antigo
+    // (1.x) que a IDE carrega, sem o link, faria o --build-ide abortar com
+    // "Unable to open the package"
+    TirarForaDaIDE(vFora);
     if vInstalar.Count = 0 then
     begin
       Logar(cmNadaAInstalarLazarus);

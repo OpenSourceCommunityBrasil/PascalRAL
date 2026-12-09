@@ -557,6 +557,7 @@ resourcestring
   cmExistenteSoRuntime = 'só runtime (nada na IDE)';
   cmForaSoRuntime = 'só de design (instalação só runtime)';
   cmPlanoSoRuntime = '  modo: só runtime (compila os pacotes, nada vai para a IDE)';
+  cmSaiFicaDeFora = 'fica de fora desta rodada (veja o motivo no aviso)';
   cmSaiSoRuntime = 'instalação só runtime: sai da IDE, o .bpl fica';
   wmSoRuntimeDesignide = '%s exige o designide, que não é redistribuível: um programa ' +
     'compilado com pacotes de runtime não roda fora da máquina de desenvolvimento ' +

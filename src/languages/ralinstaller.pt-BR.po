@@ -2589,3 +2589,7 @@ msgstr ""
 #: ralinst.mensagens.emsemreleaseextramotivo
 msgid "%s: não achei release estável para o extra %s (%s)"
 msgstr ""
+
+#: ralinst.mensagens.cmsaificadefora
+msgid "fica de fora desta rodada (veja o motivo no aviso)"
+msgstr ""

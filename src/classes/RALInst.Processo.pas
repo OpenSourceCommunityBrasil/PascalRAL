@@ -253,7 +253,7 @@ begin
                       IncludeTrailingPathDelimiter(ADestino) + vBusca.Name);
     until FindNext(vBusca) <> 0;
   finally
-    FindClose(vBusca);
+    SysUtils.FindClose(vBusca);
   end;
 end;
 
@@ -287,7 +287,7 @@ var
 begin
   if GRaiz <> '' then
     Exit;
-  vEnv := Trim(GetEnvironmentVariable('RALINSTALADOR_DADOS'));
+  vEnv := Trim(SysUtils.GetEnvironmentVariable('RALINSTALADOR_DADOS'));
   if vEnv <> '' then
     GRaiz := IncludeTrailingPathDelimiter(ExpandFileName(vEnv))
   else

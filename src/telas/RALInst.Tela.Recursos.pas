@@ -1049,6 +1049,10 @@ begin
   FCarregado := FChaveCarga;
   // o manifesto e o desta versao (ralinstaller.json nela), senao o embutido
   FManifesto.CarregarPadrao(FCatalogo.Origem);
+  // o que ja existe na IDE e aceito conforme as regras desta versao (o commit
+  // fixado do mORMot2): a deteccao feita sob a versao anterior nao vale mais
+  FDeteccoes.Clear;
+  FreeAndNil(FCompat);
 
   // o que o usuario tinha marcado sobrevive a troca de versao, no que existir
   vAntes := TStringList.Create;

@@ -417,6 +417,9 @@ begin
     Exit;
   end;
   FManifesto.CarregarPadrao(FCatalogo.Origem);
+  // a deteccao das dependencias depende das regras (do manifesto) desta versao
+  FDeteccoes.Clear;
+  FreeAndNil(FCompat);
   Result := True;
 end;
 
