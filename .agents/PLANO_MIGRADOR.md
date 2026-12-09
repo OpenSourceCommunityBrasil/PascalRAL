@@ -707,3 +707,6 @@ acréscimo local (a barra): ao copiar de novo do instalador, refaça-o.
 
 ## 09/12/2026 - dados/ e temp/ ao lado do executavel
 O migrador grava logs/config em `dados/` e temporarios (compilacao de conferencia, log do autoteste) em `temp/`, como o instalador (RALINST_DADOS / RALINSTALADOR_DADOS). Units RALInst.Processo/GitHub/Promocao copiadas do instalador. Testar no Windows e no Linux.
+
+## 09/12/2026 - foco no GTK3/Wayland
+SoltarEntrada (RALInst.Tela.Modelo, copiada do instalador 8947f03d) chamada ao ativar/desativar a aplicacao; Conferir usa Cursor em vez de Screen.Cursor. Pendente: perguntas de erro ao fim de threads ainda nao esperam Application.Active; nao confirmado no Wayland real.

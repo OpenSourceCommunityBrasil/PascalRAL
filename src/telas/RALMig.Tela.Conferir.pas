@@ -70,13 +70,13 @@ end;
 
 procedure TTelaConferir.AoMostrar;
 begin
-  Screen.Cursor := crHourGlass;
+  Cursor := crHourGlass;
   try
     FIDEs.Clear;
     if Estado.Para <> '' then
       IDEsComRAL(NormalizarVersao(Estado.Para), FIDEs);
   finally
-    Screen.Cursor := crDefault;
+    Cursor := crDefault;
   end;
   PreencherIDEs;
 end;

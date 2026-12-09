@@ -40,6 +40,10 @@ type
     FPgRelatorio: TTelaRelatorio;
     FPgVersoes: TTelaVersoes;
     FTema: TThemes;
+    /// The application got the focus back: no grab survives
+    procedure AoAtivar(Sender: TObject);
+    /// The application lost the focus: no click is left half done
+    procedure AoDesativar(Sender: TObject);
     procedure AutoTeste(AData: PtrInt);
     /// The X while a job runs: asks first, and leaves at once when confirmed
     function ConfirmarFechar: boolean;
@@ -128,6 +132,23 @@ begin
   FPgConferir := TTelaConferir(CriarPagina(TTelaConferir));
   FTema := tLight;
   SetTheme(tDark);
+  // a janela que perde o foco no meio de um clique nao pode ficar com o
+  // mouse preso (nem a que volta); so com a tela inteira montada
+  Application.AddOnActivateHandler(@AoAtivar);
+  Application.AddOnDeactivateHandler(@AoDesativar);
+end;
+
+procedure TTelaMigPrincipal.AoAtivar(Sender: TObject);
+begin
+  SoltarEntrada;
+  // so a mascara de espera desabilita as paginas
+  if not FMascara.Visivel then
+    ntPages.Enabled := True;
+end;
+
+procedure TTelaMigPrincipal.AoDesativar(Sender: TObject);
+begin
+  SoltarEntrada;
 end;
 
 destructor TTelaMigPrincipal.Destroy;
