@@ -50,7 +50,6 @@ type
     lbBloqueio: TLabel;
     lbedDownloadPath: TLabeledEdit;
     lbInfo: TLabel;
-    lbInstalada: TLabel;
     lbPredefinicao: TLabel;
     lbSomentePaths: TLabel;
     lbSoRuntime: TLabel;
@@ -740,8 +739,8 @@ var
   vTexto, vNaoVerificadas: string;
   vVerif: TVerificacaoIDE;
 begin
-  lbInstalada.Caption := '';
-  lbInstalada.Hint := '';
+  cbVersao.Hint := '';
+  cbVersao.ShowHint := True;
   vNaoVerificadas := '';
   if (FCatalogo.Count = 0) or Carregando then
     Exit;
@@ -787,17 +786,12 @@ begin
     begin
       if vNaoVerificadas <> '' then
       begin
-        lbInstalada.Caption := Format(cmNaoVerificadaEm, [vNaoVerificadas]);
-        lbInstalada.Hint := Trim(vLinhas.Text);
+        cbVersao.Hint := Trim(vLinhas.Text);
       end;
       Exit;
     end;
     // a linha diz o que muda; quais IDEs, a dica
-    lbInstalada.Caption := vTextos[0];
-    if vTextos.Count > 1 then
-      lbInstalada.Caption := lbInstalada.Caption +
-                             Format(cmSituacaoMais, [vTextos.Count - 1]);
-    lbInstalada.Hint := Trim(vLinhas.Text);
+    cbVersao.Hint := Trim(vLinhas.Text);
   finally
     vTextos.Free;
     vLinhas.Free;
@@ -953,7 +947,7 @@ begin
   FManifesto.Limpar;
   FCatalogo.Limpar;
   tvRecursos.Items.Clear;
-  lbInstalada.Caption := '';
+  cbVersao.Hint := '';
 
   if FModoLocal then
   begin
