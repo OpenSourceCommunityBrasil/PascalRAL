@@ -85,6 +85,9 @@ type
     Incompativel: string;
     /// Where the rule came from (recipe or manifest), for the log
     Origem: string;
+    /// Manifest rules only: the RAL versions the rule speaks of ('' = any)
+    RALMax: string;
+    RALMin: string;
     Versao: string;
     constructor Create;
     destructor Destroy; override;

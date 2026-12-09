@@ -71,9 +71,12 @@ type
     FErros: TStringList;
     FOrigem: string;
     FRegras: TObjectList;
+    FSemIDE: TObjectList;
     FVersaoRAL: string;
     function GetRegra(AIndex: integer): TRegraPacote;
+    function GetSemIDE(AIndex: integer): TRegraPacote;
     function GetTotalRegras: integer;
+    function GetTotalSemIDE: integer;
   public
     constructor Create;
     destructor Destroy; override;
@@ -98,7 +101,11 @@ type
     /// Where it came from: 'ralinstaller.json of the version', 'embedded'
     property Origem: string read FOrigem;
     property Regras[AIndex: integer]: TRegraPacote read GetRegra;
+    /// "sem-ide": packages that are only compiled and registered (the link),
+    /// never put in the IDE's list: they link libraries the IDE does not have
+    property SemIDE[AIndex: integer]: TRegraPacote read GetSemIDE;
     property TotalRegras: integer read GetTotalRegras;
+    property TotalSemIDE: integer read GetTotalSemIDE;
     /// The RAL version the rules are matched against ('1.1.0', '2.0.0'):
     /// RALVERSION of the tree, read by CarregarPadrao; '' when unknown
     property VersaoRAL: string read FVersaoRAL write FVersaoRAL;
@@ -156,6 +163,10 @@ type
     /// of that platform depends on it (nothing is compiled there)
     function MotivoPlataforma(APacote: TPacote; AIDE: TIDEInstance;
       const APlataforma: string): string;
+    /// '' when the package may be put in the IDE's list; else why it is only
+    /// registered (the manifest's "sem-ide" rule: it links libraries that the
+    /// IDE does not have, so linking it into the IDE would break the build)
+    function MotivoSemIDE(APacote: TPacote; AIDE: TIDEInstance): string;
     /// F15: '' when this RAL version may go to the IDE; else why not (a block
     /// with no package matches the IDE: "minimo Delphi XE", "1.1 no XE2")
     function MotivoVersao(AIDE: TIDEInstance): string;
@@ -554,6 +565,7 @@ constructor TManifesto.Create;
 begin
   inherited Create;
   FRegras := TObjectList.Create(True);
+  FSemIDE := TObjectList.Create(True);
   FDependencias := TObjectList.Create(True);
   FErros := TStringList.Create;
 end;
@@ -562,6 +574,7 @@ destructor TManifesto.Destroy;
 begin
   FErros.Free;
   FDependencias.Free;
+  FSemIDE.Free;
   FRegras.Free;
   inherited Destroy;
 end;
@@ -569,6 +582,16 @@ end;
 function TManifesto.GetRegra(AIndex: integer): TRegraPacote;
 begin
   Result := TRegraPacote(FRegras[AIndex]);
+end;
+
+function TManifesto.GetSemIDE(AIndex: integer): TRegraPacote;
+begin
+  Result := TRegraPacote(FSemIDE[AIndex]);
+end;
+
+function TManifesto.GetTotalSemIDE: integer;
+begin
+  Result := FSemIDE.Count;
 end;
 
 function TManifesto.GetTotalRegras: integer;
@@ -579,6 +602,7 @@ end;
 procedure TManifesto.Limpar;
 begin
   FRegras.Clear;
+  FSemIDE.Clear;
   FDependencias.Clear;
   FOrigem := '';
   FVersaoRAL := '';
@@ -589,17 +613,18 @@ var
   vJSON: TJSONData;
   vRaiz, vItem: TJSONObject;
   vLista: TJSONArray;
-  vInt, vCampo: integer;
+  vInt, vCampo, vSemIDEPassada: integer;
   vErro, vNome: string;
   vRegra: TRegraPacote;
   vVersao: TRegraVersao;
-  vRegras, vDeps: TObjectList;
+  vRegras, vDeps, vSemIDE: TObjectList;
   vAchou, vBloqueio: boolean;
   vSecao: string;
 begin
   Result := False;
   vErro := '';
   vJSON := nil;
+  vSemIDE := TObjectList.Create(True);
   vRegras := TObjectList.Create(True);
   vDeps := TObjectList.Create(True);
   try
@@ -620,16 +645,19 @@ begin
     vRaiz := TJSONObject(vJSON);
     for vInt := 0 to Pred(vRaiz.Count) do
       if AnsiIndexStr(vRaiz.Names[vInt],
-                      ['formato', 'pacotes', 'bloqueios', 'dependencias',
+                      ['formato', 'pacotes', 'bloqueios', 'sem-ide', 'dependencias',
                        'comentario']) < 0 then
         vErro := Format(emCampoDesconhecido, [vRaiz.Names[vInt], 'manifesto']);
     if (vErro = '') and (vRaiz.Get('formato', 0) <> 1) then
       vErro := Format(emManifestoFormato, [vRaiz.Get('formato', 0)]);
 
-    // "pacotes": onde o pacote vale; "bloqueios": onde algo nao funciona
-    for vBloqueio := False to True do
+    // "pacotes": onde o pacote vale; "bloqueios": onde algo nao funciona;
+    // "sem-ide": o pacote so e compilado e registrado, nunca ligado a IDE
+    for vSemIDEPassada := 0 to 2 do
     begin
-      vSecao := IfThen(vBloqueio, 'bloqueios', 'pacotes');
+      vBloqueio := vSemIDEPassada = 1;
+      vSecao := IfThen(vSemIDEPassada = 2, 'sem-ide',
+                       IfThen(vBloqueio, 'bloqueios', 'pacotes'));
       vLista := vRaiz.Get(vSecao, TJSONArray(nil));
       if vLista <> nil then
         for vInt := 0 to Pred(vLista.Count) do
@@ -652,7 +680,10 @@ begin
               vErro := Format(emCampoDesconhecido, [vNome, vSecao]);
           end;
           vRegra := TRegraPacote.Create;
-          vRegras.Add(vRegra);
+          if vSemIDEPassada = 2 then
+            vSemIDE.Add(vRegra)
+          else
+            vRegras.Add(vRegra);
           vRegra.Bloqueio := vBloqueio;
           vRegra.Pacote := vItem.Get('pacote', '');
           vRegra.Motivo := vItem.Get('motivo', '');
@@ -661,8 +692,9 @@ begin
           // um bloqueio sem pacote vale para a versao inteira
           if (vRegra.Pacote = '') and not vBloqueio then
             vErro := emManifestoSemPacote
-          else if vBloqueio and (vRegra.Motivo = '') then
-            vErro := emManifestoBloqueioSemMotivo
+          else if (vBloqueio or (vSemIDEPassada = 2)) and (vRegra.Motivo = '') then
+            vErro := IfThen(vSemIDEPassada = 2, emManifestoSemIDESemMotivo,
+                            emManifestoBloqueioSemMotivo)
           else if vErro = '' then
             vRegra.Condicao.Ler(vItem, vErro);
         end;
@@ -680,9 +712,12 @@ begin
           Break;
         end;
         vItem := vLista.Objects[vInt];
-        vVersao := LerRegraVersao(vItem, 'dependencias', ['receita'], vErro);
+        vVersao := LerRegraVersao(vItem, 'dependencias',
+                                  ['receita', 'ral-min', 'ral-max'], vErro);
         if vVersao = nil then
           Break;
+        vVersao.RALMin := vItem.Get('ral-min', '');
+        vVersao.RALMax := vItem.Get('ral-max', '');
         // a receita a que a regra se refere vai no campo Origem da regra
         vVersao.Origem := vItem.Get('receita', '');
         vDeps.Add(vVersao);
@@ -697,8 +732,12 @@ begin
     end;
 
     FRegras.Clear;
+    FSemIDE.Clear;
     FDependencias.Clear;
     FOrigem := AOrigem;
+    vSemIDE.OwnsObjects := False;
+    for vInt := 0 to Pred(vSemIDE.Count) do
+      FSemIDE.Add(vSemIDE[vInt]);
     vRegras.OwnsObjects := False;
     for vInt := 0 to Pred(vRegras.Count) do
       FRegras.Add(vRegras[vInt]);
@@ -709,6 +748,7 @@ begin
   finally
     vDeps.Free;
     vRegras.Free;
+    vSemIDE.Free;
     vJSON.Free;
   end;
 end;
@@ -822,10 +862,25 @@ end;
 procedure TManifesto.RegrasDependencia(const AReceita: string; ALista: TList);
 var
   vInt: integer;
+  vRegra: TRegraVersao;
 begin
   for vInt := 0 to Pred(FDependencias.Count) do
-    if SameText(TRegraVersao(FDependencias[vInt]).Origem, AReceita) then
-      ALista.Add(FDependencias[vInt]);
+  begin
+    vRegra := TRegraVersao(FDependencias[vInt]);
+    if not SameText(vRegra.Origem, AReceita) then
+      Continue;
+    // faixa de versao do RAL: de versao desconhecida, so as regras sem faixa
+    if (vRegra.RALMin <> '') or (vRegra.RALMax <> '') then
+    begin
+      if FVersaoRAL = '' then
+        Continue;
+      if (vRegra.RALMin <> '') and (CompararVersoes(FVersaoRAL, vRegra.RALMin) < 0) then
+        Continue;
+      if (vRegra.RALMax <> '') and (CompararVersoes(FVersaoRAL, vRegra.RALMax) > 0) then
+        Continue;
+    end;
+    ALista.Add(vRegra);
+  end;
 end;
 
 { TCompatibilidade }
@@ -1093,6 +1148,24 @@ begin
     VersaoDependencia(vReceita, AIDE, Result);
     if Result <> '' then
       Exit;
+  end;
+end;
+
+function TCompatibilidade.MotivoSemIDE(APacote: TPacote; AIDE: TIDEInstance): string;
+var
+  vInt: integer;
+  vRegra: TRegraPacote;
+begin
+  Result := '';
+  if (FManifesto = nil) or (AIDE.Tipo <> tiLazarus) then
+    Exit;
+  for vInt := 0 to Pred(FManifesto.TotalSemIDE) do
+  begin
+    vRegra := FManifesto.SemIDE[vInt];
+    if SameText(vRegra.Pacote, APacote.Nome) and
+       vRegra.ValeParaRAL(FManifesto.VersaoRAL) and
+       vRegra.Condicao.Relevante(AIDE) and vRegra.Condicao.Satisfaz(AIDE, False) then
+      Exit(vRegra.Motivo);
   end;
 end;
 

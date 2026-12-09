@@ -463,6 +463,7 @@ var
   vRegra: TRegraVersao;
   vErro: string;
   vManifesto: TManifesto;
+  vRegras: TList;
   vOk: boolean;
 begin
   WriteLn('uses fora de {$IFDEF}:');
@@ -563,6 +564,43 @@ begin
       Conferir(not vManifesto.CarregarTexto('{ "formato": 1, "dependencias": [ { "versao": "x" } ] }',
         't5'), 'dependencia sem receita recusada');
       Conferir(vManifesto.Erros.Count = 4, Format('%d erro(s) anotado(s)', [vManifesto.Erros.Count]));
+
+      WriteLn('manifesto: sem-ide e dependencia por faixa do RAL');
+      vManifesto.Limpar;
+      Conferir(vManifesto.CarregarTexto('{ "formato": 1, "sem-ide": [ { "pacote": "WebBrokerRAL", ' +
+        '"motivo": "liga as bibliotecas do Apache" } ] }', 's1') and
+        (vManifesto.TotalSemIDE = 1) and (vManifesto.TotalRegras = 0) and
+        (vManifesto.SemIDE[0].Pacote = 'WebBrokerRAL') and
+        (vManifesto.SemIDE[0].Motivo = 'liga as bibliotecas do Apache'),
+        'sem-ide carregado, fora das regras de pacote');
+      Conferir(not vManifesto.CarregarTexto('{ "formato": 1, "sem-ide": [ { "pacote": "X" } ] }',
+        's2'), 'sem-ide sem motivo recusado');
+      Conferir(not vManifesto.CarregarTexto('{ "formato": 1, "sem-ide": [ { "motivo": "m" } ] }',
+        's3'), 'sem-ide sem pacote recusado');
+      Conferir(vManifesto.TotalSemIDE = 1, 'o recusado nao apaga o anterior');
+      vManifesto.Limpar;
+      Conferir(vManifesto.CarregarTexto('{ "formato": 1, "dependencias": [ ' +
+        '{ "receita": "M", "ral-min": "2.0.0", "versao": "abc123" }, ' +
+        '{ "receita": "M", "versao": "master" } ] }', 'd1'), 'dependencias com faixa do RAL');
+      vRegras := TList.Create;
+      try
+        vManifesto.VersaoRAL := '2.0.0';
+        vManifesto.RegrasDependencia('M', vRegras);
+        Conferir((vRegras.Count = 2) and (TRegraVersao(vRegras[0]).Versao = 'abc123'),
+          'RAL 2.0.0: a regra fixada vem primeiro');
+        vRegras.Clear;
+        vManifesto.VersaoRAL := '1.2.0';
+        vManifesto.RegrasDependencia('M', vRegras);
+        Conferir((vRegras.Count = 1) and (TRegraVersao(vRegras[0]).Versao = 'master'),
+          'RAL 1.2.0: so a regra sem faixa (master)');
+        vRegras.Clear;
+        vManifesto.VersaoRAL := '';
+        vManifesto.RegrasDependencia('M', vRegras);
+        Conferir((vRegras.Count = 1) and (TRegraVersao(vRegras[0]).Versao = 'master'),
+          'RAL de versao desconhecida: so a regra sem faixa');
+      finally
+        vRegras.Free;
+      end;
     finally
       vManifesto.Free;
     end;
