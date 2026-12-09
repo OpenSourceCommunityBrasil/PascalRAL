@@ -26,7 +26,7 @@ program ralmigra;
 // compilou, 2 se nao.
 // Sem --de a versao e detectada; sem --para vale a mais nova. A previa nao
 // grava nada e mostra o relatorio em texto. O aplicar grava o relatorio
-// (MIGRACAO-RAL-<de>-<para>.md e .html na pasta do projeto; com --backup o desfazer
+// (MIGRACAO-RAL-<de>-<para>.html na pasta do projeto; com --backup o desfazer
 // tira tambem esses relatorios, se ninguem os mudou, e apaga a copia usada) e
 // mostra o resumo; avisa se a pasta e um repositorio git com mudancas nao
 // commitadas e se nao ha copia de seguranca (sem --backup nao ha desfazer). Saida: 0 nada manual, 1 sobrou item manual, 2 erro, 3 recusado
@@ -221,7 +221,7 @@ end;
 
 /// Tells the safety copy about the report files just written, so that undo
 /// removes them too (when nobody changed them since)
-procedure RegistrarRelatoriosNaCopia(AMotor: TMotorMigracao; const AMd, AHtml: string);
+procedure RegistrarRelatoriosNaCopia(AMotor: TMotorMigracao; const AHtml: string);
 var
   vRelativos: TStringList;
   vErro: string;
@@ -230,7 +230,6 @@ begin
     Exit;
   vRelativos := TStringList.Create;
   try
-    vRelativos.Add(ExtractFileName(AMd));
     vRelativos.Add(ExtractFileName(AHtml));
     if not RegistrarRelatorios(AMotor.ZipCopia, AMotor.Conjunto.Pasta, vRelativos, vErro) then
       WriteLn(Format(wmCliRelatorioSemRegistro, [vErro]));
@@ -244,7 +243,7 @@ end;
 procedure GravarRelatorioDaRodada(AMotor: TMotorMigracao; AAlterados: integer);
 var
   vDados: TDadosRelatorio;
-  vMd, vHtml, vErro: string;
+  vHtml, vErro: string;
 begin
   // nenhum passo se aplica: de e para seriam a mesma versao, nao ha o que relatar
   if AMotor.SemPassos then
@@ -254,17 +253,16 @@ begin
   end;
   vDados := DadosRelatorio(AMotor.Resultado, AMotor.Conjunto, AMotor.Conjunto.Pasta,
     AMotor.ZipCopia, True);
-  vMd := AMotor.Conjunto.Pasta + NomeRelatorio(AMotor.Resultado.De, AMotor.Resultado.Para, 'md');
-  if (AAlterados = 0) and FileExists(vMd) then
+  vHtml := AMotor.Conjunto.Pasta + NomeRelatorio(AMotor.Resultado.De, AMotor.Resultado.Para, 'html');
+  if (AAlterados = 0) and FileExists(vHtml) then
   begin
-    WriteLn(Format(cmCliRelatorioMantido, [vMd]));
+    WriteLn(Format(cmCliRelatorioMantido, [vHtml]));
     Write(GerarMarkdown(vDados));
   end
-  else if GravarRelatorio(AMotor.Conjunto.Pasta, vDados, vMd, vHtml, vErro) then
+  else if GravarRelatorio(AMotor.Conjunto.Pasta, vDados, vHtml, vErro) then
   begin
-    WriteLn(Format(cmCliRelatorioMd, [vMd]));
     WriteLn(Format(cmCliRelatorioHtml, [vHtml]));
-    RegistrarRelatoriosNaCopia(AMotor, vMd, vHtml);
+    RegistrarRelatoriosNaCopia(AMotor, vHtml);
   end
   else
     WriteLn(Format(emCliRelatorio, [vErro]));

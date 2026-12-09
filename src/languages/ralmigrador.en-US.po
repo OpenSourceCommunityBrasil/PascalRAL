@@ -180,8 +180,8 @@ msgid "  previa <pasta>      mostra o que mudaria e o relatório, sem gravar nad
 msgstr "  previa <folder>      shows what would change and the report, writing nothing"
 
 #: ralmig.console.mensagens.cmajudaaplicar
-msgid "  aplicar <pasta>     grava a migração e o relatório (MIGRACAO-RAL-<de>-<para>.md e .html)"
-msgstr "  aplicar <folder>     writes the migration and the report (MIGRACAO-RAL-<from>-<to>.md and .html)"
+msgid "  aplicar <pasta>     grava a migração e o relatório (MIGRACAO-RAL-<de>-<para>.html)"
+msgstr "  aplicar <folder>     writes the migration and the report (MIGRACAO-RAL-<from>-<to>.html)"
 
 #: ralmig.console.mensagens.cmajudadesfazer
 msgid "  desfazer <pasta>    volta ao que havia antes, pela cópia de segurança"
@@ -294,10 +294,6 @@ msgstr "No backup (--backup): there is no way to undo."
 #: ralmig.console.mensagens.cmcligravados
 msgid "%d arquivo(s) gravado(s)."
 msgstr "%d file(s) written."
-
-#: ralmig.console.mensagens.cmclirelatoriomd
-msgid "Relatório: %s"
-msgstr "Report: %s"
 
 #: ralmig.console.mensagens.cmclirelatoriohtml
 msgid "Relatório (HTML): %s"
@@ -806,10 +802,6 @@ msgstr "What was done and what still needs you."
 #: ralmig.tela.mensagens.cmrelnaoaplicada
 msgid "A migração não está aplicada."
 msgstr "The migration is not applied."
-
-#: ralmig.tela.mensagens.cmrelmd
-msgid "Relatório: %s"
-msgstr "Report: %s"
 
 #: ralmig.tela.mensagens.cmrelhtml
 msgid "Relatório (HTML): %s"
@@ -2654,6 +2646,26 @@ msgstr "No file was changed."
 #: ralmig.relatorio.rmresumo
 msgid "%d arquivo(s) alterado(s), %d alteração(ões), %d item(ns) para fazer à mão, %d comportamento(s) que mudou(aram), %d erro(s)."
 msgstr "%d file(s) changed, %d change(s), %d item(s) to do by hand, %d behavior(s) that changed, %d error(s)."
+
+#: ralmig.relatorio.rmlinhaarquivos
+msgid "%d arquivo(s) alterado(s)"
+msgstr "%d file(s) changed"
+
+#: ralmig.relatorio.rmlinhaalteracoes
+msgid "%d alteração(ões)"
+msgstr "%d change(s)"
+
+#: ralmig.relatorio.rmlinhamanuais
+msgid "%d item(ns) para fazer à mão"
+msgstr "%d item(s) to do by hand"
+
+#: ralmig.relatorio.rmlinhacomportamentos
+msgid "%d comportamento(s) que mudou(aram)"
+msgstr "%d behavior(s) that changed"
+
+#: ralmig.relatorio.rmlinhaerros
+msgid "%d erro(s)"
+msgstr "%d error(s)"
 
 #: ralmig.relatorio.rmsecerros
 msgid "Erros"

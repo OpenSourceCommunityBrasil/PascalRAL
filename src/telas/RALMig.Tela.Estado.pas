@@ -63,7 +63,6 @@ type
     FProjetos: TStringList;
     FRelatorioHtml: string;
     FRelatorioMantido: boolean;
-    FRelatorioMd: string;
     FResumo: string;
     FVersaoDetectada: string;
     procedure ConfigurarMotor;
@@ -145,7 +144,6 @@ type
     property RelatorioMantido: boolean read FRelatorioMantido;
     /// The last run had no step to apply: no report was written
     function SemPassos: boolean;
-    property RelatorioMd: string read FRelatorioMd;
     /// One line with the counts of the applied run
     property Resumo: string read FResumo;
     property VersaoDetectada: string read FVersaoDetectada;
@@ -469,11 +467,10 @@ begin
   FRelatorioMantido := False;
   vDados := DadosRelatorio(FMotor.Resultado, FMotor.Conjunto, FMotor.Conjunto.Pasta,
     FMotor.ZipCopia, True);
-  FResumo := LinhaResumo(vDados);
+  FResumo := ResumoEmLinhas(vDados);
   // nenhum passo se aplica: nao ha relatorio a gravar
   if FMotor.SemPassos then
   begin
-    FRelatorioMd := '';
     FRelatorioHtml := '';
     Exit;
   end;
@@ -482,20 +479,16 @@ begin
   vPastaRel := FMotor.Conjunto.Pasta;
   if FMotor.PastaDestino <> '' then
     vPastaRel := IncludeTrailingPathDelimiter(FMotor.PastaDestino);
-  FRelatorioMd := vPastaRel + NomeRelatorio(FMotor.Resultado.De,
-    FMotor.Resultado.Para, 'md');
   FRelatorioHtml := vPastaRel + NomeRelatorio(FMotor.Resultado.De,
     FMotor.Resultado.Para, 'html');
   // nada mudou: o relatorio da rodada que fez o trabalho continua valendo
-  if (AAlterados = 0) and FileExists(FRelatorioMd) then
+  if (AAlterados = 0) and FileExists(FRelatorioHtml) then
   begin
     FRelatorioMantido := True;
     Exit;
   end;
-  if not GravarRelatorio(vPastaRel, vDados, FRelatorioMd, FRelatorioHtml,
-       vErro) then
+  if not GravarRelatorio(vPastaRel, vDados, FRelatorioHtml, vErro) then
   begin
-    FRelatorioMd := '';
     FRelatorioHtml := '';
     FResumo := FResumo + LineEnding + Format(emTelaRelatorio, [vErro]);
   end;
@@ -546,7 +539,6 @@ begin
   FIncluidos.Clear;
   FGravado := False;
   FRelatorioHtml := '';
-  FRelatorioMd := '';
   FResumo := '';
   FRelatorioMantido := False;
 end;

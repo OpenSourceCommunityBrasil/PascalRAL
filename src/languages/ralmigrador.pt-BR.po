@@ -180,7 +180,7 @@ msgid "  previa <pasta>      mostra o que mudaria e o relatório, sem gravar nad
 msgstr ""
 
 #: ralmig.console.mensagens.cmajudaaplicar
-msgid "  aplicar <pasta>     grava a migração e o relatório (MIGRACAO-RAL-<de>-<para>.md e .html)"
+msgid "  aplicar <pasta>     grava a migração e o relatório (MIGRACAO-RAL-<de>-<para>.html)"
 msgstr ""
 
 #: ralmig.console.mensagens.cmajudadesfazer
@@ -293,10 +293,6 @@ msgstr ""
 
 #: ralmig.console.mensagens.cmcligravados
 msgid "%d arquivo(s) gravado(s)."
-msgstr ""
-
-#: ralmig.console.mensagens.cmclirelatoriomd
-msgid "Relatório: %s"
 msgstr ""
 
 #: ralmig.console.mensagens.cmclirelatoriohtml
@@ -805,10 +801,6 @@ msgstr ""
 
 #: ralmig.tela.mensagens.cmrelnaoaplicada
 msgid "A migração não está aplicada."
-msgstr ""
-
-#: ralmig.tela.mensagens.cmrelmd
-msgid "Relatório: %s"
 msgstr ""
 
 #: ralmig.tela.mensagens.cmrelhtml
@@ -2653,6 +2645,26 @@ msgstr ""
 
 #: ralmig.relatorio.rmresumo
 msgid "%d arquivo(s) alterado(s), %d alteração(ões), %d item(ns) para fazer à mão, %d comportamento(s) que mudou(aram), %d erro(s)."
+msgstr ""
+
+#: ralmig.relatorio.rmlinhaarquivos
+msgid "%d arquivo(s) alterado(s)"
+msgstr ""
+
+#: ralmig.relatorio.rmlinhaalteracoes
+msgid "%d alteração(ões)"
+msgstr ""
+
+#: ralmig.relatorio.rmlinhamanuais
+msgid "%d item(ns) para fazer à mão"
+msgstr ""
+
+#: ralmig.relatorio.rmlinhacomportamentos
+msgid "%d comportamento(s) que mudou(aram)"
+msgstr ""
+
+#: ralmig.relatorio.rmlinhaerros
+msgid "%d erro(s)"
 msgstr ""
 
 #: ralmig.relatorio.rmsecerros

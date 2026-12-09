@@ -653,19 +653,12 @@ end;
 procedure TMotorMigracao.CopiarRelatoriosExistentes(ALista: TStrings);
 var
   vNome: string;
-  vExt: integer;
 begin
   if FSemPassos or (FResultado = nil) then
     Exit;
-  for vExt := 0 to 1 do
-  begin
-    if vExt = 0 then
-      vNome := NomeRelatorio(FResultado.De, FResultado.Para, 'md')
-    else
-      vNome := NomeRelatorio(FResultado.De, FResultado.Para, 'html');
-    if FileExists(FConjunto.Pasta + vNome) and (ALista.IndexOf(vNome) < 0) then
-      ALista.Add(vNome);
-  end;
+  vNome := NomeRelatorio(FResultado.De, FResultado.Para, 'html');
+  if FileExists(FConjunto.Pasta + vNome) and (ALista.IndexOf(vNome) < 0) then
+    ALista.Add(vNome);
 end;
 
 function TMotorMigracao.Gravar(ACopia: boolean): boolean;

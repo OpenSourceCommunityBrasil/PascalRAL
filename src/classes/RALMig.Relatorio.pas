@@ -1,14 +1,14 @@
 /// Report of a migration (M7), in three blocks: what was done (per file, and
 /// inside it per rule), what needs the user (each manual item: where, the
 /// problem, what to do, the code ready to paste and the wiki link) and the
-/// behaviour that changed. The same content goes out as Markdown and as a
-/// self-contained HTML page (inline CSS, light and dark through
+/// behaviour that changed. The report is written as a
+/// self-contained HTML page (Markdown is only generated for the console) (inline CSS, light and dark through
 /// prefers-color-scheme, no script, user code escaped).
 ///
 /// The fixed labels are resourcestrings of this unit (M8 translates them); the
 /// text of each item already comes in the language of the result.
 ///
-/// GravarRelatorio writes MIGRACAO-RAL-<from>-<to>.md and .html in the project
+/// GravarRelatorio writes MIGRACAO-RAL-<from>-<to>.html in the project
 /// folder AFTER the migration was written: they are not part of the safety copy
 /// and the undo neither restores nor deletes them (the user keeps the report of
 /// a migration that was undone, or deletes it by hand).
@@ -87,12 +87,14 @@ function LinkDaWiki(const AWiki: string): string;
 function NomeRelatorio(const ADe, APara, AExtensao: string): string;
 /// One line with the counts (changed files, done, manual, behaviours, errors)
 function LinhaResumo(const ADados: TDadosRelatorio): string;
+/// The same counts, one per line (the highlighted summary of the report page)
+function ResumoEmLinhas(const ADados: TDadosRelatorio): string;
 function GerarMarkdown(const ADados: TDadosRelatorio): string;
 function GerarHTML(const ADados: TDadosRelatorio): string;
-/// Writes the .md and the .html in APasta (UTF-8, no BOM), replacing the ones
-/// of the same versions. False (with AErro) when one could not be written
+/// Writes the .html in APasta (UTF-8, no BOM), replacing the one of the same
+/// versions. False (with AErro) when it could not be written
 function GravarRelatorio(const APasta: string; const ADados: TDadosRelatorio;
-  out AMarkdown, AHtml, AErro: string): boolean;
+  out AHtml, AErro: string): boolean;
 
 implementation
 
@@ -111,6 +113,11 @@ resourcestring
   rmNadaAlterado = 'Nenhum arquivo foi alterado.';
   rmResumo = '%d arquivo(s) alterado(s), %d alteração(ões), %d item(ns) para ' +
     'fazer à mão, %d comportamento(s) que mudou(aram), %d erro(s).';
+  rmLinhaArquivos = '%d arquivo(s) alterado(s)';
+  rmLinhaAlteracoes = '%d alteração(ões)';
+  rmLinhaManuais = '%d item(ns) para fazer à mão';
+  rmLinhaComportamentos = '%d comportamento(s) que mudou(aram)';
+  rmLinhaErros = '%d erro(s)';
   rmSecErros = 'Erros';
   rmSecFeito = 'Feito';
   rmSecManual = 'Precisa de você';
@@ -613,27 +620,46 @@ begin
     Result := Copy(Result, Length(vPasta) + 1, MaxInt);
 end;
 
-function LinhaResumo(const ADados: TDadosRelatorio): string;
+procedure ContagensDoResumo(const ADados: TDadosRelatorio; out AManuais,
+  AComportamentos: integer);
 var
   vRes: TResultadoMigracao;
   vGrupos: TObjectList;
   vVisiveis: TList;
   vResumo: string;
-  vManuais, vComportamentos: integer;
 begin
   vRes := ADados.Resultado;
   vGrupos := AgruparManuais(vRes);
   vVisiveis := TList.Create;
   try
-    vManuais := vGrupos.Count;
+    AManuais := vGrupos.Count;
     ConsolidarComportamentos(vRes, vVisiveis, vResumo);
-    vComportamentos := vVisiveis.Count;
+    AComportamentos := vVisiveis.Count;
   finally
     vVisiveis.Free;
     vGrupos.Free;
   end;
-  Result := Format(rmResumo, [ContarAlterados(ADados), vRes.FeitoCount,
-    vManuais, vComportamentos, vRes.Erros.Count]);
+end;
+
+function LinhaResumo(const ADados: TDadosRelatorio): string;
+var
+  vManuais, vComportamentos: integer;
+begin
+  ContagensDoResumo(ADados, vManuais, vComportamentos);
+  Result := Format(rmResumo, [ContarAlterados(ADados), ADados.Resultado.FeitoCount,
+    vManuais, vComportamentos, ADados.Resultado.Erros.Count]);
+end;
+
+function ResumoEmLinhas(const ADados: TDadosRelatorio): string;
+var
+  vManuais, vComportamentos: integer;
+begin
+  ContagensDoResumo(ADados, vManuais, vComportamentos);
+  Result := Format(rmLinhaArquivos, [ContarAlterados(ADados)]) + LineEnding +
+    Format(rmLinhaAlteracoes, [ADados.Resultado.FeitoCount]) + LineEnding +
+    Format(rmLinhaManuais, [vManuais]) + LineEnding +
+    Format(rmLinhaComportamentos, [vComportamentos]) + LineEnding +
+    Format(rmLinhaErros, [ADados.Resultado.Erros.Count]);
 end;
 
 { Sections }
@@ -1168,16 +1194,13 @@ begin
 end;
 
 function GravarRelatorio(const APasta: string; const ADados: TDadosRelatorio;
-  out AMarkdown, AHtml, AErro: string): boolean;
+  out AHtml, AErro: string): boolean;
 begin
   Result := False;
   AErro := '';
-  AMarkdown := IncludeTrailingPathDelimiter(APasta) +
-    NomeRelatorio(ADados.Resultado.De, ADados.Resultado.Para, 'md');
   AHtml := IncludeTrailingPathDelimiter(APasta) +
     NomeRelatorio(ADados.Resultado.De, ADados.Resultado.Para, 'html');
   try
-    GravarTexto(AMarkdown, GerarMarkdown(ADados));
     GravarTexto(AHtml, GerarHTML(ADados));
     Result := True;
   except

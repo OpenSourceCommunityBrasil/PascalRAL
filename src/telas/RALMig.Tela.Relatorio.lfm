@@ -1,8 +1,8 @@
 inherited TelaRelatorio: TTelaRelatorio
   object lbResumo: TLabel[9]
     Left = 48
-    Height = 56
-    Top = 170
+    Height = 104
+    Top = 160
     Width = 604
     AutoSize = False
     Font.Height = -15
@@ -11,19 +11,10 @@ inherited TelaRelatorio: TTelaRelatorio
     ParentFont = False
     WordWrap = True
   end
-  object lbMd: TLabel[10]
-    Left = 48
-    Height = 34
-    Top = 232
-    Width = 604
-    AutoSize = False
-    ParentColor = False
-    WordWrap = True
-  end
   object lbHtml: TLabel[11]
     Left = 48
     Height = 34
-    Top = 270
+    Top = 272
     Width = 604
     AutoSize = False
     ParentColor = False
@@ -32,7 +23,7 @@ inherited TelaRelatorio: TTelaRelatorio
   object lbCopia: TLabel[12]
     Left = 48
     Height = 34
-    Top = 308
+    Top = 310
     Width = 604
     AutoSize = False
     ParentColor = False
@@ -42,7 +33,7 @@ inherited TelaRelatorio: TTelaRelatorio
     Cursor = crHandPoint
     Left = 48
     Height = 18
-    Top = 354
+    Top = 356
     Width = 290
     AutoSize = False
     Font.Style = [fsUnderline]
@@ -55,7 +46,7 @@ inherited TelaRelatorio: TTelaRelatorio
     Cursor = crHandPoint
     Left = 362
     Height = 18
-    Top = 354
+    Top = 356
     Width = 290
     Alignment = taRightJustify
     AutoSize = False

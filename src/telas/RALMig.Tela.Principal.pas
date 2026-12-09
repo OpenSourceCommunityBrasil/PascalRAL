@@ -100,6 +100,9 @@ uses
 
 const
   // a ordem das paginas
+  /// Version of the migrator (its own, independent of the installer's)
+  VersaoMigrador = '1.0.0';
+
   PG_IDIOMA = 0;
   PG_PROJETO = 1;
   PG_VERSOES = 2;
@@ -465,7 +468,7 @@ end;
 
 function TTelaMigPrincipal.TextoVersao: string;
 begin
-  Result := Format(cmVersaoMigrador, [VersaoInstalador]);
+  Result := Format(cmVersaoMigrador, [VersaoMigrador]);
 end;
 
 procedure TTelaMigPrincipal.TratarExcecao(Sender: TObject; E: Exception);

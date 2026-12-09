@@ -130,7 +130,6 @@ resourcestring
   cmRelTitulo = 'Relatório';
   cmRelSub = 'O que foi feito e o que ainda precisa de você.';
   cmRelNaoAplicada = 'A migração não está aplicada.';
-  cmRelMd = 'Relatório: %s';
   cmRelHtml = 'Relatório (HTML): %s';
   cmRelSemPassos = 'Nenhum passo a aplicar (a origem já é o destino ou os passos já foram feitos): nenhum relatório foi gravado.';
   cmRelMantido = 'Nada foi alterado; o relatório da migração anterior foi mantido: %s';

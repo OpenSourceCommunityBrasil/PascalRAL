@@ -321,7 +321,7 @@ begin
   WriteLn('relatorio de uma rodada anterior volta no desfazer');
   vPasta := GRaiz + 'relat' + PathDelim;
   CriarProjeto(vPasta);
-  vMd := vPasta + 'MIGRACAO-RAL-1.1-2.0.md';
+  vMd := vPasta + 'MIGRACAO-RAL-1.1-2.0.html';
   Gravar(vMd, '# relatorio de antes');
   vAntes := Foto(vPasta, True);
   vRel := TStringList.Create;
@@ -333,7 +333,7 @@ begin
     vZip := vMotor.ZipCopia;
     // o que o ralmigra faz depois: grava o relatorio e o registra na copia
     Gravar(vMd, '# relatorio novo');
-    vRel.Add('MIGRACAO-RAL-1.1-2.0.md');
+    vRel.Add('MIGRACAO-RAL-1.1-2.0.html');
     Conferir(RegistrarRelatorios(vZip, vPasta, vRel, vErro), 'RegistrarRelatorios ' + vErro);
   finally
     vRel.Free;

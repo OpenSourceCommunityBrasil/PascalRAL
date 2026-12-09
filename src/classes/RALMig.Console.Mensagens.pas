@@ -18,7 +18,7 @@ resourcestring
   cmAjudaComandos = 'Comandos:';
   cmAjudaDetectar = '  detectar <pasta>    mostra a versão do RAL que o projeto usa e as pistas';
   cmAjudaPrevia = '  previa <pasta>      mostra o que mudaria e o relatório, sem gravar nada';
-  cmAjudaAplicar = '  aplicar <pasta>     grava a migração e o relatório (MIGRACAO-RAL-<de>-<para>.md e .html)';
+  cmAjudaAplicar = '  aplicar <pasta>     grava a migração e o relatório (MIGRACAO-RAL-<de>-<para>.html)';
   cmAjudaDesfazer = '  desfazer <pasta>    volta ao que havia antes, pela cópia de segurança';
   cmAjudaConferir = '  conferir <pasta>    compila o projeto migrado contra o RAL de destino';
   cmAjudaInventario = '  inventario          confere a cobertura das regras com a API de cada versão';
@@ -51,7 +51,6 @@ resourcestring
   emCliRelatorio = 'Não foi possível gravar o relatório: %s';
   wmCliSemCopia = 'Sem cópia de segurança (--backup): não há como desfazer.';
   cmCliGravados = '%d arquivo(s) gravado(s).';
-  cmCliRelatorioMd = 'Relatório: %s';
   cmCliRelatorioHtml = 'Relatório (HTML): %s';
   cmCliSemRelatorio = 'Nenhum passo a aplicar (a origem já é o destino ou os passos já foram feitos): nenhum relatório foi gravado.';
   cmCliRelatorioMantido = 'Nada foi alterado; o relatório da migração anterior foi mantido: %s';

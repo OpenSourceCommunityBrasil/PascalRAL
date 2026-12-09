@@ -338,7 +338,7 @@ procedure TesteSintetico;
 var
   vRes: TResultadoMigracao;
   vConj: TConjuntoArquivos;
-  vPasta, vMd, vHtml, vArqMd, vArqHtml, vErro, vSemCopia, vComCopia: string;
+  vPasta, vMd, vHtml, vArqHtml, vErro, vSemCopia, vComCopia: string;
   vDados: TDadosRelatorio;
   vArq: TArquivoMigrado;
 begin
@@ -383,12 +383,12 @@ begin
 
     WriteLn('gravar');
     vDados.Gravado := True;
-    Conferir(GravarRelatorio(vPasta, vDados, vArqMd, vArqHtml, vErro), 'GravarRelatorio ' + vErro);
-    Conferir(ExtractFileName(vArqMd) = 'MIGRACAO-RAL-1.1-2.0.md', 'nome .md');
+    Conferir(GravarRelatorio(vPasta, vDados, vArqHtml, vErro), 'GravarRelatorio ' + vErro);
     Conferir(ExtractFileName(vArqHtml) = 'MIGRACAO-RAL-1.1-2.0.html', 'nome .html');
-    Conferir(LerTudo(vArqMd) = GerarMarkdown(vDados), 'o .md gravado e o gerado');
+    Conferir(not FileExists(ChangeFileExt(vArqHtml, '.md')), 'nao grava .md');
+    Conferir(Length(ResumoEmLinhas(vDados)) - Length(StringReplace(ResumoEmLinhas(vDados), LineEnding, '', [rfReplaceAll])) = 4 * Length(LineEnding), 'resumo em 5 linhas');
     Conferir(LerTudo(vArqHtml) = GerarHTML(vDados), 'o .html gravado e o gerado');
-    Conferir(Copy(LerTudo(vArqMd), 1, 3) <> #$EF#$BB#$BF, 'sem BOM');
+    Conferir(Copy(LerTudo(vArqHtml), 1, 3) <> #$EF#$BB#$BF, 'sem BOM');
   finally
     vConj.Free;
     vRes.Free;

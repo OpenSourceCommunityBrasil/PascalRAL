@@ -714,3 +714,6 @@ SoltarEntrada (RALInst.Tela.Modelo, copiada do instalador 8947f03d) chamada ao a
 ## 09/12/2026 - encerra no relatorio
 Removida a pagina Conferir do fluxo (a unit continua no projeto, sem uso na janela); o botao do relatorio virou 'Finalizar' e fecha a aplicacao; label da proxima etapa opcional removido.
 - 09/12: removida de vez a tela Conferir da janela (unit RALMig.Conferir fica: o comando conferir da ralmigra usa).
+
+## 09/12/2026 - versao 1.0, resumo em linhas, relatorio so em HTML
+VersaoMigrador = '1.0.0' (RALMig.Tela.Principal; MajorVersionNr 1 nos .lpi). Resumo do relatorio em 5 linhas (ResumoEmLinhas). GravarRelatorio grava so o .html; GerarMarkdown segue so para a saida do console. O desfazer so registra o .html.

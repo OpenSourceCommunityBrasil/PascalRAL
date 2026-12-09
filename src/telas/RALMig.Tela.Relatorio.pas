@@ -17,7 +17,6 @@ type
     lbCopia: TLabel;
     lbDesfazer: TLabel;
     lbHtml: TLabel;
-    lbMd: TLabel;
     lbResumo: TLabel;
     procedure lbAbrirClick(Sender: TObject);
     procedure lbDesfazerClick(Sender: TObject);
@@ -89,7 +88,6 @@ begin
   if not Estado.Gravado then
   begin
     lbResumo.Caption := cmRelNaoAplicada;
-    lbMd.Caption := '';
     lbHtml.Caption := '';
     lbCopia.Caption := '';
   end
@@ -97,12 +95,11 @@ begin
   begin
     lbResumo.Caption := Estado.Resumo;
     if Estado.SemPassos then
-      lbMd.Caption := cmRelSemPassos
+      lbHtml.Caption := cmRelSemPassos
     else if Estado.RelatorioMantido then
-      lbMd.Caption := Format(cmRelMantido, [Estado.RelatorioMd])
+      lbHtml.Caption := Format(cmRelMantido, [Estado.RelatorioHtml])
     else
-      lbMd.Caption := Format(cmRelMd, [Estado.RelatorioMd]);
-    lbHtml.Caption := Format(cmRelHtml, [Estado.RelatorioHtml]);
+      lbHtml.Caption := Format(cmRelHtml, [Estado.RelatorioHtml]);
     vCopia := Estado.Motor.ZipCopia;
     if Estado.Modo = maCopia then
       lbCopia.Caption := Format(cmRelCopiaProjeto, [Estado.PastaCopia])
