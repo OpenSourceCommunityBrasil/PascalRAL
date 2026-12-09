@@ -52,6 +52,13 @@ type
     FPlano: string;
     /// A run happened since the plan was shown: the plan is old
     FPlanoVelho: boolean;
+    /// The run ended well and moved the RAL between versions: the question
+    /// about the migrator waits for the window to be the active one
+    FMigrarPendente: boolean;
+    /// The question "migrate a project to this version?" (an update only)
+    procedure PerguntarMigrar(AData: PtrInt);
+    /// The button of a finished run: closes the installer
+    procedure BotaoFinalizar;
     /// Main thread: the buttons and links stop answering during a worker
     procedure Bloquear;
     /// Main thread: the worker ended; frees it and gives the buttons back
@@ -93,6 +100,8 @@ type
     destructor Destroy; override;
     /// A worker thread (plan, run or uninstall) is on
     function Ocupado: boolean;
+    /// The application got the focus back: a question that waited is asked
+    procedure AoAtivarJanela;
     /// One line in the run log (the download stage writes here too)
     procedure LogarLinha(const ALinha: string);
   end;
@@ -107,6 +116,46 @@ uses
   RALInst.Tela.Principal, RALInst.Traducao;
 
 { TTelaInstalar }
+
+procedure TTelaInstalar.BotaoFinalizar;
+begin
+  lbNext.Caption := cmBotaoFinalizar;
+end;
+
+procedure TTelaInstalar.AoAtivarJanela;
+begin
+  if FMigrarPendente then
+    Application.QueueAsyncCall(@PerguntarMigrar, 0);
+end;
+
+procedure TTelaInstalar.PerguntarMigrar(AData: PtrInt);
+var
+  vDialogo: TForm;
+  vInt: integer;
+  vErro: string;
+begin
+  // aberta com a janela sem foco, a pergunta se esconde atras das outras e
+  // prende a janela principal (Wayland): espera o foco voltar
+  if (not FMigrarPendente) or (not Application.Active) or Ocupado then
+    Exit;
+  FMigrarPendente := False;
+  vDialogo := CreateMessageDialog(cmMigrarPergunta, mtConfirmation, [mbYes, mbNo]);
+  try
+    vDialogo.Caption := cmInstalacaoConcluidaTitulo;
+    for vInt := 0 to Pred(vDialogo.ComponentCount) do
+      if vDialogo.Components[vInt] is TButton then
+        case TButton(vDialogo.Components[vInt]).ModalResult of
+          mrYes: TButton(vDialogo.Components[vInt]).Caption := cmMigrarSim;
+          mrNo: TButton(vDialogo.Components[vInt]).Caption := cmMigrarAgoraNao;
+        end;
+    if vDialogo.ShowModal <> mrYes then
+      Exit;
+  finally
+    vDialogo.Free;
+  end;
+  if not AbrirMigrador(FMigrarDe, FMigrarPara, IdiomaAtual, vErro) then
+    ShowMessage(vErro);
+end;
 
 constructor TTelaInstalar.Create(AOwner: TComponent);
 begin
@@ -172,6 +221,7 @@ begin
     TelaPrincipal.DescongelarEscolhas;
     FExistentes := TelaPrincipal.InstalacoesExistentes;
     FPlanoVelho := True;
+    BotaoFinalizar;
   finally
     FInstalling := False;
     Liberar;
@@ -223,10 +273,11 @@ var
 begin
   if Ocupado then
     Exit;
-  // depois de uma rodada, o plano mostrado ja nao vale: primeiro o novo
+  // depois de uma rodada (com ou sem erro) o botao e "Finalizar": fecha o
+  // instalador, nunca roda o plano de novo (o Anterior volta ao plano)
   if FPlanoVelho then
   begin
-    MostrarPlano;
+    Application.Terminate;
     Exit;
   end;
   if FDesinstalar then
@@ -336,6 +387,7 @@ begin
     // o que acabou de ser instalado passa a poder ser desfeito daqui
     FExistentes := TelaPrincipal.InstalacoesExistentes;
     FPlanoVelho := True;
+    BotaoFinalizar;
     if FOkRodada then
       mLogInstall.Lines.Add(cmInstalacaoConcluida)
     else
@@ -362,6 +414,12 @@ begin
     lbDesinstalar.Visible := (FExistentes <> '') and FDesinstalar;
     lbReinstalar.Visible := False;
     lbMigrador.Visible := FMigrarPara <> '';
+  end;
+  // uma atualizacao que deu certo: oferece migrar os projetos
+  if FOkRodada and (FMigrarPara <> '') then
+  begin
+    FMigrarPendente := True;
+    Application.QueueAsyncCall(@PerguntarMigrar, 0);
   end;
 end;
 
@@ -398,6 +456,7 @@ begin
     // nunca deixa a pagina presa: o erro vai para o log e o Anterior volta
     FPlano := '';
     FNadaAFazer := True;
+    lbNext.Caption := cmBotaoInstalar;
     mLogInstall.Lines.Text := Format(cmErroNaRodada, [vErro]);
     lbDesinstalar.Visible := False;
     lbReinstalar.Visible := False;
@@ -486,6 +545,7 @@ end;
 
 destructor TTelaInstalar.Destroy;
 begin
+  Application.RemoveAsyncCalls(Self);
   // o processo termina com a janela: a thread, se ainda corre, e abandonada
   inherited Destroy;
 end;

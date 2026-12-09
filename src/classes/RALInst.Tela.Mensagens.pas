@@ -124,6 +124,16 @@ resourcestring
   // RALInst.Tela.Instalar
   cmAtualizarTitulo = 'Atualizar o PascalRAL';
   cmBotaoAtualizar = 'Atualizar';
+  cmBotaoFinalizar = 'Finalizar';
+  cmPredefinicoes = 'Predefinições';
+  cmPersonalizado = 'Personalizado';
+  cmPredefinicoesDica = 'Marca de uma vez os recursos de um uso comum; o que eles exigem vem junto.';
+  cmPredefinicaoNota = ' (parcial)';
+  cmPredefinicaoAusentes = 'Predefinição "%s": não há nesta versão ou IDE (ignorado): %s';
+  cmInstalacaoConcluidaTitulo = 'Instalação concluída';
+  cmMigrarPergunta = 'A instalação terminou. Você gostaria de migrar algum projeto para essa versão?';
+  cmMigrarSim = 'Sim';
+  cmMigrarAgoraNao = 'Agora não';
   cmBotaoDesinstalar = 'Desinstalar';
   cmBotaoInstalar = 'Instalar';
   cmCliqueDesinstalar = 'Clique em Desinstalar para executar.';

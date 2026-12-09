@@ -2502,3 +2502,43 @@ msgstr "solo registrar, fuera de la lista del IDE: %s"
 #: ralinst.tela.mensagens.cmruidosonoarquivo
 msgid "(%d linhas de avisos e notas do compilador estão só no arquivo de log)"
 msgstr "(%d líneas de avisos y notas del compilador están solo en el archivo de registro)"
+
+#: ralinst.tela.mensagens.cmbotaofinalizar
+msgid "Finalizar"
+msgstr "Finalizar"
+
+#: ralinst.tela.mensagens.cmpredefinicoes
+msgid "Predefinições"
+msgstr "Preajustes"
+
+#: ralinst.tela.mensagens.cmpersonalizado
+msgid "Personalizado"
+msgstr "Personalizado"
+
+#: ralinst.tela.mensagens.cmpredefinicoesdica
+msgid "Marca de uma vez os recursos de um uso comum; o que eles exigem vem junto."
+msgstr "Marca de una vez los recursos de un uso común; lo que exigen viene incluido."
+
+#: ralinst.tela.mensagens.cmpredefinicaonota
+msgid " (parcial)"
+msgstr " (parcial)"
+
+#: ralinst.tela.mensagens.cmpredefinicaoausentes
+msgid "Predefinição \"%s\": não há nesta versão ou IDE (ignorado): %s"
+msgstr "Preajuste \"%s\": no existe en esta versión o IDE (omitido): %s"
+
+#: ralinst.tela.mensagens.cminstalacaoconcluidatitulo
+msgid "Instalação concluída"
+msgstr "Instalación completada"
+
+#: ralinst.tela.mensagens.cmmigrarpergunta
+msgid "A instalação terminou. Você gostaria de migrar algum projeto para essa versão?"
+msgstr "La instalación terminó. ¿Le gustaría migrar algún proyecto a esta versión?"
+
+#: ralinst.tela.mensagens.cmmigrarsim
+msgid "Sim"
+msgstr "Sí"
+
+#: ralinst.tela.mensagens.cmmigraragoranao
+msgid "Agora não"
+msgstr "Ahora no"

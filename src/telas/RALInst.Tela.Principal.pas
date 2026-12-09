@@ -302,6 +302,8 @@ end;
 procedure TTelaPrincipal.AoAtivar(Sender: TObject);
 begin
   SoltarEntrada;
+  if FPgInstall <> nil then
+    FPgInstall.AoAtivarJanela;
   // so a mascara de espera desabilita as paginas
   if (FMascara <> nil) and not FMascara.Visivel then
     ntPages.Enabled := True;
