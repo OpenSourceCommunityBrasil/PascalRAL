@@ -42,11 +42,30 @@ inherited TelaRecursos: TTelaRecursos
     Left = 48
     Height = 23
     Top = 224
-    Width = 601
+    Width = 290
     ItemHeight = 15
     Style = csDropDownList
     TabOrder = 3
     OnChange = cbVersaoChange
+  end
+  object lbPredefinicao: TLabel[26]
+    Left = 359
+    Height = 15
+    Top = 204
+    Width = 290
+    Caption = 'Predefinições'
+    ParentColor = False
+  end
+  object cbPredefinicao: TComboBox[27]
+    Left = 359
+    Height = 23
+    Top = 224
+    Width = 290
+    Enabled = False
+    ItemHeight = 15
+    Style = csDropDownList
+    TabOrder = 5
+    OnChange = cbPredefinicaoChange
   end
   object lbedDownloadPath: TLabeledEdit[9]
     Left = 48
@@ -81,7 +100,7 @@ inherited TelaRecursos: TTelaRecursos
   object Label2: TLabel[12]
     Left = 48
     Height = 15
-    Top = 258
+    Top = 276
     Width = 250
     Caption = 'Recursos (duplo clique marca ou desmarca)'
     ParentColor = False
@@ -89,7 +108,7 @@ inherited TelaRecursos: TTelaRecursos
   object lbInfo: TLabel[13]
     Left = 300
     Height = 15
-    Top = 258
+    Top = 276
     Width = 349
     Alignment = taRightJustify
     AutoSize = False
@@ -98,8 +117,8 @@ inherited TelaRecursos: TTelaRecursos
   end
   object tvRecursos: TTreeView[14]
     Left = 48
-    Height = 170
-    Top = 276
+    Height = 152
+    Top = 294
     Width = 601
     Images = Imagens.imgList
     ReadOnly = True
@@ -182,13 +201,14 @@ inherited TelaRecursos: TTelaRecursos
     OnClick = bDesmarcarTodosClick
   end
   object lbInstalada: TLabel[22]
-    Left = 250
+    Left = 48
     Height = 15
-    Top = 204
-    Width = 399
-    Alignment = taRightJustify
+    Top = 252
+    Width = 601
+    Alignment = taLeftJustify
     AutoSize = False
     Caption = ''
+    EllipsisPosition = epEndEllipsis
     ParentColor = False
     ParentShowHint = False
     ShowHint = True

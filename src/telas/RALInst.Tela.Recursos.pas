@@ -18,8 +18,8 @@ uses
   Classes, SysUtils, Forms, Controls, Dialogs, StdCtrls, ComCtrls, Buttons, LCLType,
   ExtCtrls,
   RALInst.Catalogo, RALInst.Compatibilidade, RALInst.GitHub, RALInst.IDE,
-  RALInst.Processo, RALInst.Receitas, RALInst.Situacao, RALInst.Tela.Instalacao,
-  RALInst.Tela.Modelo, RALInst.Tela.Tarefa;
+  RALInst.Predefinicoes, RALInst.Processo, RALInst.Receitas, RALInst.Situacao, RALInst.Tela.Instalacao,
+  RALInst.Tela.Modelo, RALInst.Tela.Tarefa, RALInst.Traducao;
 
 type
   /// The IDE page tells which IDEs are checked (TIDETela).
@@ -40,6 +40,7 @@ type
     bAddVersion: TSpeedButton;
     bDesmarcarTodos: TButton;
     bMarcarTodos: TButton;
+    cbPredefinicao: TComboBox;
     cbVersao: TComboBox;
     ckSomentePaths: TCheckBox;
     ckSoRuntime: TCheckBox;
@@ -50,6 +51,7 @@ type
     lbedDownloadPath: TLabeledEdit;
     lbInfo: TLabel;
     lbInstalada: TLabel;
+    lbPredefinicao: TLabel;
     lbSomentePaths: TLabel;
     lbSoRuntime: TLabel;
     lbSubTitle: TLabel;
@@ -57,6 +59,7 @@ type
     lbWin64: TLabel;
     tvRecursos: TTreeView;
     procedure bAddVersionClick(Sender: TObject);
+    procedure cbPredefinicaoChange(Sender: TObject);
     procedure cbVersaoChange(Sender: TObject);
     procedure ckSomentePathsChange(Sender: TObject);
     procedure ckSoRuntimeChange(Sender: TObject);
@@ -96,6 +99,16 @@ type
     FEscolha: TEscolhaInstalacao;
     /// What the user checked; the dependencies are worked out at each drawing
     FEscolhidos: TStringList;
+    /// The quick presets (RCDATA PREDEFINICOES) and the ones the combo offers
+    FPredefinicoes: TPredefinicoes;
+    /// Ids offered now, in the combo order after "Personalizado"
+    FPreIds: TStringList;
+    /// What the combo was built for (catalog and kinds of IDE)
+    FPreAssinatura: string;
+    /// The last preset applied lists what the version or IDE lacks
+    FNotaPredefinicao: string;
+    /// A preset is being applied: the tree redraw must not reset the combo
+    FAplicandoPre: boolean;
     FIDEsVistas: string;
     /// Package=IDEs that already have it (with what it requires)
     FInstalados: TStringList;
@@ -156,6 +169,10 @@ type
     /// Reads the RAL the checked IDEs already have, with this version's names
     procedure DetectarRAL;
     /// Checks what the IDEs already have, else RAL's core
+    /// The user changed the choice by hand: the combo goes back to "Personalizado"
+    procedure VoltarPersonalizado;
+    /// Rebuilds the combo when the catalog or the IDEs changed
+    procedure AtualizarPredefinicoes;
     procedure EscolherPadrao;
     /// The sources the run installs: the chosen version (with the zip's
     /// commit) in its folder, or the local folder
@@ -344,6 +361,9 @@ begin
   FCatalogo := TCatalogo.Create;
   FEscolhidos := TStringList.Create;
   FEscolhidos.CaseSensitive := False;
+  FPredefinicoes := TPredefinicoes.Create;
+  FPredefinicoes.CarregarPadrao;
+  FPreIds := TStringList.Create;
   FEscolha := TEscolhaInstalacao.Create;
   FPastaBase := IncludeTrailingPathDelimiter(GetUserDir) + 'RAL';
   FDependencias := TStringList.Create;
@@ -378,6 +398,8 @@ begin
   FreeAndNil(FDependencias);
   FreeAndNil(FEscolha);
   FreeAndNil(FEscolhidos);
+  FreeAndNil(FPreIds);
+  FreeAndNil(FPredefinicoes);
   FreeAndNil(FCatalogoInstalar);
   FreeAndNil(FCatalogoLido);
   FreeAndNil(FCatalogo);
@@ -531,6 +553,7 @@ begin
   finally
     vLista.Free;
   end;
+  VoltarPersonalizado;
   MontarArvore;
 end;
 
@@ -539,6 +562,7 @@ begin
   if Carregando or (FCatalogo.Count = 0) then
     Exit;
   // nada marcado: com o RAL ja instalado, a rodada desinstala
+  VoltarPersonalizado;
   FEscolhidos.Clear;
   MontarArvore;
 end;
@@ -607,6 +631,7 @@ var
   vQuem: string;
   vTipo: TTipoPacote;
 begin
+  VoltarPersonalizado;
   if AMarcar then
   begin
     if FEscolhidos.IndexOf(APacote.Nome) < 0 then
@@ -806,6 +831,7 @@ var
   vInt, vIndice: integer;
 begin
   inherited AtualizarTextos;
+  AtualizarPredefinicoes;
   // a lista de versoes e o que depende do modo foram escritos em codigo
   vIndice := cbVersao.ItemIndex;
   for vInt := 0 to Pred(cbVersao.Items.Count) do
@@ -1153,6 +1179,7 @@ var
 begin
   // o que as IDEs marcadas ja tem vem marcado: instalar de novo atualiza, e
   // desmarcar tudo desinstala
+  VoltarPersonalizado;
   FEscolhidos.Clear;
   DetectarRAL;
   for vInt := 0 to Pred(FInstaladosDiretos.Count) do
@@ -1388,6 +1415,125 @@ begin
             ((APacote.Uso = upDesign) or (CategoriaDoPacote(APacote) = cpAssistentes));
 end;
 
+procedure TTelaRecursos.VoltarPersonalizado;
+begin
+  FNotaPredefinicao := '';
+  if (not FAplicandoPre) and (cbPredefinicao.ItemIndex > 0) then
+    cbPredefinicao.ItemIndex := 0;
+end;
+
+procedure TTelaRecursos.AtualizarPredefinicoes;
+var
+  vInt: integer;
+  vAssinatura, vAnterior: string;
+  vTipos: TTiposPacote;
+begin
+  lbPredefinicao.Caption := cmPredefinicoes;
+  cbPredefinicao.Hint := cmPredefinicoesDica;
+  cbPredefinicao.ShowHint := True;
+  vTipos := Tipos;
+  vAssinatura := IntToStr(FCatalogo.Count) + '|' + IntToStr(Ord(tpDelphi in vTipos) + 2 * Ord(tpLazarus in vTipos)) + '|' +
+                 FCatalogo.Raiz + '|' + IdiomaAtual;
+  if vAssinatura = FPreAssinatura then
+    Exit;
+  FPreAssinatura := vAssinatura;
+  // a lingua mudou: o que estava escolhido continua escolhido
+  vAnterior := '';
+  if cbPredefinicao.ItemIndex > 0 then
+    vAnterior := FPreIds[cbPredefinicao.ItemIndex - 1];
+  FPreIds.Clear;
+  cbPredefinicao.Items.BeginUpdate;
+  try
+    cbPredefinicao.Items.Clear;
+    cbPredefinicao.Items.Add(cmPersonalizado);
+    // uma predefinicao sem nenhum pacote nesta versao nem aparece
+    if FCatalogo.Count > 0 then
+      for vInt := 0 to Pred(FPredefinicoes.Count) do
+        if FPredefinicoes.Aplicavel(FPredefinicoes[vInt], FCatalogo, vTipos) then
+        begin
+          FPreIds.Add(FPredefinicoes[vInt].Id);
+          cbPredefinicao.Items.Add(FPredefinicoes[vInt].Nome);
+        end;
+  finally
+    cbPredefinicao.Items.EndUpdate;
+  end;
+  cbPredefinicao.ItemIndex := FPreIds.IndexOf(vAnterior) + 1;
+  cbPredefinicao.Enabled := FPreIds.Count > 0;
+end;
+
+procedure TTelaRecursos.cbPredefinicaoChange(Sender: TObject);
+var
+  vPre: TPredefinicao;
+  vNomes, vAusentes: TStringList;
+  vInt: integer;
+  vPacote: TPacote;
+  vTipo: TTipoPacote;
+  vLista: TList;
+begin
+  if Carregando or (FCatalogo.Count = 0) then
+    Exit;
+  FNotaPredefinicao := '';
+  if cbPredefinicao.ItemIndex <= 0 then
+  begin
+    // "Personalizado" nao muda a escolha: so deixa de marcar uma predefinicao
+    MontarArvore;
+    Exit;
+  end;
+  vPre := FPredefinicoes.Buscar(FPreIds[cbPredefinicao.ItemIndex - 1]);
+  if vPre = nil then
+    Exit;
+  vNomes := TStringList.Create;
+  vAusentes := TStringList.Create;
+  vLista := TList.Create;
+  FAplicandoPre := True;
+  try
+    if vPre.Todos then
+    begin
+      for vTipo in Tipos do
+      begin
+        FCatalogo.Listar(vTipo, vLista);
+        for vInt := 0 to Pred(vLista.Count) do
+          vNomes.Add(TPacote(vLista[vInt]).Nome);
+      end;
+    end
+    else
+      FPredefinicoes.Resolver(vPre, FCatalogo, Tipos, vNomes, vAusentes);
+    // a predefinicao marca exatamente os seus recursos; o fechamento (o que
+    // eles exigem) a arvore resolve. O que a IDE nao aceita fica de fora.
+    FEscolhidos.Clear;
+    for vInt := 0 to Pred(vNomes.Count) do
+    begin
+      vPacote := nil;
+      for vTipo in Tipos do
+        if vPacote = nil then
+          vPacote := FCatalogo.Buscar(vTipo, vNomes[vInt]);
+      if (vPacote <> nil) and (IndisponivelEmTodos(vPacote) = '') and
+         not SoDesignNoRuntime(vPacote) then
+      begin
+        if FEscolhidos.IndexOf(vPacote.Nome) < 0 then
+          FEscolhidos.Add(vPacote.Nome);
+      end
+      else if (vPacote <> nil) and (not SoDesignNoRuntime(vPacote)) and
+              (not vPre.Todos) and (vAusentes.IndexOf(vPacote.Nome) < 0) then
+        vAusentes.Add(vPacote.Nome);
+    end;
+    if (vAusentes.Count > 0) and not vPre.Todos then
+    begin
+      vAusentes.Delimiter := ',';
+      vAusentes.StrictDelimiter := True;
+      FNotaPredefinicao := Format(cmPredefinicaoAusentes,
+        [vPre.Nome, StringReplace(vAusentes.DelimitedText, ',', ', ', [rfReplaceAll])]);
+    end;
+    MontarArvore;
+    AtualizarSituacao;
+  finally
+    FAplicandoPre := False;
+    vLista.Free;
+    vAusentes.Free;
+    vNomes.Free;
+  end;
+end;
+
 procedure TTelaRecursos.MontarArvore;
 var
   vLista, vFechamento, vVisiveis: TList;
@@ -1406,6 +1552,7 @@ var
   end;
 
 begin
+  AtualizarPredefinicoes;
   tvRecursos.Items.BeginUpdate;
   vLista := TList.Create;
   vFechamento := TList.Create;
@@ -1554,6 +1701,11 @@ begin
       lbInfo.Caption := lbInfo.Caption +
                         Format(cmCatalogoAvisos, [FCatalogo.Erros.Count]);
       vTexto := vTexto + FCatalogo.Erros.Text;
+    end;
+    if FNotaPredefinicao <> '' then
+    begin
+      lbInfo.Caption := lbInfo.Caption + cmPredefinicaoNota;
+      vTexto := vTexto + FNotaPredefinicao + LineEnding;
     end;
     lbInfo.Hint := Trim(vTexto);
     lbInfo.ShowHint := vTexto <> '';

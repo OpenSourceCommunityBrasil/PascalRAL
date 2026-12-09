@@ -1,0 +1,217 @@
+{
+ "predefinicoes": [
+  {
+   "id": "web",
+   "nome": {
+    "pt-BR": "Web",
+    "en-US": "Web",
+    "es-ES": "Web"
+   },
+   "descricao": {
+    "pt-BR": "Recursos mínimos para criar uma aplicação web",
+    "en-US": "Minimum features to build a web application",
+    "es-ES": "Recursos mínimos para crear una aplicación web"
+   },
+   "nucleo": [
+    "PascalRAL",
+    "PascalRALDsgn"
+   ],
+   "recursos": [
+    "RALModuleWebPackage",
+    "RALPluginAuthPackage",
+    "RALPluginSSLPackage",
+    "SynopseRAL"
+   ]
+  },
+  {
+   "id": "dbware",
+   "nome": {
+    "pt-BR": "DBWare",
+    "en-US": "DBWare",
+    "es-ES": "DBWare"
+   },
+   "descricao": {
+    "pt-BR": "Recursos mínimos para criar uma aplicação com transporte de tabelas",
+    "en-US": "Minimum features to build an application that transports tables",
+    "es-ES": "Recursos mínimos para crear una aplicación con transporte de tablas"
+   },
+   "nucleo": [
+    "PascalRAL",
+    "PascalRALDsgn"
+   ],
+   "recursos": [
+    "SynopseRAL",
+    "RALPluginAuthPackage",
+    "RALPluginSSLPackage",
+    "RALCryptoPasswordPackage",
+    "RALDBPackage",
+    {
+     "lazarus": "raldbsqldbpackage",
+     "delphi": "RALDBFireDACPackage"
+    },
+    {
+     "lazarus": "raldbsqldbdsgn",
+     "delphi": "RALDBFireDACDsgn"
+    },
+    "RALDBDsgn"
+   ]
+  },
+  {
+   "id": "rest",
+   "nome": {
+    "pt-BR": "REST",
+    "en-US": "REST",
+    "es-ES": "REST"
+   },
+   "descricao": {
+    "pt-BR": "Recursos mínimos para servidor e cliente de APIs RESTful",
+    "en-US": "Minimum features for a RESTful API server and client",
+    "es-ES": "Recursos mínimos para servidor y cliente de APIs RESTful"
+   },
+   "nucleo": [
+    "PascalRAL",
+    "PascalRALDsgn"
+   ],
+   "recursos": [
+    "SynopseRAL",
+    "RALPluginAuthPackage",
+    "RALPluginSSLPackage"
+   ]
+  },
+  {
+   "id": "leve",
+   "nome": {
+    "pt-BR": "Servidor leve (Indy)",
+    "en-US": "Light server (Indy)",
+    "es-ES": "Servidor ligero (Indy)"
+   },
+   "descricao": {
+    "pt-BR": "Servidor REST simples sobre o motor Indy, sem dependências externas",
+    "en-US": "A simple REST server on the Indy engine, no external dependencies",
+    "es-ES": "Servidor REST simple sobre el motor Indy, sin dependencias externas"
+   },
+   "nucleo": [
+    "PascalRAL",
+    "PascalRALDsgn"
+   ],
+   "recursos": [
+    "IndyRAL",
+    "RALPluginAuthPackage",
+    "RALPluginSSLPackage"
+   ]
+  },
+  {
+   "id": "gateway",
+   "nome": {
+    "pt-BR": "Microsserviços / Gateway",
+    "en-US": "Microservices / Gateway",
+    "es-ES": "Microservicios / Gateway"
+   },
+   "descricao": {
+    "pt-BR": "Proxy reverso, cache, tráfego e observabilidade para APIs em vários serviços",
+    "en-US": "Reverse proxy, cache, traffic and observability for multi-service APIs",
+    "es-ES": "Proxy inverso, caché, tráfico y observabilidad para APIs en varios servicios"
+   },
+   "nucleo": [
+    "PascalRAL",
+    "PascalRALDsgn"
+   ],
+   "recursos": [
+    "SynopseRAL",
+    "RALPluginAuthPackage",
+    "RALPluginSSLPackage",
+    "RALModuleProxyPackage",
+    "RALPluginTrafficPackage",
+    "RALPluginCachePackage",
+    "RALPluginObservabilityPackage",
+    "RALPluginForwardedPackage"
+   ]
+  },
+  {
+   "id": "tempo-real",
+   "nome": {
+    "pt-BR": "Tempo real",
+    "en-US": "Real time",
+    "es-ES": "Tiempo real"
+   },
+   "descricao": {
+    "pt-BR": "WebSocket e barramento de eventos para aplicações com atualização ao vivo",
+    "en-US": "WebSocket and event bus for live-updating applications",
+    "es-ES": "WebSocket y bus de eventos para aplicaciones con actualización en vivo"
+   },
+   "nucleo": [
+    "PascalRAL",
+    "PascalRALDsgn"
+   ],
+   "recursos": [
+    "SynopseRAL",
+    "RALPluginAuthPackage",
+    "RALPluginSSLPackage",
+    "RALModuleWebSocketPackage",
+    "RALModuleEventBusPackage"
+   ]
+  },
+  {
+   "id": "mensageria",
+   "nome": {
+    "pt-BR": "Mensageria / Chat",
+    "en-US": "Messaging / Chat",
+    "es-ES": "Mensajería / Chat"
+   },
+   "descricao": {
+    "pt-BR": "Módulo de chat, e-mail e WebSocket para bots e mensageria",
+    "en-US": "Chat module, e-mail and WebSocket for bots and messaging",
+    "es-ES": "Módulo de chat, correo y WebSocket para bots y mensajería"
+   },
+   "nucleo": [
+    "PascalRAL",
+    "PascalRALDsgn"
+   ],
+   "recursos": [
+    "SynopseRAL",
+    "RALPluginAuthPackage",
+    "RALPluginSSLPackage",
+    "RALModuleChatPackage",
+    "RALModuleMailPackage",
+    "RALModuleWebSocketPackage"
+   ]
+  },
+  {
+   "id": "minimo",
+   "nome": {
+    "pt-BR": "Mínimo",
+    "en-US": "Minimal",
+    "es-ES": "Mínimo"
+   },
+   "descricao": {
+    "pt-BR": "Só o núcleo do RAL, sem motor nem módulos",
+    "en-US": "Only the RAL core, no engine and no modules",
+    "es-ES": "Solo el núcleo de RAL, sin motor ni módulos"
+   },
+   "nucleo": [
+    "PascalRAL",
+    "PascalRALDsgn"
+   ],
+   "recursos": []
+  },
+  {
+   "id": "completo",
+   "nome": {
+    "pt-BR": "Completo",
+    "en-US": "Complete",
+    "es-ES": "Completo"
+   },
+   "descricao": {
+    "pt-BR": "Todos os recursos que as IDEs escolhidas aceitam",
+    "en-US": "Every feature the chosen IDEs accept",
+    "es-ES": "Todos los recursos que aceptan las IDEs elegidas"
+   },
+   "nucleo": [
+    "PascalRAL",
+    "PascalRALDsgn"
+   ],
+   "recursos": [],
+   "todos": true
+  }
+ ]
+}

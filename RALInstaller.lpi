@@ -13,7 +13,7 @@
         <DpiAware Value="True"/>
       </XPManifest>
       <Icon Value="0"/>
-      <Resources Count="24">
+      <Resources Count="25">
         <Resource_0 FileName="Assets/images/Background - Dark.png" Type="RCDATA" ResourceName="DARKBG"/>
         <Resource_1 FileName="Assets/images/Background - Light.png" Type="RCDATA" ResourceName="LIGHTBG"/>
         <Resource_2 FileName="Assets/images/Botão Verde.png" Type="RCDATA" ResourceName="LIGHTBTN"/>
@@ -38,6 +38,7 @@
         <Resource_21 FileName="receitas/nghttp2.json" Type="RCDATA" ResourceName="RECEITA_NGHTTP2"/>
         <Resource_22 FileName="Assets/images/LazarusIcon_104.png" Type="RCDATA" ResourceName="LAZARUSICON"/>
         <Resource_23 FileName="manifesto/descricoes.json" Type="RCDATA" ResourceName="DESCRICOES"/>
+        <Resource_24 FileName="manifesto/predefinicoes.json" Type="RCDATA" ResourceName="PREDEFINICOES"/>
       </Resources>
     </General>
     <i18n>
