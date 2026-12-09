@@ -2557,3 +2557,35 @@ msgstr ""
 #: ralinst.tela.mensagens.cmlimpandosobrasespera
 msgid "Apagando o que ficou para trás..."
 msgstr ""
+
+#: ralinst.mensagens.cmramosemmudanca
+msgid "o ramo %s continua no commit %s: usando o zip já baixado"
+msgstr ""
+
+#: ralinst.mensagens.cmzipguardado
+msgid "usando %s/%s @ %s já baixado (nenhum pedido ao GitHub)"
+msgstr ""
+
+#: ralinst.mensagens.emgithubsemcache
+msgid "não há consulta guardada de %s para usar sem rede"
+msgstr ""
+
+#: ralinst.mensagens.wmgithubramonaoconferido
+msgid "não deu para conferir se o ramo %s mudou (%s); usando o zip já baixado"
+msgstr ""
+
+#: ralinst.mensagens.cmdepnaoverificavel
+msgid "  %s em %s: não deu para saber o commit (sem marca do instalador nem .git); esta versão do RAL exige o %s, e a certa será baixada sem mexer nesta cópia"
+msgstr ""
+
+#: ralinst.mensagens.cmdepoutrocommit
+msgid "  %s em %s está no commit %s, mas esta versão do RAL exige o %s: a certa será baixada sem mexer nesta cópia"
+msgstr ""
+
+#: ralinst.mensagens.cmdepsempasta
+msgid "  %s registrada na IDE sem pasta conhecida; esta versão do RAL exige o commit %s, e a certa será baixada"
+msgstr ""
+
+#: ralinst.mensagens.emsemreleaseextramotivo
+msgid "%s: não achei release estável para o extra %s (%s)"
+msgstr ""

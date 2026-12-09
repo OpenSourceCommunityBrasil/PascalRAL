@@ -60,6 +60,8 @@ type
     FSoRuntime: boolean;
     FVersao: TVersaoRAL;
     FVersoes: TVersoesRAL;
+    /// A version known from the disk cache, without listing (not in FVersoes)
+    FVersaoGuardada: TVersaoRAL;
     FWin64: boolean;
     /// The catalog of the downloaded folder when there is one, else the zip's
     function CatalogoDaExecucao: TCatalogo;
@@ -221,6 +223,7 @@ begin
   FCatalogoInstalar.Free;
   FCatalogo.Free;
   FVersoes.Free;
+  FVersaoGuardada.Free;
   FRepo.Free;
   inherited Destroy;
 end;
@@ -283,6 +286,8 @@ begin
   begin
     vLaz := TInstalacaoLazarus.Create(AIDE, FCatalogo);
     try
+      // o que esta versao do RAL exige da dependencia vem do manifesto
+      vLaz.Manifesto := FManifesto;
       Result := vLaz.DependenciaInstalada(AReceita);
     finally
       vLaz.Free;
@@ -294,6 +299,7 @@ begin
     vDelphi := TInstalacaoDelphi.Create(AIDE, FCatalogo);
     try
       DesviosDeTeste(vDelphi);
+      vDelphi.Manifesto := FManifesto;
       Result := vDelphi.DependenciaInstalada(AReceita);
     finally
       vDelphi.Free;
@@ -332,6 +338,16 @@ begin
   Result := False;
   FErro := '';
   FPastaLocal := '';
+  // uma tag ja baixada nao muda: nao consulta o GitHub nem para listar
+  if (FVersoes.Count = 0) and (ARef <> '') and not SameText(ARef, 'estavel') then
+  begin
+    FreeAndNil(FVersaoGuardada);
+    if FRepo.VersaoEmCache(ARef, FVersaoGuardada) then
+    begin
+      FVersao := FVersaoGuardada;
+      Exit(True);
+    end;
+  end;
   if (FVersoes.Count = 0) and not ListarVersoes then
     Exit;
   if (ARef = '') or SameText(ARef, 'estavel') then

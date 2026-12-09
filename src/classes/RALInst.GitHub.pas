@@ -67,18 +67,29 @@ type
     FOnProgresso: TProgressoHTTP;
     FPastaCache: string;
     FRepo: string;
+    FRequisicoes: integer;
+    FSomenteCache: boolean;
     /// Cache file of a kind (api, zip) and key
     function ArquivoCache(const ATipo, AChave, AExtensao: string): string;
     /// Passes the line to Log when assigned
     procedure Logar(const ALinha: string);
     /// HTTP client with the API headers (and GITHUB_TOKEN, when set)
     function NovoCliente(AAPI: boolean): TClienteHTTP;
+    /// The cached zip of a ref
+    function ArquivoZip(const ARef: string): string;
+    /// Commit of the branch's head ('' when it could not be asked; Aviso says why)
+    function ShaDoRamo(const ARef: string): string;
   public
     constructor Create(const ADono, ARepo: string);
     /// The zip of the ref, in the cache; ARecarregar downloads again even with
     /// a copy (a branch changes with every commit; a tag or commit does not)
     function BaixarZip(const ARef: string; ARecarregar: boolean;
       out AArquivo: string): boolean;
+    /// The version of a ref that is already downloaded and is not a branch,
+    /// from the cached lists, with no request at all (a tag or a commit never
+    /// changes: nothing to check). The caller owns AVersao. False when the
+    /// zip, the cached lists or the ref do not allow it
+    function VersaoEmCache(const ARef: string; out AVersao: TVersaoRAL): boolean;
     /// Releases, tags and branches with code, in display order
     function ListarVersoes(AVersoes: TVersoesRAL): boolean;
     /// One GitHub API query (path after /repos/<owner>/<repo>/), with the disk
@@ -98,6 +109,10 @@ type
     property Log: TLogLinha read FLog write FLog;
     property PastaCache: string read FPastaCache write FPastaCache;
     property Repo: string read FRepo;
+    /// Requests that really went to the network (cache hits do not count)
+    property Requisicoes: integer read FRequisicoes;
+    /// Never reaches the network: the cache serves, whatever its age
+    property SomenteCache: boolean read FSomenteCache write FSomenteCache;
     property OnProgresso: TProgressoHTTP read FOnProgresso write FOnProgresso;
   end;
 
@@ -109,6 +124,8 @@ const
   RepoRAL = 'PascalRAL';
   /// Minutes an API query stays valid without asking again
   ValidadeCache = 10;
+  /// Minutes the lists of releases and tags stay valid (they rarely change)
+  ValidadeLista = 30;
 
 /// Compares versions the way tags come: 'v1.10' > '1.9' > '1.9-beta'
 function CompararTags(const A, B: string): integer;
@@ -116,6 +133,10 @@ function CompararTags(const A, B: string): integer;
 function PastaCacheInstalador: string;
 /// 'https://github.com/owner/repo(.git)' -> owner and repo; False if not GitHub
 function RepoDaURL(const AURL: string; out ADono, ARepo: string): boolean;
+/// A ref that is a full commit (40 hex digits): it never changes
+function RefDeCommit(const ARef: string): boolean;
+/// A zip that is whole enough to be reused: the zip signature and some size
+function ZipValido(const AArquivo: string): boolean;
 
 implementation
 
@@ -126,6 +147,42 @@ uses
 function PastaCacheInstalador: string;
 begin
   Result := PastaTempInstalador;
+end;
+
+function RefDeCommit(const ARef: string): boolean;
+var
+  vInt: integer;
+begin
+  Result := Length(ARef) = 40;
+  if Result then
+    for vInt := 1 to 40 do
+      if not (ARef[vInt] in ['0'..'9', 'a'..'f', 'A'..'F']) then
+        Exit(False);
+end;
+
+function ZipValido(const AArquivo: string): boolean;
+var
+  vArq: TFileStream;
+  vAssinatura: word;
+begin
+  Result := False;
+  if not FileExists(AArquivo) then
+    Exit;
+  try
+    vArq := TFileStream.Create(AArquivo, fmOpenRead or fmShareDenyNone);
+    try
+      // o fim do zip (22 bytes) existe em todo zip inteiro
+      if vArq.Size < 22 then
+        Exit;
+      vAssinatura := 0;
+      vArq.ReadBuffer(vAssinatura, 2);
+      Result := vAssinatura = $4B50;
+    finally
+      vArq.Free;
+    end;
+  except
+    Result := False;
+  end;
 end;
 
 function SemV(const ATag: string): string;
@@ -380,6 +437,28 @@ begin
   Result := FPastaCache + ATipo + PathDelim + SemCaracteresRuins(AChave) + AExtensao;
 end;
 
+function TRepoGitHub.ArquivoZip(const ARef: string): string;
+begin
+  Result := ArquivoCache('zip', FDono + '-' + FRepo + '-' + ARef, '.zip');
+end;
+
+function TRepoGitHub.ShaDoRamo(const ARef: string): string;
+var
+  vJSON: TJSONData;
+begin
+  Result := '';
+  FAviso := '';
+  if not ObterAPI('commits/' + ARef, ValidadeCache, vJSON) then
+    Exit;
+  try
+    // com aviso a resposta veio do cache velho: nao diz do ramo de agora
+    if (vJSON is TJSONObject) and (FAviso = '') then
+      Result := TJSONObject(vJSON).Get('sha', '');
+  finally
+    vJSON.Free;
+  end;
+end;
+
 function TRepoGitHub.ObterAPI(const ACaminho: string; AValidade: integer;
   out AJSON: TJSONData): boolean;
 var
@@ -393,6 +472,15 @@ begin
   vURL := Format('https://api.github.com/repos/%s/%s/%s', [FDono, FRepo, ACaminho]);
   vCache := ArquivoCache('api', MD5Print(MD5String(vURL)), '.json');
   vEtagArq := ChangeFileExt(vCache, '.etag');
+  if FSomenteCache then
+  begin
+    if not FileExists(vCache) then
+    begin
+      FErro := Format(emGitHubSemCache, [ACaminho]);
+      Exit;
+    end;
+    AValidade := -1;
+  end;
 
   vEtag := TStringList.Create;
   vCli := NovoCliente(True);
@@ -416,6 +504,11 @@ begin
         FreeAndNil(AJSON);
       end;
     end;
+    if FSomenteCache then
+    begin
+      FErro := Format(emGitHubSemCache, [ACaminho]);
+      Exit;
+    end;
 
     if FileExists(vCache) and FileExists(vEtagArq) then
     begin
@@ -424,6 +517,7 @@ begin
         vCli.Cabecalhos.Add('If-None-Match: ' + Trim(vEtag.Text));
     end;
 
+    Inc(FRequisicoes);
     vOk := vCli.ObterTexto(vURL, vTexto);
     if vOk and (vCli.Status = 200) then
     begin
@@ -504,7 +598,7 @@ begin
   AVersoes.Clear;
 
   // releases: o que foi publicado de proposito, estavel ou pre-lancamento
-  if not ObterAPI('releases?per_page=100', ValidadeCache, vJSON) then
+  if not ObterAPI('releases?per_page=100', ValidadeLista, vJSON) then
     Exit;
   try
     if vJSON is TJSONArray then
@@ -528,7 +622,7 @@ begin
   end;
 
   // tags sem release
-  if ObterAPI('tags?per_page=100', ValidadeCache, vJSON) then
+  if ObterAPI('tags?per_page=100', ValidadeLista, vJSON) then
   try
     if vJSON is TJSONArray then
       for vInt := 0 to Pred(TJSONArray(vJSON).Count) do
@@ -586,15 +680,97 @@ function TRepoGitHub.BaixarZip(const ARef: string; ARecarregar: boolean;
   out AArquivo: string): boolean;
 var
   vCli: TClienteHTTP;
-  vTemp: string;
+  vTemp, vSha, vMotivo: string;
   vArq: TFileStream;
-  vAssinatura: word;
+  vRamo: boolean;
+
+  function ShaGuardado: string;
+  begin
+    Result := '';
+    if not FileExists(AArquivo + '.sha') then
+      Exit;
+    with TStringList.Create do
+    try
+      LoadFromFile(AArquivo + '.sha');
+      Result := Trim(Text);
+    finally
+      Free;
+    end;
+  end;
+
+  procedure GuardarSha(const ASha: string);
+  begin
+    if ASha = '' then
+      DeleteFile(AArquivo + '.sha')
+    else
+      with TStringList.Create do
+      try
+        Text := ASha;
+        SaveToFile(AArquivo + '.sha');
+      finally
+        Free;
+      end;
+  end;
+
 begin
   Result := False;
   FErro := '';
-  AArquivo := ArquivoCache('zip', FDono + '-' + FRepo + '-' + ARef, '.zip');
-  if FileExists(AArquivo) and not ARecarregar then
-    Exit(True);
+  FAviso := '';
+  AArquivo := ArquivoZip(ARef);
+  // so o ramo muda; tag, release e commit ficam como foram baixados
+  vRamo := ARecarregar and not RefDeCommit(ARef);
+
+  // um zip que nao esta inteiro nunca serve: baixa de novo
+  if FileExists(AArquivo) and not ZipValido(AArquivo) then
+  begin
+    DeleteFile(AArquivo);
+    DeleteFile(AArquivo + '.sha');
+  end;
+
+  vSha := '';
+  if FileExists(AArquivo) then
+  begin
+    if not vRamo then
+    begin
+      // nenhum pedido, nem para conferir
+      Logar(Format(cmZipGuardado, [FDono, FRepo, ARef]));
+      Exit(True);
+    end;
+    if FSomenteCache then
+      Exit(True);
+    // ramo: um pedido pequeno (que o cache de 10 minutos ainda poupa) diz se o
+    // commit de agora e o do zip guardado
+    vSha := ShaDoRamo(ARef);
+    if vSha = '' then
+    begin
+      // cota, rede ou cache velho: o zip que ja esta no disco serve
+      if FAviso <> '' then
+        vMotivo := FAviso
+      else
+        vMotivo := FErro;
+      FAviso := Format(wmGitHubRamoNaoConferido, [ARef, vMotivo]);
+      FErro := '';
+      Exit(True);
+    end;
+    if SameText(vSha, ShaGuardado) then
+    begin
+      Logar(Format(cmRamoSemMudanca, [ARef, Copy(vSha, 1, 7)]));
+      FAviso := '';
+      Exit(True);
+    end;
+  end
+  else if FSomenteCache then
+  begin
+    FErro := Format(emGitHubSemCache, [ARef]);
+    Exit;
+  end
+  else if vRamo then
+  begin
+    // o commit que sera baixado, para o proximo pedido saber o que ja tem
+    vSha := ShaDoRamo(ARef);
+    FErro := '';
+    FAviso := '';
+  end;
 
   ForceDirectories(ExtractFilePath(AArquivo));
   vTemp := AArquivo + '.parcial';
@@ -603,6 +779,7 @@ begin
   try
     vArq := TFileStream.Create(vTemp, fmCreate);
     try
+      Inc(FRequisicoes);
       Result := vCli.Obter(Format('https://codeload.github.com/%s/%s/zip/%s',
                                   [FDono, FRepo, ARef]), vArq);
     finally
@@ -619,15 +796,7 @@ begin
     end;
 
     // download interrompido nao vira o zip do cache
-    vArq := TFileStream.Create(vTemp, fmOpenRead);
-    try
-      vAssinatura := 0;
-      if vArq.Size >= 2 then
-        vArq.ReadBuffer(vAssinatura, 2);
-    finally
-      vArq.Free;
-    end;
-    if vAssinatura <> $4B50 then
+    if not ZipValido(vTemp) then
     begin
       FErro := Format(emGitHubNaoZip, [FDono, FRepo, ARef]);
       DeleteFile(vTemp);
@@ -638,9 +807,56 @@ begin
       DeleteFile(AArquivo);
     Result := RenameFile(vTemp, AArquivo);
     if not Result then
-      FErro := Format(emGravar, [AArquivo]);
+      FErro := Format(emGravar, [AArquivo])
+    else if vRamo then
+      GuardarSha(vSha);
   finally
     vCli.Free;
+  end;
+end;
+
+function TRepoGitHub.VersaoEmCache(const ARef: string; out AVersao: TVersaoRAL): boolean;
+var
+  vLista: TVersoesRAL;
+  vAchada: TVersaoRAL;
+  vSomente: boolean;
+  vErro, vAviso: string;
+begin
+  Result := False;
+  AVersao := nil;
+  if (ARef = '') or not ZipValido(ArquivoZip(ARef)) then
+    Exit;
+  vAchada := nil;
+  vLista := TVersoesRAL.Create(True);
+  vSomente := FSomenteCache;
+  vErro := FErro;
+  vAviso := FAviso;
+  try
+    if not RefDeCommit(ARef) then
+    begin
+      FSomenteCache := True;
+      ListarVersoes(vLista);
+      vAchada := vLista.Buscar(ARef);
+      // ramo muda: quem usa esta resposta nao pode pular a conferencia
+      if (vAchada = nil) or (vAchada.Tipo = tvRamo) then
+        Exit;
+    end;
+    AVersao := TVersaoRAL.Create;
+    AVersao.Ref := ARef;
+    AVersao.Tipo := tvTag;
+    if vAchada <> nil then
+    begin
+      AVersao.Data := vAchada.Data;
+      AVersao.Recomendada := vAchada.Recomendada;
+      AVersao.Tipo := vAchada.Tipo;
+      AVersao.Titulo := vAchada.Titulo;
+    end;
+    Result := True;
+  finally
+    FSomenteCache := vSomente;
+    FErro := vErro;
+    FAviso := vAviso;
+    vLista.Free;
   end;
 end;
 

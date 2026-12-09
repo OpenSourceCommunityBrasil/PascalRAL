@@ -197,6 +197,10 @@ type
     /// the build on that platform, which skips it again)
     function Presente(APacote: TPacote; const APlataforma: string;
       AArquivos: TStrings): boolean;
+    /// Where the dependency already is (variable, unit, .dcp), whatever its version
+    function DependenciaNaIDE(AReceita: TReceita): string;
+    /// The folder an IDE variable of the recipe's detection points to ('' if none)
+    function PastaDaVariavel(AReceita: TReceita): string;
     /// The .bpl is in the IDE list once, from that folder, and not disabled
     function Registrado(const ABpl: string; AX64: boolean): boolean;
     /// The .dcp files matching a recipe's pacotes-ligados
@@ -219,7 +223,8 @@ type
     constructor Create(AIDE: TIDEInstance; ACatalogo: TCatalogo);
     destructor Destroy; override;
     /// Where the dependency already is in this IDE ('' if it is not): IDE
-    /// variable, unit in the library path or .dcp
+    /// variable, unit in the library path or .dcp; a copy that is not the commit
+    /// the RAL version pins does not count
     function DependenciaInstalada(AReceita: TReceita): string;
     /// Removes RAL from the IDE: undoes the installer's receipts, then takes out
     /// what is left of a hand installation (Known Packages of both IDEs,
@@ -545,7 +550,45 @@ begin
     FRegistro.Chave := FChaveRegistro;
 end;
 
+function TInstalacaoDelphi.PastaDaVariavel(AReceita: TReceita): string;
+var
+  vInt: integer;
+  vValor: string;
+begin
+  Result := '';
+  if not AReceita.Delphi.Existe then
+    Exit;
+  GarantirRegistro;
+  for vInt := 0 to Pred(AReceita.Delphi.Deteccao.Count) do
+    if AReceita.Delphi.Deteccao.Names[vInt] = 'variavel' then
+    begin
+      vValor := FRegistro.LerValor('Environment Variables',
+                                   AReceita.Delphi.Deteccao.ValueFromIndex[vInt]);
+      if vValor <> '' then
+        Exit(FRegistro.Expandir(vValor));
+    end;
+end;
+
 function TInstalacaoDelphi.DependenciaInstalada(AReceita: TReceita): string;
+var
+  vVersao, vMotivo: string;
+begin
+  Result := DependenciaNaIDE(AReceita);
+  if Result = '' then
+    Exit;
+  // a versao do RAL pode exigir um commit exato (o mORMot2 do 2.0): a copia que
+  // a IDE ja tem so serve se for esse; senao a certa e baixada e a variavel
+  // passa a apontar para ela (a copia antiga nao e tocada)
+  vVersao := VersaoDependencia(AReceita, vMotivo);
+  if (vMotivo = '') and
+     not DependenciaServe(AReceita.Nome, PastaDaVariavel(AReceita), vVersao, vMotivo) then
+  begin
+    Logar(vMotivo);
+    Result := '';
+  end;
+end;
+
+function TInstalacaoDelphi.DependenciaNaIDE(AReceita: TReceita): string;
 var
   vInt: integer;
   vTipo, vNome, vValor, vPasta: string;

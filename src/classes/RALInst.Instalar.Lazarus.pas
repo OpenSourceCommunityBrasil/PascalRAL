@@ -1189,6 +1189,7 @@ function TInstalacaoLazarus.DependenciaInstalada(AReceita: TReceita): string;
 var
   vConhecidos: TStringList;
   vInt: integer;
+  vVersao, vMotivo: string;
 begin
   Result := '';
   if not AReceita.Lazarus.Existe then
@@ -1200,10 +1201,25 @@ begin
     for vInt := 0 to Pred(AReceita.Lazarus.Deteccao.Count) do
       if (AReceita.Lazarus.Deteccao.Names[vInt] = 'pacote') and
          (vConhecidos.IndexOf(AReceita.Lazarus.Deteccao.ValueFromIndex[vInt]) >= 0) then
-        Exit(Format(cmPacoteJaRegistrado,
-                    [AReceita.Lazarus.Deteccao.ValueFromIndex[vInt]]));
+      begin
+        Result := Format(cmPacoteJaRegistrado,
+                         [AReceita.Lazarus.Deteccao.ValueFromIndex[vInt]]);
+        Break;
+      end;
   finally
     vConhecidos.Free;
+  end;
+  if Result = '' then
+    Exit;
+  // a versao do RAL pode exigir um commit exato (o mORMot2 do 2.0): a copia
+  // que a IDE ja tem so serve se for esse. Senao a certa e baixada, e o link
+  // do pacote passa a apontar para ela (a copia antiga nao e tocada)
+  vVersao := VersaoDependencia(AReceita, vMotivo);
+  if (vMotivo = '') and
+     not DependenciaServe(AReceita.Nome, PastaDependencia(AReceita), vVersao, vMotivo) then
+  begin
+    Logar(vMotivo);
+    Result := '';
   end;
 end;
 
@@ -1213,11 +1229,16 @@ var
   vExigidas, vFaltando, vForaNomes, vNomes: TStringList;
   vInt, vAcao, vRec, vDep: integer;
   vReceita: TReceita;
-  vRaiz, vOnde, vMotivo, vArquivo, vVersao, vMotivoVersao: string;
+  vRaiz, vOnde, vMotivo, vArquivo, vVersao, vMotivoVersao, vNomePacote: string;
   vPacote: TPacote;
+  vLinksAtuais: TStringList;
+  vLink: integer;
 begin
   if FReceitas = nil then
     Exit;
+  vLinksAtuais := TStringList.Create;
+  vLinksAtuais.CaseSensitive := False;
+  LerLinks(FIDE.ConfigDir, vLinksAtuais);
   vExigidas := TStringList.Create;
   vFaltando := TStringList.Create;
   vForaNomes := TStringList.Create;
@@ -1267,6 +1288,15 @@ begin
               Break;
             end;
             ALinks.Add(vArquivo);
+            // o link de outra copia do mesmo pacote (o mORMot2 do RAL 1.x) sai
+            // da configuracao: dois links com o nome, e a IDE ficaria com a
+            // copia velha. So o link sai, a pasta do usuario nao e tocada
+            vNomePacote := ChangeFileExt(ExtractFileName(vArquivo), '');
+            for vLink := 0 to Pred(vLinksAtuais.Count) do
+              if SameText(vLinksAtuais.Names[vLink], vNomePacote) and
+                 not SameFileName(ExpandirLink(vLinksAtuais.ValueFromIndex[vLink]),
+                                  vArquivo) then
+                FSaemLinks.Values[vNomePacote] := cmSaiOutraPasta;
             if vReceita.Lazarus.Acao(vAcao).Instalar then
               AAdd.Add(vArquivo);
           end
@@ -1313,6 +1343,7 @@ begin
         AInstalar.Delete(vInt);
   finally
     vNomes.Free;
+    vLinksAtuais.Free;
     vForaNomes.Free;
     vFaltando.Free;
     vExigidas.Free;

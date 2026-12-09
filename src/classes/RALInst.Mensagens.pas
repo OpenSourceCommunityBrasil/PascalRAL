@@ -48,6 +48,7 @@ resourcestring
   emFalhaBaixar = '%s: falha ao baixar %s: %s';
   emFormatoExtra = 'formato do extra não suportado (só .zip, .tgz, .tar.gz): %s';
   emSemDownload = '%s não tem download';
+  emSemReleaseExtraMotivo = '%s: não achei release estável para o extra %s (%s)';
   emSemReleaseExtra = '%s: não achei release estável para o extra %s';
   emSemVersaoEstavel = '%s: não achei versão estável em %s';
 
@@ -178,6 +179,8 @@ resourcestring
 
   // RALInst.GitHub
   cmBaixando = 'baixando %s/%s @ %s';
+  cmRamoSemMudanca = 'o ramo %s continua no commit %s: usando o zip já baixado';
+  cmZipGuardado = 'usando %s/%s @ %s já baixado (nenhum pedido ao GitHub)';
   cmVersaoEstavel = '%s  —  estável';
   cmVersaoEstavelRecente = '%s  —  estável mais recente';
   cmVersaoPreLancamento = '%s  —  pré-lançamento';
@@ -191,11 +194,14 @@ resourcestring
   emGitHubNaoExiste = 'não existe no GitHub: %s';
   emGitHubNaoZip = 'o GitHub não devolveu um zip para %s/%s @ %s';
   emGitHubRecusou = 'a API do GitHub recusou o pedido (%s)';
+  emGitHubSemCache = 'não há consulta guardada de %s para usar sem rede';
   emGitHubSemAVersao = '%s/%s não tem a versão %s';
   emGitHubSemResposta = 'sem resposta do GitHub: %s';
   emGitHubSemVersoes = 'o repositório %s/%s não tem nenhuma versão publicada';
   emGravar = 'não foi possível gravar %s';
   wmGitHubArvoreTruncada = 'a árvore de %s veio truncada pelo GitHub';
+  wmGitHubRamoNaoConferido = 'não deu para conferir se o ramo %s mudou (%s); ' +
+    'usando o zip já baixado';
   wmGitHubCache = '%s; usando a consulta guardada de %s';
 
   // RALInst.HTTP
@@ -221,6 +227,13 @@ resourcestring
   cmDependenciaPara = 'Dependência %s (para %s)';
   cmDepFalhou = 'a instalação de %s falhou (detalhes acima)';
   cmDepInstalandoDe = '  instalando de %s';
+  cmDepNaoVerificavel = '  %s em %s: não deu para saber o commit (sem marca do ' +
+    'instalador nem .git); esta versão do RAL exige o %s, e a certa será baixada ' +
+    'sem mexer nesta cópia';
+  cmDepOutroCommit = '  %s em %s está no commit %s, mas esta versão do RAL exige o %s: ' +
+    'a certa será baixada sem mexer nesta cópia';
+  cmDepSemPasta = '  %s registrada na IDE sem pasta conhecida; esta versão do RAL exige ' +
+    'o commit %s, e a certa será baixada';
   cmDepJaInstalada = '  já instalada, usando a que está lá: %s';
   cmDepNaoBaixada = '%s não está instalado nesta IDE e a versão %s não foi baixada';
   cmDepSemAcoes = '%s: a receita não diz como instalar no %s';

@@ -267,6 +267,29 @@ begin
     Exit;
   end;
 
+  // um commit completo (o que o manifesto fixa) nunca muda e nao precisa estar
+  // em lista nenhuma: nada a perguntar ao GitHub
+  if RefDeCommit(FVersaoPedida) then
+  begin
+    FRef := FVersaoPedida;
+    FRamo := False;
+    FRelease := False;
+    Exit(True);
+  end;
+
+  // versao pedida que ja esta baixada e nao e ramo (tag, release, commit):
+  // nao muda, nao ha o que perguntar ao GitHub
+  if (FVersaoPedida <> '') and not SameText(FVersaoPedida, 'estavel') and
+     FRepo.VersaoEmCache(FVersaoPedida, vVersao) then
+  try
+    FRef := FVersaoPedida;
+    FRamo := False;
+    FRelease := vVersao.Tipo in [tvEstavel, tvPreLancamento];
+    Exit(True);
+  finally
+    vVersao.Free;
+  end;
+
   vVersoes := TVersoesRAL.Create(True);
   vNumerica := TRegExpr.Create('^[vV]?\d');
   try
@@ -281,7 +304,9 @@ begin
       // versao pedida: tag, release ou ramo
       vVersao := vVersoes.Buscar(FVersaoPedida);
       FRef := FVersaoPedida;
-      FRamo := (vVersao = nil) or (vVersao.Tipo = tvRamo);
+      // um commit completo nunca muda, mesmo fora da lista de ramos e tags
+      FRamo := ((vVersao = nil) and not RefDeCommit(FVersaoPedida)) or
+               ((vVersao <> nil) and (vVersao.Tipo = tvRamo));
       FRelease := (vVersao <> nil) and (vVersao.Tipo in [tvEstavel, tvPreLancamento]);
       Exit(True);
     end;
@@ -357,12 +382,28 @@ var
   function ReleaseEstavel: string;
   var
     vVersoes: TVersoesRAL;
+    vAchou: boolean;
   begin
     Result := '';
     vVersoes := TVersoesRAL.Create(True);
     try
-      if FRepo.ListarVersoes(vVersoes) and (vVersoes.Recomendada <> nil) then
+      // a lista que ja esta no disco serve, seja qual for a idade: o release
+      // estavel muda raramente, e cada consulta a mais gasta a cota da API
+      FRepo.SomenteCache := True;
+      try
+        vAchou := FRepo.ListarVersoes(vVersoes) and (vVersoes.Recomendada <> nil);
+      finally
+        FRepo.SomenteCache := False;
+      end;
+      if not vAchou then
+      begin
+        vVersoes.Clear;
+        vAchou := FRepo.ListarVersoes(vVersoes) and (vVersoes.Recomendada <> nil);
+      end;
+      if vAchou then
         Result := vVersoes.Recomendada.Ref
+      else if FRepo.Erro <> '' then
+        FErro := Format(emSemReleaseExtraMotivo, [FReceita.Nome, vAsset, FRepo.Erro])
       else
         FErro := Format(emSemReleaseExtra, [FReceita.Nome, vAsset]);
     finally

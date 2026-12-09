@@ -2557,3 +2557,35 @@ msgstr "Buscando lo que quedó atrás..."
 #: ralinst.tela.mensagens.cmlimpandosobrasespera
 msgid "Apagando o que ficou para trás..."
 msgstr "Borrando lo que quedó atrás..."
+
+#: ralinst.mensagens.cmramosemmudanca
+msgid "o ramo %s continua no commit %s: usando o zip já baixado"
+msgstr "la rama %s sigue en el commit %s: usando el zip ya descargado"
+
+#: ralinst.mensagens.cmzipguardado
+msgid "usando %s/%s @ %s já baixado (nenhum pedido ao GitHub)"
+msgstr "usando %s/%s @ %s ya descargado (ninguna petición a GitHub)"
+
+#: ralinst.mensagens.emgithubsemcache
+msgid "não há consulta guardada de %s para usar sem rede"
+msgstr "no hay consulta guardada de %s para usar sin red"
+
+#: ralinst.mensagens.wmgithubramonaoconferido
+msgid "não deu para conferir se o ramo %s mudou (%s); usando o zip já baixado"
+msgstr "no se pudo comprobar si la rama %s cambió (%s); usando el zip ya descargado"
+
+#: ralinst.mensagens.cmdepnaoverificavel
+msgid "  %s em %s: não deu para saber o commit (sem marca do instalador nem .git); esta versão do RAL exige o %s, e a certa será baixada sem mexer nesta cópia"
+msgstr "  %s en %s: no se pudo saber el commit (sin marca del instalador ni .git); esta versión de RAL exige el %s, y se descargará la correcta sin tocar esta copia"
+
+#: ralinst.mensagens.cmdepoutrocommit
+msgid "  %s em %s está no commit %s, mas esta versão do RAL exige o %s: a certa será baixada sem mexer nesta cópia"
+msgstr "  %s en %s está en el commit %s, pero esta versión de RAL exige el %s: se descargará la correcta sin tocar esta copia"
+
+#: ralinst.mensagens.cmdepsempasta
+msgid "  %s registrada na IDE sem pasta conhecida; esta versão do RAL exige o commit %s, e a certa será baixada"
+msgstr "  %s registrada en el IDE sin carpeta conocida; esta versión de RAL exige el commit %s, y se descargará la correcta"
+
+#: ralinst.mensagens.emsemreleaseextramotivo
+msgid "%s: não achei release estável para o extra %s (%s)"
+msgstr "%s: no encontré un release estable para el extra %s (%s)"

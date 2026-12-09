@@ -77,12 +77,102 @@ procedure LerMarca(const APasta: string; out ARepositorio, AVersao, ACommit: str
 /// The folder exists, has content and was not created by the installer: it is
 /// never touched
 function PastaDeOutro(const APasta: string): boolean;
+/// The commit of a sources folder (or of one of its 3 parents, for a folder
+/// like <root>/src): the installer's mark, else the .git of a clone. False when
+/// it cannot be told
+function CommitDaPasta(const APasta: string; out ACommit: string): boolean;
+/// Does the dependency copy in APasta serve a version that pins a commit
+/// (AVersaoExigida, 'ref' or 'owner/repo:ref')? A pin that is not a full commit
+/// (tag, branch, 'estavel') accepts any copy, as before. With a pin, only the
+/// exact commit serves; AMotivo says why not (other commit, or unverifiable)
+function DependenciaServe(const ANome, APasta, AVersaoExigida: string;
+  out AMotivo: string): boolean;
 
 implementation
 
 uses
   fpjson, jsonparser,
   RALInst.Mensagens, RALInst.Zip;
+
+function CommitDaPasta(const APasta: string; out ACommit: string): boolean;
+var
+  vPasta, vRepo, vVersao, vHead, vRef: string;
+  vNivel, vInt: integer;
+  vTexto: TStringList;
+begin
+  Result := False;
+  ACommit := '';
+  vPasta := ExcludeTrailingPathDelimiter(APasta);
+  for vNivel := 0 to 3 do
+  begin
+    if (vPasta = '') or not DirectoryExists(vPasta) then
+      Exit;
+    LerMarca(vPasta, vRepo, vVersao, ACommit);
+    if ACommit <> '' then
+      Exit(True);
+    vHead := IncludeTrailingPathDelimiter(vPasta) + '.git' + PathDelim;
+    if FileExists(vHead + 'HEAD') then
+    begin
+      vTexto := TStringList.Create;
+      try
+        vTexto.LoadFromFile(vHead + 'HEAD');
+        vRef := Trim(vTexto.Text);
+        if Copy(vRef, 1, 5) = 'ref: ' then
+        begin
+          vRef := Trim(Copy(vRef, 6, MaxInt));
+          if FileExists(vHead + SetDirSeparators(vRef)) then
+          begin
+            vTexto.LoadFromFile(vHead + SetDirSeparators(vRef));
+            vRef := Trim(vTexto.Text);
+          end
+          else if FileExists(vHead + 'packed-refs') then
+          begin
+            // linha 'sha refs/heads/x'
+            vTexto.LoadFromFile(vHead + 'packed-refs');
+            for vInt := 0 to Pred(vTexto.Count) do
+              if (Length(vTexto[vInt]) > 41) and
+                 (Copy(vTexto[vInt], 42, MaxInt) = vRef) then
+              begin
+                vRef := Copy(vTexto[vInt], 1, 40);
+                Break;
+              end;
+          end;
+        end;
+        if RefDeCommit(vRef) then
+        begin
+          ACommit := LowerCase(vRef);
+          Exit(True);
+        end;
+      finally
+        vTexto.Free;
+      end;
+      // um .git que nao diz o commit: nao adianta subir mais
+      Exit;
+    end;
+    vPasta := ExcludeTrailingPathDelimiter(ExtractFilePath(vPasta));
+  end;
+end;
+
+function DependenciaServe(const ANome, APasta, AVersaoExigida: string;
+  out AMotivo: string): boolean;
+var
+  vExigido, vAtual: string;
+begin
+  AMotivo := '';
+  Result := True;
+  vExigido := Copy(AVersaoExigida, Pos(':', AVersaoExigida) + 1, MaxInt);
+  if not RefDeCommit(vExigido) then
+    Exit;
+  if APasta = '' then
+    AMotivo := Format(cmDepSemPasta, [ANome, Copy(vExigido, 1, 7)])
+  else if not CommitDaPasta(APasta, vAtual) then
+    AMotivo := Format(cmDepNaoVerificavel,
+                      [ANome, ExcludeTrailingPathDelimiter(APasta), Copy(vExigido, 1, 7)])
+  else if not SameText(vAtual, vExigido) then
+    AMotivo := Format(cmDepOutroCommit, [ANome, ExcludeTrailingPathDelimiter(APasta),
+                                         Copy(vAtual, 1, 7), Copy(vExigido, 1, 7)]);
+  Result := AMotivo = '';
+end;
 
 procedure LerMarca(const APasta: string; out ARepositorio, AVersao, ACommit: string);
 var
