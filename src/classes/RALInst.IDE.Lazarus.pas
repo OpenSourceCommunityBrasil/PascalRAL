@@ -286,7 +286,7 @@ end;
 
 function TBuscaLazarus.InspecionarPasta(const APasta: string): TIDEInstance;
 var
-  vRaiz, vVersao, vExe: string;
+  vRaiz, vVersao, vExe, vPasta: string;
   {$IFDEF MSWINDOWS}
     vInfo: TFileVersionInfo;
   {$ENDIF}
@@ -366,6 +366,24 @@ begin
     Result.VarianteFPC := 'unleashed';
     Result.Nome := Format(cmLazarusUnleashed, [VersaoCurta(Result.Versao),
                                                 Result.VersaoCompilador]);
+  end;
+
+  // versao de desenvolvimento (5.99, 4.99...): trunk, fixes e FPC 3.3 saem todos
+  // com o mesmo numero; o nome ganha o FPC e a pasta que os distingue
+  if (Result.Versao <> '0') and (StrToIntDef(
+       Copy(VersaoCurta(Result.Versao), Pos('.', VersaoCurta(Result.Versao)) + 1,
+            MaxInt), 0) >= 90) then
+  begin
+    vPasta := ExtractFileName(ExcludeTrailingPathDelimiter(
+                ExtractFilePath(ExcludeTrailingPathDelimiter(vRaiz))));
+    if Result.VarianteFPC = 'unleashed' then
+      Result.Nome := Format(cmLazarusUnleashedPasta, [Result.Nome, vPasta])
+    else if Result.VersaoCompilador <> '' then
+      Result.Nome := Format(cmLazarusDesenvolvimento,
+                            [VersaoCurta(Result.Versao), Result.VersaoCompilador, vPasta])
+    else
+      Result.Nome := Format(cmLazarusDesenvolvimentoSemFPC,
+                            [VersaoCurta(Result.Versao), vPasta]);
   end;
 
   if not PastaGravavel(vRaiz) then

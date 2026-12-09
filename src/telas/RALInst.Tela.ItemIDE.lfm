@@ -13,22 +13,22 @@ object ItemIDE: TItemIDE
     Left = 0
     Height = 45
     Top = 0
-    Width = 28
+    Width = 36
     Align = alLeft
     BevelOuter = bvNone
     ClientHeight = 45
-    ClientWidth = 28
+    ClientWidth = 36
     ParentBackground = False
     TabOrder = 0
     object ckSelecionado: TCheckBox
-      Left = 5
+      Left = 8
       Height = 17
       Top = 14
       Width = 18
       TabOrder = 0
     end
     object Bevel1: TBevel
-      Left = 26
+      Left = 34
       Height = 43
       Top = 0
       Width = 2
@@ -38,19 +38,19 @@ object ItemIDE: TItemIDE
       Left = 0
       Height = 2
       Top = 43
-      Width = 28
+      Width = 36
       Align = alBottom
     end
   end
   object Panel2: TPanel
-    Left = 28
+    Left = 36
     Height = 45
     Top = 0
-    Width = 619
+    Width = 611
     Align = alClient
     BevelOuter = bvNone
     ClientHeight = 45
-    ClientWidth = 619
+    ClientWidth = 611
     ParentBackground = False
     TabOrder = 1
     object lbIDEName: TLabel
@@ -79,7 +79,7 @@ object ItemIDE: TItemIDE
       Left = 0
       Height = 2
       Top = 43
-      Width = 619
+      Width = 611
       Align = alBottom
     end
     object imIcone: TImage

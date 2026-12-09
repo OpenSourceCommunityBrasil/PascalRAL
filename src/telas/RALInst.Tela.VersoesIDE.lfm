@@ -1,5 +1,4 @@
 inherited TelaVersoesIDE: TTelaVersoesIDE
-  BorderSpacing.Right = 20
   inherited imNext: TImage
     AnchorSideRight.Control = Owner
     AnchorSideBottom.Control = Owner

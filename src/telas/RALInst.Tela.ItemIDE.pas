@@ -32,7 +32,7 @@ type
     /// IDE enters the list, and the language may have changed)
     procedure Atualizar;
     /// The row does not belong to the page, so the page's theme loop never
-    /// reaches it: name, folder, panels and borders follow the theme here
+    /// reaches it: name and folder follow the theme here
     procedure AplicarTema(ATema: TThemes);
     /// False when the IDE is checked and the installation failed
     function InstallRAL(ALog: TMemo; AEscolha: TEscolhaInstalacao): boolean;
@@ -64,13 +64,8 @@ end;
 
 procedure TItemIDE.AplicarTema(ATema: TThemes);
 const
-  // sobre o fundo solido do painel: contraste de ~12:1 (claro) e ~9:1 (escuro)
-  FUNDO: array[TThemes] of TColor = ($00FBF7F6, $002D2D2D);
   CAMINHO: array[TThemes] of TColor = ($00404040, $00C8C8C8);
 begin
-  Panel1.Color := FUNDO[ATema];
-  Panel2.Color := FUNDO[ATema];
-  Color := FUNDO[ATema];
   lbIDEName.Font.Color := Themes[ATema].FontColor;
   lbPath.Font.Color := CAMINHO[ATema];
 end;

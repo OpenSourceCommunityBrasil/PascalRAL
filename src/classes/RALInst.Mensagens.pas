@@ -590,6 +590,11 @@ resourcestring
   // F16: o FPC Unleashed e o Delphi mais novo que a tabela
   cmDelphiMaisNovo = 'Delphi (BDS %s, mais novo que o %s)';
   cmLazarusUnleashed = 'Lazarus %s (FPC Unleashed %s)';
+  // 5.99 e o numero do desenvolvimento (trunk, fixes, FPC 3.3): varias pastas
+  // com a mesma versao se distinguem pelo FPC e pela pasta
+  cmLazarusDesenvolvimento = 'Lazarus %s (desenvolvimento, FPC %s) — %s';
+  cmLazarusDesenvolvimentoSemFPC = 'Lazarus %s (desenvolvimento) — %s';
+  cmLazarusUnleashedPasta = '%s — %s';
   wmDelphiMaisNovo = 'Delphi mais novo que este instalador conhece: instala com o ' +
     'que o disco diz (rsvars.bat, bin\dcc*.exe); sem verificação nesta versão';
   cmFaixaVariante = 'FPC %s';

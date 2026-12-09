@@ -2542,3 +2542,15 @@ msgstr "Sí"
 #: ralinst.tela.mensagens.cmmigraragoranao
 msgid "Agora não"
 msgstr "Ahora no"
+
+#: ralinst.mensagens.cmlazarusdesenvolvimento
+msgid "Lazarus %s (desenvolvimento, FPC %s) — %s"
+msgstr "Lazarus %s (desarrollo, FPC %s) — %s"
+
+#: ralinst.mensagens.cmlazarusdesenvolvimentosemfpc
+msgid "Lazarus %s (desenvolvimento) — %s"
+msgstr "Lazarus %s (desarrollo) — %s"
+
+#: ralinst.mensagens.cmlazarusunleashedpasta
+msgid "%s — %s"
+msgstr "%s — %s"

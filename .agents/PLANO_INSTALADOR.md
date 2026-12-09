@@ -2141,3 +2141,9 @@ Pedido do dono: o botão da última página vira **Finalizar** depois de uma rod
 
 Provado (Linux): `RALInstaller.lpi` e `cli/ralcli.lpi` compilam; `tests/predefinicoes` (nomes reais do catálogo da 2.0 em Lazarus e Delphi, DAC por IDE, idiomas, substituição por id, catálogo vazio), `tests/traducao`, `catalogo`, `falhas`, `situacao` passam; na GUI (Xephyr + xdotool, IDE falsa) o combo marca, mostra a nota "(parcial)" quando a versão não tem tudo (a 1.2 não tem os motores) e volta a "Personalizado" com um duplo clique; `--capturar` nos 3 idiomas e 2 temas.
 Não provado: uma rodada real até o Finalizar e a pergunta de migração (a rodada instala de verdade; o código do botão e do diálogo compila mas não foi percorrido na GUI), Wayland, Windows/Delphi.
+
+## Lista de IDEs: transparência, espaçamento e nomes de desenvolvimento (09/12/2026)
+
+- `TItemIDE.AplicarTema` pinta só o texto (nome na cor do tema; caminho/anotações $404040 claro, $C8C8C8 escuro); os painéis voltaram a ser transparentes (o fundo sólido foi recusado pelo dono). Checkbox afastado do separador (painel 36 px).
+- A página `VersoesIDE` tinha `BorderSpacing.Right = 20` na raiz: ficava 20 px mais estreita que as outras (a faixa à direita). Removido.
+- Lazarus de desenvolvimento (minor ≥ 90, p.ex. 5.99 de trunk/fixes/FPC 3.3.1) saía todo como "Lazarus 5.99": o nome ganha o FPC e a pasta pai (`Lazarus 5.99 (desenvolvimento, FPC 3.3.1) — 0_trunk_trunk`); com FPC Unleashed detectado, acrescenta só a pasta. Compartilhado com o migrador: `RALInst.IDE.Lazarus`, `RALInst.Mensagens` e os `.po` (cópia manual lá, se quiser o mesmo).
