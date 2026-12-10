@@ -72,6 +72,9 @@ type
     FMaxKeepAliveConnections: IntegerRAL;
     FMode: TRALSynopseMode;
     FPoolCount: IntegerRAL;
+    { the PKCS#12 made from the TLS plugin's PEM files for SChannel, which reads
+      no PEM; deleted when the server stops }
+    FTLSPfxFile: string;
     FQueueSize: IntegerRAL;
     { the TLS contexts a certificate swap put in place of the one the server
       bound: an accepted connection reads the certificate pointer they hold,
@@ -105,6 +108,11 @@ type
     function RunUpgrade(ARequest: TRALRequest; AResponse: TRALResponse;
       AUpgrade: TRALUpgradeHandler): Cardinal;
     procedure SetActive(const AValue: boolean); override;
+    {$IFDEF RALWindows}
+    /// SChannel takes a PKCS#12 only: ACert and AKey (PEM files) become one.
+    procedure PfxFromPEM(var ACert, AKey, APass: StringRAL);
+    {$ENDIF}
+    procedure DropTLSPfx;
     procedure SetMaxConnections(const AValue: IntegerRAL);
     procedure SetMode(const AValue: TRALSynopseMode);
     procedure SetPoolCount(const AValue: IntegerRAL);
@@ -669,11 +677,16 @@ begin
       if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
         raise Exception.Create('mORMot2 serves TLS only from certificate files: ' +
           'give the TLS plugin CertFile and KeyFile');
+      {$IFDEF RALWindows}
+      PfxFromPEM(vCert, vKey, vPass);
+      {$ENDIF}
       SSL.CertificateFile := TFileName(vCert);
       SSL.PrivateKeyFile := TFileName(vKey);
       SSL.PrivateKeyPassword := string(vPass);
     end;
   end;
+  if not AValue then
+    DropTLSPfx;
 
   if AValue then
   begin
@@ -1499,9 +1512,65 @@ begin
   SetEngine('mORMot2 ' + SYNOPSE_FRAMEWORK_FULLVERSION);
 end;
 
+{$IFDEF RALWindows}
+procedure TRALSynopseServer.PfxFromPEM(var ACert, AKey, APass: StringRAL);
+var
+  vKey: TRALRSAKey;
+  vCert: TRALX509Certificate;
+  vPem: TBytes;
+  vPassword: StringRAL;
+  vChars: StringRAL;
+  vBytes: TBytes;
+  vInt: IntegerRAL;
+  vGuid: TGUID;
+begin
+  if (AKey = '') or (APass <> '') then
+    Exit;
+  DropTLSPfx;
+  vKey := nil;
+  vCert := nil;
+  try
+    try
+      vPem := RALReadFileBytes(string(AKey));
+      vKey := TRALRSAKey.FromPEM(RALBytesToString(vPem));
+      vCert := TRALX509Certificate.FromFile(string(ACert));
+    except
+      { a protected key or one that is not RSA: left to the engine as it is }
+      Exit;
+    end;
+    vChars := 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    vBytes := RandomBytes(24);
+    SetLength(vPassword, Length(vBytes));
+    for vInt := 0 to High(vBytes) do
+      vPassword[vInt + POSINISTR] := vChars[(vBytes[vInt] mod Length(vChars)) + POSINISTR];
+    CreateGUID(vGuid);
+    FTLSPfxFile := IncludeTrailingPathDelimiter(RALSpoolPath) + 'ral-tls-' +
+      StringReplace(Copy(GUIDToString(vGuid), 2, 36), '-', '', [rfReplaceAll]) + '.pfx';
+    RALWriteFileBytes(FTLSPfxFile, RALCreatePKCS12(vCert.DER, vKey, vPassword,
+      'RAL TLS plugin'));
+    ACert := StringRAL(FTLSPfxFile);
+    AKey := '';
+    APass := vPassword;
+  finally
+    vCert.Free;
+    vKey.Free;
+  end;
+end;
+{$ENDIF}
+
+procedure TRALSynopseServer.DropTLSPfx;
+begin
+  if FTLSPfxFile <> '' then
+  begin
+    DeleteFile(FTLSPfxFile);
+    FTLSPfxFile := '';
+  end;
+end;
+
 destructor TRALSynopseServer.Destroy;
 begin
   Active := False;
+  DropTLSPfx;
   ReleaseRetiredTls;
   inherited;
 end;

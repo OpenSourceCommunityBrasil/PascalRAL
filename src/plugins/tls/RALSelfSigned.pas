@@ -92,6 +92,9 @@ type
     FRestarting: boolean;
     /// ServerActivating is running: the listener has not opened yet.
     FActivating: boolean;
+    /// The open listener already serves the certificate through FLayer: a new
+    /// certificate can go in without a restart.
+    FServed: boolean;
     /// The TLS layer the certificate is served through (RALSSLPlugin), owned.
     FLayer: TRALSSLPlugin;
     { the password of the PFX of this run, when PfxPassword is empty: the PEM
@@ -923,10 +926,19 @@ begin
     plugin's own doing }
   if vServer.Active and not FActivating and not FRestarting then
   begin
+    { a renewal on a listener that already serves this layer is swapped in the
+      engine without stopping it: the connections being made keep working }
+    if FServed then
+    begin
+      FillTLS(vTLS);
+      if vServer.SetTLSCertificate(vTLS) <> tarRestartNeeded then
+        Exit;
+    end;
     FRestarting := True;
     try
       vServer.Active := False;
       vServer.Active := True;
+      FServed := True;
     finally
       FRestarting := False;
     end;
@@ -939,7 +951,9 @@ begin
     Exit;
 
   FLock.Acquire;
-  FActivating := True;
+  { a plugin added to a server that already runs hears ServerActivating too:
+    its listener is open, and only a restart puts the certificate in it }
+  FActivating := (ServerOf = nil) or ServerOf.Starting;
   try
     try
       FLastError := '';
@@ -957,6 +971,7 @@ begin
     FLock.Release;
   end;
 
+  FServed := (FState = sssActive) and (FLayer <> nil);
   if (FState = sssActive) and FAutoRenew then
     StartWatcher;
 end;
@@ -965,6 +980,7 @@ procedure TRALSelfSignedPlugin.ServerDeactivating;
 begin
   if FRestarting then
     Exit;
+  FServed := False;
   StopWatcher;
 end;
 

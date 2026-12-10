@@ -58,6 +58,8 @@ type
       const AALPN: StringRAL): boolean;
     /// IRALTLSLayer: stops the terminator.
     procedure TLSLayerUnterminate;
+    /// IRALTLSLayer: the terminator takes the profile of now for new connections.
+    procedure TLSLayerReload;
     /// IRALTLSLayer: the profile as files, False for PEM text.
     function TLSLayerFiles(out ACertFile, AKeyFile,
       AKeyPassword: StringRAL; out AMinTLS13: boolean): boolean;
@@ -247,6 +249,12 @@ begin
     FreeAndNil(FTerminator);
     raise;
   end;
+end;
+
+procedure TRALSSLPlugin.TLSLayerReload;
+begin
+  if FTerminator <> nil then
+    FTerminator.ReloadContext;
 end;
 
 procedure TRALSSLPlugin.TLSLayerUnterminate;

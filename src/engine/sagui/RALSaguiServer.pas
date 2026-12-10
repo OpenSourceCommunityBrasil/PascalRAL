@@ -1379,6 +1379,14 @@ end;
 function TRALSaguiServer.SetTLSCertificate(
   const ACertificate: TRALTLSCertificate): TRALTLSApplyResult;
 begin
+  { the TLS plugin's terminator takes the new profile for the connections to
+    come, without stopping the listener }
+  if Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled then
+  begin
+    TLSLayer.TLSLayerReload;
+    Result := tarApplied;
+    Exit;
+  end;
   SSL.Certificate := ACertificate.CertificatePEM;
   SSL.PrivateKey := ACertificate.PrivateKeyPEM;
   SSL.PrivatePassword := ACertificate.PrivateKeyPassword;

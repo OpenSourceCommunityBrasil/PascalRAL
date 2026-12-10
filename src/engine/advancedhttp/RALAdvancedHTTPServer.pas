@@ -638,6 +638,14 @@ end;
 function TRALAdvancedHTTPServer.SetTLSCertificate(
   const ACertificate: TRALTLSCertificate): TRALTLSApplyResult;
 begin
+  { the TLS plugin's terminator takes the new profile for the connections to
+    come, without stopping the listener }
+  if Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled then
+  begin
+    TLSLayer.TLSLayerReload;
+    Result := tarApplied;
+    Exit;
+  end;
   if ACertificate.CertificateFile = '' then
   begin
     Result := tarUnsupported;

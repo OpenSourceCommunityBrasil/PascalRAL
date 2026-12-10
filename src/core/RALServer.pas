@@ -235,6 +235,8 @@ type
   TRALServer = class(TRALPluginHost)
   private
     FActive: boolean;
+    /// SetActive(True) is notifying plugins and modules: the engine has not opened its port.
+    FStarting: boolean;
     /// Requests between ValidateRequest and Finish.
     FActiveRequests: Integer;
     FApiVersioning: TRALApiVersioning;
@@ -457,7 +459,10 @@ type
       the open streams are closed, then Active goes False. True when every
       request finished in time. }
     function Shutdown(ATimeout: IntegerRAL = 30000): boolean;
-    /// True when SSL is enabled.
+    /// True while the server starts, before its engine opens the port: a plugin added then is
+    /// part of the start, and one added later finds the listener open.
+    function Starting: boolean;
+    /// True when the server serves TLS: its TLS plugin is on, or the http.sys store certificate is set.
     function SSLEnabled: boolean;
     /// Sets Active.
     procedure Start;
@@ -1880,22 +1885,27 @@ begin
     {$ENDIF}
     { plugins first: they set up what the engine opens with - the certificate,
       for one. A refusal keeps the server stopped }
+    FStarting := True;
     try
-      // a WebSocket route the engine cannot serve: a choice that cannot work raises
-      CheckWebSocketRoutes;
-      NotifyPlugins(True);
-    except
-      FActive := False;
-      raise;
+      try
+        // a WebSocket route the engine cannot serve: a choice that cannot work raises
+        CheckWebSocketRoutes;
+        NotifyPlugins(True);
+      except
+        FActive := False;
+        raise;
+      end;
+      try
+        NotifyModules(True);
+      except
+        NotifyPlugins(False);
+        raise;
+      end;
+      // started: from here the routes only grow (the engine opens the port after this)
+      RoutesInUse(True);
+    finally
+      FStarting := False;
     end;
-    try
-      NotifyModules(True);
-    except
-      NotifyPlugins(False);
-      raise;
-    end;
-    // started: from here the routes only grow (the engine opens the port after this)
-    RoutesInUse(True);
   end
   else
   begin
@@ -2081,10 +2091,17 @@ begin
   FSessionTimeout := AValue;
 end;
 
+function TRALServer.Starting: boolean;
+begin
+  Result := FStarting;
+end;
+
 function TRALServer.SSLEnabled: boolean;
 begin
-  Result := False;
-  if FSSL <> nil then
+  { TLS is the TLS plugin's alone: the engine's own SSL properties count only
+    for the engine that keeps the machine's store (http.sys) }
+  Result := (FTLSLayer <> nil) and FTLSLayer.TLSLayerEnabled;
+  if (not Result) and (FSSL <> nil) and (TLSProvisioning = tpWindowsStore) then
     Result := FSSL.Enabled;
 end;
 

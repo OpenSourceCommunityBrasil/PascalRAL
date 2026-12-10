@@ -27,6 +27,9 @@ type
     FBackendHost: StringRAL;
     FBackendPort: IntegerRAL;
     FContext: TRALTLSContext;
+    { the contexts a reload replaced: connections still use them }
+    FRetired: array of TRALTLSContext;
+    FContextLock: TCriticalSection;
     FHandshakeTimeout: IntegerRAL;
     FLayer: IRALTLSLayer;
     FListener: TRALSocket;
@@ -56,6 +59,9 @@ type
       ABackendPort: IntegerRAL): IntegerRAL;
     /// Stops accepting, drops the connections and frees the context.
     procedure Stop;
+    { A new context of the layer's profile for the connections to come; the
+      open ones keep theirs }
+    procedure ReloadContext;
 
     /// Protocols the clients may choose by ALPN, comma separated ('http/1.1').
     property ALPN: StringRAL read FALPN write FALPN;
@@ -358,6 +364,7 @@ begin
   FBackendHost := '127.0.0.1';
   FHandshakeTimeout := 10000;
   FMaxConnections := 10000;
+  FContextLock := TCriticalSection.Create;
   FPeerLock := TCriticalSection.Create;
   FPeers := TStringList.Create;
   FPeers.Sorted := True;
@@ -372,6 +379,7 @@ begin
     FPeers.Objects[vIndex].Free;
   FreeAndNil(FPeers);
   FreeAndNil(FPeerLock);
+  FreeAndNil(FContextLock);
   inherited Destroy;
 end;
 
@@ -505,7 +513,29 @@ begin
   FLoop.StartAccepting;
 end;
 
+procedure TRALTLSTerminator.ReloadContext;
+var
+  vNew: TRALTLSContext;
+begin
+  if (FLayer = nil) or (FContext = nil) then
+    Exit;
+  vNew := TRALTLSContext(FLayer.CreateNativeContext(FALPN));
+  if vNew = nil then
+    Exit;
+  FContextLock.Acquire;
+  try
+    SetLength(FRetired, Length(FRetired) + 1);
+    FRetired[High(FRetired)] := FContext;
+    { one pointer write: a connection reads it once, when it is accepted }
+    FContext := vNew;
+  finally
+    FContextLock.Release;
+  end;
+end;
+
 procedure TRALTLSTerminator.Stop;
+var
+  vInt: IntegerRAL;
 begin
   if FLoop <> nil then
   begin
@@ -515,6 +545,9 @@ begin
   end;
   FreeAndNil(FListener);
   FreeAndNil(FContext);
+  for vInt := 0 to High(FRetired) do
+    FRetired[vInt].Free;
+  SetLength(FRetired, 0);
 end;
 
 end.

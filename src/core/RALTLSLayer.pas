@@ -42,6 +42,10 @@ type
       const AALPN: StringRAL): boolean;
     { Stops what TLSLayerTerminate started (the engine calls it when it stops) }
     procedure TLSLayerUnterminate;
+    { The terminator, when running, serves the layer's profile of now from the
+      next connection on, and the connections open keep the one they have: a
+      new certificate goes in without stopping the listener }
+    procedure TLSLayerReload;
     { The client behind a connection the terminator forwarded: ABackendPort is
       the port the engine saw the connection come from (always the loopback) }
     function TLSLayerPeer(ABackendPort: IntegerRAL; out AAddress: StringRAL;

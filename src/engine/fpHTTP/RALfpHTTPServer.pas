@@ -1836,10 +1836,8 @@ end;
 function TRALfpHttpServer.SetTLSCertificate(
   const ACertificate: TRALTLSCertificate): TRALTLSApplyResult;
 var
-  vWasTLS: boolean;
   vCore: TRALfpHttpServerCore;
 begin
-  vWasTLS := SSL.Enabled;
   SSL.SSLOptions.CertificateFile := string(ACertificate.CertificateFile);
   SSL.SSLOptions.PrivateKeyFile := string(ACertificate.PrivateKeyFile);
   SSL.SSLOptions.KeyPassword := string(ACertificate.PrivateKeyPassword);
@@ -1854,7 +1852,8 @@ begin
   vCore := FHttpThread.FHttp;
   if (vCore = nil) or not vCore.Active then
     Exit;
-  if (not vWasTLS) or (not vCore.UseSSL) then
+  { the SSL of the engine is not read: the core tells whether it serves TLS }
+  if not vCore.UseSSL then
   begin
     Result := tarRestartNeeded;
     Exit;

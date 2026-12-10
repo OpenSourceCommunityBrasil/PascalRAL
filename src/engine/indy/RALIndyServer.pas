@@ -733,10 +733,7 @@ end;
 
 function TRALIndyServer.SetTLSCertificate(
   const ACertificate: TRALTLSCertificate): TRALTLSApplyResult;
-var
-  vWasTLS: boolean;
 begin
-  vWasTLS := SSL.Enabled;
   SSL.SSLOptions.CertFile := string(ACertificate.CertificateFile);
   SSL.SSLOptions.KeyFile := string(ACertificate.PrivateKeyFile);
   SSL.SSLOptions.Key := ACertificate.PrivateKeyPassword;
@@ -751,8 +748,9 @@ begin
 
   if not FHttp.Active then
     Exit;
-  { a listener opened on plain http cannot turn TLS on }
-  if (not vWasTLS) or (FHttp.IOHandler <> FHandlerSSL) then
+  { a listener opened on plain http cannot turn TLS on; the SSL of the engine
+    is not read, the handler tells whether the listener serves TLS }
+  if FHttp.IOHandler <> FHandlerSSL then
   begin
     Result := tarRestartNeeded;
     Exit;
