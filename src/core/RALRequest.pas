@@ -1063,6 +1063,8 @@ begin
         ARequest.AcceptEncoding := vValue
       else if vName = 'HTTP_CONTENT_ENCODING' then
         ARequest.ContentEncoding := vValue
+      else if vName = 'HTTP_CONTENT_DISPOSITION' then
+        ARequest.ContentDisposition := vValue
       else if vName = 'HTTP_ACCEPT_ENCRIPTION' then
         ARequest.AcceptEncription := vValue
       else if vName = 'HTTP_CONTENT_ENCRIPTION' then

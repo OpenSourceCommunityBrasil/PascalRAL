@@ -279,8 +279,9 @@ var
   vBody, vHeadText, vScratch: RawByteString;
   vStream: TStream;
   vRead: IntegerRAL;
-  vSize: Int64RAL;
+  vSize, vUnread: Int64RAL;
 begin
+  vUnread := 0;
   vEnv := TRALCGIVariables.Create;
   try
     try
@@ -303,6 +304,8 @@ begin
         if (vResponse.StatusCode < HTTP_BadRequest) and
            (((vLimit > 0) and (vLength > vLimit)) or (vLength > High(IntegerRAL))) then
           vResponse.Answer(HTTP_RequestEntityTooLarge);
+        if vResponse.StatusCode >= HTTP_BadRequest then
+          vUnread := vLength;
         if vResponse.StatusCode < HTTP_BadRequest then
         begin
           if vLength > 0 then
@@ -357,6 +360,23 @@ begin
         vRequest.Free;
         vResponse.Free;
         vContext.Free;
+      end;
+      { a refused request left its body unread, and closing the socket over
+        unread bytes can reset the connection and take the answer with it (the
+        web server then gives a 502 instead of the 413): the body is read and
+        dropped, up to a bound, before the close }
+      if vUnread > 0 then
+      begin
+        SetLength(vScratch, 65536);
+        if vUnread > 268435456 then
+          vUnread := 268435456;
+        while vUnread > 0 do
+        begin
+          vRead := FChannel.ReadWait(vScratch[1], Length(vScratch), FServer.ReadTimeout);
+          if vRead <= 0 then
+            Break;
+          Dec(vUnread, vRead);
+        end;
       end;
     except
       // a broken connection ends here, never the process
