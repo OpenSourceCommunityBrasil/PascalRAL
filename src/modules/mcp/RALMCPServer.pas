@@ -782,6 +782,9 @@ type
     Busy: IntegerRAL;
     /// The transport of the stream.
     Channel: TRALMCPChannel;
+    { Held while the acknowledgement is sent: a Publish that reaches the
+      subscription meanwhile waits, so the acknowledgement goes first. }
+    Sync: TCriticalSection;
     /// The JSON of the request id.
     Id: StringRAL;
     /// Whether the prompts list is followed.
@@ -2028,6 +2031,7 @@ end;
 constructor TRALMCPSubscription.Create;
 begin
   inherited Create;
+  Sync := TCriticalSection.Create;
   ResourceURIs := TStringList.Create;
   TaskIds := TStringList.Create;
 end;
@@ -2036,6 +2040,7 @@ destructor TRALMCPSubscription.Destroy;
 begin
   ResourceURIs.Free;
   TaskIds.Free;
+  Sync.Free;
   inherited Destroy;
 end;
 
@@ -2590,7 +2595,9 @@ var
   vArray: TRALJSONArray;
   vInt: IntegerRAL;
   vTask: TRALMCPTaskItem;
+  vInList: Boolean;
 begin
+  vInList := False;
   if not ACall.Channel.Streaming then
     Refuse(cRALJSONRPCInternalError, 'subscriptions/listen needs a live stream');
   if (ACall.Params.Find('notifications') = nil) or
@@ -2653,32 +2660,52 @@ begin
         FLock.Leave;
       end;
     end;
-    // The acknowledgement goes first, with the subscription id.
-    vMessage := TRALJSONObject.Create;
+    { The subscription is in place before the acknowledgement leaves: a client
+      that answers it with a change must reach it. Publish waits for Sync, so
+      the acknowledgement still goes first, with the subscription id. }
+    vSub.Sync.Enter;
     try
-      vMessage.Add('jsonrpc', '2.0');
-      vMessage.Add('method', 'notifications/subscriptions/acknowledged');
-      vParams := TRALJSONObject.Create;
-      vMeta := TRALJSONObject.Create;
-      vMeta.Add(cRALMCPMetaSubscription, Clone(AId));
-      vParams.Add('_meta', vMeta);
-      vParams.Add('notifications', vAccepted);
-      vAccepted := nil;
-      vMessage.Add('params', vParams);
-      ACall.Channel.Notify(vMessage.ToJSON);
+      FLock.Enter;
+      try
+        FSubscriptions.Add(vSub);
+        vInList := True;
+      finally
+        FLock.Leave;
+      end;
+      vMessage := TRALJSONObject.Create;
+      try
+        vMessage.Add('jsonrpc', '2.0');
+        vMessage.Add('method', 'notifications/subscriptions/acknowledged');
+        vParams := TRALJSONObject.Create;
+        vMeta := TRALJSONObject.Create;
+        vMeta.Add(cRALMCPMetaSubscription, Clone(AId));
+        vParams.Add('_meta', vMeta);
+        vParams.Add('notifications', vAccepted);
+        vAccepted := nil;
+        vMessage.Add('params', vParams);
+        ACall.Channel.Notify(vMessage.ToJSON);
+      finally
+        vMessage.Free;
+      end;
     finally
-      vMessage.Free;
+      vSub.Sync.Leave;
     end;
   except
     vAccepted.Free;
+    if vInList then
+      repeat
+        FLock.Enter;
+        try
+          FSubscriptions.Remove(vSub);
+          vInt := vSub.Busy;
+        finally
+          FLock.Leave;
+        end;
+        if vInt > 0 then
+          Sleep(1);
+      until vInt = 0;
     vSub.Free;
     raise;
-  end;
-  FLock.Enter;
-  try
-    FSubscriptions.Add(vSub);
-  finally
-    FLock.Leave;
   end;
   try
     while not ACall.Channel.Cancelled and not FStopping do
@@ -3338,7 +3365,12 @@ begin
           vMeta.Add(cRALMCPMetaSubscription, TRALJSON.ParseJSON(vSub.Id));
           vParams.Add('_meta', vMeta);
           vMessage.Add('params', vParams);
-          vSub.Channel.Notify(vMessage.ToJSON);
+          vSub.Sync.Enter;
+          try
+            vSub.Channel.Notify(vMessage.ToJSON);
+          finally
+            vSub.Sync.Leave;
+          end;
         finally
           vMessage.Free;
         end;
