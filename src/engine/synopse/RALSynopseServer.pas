@@ -678,7 +678,9 @@ begin
         raise Exception.Create('mORMot2 serves TLS only from certificate files: ' +
           'give the TLS plugin CertFile and KeyFile');
       {$IFDEF RALWindows}
-      PfxFromPEM(vCert, vKey, vPass);
+      { OpenSSL, when the application loaded it, reads the PEM files as they are }
+      if Pointer(NewNetTls) = Pointer(@NewSChannelNetTls) then
+        PfxFromPEM(vCert, vKey, vPass);
       {$ENDIF}
       SSL.CertificateFile := TFileName(vCert);
       SSL.PrivateKeyFile := TFileName(vKey);
