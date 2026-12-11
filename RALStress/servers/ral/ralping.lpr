@@ -6,7 +6,7 @@ program ralping;
   mORMot2). Only what the F2/F3 proofs need: the reference servers with
   every protocol are F9 (PLANO_STRESS).
 
-  ralping <fphttp|synopse|synopse-async|indy|sagui|nghttp2|msquic> [--port=8000]
+  ralping <fphttp|synopse|synopse-async|synopse-httpsys|indy|sagui|nghttp2|msquic> [--port=8000]
           [--tls --cert=c.pem --key=k.pem --pfx=c.pfx --pfxpass=x]
           [--sagui-lib=path] [--lib=path of libnghttp2/libmsquic] [--pool=N]
   nghttp2 without --tls is h2c (prior knowledge); msquic always needs --tls
@@ -74,16 +74,19 @@ begin
   vEngine := LowerCase(ParamStr(1));
   if (vEngine = '') or (vEngine[1] = '-') then
   begin
-    WriteLn('usage: ralping <fphttp|synopse|synopse-async|indy|sagui|nghttp2|msquic> [--port=8000] [--tls --cert= --key= --pfx= --pfxpass=]');
+    WriteLn('usage: ralping <fphttp|synopse|synopse-async|synopse-httpsys|indy|sagui|nghttp2|msquic> [--port=8000] [--tls --cert= --key= --pfx= --pfxpass=]');
     Halt(2);
   end;
   if vEngine = 'fphttp' then
     vServer := TRALfpHttpServer.Create(nil)
-  else if (vEngine = 'synopse') or (vEngine = 'synopse-async') then
+  else if (vEngine = 'synopse') or (vEngine = 'synopse-async') or
+          (vEngine = 'synopse-httpsys') then
   begin
     vServer := TRALSynopseServer.Create(nil);
     if vEngine = 'synopse-async' then
       TRALSynopseServer(vServer).Mode := smAsync;
+    if vEngine = 'synopse-httpsys' then
+      TRALSynopseServer(vServer).Mode := smHttpSys;
     if Option('pool', '') <> '' then
       TRALSynopseServer(vServer).PoolCount := StrToInt(Option('pool', '32'));
   end
