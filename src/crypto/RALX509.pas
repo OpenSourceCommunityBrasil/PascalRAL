@@ -1127,6 +1127,11 @@ begin
   else
   begin
     vKU := RAL_KU_DIGITAL_SIGNATURE or RAL_KU_KEY_ENCIPHERMENT;
+    { a self-issued leaf is its own anchor when a client trusts it as a CA
+      file, and OpenSSL 1.0.x only accepts a certificate as its own issuer when
+      keyUsage allows keyCertSign (X509_check_issued) }
+    if AIssuer = nil then
+      vKU := vKU or RAL_KU_KEY_CERT_SIGN;
     SetLength(vExtList, 1);
     vExtList[0] := BuildExtension(OID_BASIC_CONSTRAINTS, True, DerSequence([]));
   end;
