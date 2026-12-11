@@ -128,7 +128,12 @@ begin
       vCert.PrivateKeyFile := Option('key', '');
       vCert.PfxFile := Option('pfx', '');
       vCert.PfxPassword := Option('pfxpass', '');
-      vServer.SetTLSCertificate(vCert);
+      { --prebound: http.sys serves the certificate "netsh http add sslcert"
+        bound to the port, so no file is given and nothing is bound here }
+      if Option('prebound', '') <> '' then
+        TRALSynopseServer(vServer).SSL.Enabled := True
+      else
+        vServer.SetTLSCertificate(vCert);
     end;
     vServer.Start;
     WriteLn(Format('ralping %s on port %d%s, pid %d', [vEngine, vServer.Port,
