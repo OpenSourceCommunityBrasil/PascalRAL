@@ -23,6 +23,7 @@ uses
   RALfpHTTPServer, RALSynopseServer, RALIndyServer, RALSaguiServer,
   RALNgHttp2Server, RALMsQuicServer,
   // TLS of the mORMot2 sockets on Linux is OpenSSL, linked only when named
+  {$IFDEF WINDOWS}RALHttpSysCert, RALX509,{$ENDIF}
   mormot.lib.openssl11;
 
 type
@@ -128,6 +129,12 @@ begin
       vCert.PrivateKeyFile := Option('key', '');
       vCert.PfxFile := Option('pfx', '');
       vCert.PfxPassword := Option('pfxpass', '');
+      {$IFDEF WINDOWS}
+      { http.sys is bound by the thumbprint of the certificate, read from the PFX }
+      if (vEngine = 'synopse-httpsys') and (vCert.PfxFile <> '') then
+        vCert.CertificateDER := WinPfxCertificate(
+          RALReadFileBytes(string(vCert.PfxFile)), vCert.PfxPassword);
+      {$ENDIF}
       { --prebound: http.sys serves the certificate "netsh http add sslcert"
         bound to the port, so no file is given and nothing is bound here }
       if Option('prebound', '') <> '' then
