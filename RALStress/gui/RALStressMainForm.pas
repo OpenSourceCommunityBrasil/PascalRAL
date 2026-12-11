@@ -11,7 +11,7 @@ unit RALStressMainForm;
 interface
 
 uses
-  SysUtils, Classes, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Graphics,
+  SysUtils, Classes, IniFiles, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Graphics,
   TAGraph, TASeries,
   RALStressTypes, RALStressLoad, RALStressRamp, RALStressLoads, RALStressReport;
 
@@ -48,7 +48,7 @@ type
       edtStreams, edtTimeout: TEdit;
     cboProtocol: TComboBox;
     chkInsecure: TCheckBox;
-    btnStart, btnStop, btnSave: TButton;
+    btnStart, btnStop, btnSave, btnOpenProfile, btnSaveProfile: TButton;
     memLog, memSummary: TMemo;
     chartRPS, chartP95: TChart;
     serRPS, serP95: TLineSeries;
@@ -61,6 +61,8 @@ type
     procedure StartClick(Sender: TObject);
     procedure StopClick(Sender: TObject);
     procedure SaveClick(Sender: TObject);
+    procedure OpenProfileClick(Sender: TObject);
+    procedure SaveProfileClick(Sender: TObject);
     procedure StepDone(const AStep: TStressStep);
     procedure LogLine(const AText: string);
     procedure RunDone(const ASummary: TStressSummary);
@@ -208,6 +210,16 @@ begin
   btnSave.Enabled := False;
   btnSave.SetBounds(832, 18, 120, 28);
   btnSave.OnClick := SaveClick;
+  btnOpenProfile := TButton.Create(Self);
+  btnOpenProfile.Parent := Self;
+  btnOpenProfile.Caption := 'Open profile...';
+  btnOpenProfile.SetBounds(660, 56, 120, 28);
+  btnOpenProfile.OnClick := OpenProfileClick;
+  btnSaveProfile := TButton.Create(Self);
+  btnSaveProfile.Parent := Self;
+  btnSaveProfile.Caption := 'Save profile...';
+  btnSaveProfile.SetBounds(786, 56, 120, 28);
+  btnSaveProfile.OnClick := SaveProfileClick;
 
   chartRPS := TChart.Create(Self);
   chartRPS.Parent := Self;
@@ -351,6 +363,102 @@ begin
     vDialog.FileName := 'ralstress';
     if vDialog.Execute then
       ShowMessage(StressWriteReports(FLastSummary, ChangeFileExt(vDialog.FileName, '')));
+  finally
+    vDialog.Free;
+  end;
+end;
+
+{ The profile is the one of the command line (--profile / --save-profile): the
+  [ralstress] section of an ini, keys named like the options. The form shows
+  only part of them; the others of a profile opened here are kept as they are
+  in the file and not applied. }
+procedure TfrmStressMain.SaveProfileClick(Sender: TObject);
+var
+  vDialog: TSaveDialog;
+  vConfig: TStressConfig;
+  vError: string;
+  vIni: TIniFile;
+begin
+  vError := ReadConfig(vConfig);
+  if vError <> '' then
+  begin
+    ShowMessage('Invalid configuration: ' + vError);
+    Exit;
+  end;
+  vDialog := TSaveDialog.Create(Self);
+  try
+    vDialog.Title := 'Save the profile';
+    vDialog.FileName := 'ralstress.ini';
+    if not vDialog.Execute then
+      Exit;
+    vIni := TIniFile.Create(vDialog.FileName);
+    try
+      vIni.WriteString('ralstress', 'url', StressTargetURL(vConfig));
+      vIni.WriteString('ralstress', 'protocol', StressProtocolName(vConfig.Protocol));
+      vIni.WriteInteger('ralstress', 'start', vConfig.StartConcurrency);
+      vIni.WriteInteger('ralstress', 'step', vConfig.Increment);
+      vIni.WriteInteger('ralstress', 'max', vConfig.MaxConcurrency);
+      vIni.WriteString('ralstress', 'step-time', StringReplace(FloatToStr(vConfig.StepMs / 1000), ',', '.', []));
+      vIni.WriteString('ralstress', 'hold', StringReplace(FloatToStr(vConfig.HoldMs / 1000), ',', '.', []));
+      vIni.WriteString('ralstress', 'timeout', StringReplace(FloatToStr(vConfig.TimeoutMs / 1000), ',', '.', []));
+      vIni.WriteInteger('ralstress', 'streams', vConfig.Streams);
+      vIni.WriteString('ralstress', 'insecure', IntToStr(Ord(vConfig.Insecure)));
+      vIni.UpdateFile;
+    finally
+      vIni.Free;
+    end;
+  finally
+    vDialog.Free;
+  end;
+end;
+
+procedure TfrmStressMain.OpenProfileClick(Sender: TObject);
+var
+  vDialog: TOpenDialog;
+  vConfig: TStressConfig;
+  vProt: TStressProtocol;
+  vIni: TIniFile;
+  vFS: TFormatSettings;
+  vValue: string;
+
+  function Num(const AKey: string; ADefault: Double): Double;
+  begin
+    Result := StrToFloatDef(vIni.ReadString('ralstress', AKey, ''), ADefault, vFS);
+  end;
+
+begin
+  vDialog := TOpenDialog.Create(Self);
+  try
+    vDialog.Title := 'Open a profile';
+    if not vDialog.Execute then
+      Exit;
+    vFS := DefaultFormatSettings;
+    vFS.DecimalSeparator := '.';
+    vIni := TIniFile.Create(vDialog.FileName);
+    try
+      vConfig := StressDefaultConfig;
+      vValue := vIni.ReadString('ralstress', 'url', '');
+      if (vValue <> '') and StressParseURL(vValue, vConfig) then
+      begin
+        edtHost.Text := vConfig.Host;
+        edtPort.Text := IntToStr(vConfig.Port);
+        edtPath.Text := vConfig.Path;
+      end;
+      if StressProtocolFromName(vIni.ReadString('ralstress', 'protocol', ''), vProt) then
+        cboProtocol.ItemIndex := Ord(vProt)
+      else
+        cboProtocol.ItemIndex := Ord(vConfig.Protocol);
+      edtStart.Text := IntToStr(Round(Num('start', vConfig.StartConcurrency)));
+      edtStep.Text := IntToStr(Round(Num('step', vConfig.Increment)));
+      edtMax.Text := IntToStr(Round(Num('max', vConfig.MaxConcurrency)));
+      edtStepTime.Text := FloatToStr(Num('step-time', vConfig.StepMs / 1000));
+      edtHold.Text := FloatToStr(Num('hold', vConfig.HoldMs / 1000));
+      edtTimeout.Text := FloatToStr(Num('timeout', vConfig.TimeoutMs / 1000));
+      edtStreams.Text := IntToStr(Round(Num('streams', vConfig.Streams)));
+      chkInsecure.Checked := vIni.ReadString('ralstress', 'insecure', '0') = '1';
+    finally
+      vIni.Free;
+    end;
   finally
     vDialog.Free;
   end;
