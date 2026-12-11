@@ -584,9 +584,10 @@ end;
 procedure TRALfpHttpClientHTTP.OnGetSocketHandler(Sender: TObject;
   const UseSSL: Boolean; out AHandler: TSocketHandler);
 var
-  vLayerOn, vMin13: boolean;
+  vLayerOn, vMin13, vJudge: boolean;
   vCA, vCert, vKey, vPass: StringRAL;
 begin
+  vJudge := False;
   if not UseSSL then
   begin
     { what fphttpclient would have built here is a plain TSocketHandler; this
@@ -606,6 +607,9 @@ begin
   vLayerOn := (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled;
   if vLayerOn then
   begin
+    { the plugin brings the CAs and the certificate; Verify = svNever still
+      turns the check of the peer off, as without the plugin }
+    vJudge := Parent.SSL.Verify <> svNever;
     if not Parent.TLSLayer.TLSClientFiles(vCA, vCert, vKey, vPass, vMin13) then
       raise Exception.Create('fpHTTP uses the TLS plugin of the client only from ' +
         'files: give it CAFile, CertFile and KeyFile');
@@ -622,7 +626,7 @@ begin
   end;
 
   {$IFDEF RALHasFPCertVerify}
-  if CertCheckWanted or vLayerOn or (Parent.SSL.Verify = svAlways) then
+  if CertCheckWanted or (vLayerOn and vJudge) or (Parent.SSL.Verify = svAlways) then
     { only the callback, never VerifyPeerCert, which aborts the handshake on an
       unknown CA before a pin can be judged; OpenSSL's verdict stays in
       VerifyResult for the callback }
@@ -633,7 +637,7 @@ begin
     svAlways is OpenSSL's own check }
   if CertCheckWanted then
     raise ERALException.CreateFmt(ecCertPinUnsupported, [EngineName]);
-  if vLayerOn or (Parent.SSL.Verify = svAlways) then
+  if (vLayerOn and vJudge) or (Parent.SSL.Verify = svAlways) then
     TSSLSocketHandler(AHandler).VerifyPeerCert := True;
   {$ENDIF}
 end;

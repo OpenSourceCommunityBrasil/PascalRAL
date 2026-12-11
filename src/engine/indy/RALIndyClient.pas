@@ -451,7 +451,10 @@ begin
       FHandlerSSL.SSLOptions.KeyFile := '';
       FHandlerSSL.SSLOptions.SSLVersions := [sslvTLSv1, sslvTLSv1_1, sslvTLSv1_2];
     end;
-    if CertCheckWanted or vLayerOn or (Parent.SSL.Verify = svAlways) then
+    { Verify = svNever still turns the check off with the plugin, whose CAs
+      are then only offered }
+    if CertCheckWanted or (vLayerOn and (Parent.SSL.Verify <> svNever)) or
+       (Parent.SSL.Verify = svAlways) then
     begin
       FHandlerSSL.SSLOptions.VerifyMode := [sslvrfPeer];
       FHandlerSSL.SSLOptions.VerifyDepth := 9;
