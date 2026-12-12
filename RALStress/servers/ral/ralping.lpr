@@ -21,7 +21,7 @@ uses
   Classes, SysUtils,
   RALServer, RALRequest, RALResponse, RALConsts, RALMIMETypes,
   RALfpHTTPServer, RALSynopseServer, RALIndyServer, RALSaguiServer,
-  RALNgHttp2Server, RALMsQuicServer,
+  RALNgHttp2Server, RALMsQuicServer, RALSSLPlugin,
   // TLS of the mORMot2 sockets on Linux is OpenSSL, linked only when named
   {$IFDEF WINDOWS}RALHttpSysCert, RALX509,{$ENDIF}
   mormot.lib.openssl11;
@@ -71,6 +71,8 @@ var
   vServer: TRALServer;
   vPing: TPing;
   vCert: TRALTLSCertificate;
+  vPlugin: TRALSSLPlugin;
+  vTLS: boolean;
 begin
   vEngine := LowerCase(ParamStr(1));
   if (vEngine = '') or (vEngine[1] = '-') then
@@ -118,6 +120,7 @@ begin
     WriteLn('unknown engine: ', vEngine);
     Halt(2);
   end;
+  vTLS := False;
   vPing := TPing.Create;
   try
     vServer.Port := StrToInt(Option('port', '8000'));
@@ -139,12 +142,21 @@ begin
         bound to the port, so no file is given and nothing is bound here }
       if Option('prebound', '') <> '' then
         TRALSynopseServer(vServer).SSL.Enabled := True
+      else if (vCert.PfxFile = '') and (vCert.CertificateFile <> '') then
+      begin
+        { 2.0: https comes from the TLS plugin, not from the engine's own SSL }
+        vPlugin := TRALSSLPlugin.Create(vServer);
+        vPlugin.CertFile := vCert.CertificateFile;
+        vPlugin.KeyFile := vCert.PrivateKeyFile;
+        vPlugin.Server := vServer;
+        vTLS := True;
+      end
       else
         vServer.SetTLSCertificate(vCert);
     end;
     vServer.Start;
     WriteLn(Format('ralping %s on port %d%s, pid %d', [vEngine, vServer.Port,
-      BoolToStr(vServer.SSLEnabled, ' (TLS)', ''), GetProcessID]));
+      BoolToStr(vServer.SSLEnabled or vTLS, ' (TLS)', ''), GetProcessID]));
     Flush(Output);
     {$IFDEF UNIX}
     FpSignal(SIGTERM, @OnSignal);

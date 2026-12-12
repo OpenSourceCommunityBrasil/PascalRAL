@@ -29,6 +29,9 @@
         <PackageName Value="PascalRAL"/>
       </Item>
       <Item>
+        <PackageName Value="RALPluginSSLPackage"/>
+      </Item>
+      <Item>
         <PackageName Value="fphttpral"/>
       </Item>
       <Item>
