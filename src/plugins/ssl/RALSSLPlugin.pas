@@ -13,7 +13,7 @@ interface
 
 uses
   Classes, SysUtils, TypInfo,
-  RALTypes, RALServer, RALPlugin, RALClient, RALTLSLayer, RALTLS, RALTLSTerminator;
+  RALTypes, RALServer, RALPlugin, RALClient, RALTLSLayer, RALTLS, RALTLSTerminator, RALRSA;
 
 type
   /// The error of the plugin, with the reason in the text.
@@ -437,10 +437,25 @@ begin
 end;
 
 function TRALSSLClientPlugin.TLSClientKey: StringRAL;
+var
+  vBytes, vHash: TBytes;
+  vText: UTF8String;
+  vInt: Integer;
 begin
-  Result := FCAFile + '|' + FCertFile + '|' + IntToStr(Length(FCAPEM)) + '|' +
-    IntToStr(Length(FCertPEM)) + '|' + IntToStr(Ord(FMinVersion)) + '|' +
-    IntToStr(Ord(FUseSystemCAs));
+  { what a connection was made under: the whole profile, hashed, since a
+    reused connection must never carry the trust of another CA or the
+    certificate of another client (PEM texts of the same length, or another
+    key behind the same file name, must not look alike) }
+  vText := UTF8Encode(FCAFile + '|' + FCAPEM + '|' + FCertFile + '|' + FCertPEM +
+    '|' + FKeyFile + '|' + FKeyPEM + '|' + FKeyPassword + '|' +
+    IntToStr(Ord(FMinVersion)) + '|' + IntToStr(Ord(FUseSystemCAs)));
+  SetLength(vBytes, Length(vText));
+  if Length(vText) > 0 then
+    Move(vText[1], vBytes[0], Length(vText));
+  vHash := RALSHA256Bytes(vBytes);
+  Result := '';
+  for vInt := 0 to High(vHash) do
+    Result := Result + StringRAL(IntToHex(vHash[vInt], 2));
 end;
 
 end.
