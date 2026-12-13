@@ -17,9 +17,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Server', [TRALPasswordHasher, TRALPasswordList]);
+  RegisterComponents(cRALTabStandalone, [TRALPasswordHasher, TRALPasswordList]);
 end;
 
 {$IFDEF FPC}

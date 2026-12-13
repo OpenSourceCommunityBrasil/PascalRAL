@@ -15,9 +15,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Plugins', [TRALFeatureFlags]);
+  RegisterComponents(cRALTabServerPlugins, [TRALFeatureFlags]);
 end;
 
 {$IFDEF FPC}

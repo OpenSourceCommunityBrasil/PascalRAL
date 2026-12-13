@@ -15,9 +15,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALEventBusMQTT]);
+  RegisterComponents(cRALTabClientPlugins, [TRALEventBusMQTT]);
 end;
 
 {$IFDEF FPC}

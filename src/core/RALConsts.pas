@@ -201,6 +201,23 @@ const
   /// HTTP status 505 HTTP Version Not Supported.
   HTTP_VersionNotSupported = 505;
 
+  /// Palette tab of the servers: the components that listen (an engine, a broker, a mail server).
+  cRALTabServer = 'RAL - Server';
+  /// Palette tab of the server plugins: linked to a server, with a priority, run on every request.
+  cRALTabServerPlugins = 'RAL - Server Plugins';
+  /// Palette tab of the clients: they consume a server or service and do not depend on a TRALClient.
+  cRALTabClient = 'RAL - Client';
+  /// Palette tab of the client plugins: they depend on a client and add resources to it.
+  cRALTabClientPlugins = 'RAL - Client Plugins';
+  /// Palette tab of the modules: the components that register routes in the server.
+  cRALTabModules = 'RAL - Modules';
+  /// Palette tab of the storages: they parse the context stream into a type of their own.
+  cRALTabStorage = 'RAL - Storage';
+  /// Palette tab of the independent components.
+  cRALTabStandalone = 'RAL - Standalone';
+  /// Palette tab of the FireDAC helpers for the RESTDW to RAL migration.
+  cRALTabDAO = 'RAL - DAO';
+
 resourcestring
   {$IF DEFINED(LANG_PTBR)}
     {$I ..\languages\ralconsts_ptbr.inc}

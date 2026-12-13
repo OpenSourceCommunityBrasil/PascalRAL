@@ -17,9 +17,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Storage', [TRALStorageBSONLink]);
+  RegisterComponents(cRALTabStorage, [TRALStorageBSONLink]);
 end;
 
 {$IFDEF FPC}

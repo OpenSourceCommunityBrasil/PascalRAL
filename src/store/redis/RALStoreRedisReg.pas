@@ -17,9 +17,14 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Plugins', [TRALRedisClient, TRALRedisSubscriber, TRALRedisStore]);
+  RegisterComponents(cRALTabClient, [TRALRedisClient]);
+  RegisterComponents(cRALTabClientPlugins, [TRALRedisSubscriber]);
+  RegisterComponents(cRALTabStandalone, [TRALRedisStore]);
 end;
 
 {$IFDEF FPC}

@@ -31,7 +31,7 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALChatTeams]);
+  RegisterComponents(cRALTabClientPlugins, [TRALChatTeams]);
   RegisterComponentEditor(TRALChatTeams, TRALChatTeamsEditor);
 end;
 

@@ -12,9 +12,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Client', [TRALJSONBindSourceAdapter]);
+  RegisterComponents(cRALTabClientPlugins, [TRALJSONBindSourceAdapter]);
 end;
 
 end.

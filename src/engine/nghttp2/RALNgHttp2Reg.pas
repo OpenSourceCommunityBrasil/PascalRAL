@@ -15,9 +15,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Server', [TRALNgHttp2Server]);
+  RegisterComponents(cRALTabServer, [TRALNgHttp2Server]);
 end;
 
 {$IFDEF FPC}

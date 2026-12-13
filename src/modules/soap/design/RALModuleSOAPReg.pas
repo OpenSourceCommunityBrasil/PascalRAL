@@ -50,9 +50,9 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALSOAPModule]);
-  RegisterComponents('RAL - Client', [TRALSOAPClient]);
-  RegisterComponents('RAL - Server', [TRALServerWSSecurityAuth]);
+  RegisterComponents(cRALTabModules, [TRALSOAPModule]);
+  RegisterComponents(cRALTabClient, [TRALSOAPClient]);
+  RegisterComponents(cRALTabServerPlugins, [TRALServerWSSecurityAuth]);
   {$IF Defined(FPC) or Defined(DELPHIXE3UP)}
   RegisterActions('RAL', [TRALSOAPExecute], nil);
   {$IFEND}

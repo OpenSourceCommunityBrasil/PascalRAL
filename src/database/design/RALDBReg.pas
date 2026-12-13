@@ -57,8 +57,8 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Client', [TRALDBConnection]);
-  RegisterComponents('RAL - Modules', [TRALDBModule, TRALDBCrudModule]);
+  RegisterComponents(cRALTabClientPlugins, [TRALDBConnection]);
+  RegisterComponents(cRALTabModules, [TRALDBModule, TRALDBCrudModule]);
 
   RegisterPropertyEditor(TypeInfo(String), TRALDBModule, 'DatabaseLink', TRALDBDatabases);
   RegisterComponentEditor(TRALDBCrudModule, TRALDBCrudModuleEditor);

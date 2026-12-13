@@ -154,14 +154,14 @@ begin
   {$ENDIF}
 
   // component registration process
-  RegisterComponents('RAL - Client', [TRALClient]);
+  RegisterComponents(cRALTabClient, [TRALClient]);
+  RegisterComponents(cRALTabServerPlugins, [TRALLimitsPlugin, TRALCompressPlugin, TRALCriptoPlugin,
+    TRALWhiteListPlugin, TRALBlackListPlugin, TRALBruteForcePlugin, TRALFloodPlugin,
+    TRALPathTraversalPlugin, TRALCORSPlugin, TRALJSONBodyPlugin, TRALSecurityHeadersPlugin,
+    TRALConcurrencyPlugin]);
+  RegisterComponents(cRALTabStandalone, [TRALMemoryStore, TRALFileStore]);
   // plugins link to a server by their Server property
-  RegisterComponents('RAL - Plugins', [TRALLimitsPlugin, TRALCompressPlugin,
-    TRALCriptoPlugin, TRALWhiteListPlugin, TRALBlackListPlugin, TRALBruteForcePlugin,
-    TRALFloodPlugin, TRALPathTraversalPlugin, TRALCORSPlugin, TRALJSONBodyPlugin,
-    TRALSecurityHeadersPlugin, TRALConcurrencyPlugin]);
   // stores shared by plugins (rate limit, response cache)
-  RegisterComponents('RAL - Plugins', [TRALMemoryStore, TRALFileStore]);
 
   // registered for the base classes: the IDE also applies them to every descendant
   {$IFDEF RALSelectionEditor}

@@ -42,8 +42,9 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALUpstream, TRALProxyModule]);
-  RegisterComponents('RAL - Server', [TRALBalancer]);
+  RegisterComponents(cRALTabStandalone, [TRALUpstream]);
+  RegisterComponents(cRALTabModules, [TRALProxyModule]);
+  RegisterComponents(cRALTabServer, [TRALBalancer]);
   RegisterComponentEditor(TRALUpstream, TRALUpstreamEditor);
   RegisterComponentEditor(TRALBalancer, TRALBalancerEditor);
 end;

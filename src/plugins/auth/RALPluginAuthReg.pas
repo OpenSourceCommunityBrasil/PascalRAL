@@ -17,13 +17,15 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Server', [TRALServerBasicAuth, TRALServerJWTAuth, TRALServerDigest,
-    TRALServerOAuth2]);
-  RegisterComponents('RAL - Plugins', [TRALAuthorizationPlugin, TRALOIDCLogin]);
-  RegisterComponents('RAL - Client', [TRALClientBasicAuth, TRALClientJWTAuth, TRALClientDigest,
-    TRALClientOAuth2, TRALOAuth2Loopback, TRALClientOIDCAuth]);
+  RegisterComponents(cRALTabServerPlugins, [TRALServerBasicAuth, TRALServerJWTAuth,
+    TRALServerDigest, TRALServerOAuth2, TRALAuthorizationPlugin, TRALOIDCLogin]);
+  RegisterComponents(cRALTabClientPlugins, [TRALClientBasicAuth, TRALClientJWTAuth,
+    TRALClientDigest, TRALClientOAuth2, TRALOAuth2Loopback, TRALClientOIDCAuth]);
 end;
 
 {$IFDEF FPC}

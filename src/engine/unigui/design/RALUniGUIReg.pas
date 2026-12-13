@@ -14,12 +14,15 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
   UnlistPublishedProperty(TRALUniGUIServer, 'Port');
   UnlistPublishedProperty(TRALUniGUIServer, 'SessionTimeout');
   UnlistPublishedProperty(TRALUniGUIServer, 'IPConfig');
-  RegisterComponents('RAL - Server', [TRALUniGUIServer]);
+  RegisterComponents(cRALTabServer, [TRALUniGUIServer]);
 end;
 
 end.

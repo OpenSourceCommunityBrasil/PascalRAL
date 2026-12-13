@@ -18,10 +18,13 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
   {$IF Defined(RALHasAttributes) and Defined(RALHasExtRTTI)}
-  RegisterComponents('RAL - Modules', [TRALControllerModule]);
+  RegisterComponents(cRALTabModules, [TRALControllerModule]);
   {$IFEND}
 end;
 

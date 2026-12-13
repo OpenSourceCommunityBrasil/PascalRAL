@@ -31,7 +31,7 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALChatSlack]);
+  RegisterComponents(cRALTabClientPlugins, [TRALChatSlack]);
   RegisterComponentEditor(TRALChatSlack, TRALChatSlackEditor);
 end;
 

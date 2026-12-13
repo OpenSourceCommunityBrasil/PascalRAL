@@ -12,9 +12,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Server', [TRALfpHttpServer]);
+  RegisterComponents(cRALTabServer, [TRALfpHttpServer]);
 end;
 
 initialization

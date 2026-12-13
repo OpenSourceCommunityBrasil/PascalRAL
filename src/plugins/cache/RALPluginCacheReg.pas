@@ -17,9 +17,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Plugins', [TRALResponseCachePlugin]);
+  RegisterComponents(cRALTabServerPlugins, [TRALResponseCachePlugin]);
 end;
 
 {$IFDEF FPC}

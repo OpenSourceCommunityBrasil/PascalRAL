@@ -17,10 +17,14 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALChatBot, TRALChatWebhookModule, TRALChatStore,
-    TRALChatGateway, TRALChatFlow]);
+  RegisterComponents(cRALTabStandalone, [TRALChatBot, TRALChatStore, TRALChatFlow]);
+  RegisterComponents(cRALTabModules, [TRALChatWebhookModule]);
+  RegisterComponents(cRALTabClientPlugins, [TRALChatGateway]);
 end;
 
 {$IFDEF FPC}

@@ -17,10 +17,14 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALMCPServer, TRALMCPModule, TRALMCPStdio]);
-  RegisterComponents('RAL - Client', [TRALMCPClient]);
+  RegisterComponents(cRALTabStandalone, [TRALMCPServer, TRALMCPStdio]);
+  RegisterComponents(cRALTabModules, [TRALMCPModule]);
+  RegisterComponents(cRALTabClientPlugins, [TRALMCPClient]);
 end;
 
 {$IFDEF FPC}

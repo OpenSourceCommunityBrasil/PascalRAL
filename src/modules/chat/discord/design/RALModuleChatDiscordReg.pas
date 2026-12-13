@@ -31,7 +31,7 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALChatDiscord]);
+  RegisterComponents(cRALTabClientPlugins, [TRALChatDiscord]);
   RegisterComponentEditor(TRALChatDiscord, TRALChatDiscordEditor);
 end;
 

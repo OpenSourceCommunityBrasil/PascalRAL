@@ -53,11 +53,13 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Client', [TRALSMTPClient, TRALMailQueue, TRALDKIMSigner,
-    TRALIMAPClient, TRALPOP3Client, TRALDNSResolver, TRALSMIME, TRALOpenPGP]);
-  RegisterComponents('RAL - Server', [TRALSMTPServer, TRALDKIMVerifier, TRALMailVerifier,
-    TRALMailStore, TRALPOP3Server, TRALIMAPServer]);
-  RegisterComponents('RAL - Modules', [TRALMailRestModule]);
+  RegisterComponents(cRALTabClient, [TRALSMTPClient, TRALIMAPClient, TRALPOP3Client,
+    TRALDNSResolver]);
+  RegisterComponents(cRALTabClientPlugins, [TRALMailQueue, TRALDKIMSigner]);
+  RegisterComponents(cRALTabStandalone, [TRALSMIME, TRALOpenPGP, TRALDKIMVerifier, TRALMailVerifier,
+    TRALMailStore]);
+  RegisterComponents(cRALTabServer, [TRALSMTPServer, TRALPOP3Server, TRALIMAPServer]);
+  RegisterComponents(cRALTabModules, [TRALMailRestModule]);
   {$IF Defined(FPC) or Defined(DELPHIXE3UP)}
   RegisterActions('RAL', [TRALSendMail], nil);
   {$IFEND}

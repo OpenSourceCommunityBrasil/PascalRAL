@@ -15,9 +15,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Plugins', [TRALJobDBStore]);
+  RegisterComponents(cRALTabStandalone, [TRALJobDBStore]);
 end;
 
 {$IFDEF FPC}

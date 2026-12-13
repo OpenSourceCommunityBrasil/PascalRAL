@@ -17,11 +17,14 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALWebModule, TRALMustacheEngine, TRALViewModule]);
-  RegisterComponents('RAL - Plugins', [TRALCSRFPlugin, TRALUploadScanPlugin,
-    TRALClamAVScanner]);
+  RegisterComponents(cRALTabModules, [TRALWebModule, TRALViewModule]);
+  RegisterComponents(cRALTabStandalone, [TRALMustacheEngine, TRALClamAVScanner]);
+  RegisterComponents(cRALTabServerPlugins, [TRALCSRFPlugin, TRALUploadScanPlugin]);
 end;
 
 {$IFDEF FPC}

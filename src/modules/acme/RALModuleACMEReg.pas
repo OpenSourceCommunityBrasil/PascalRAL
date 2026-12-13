@@ -14,9 +14,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALACMEModule]);
+  RegisterComponents(cRALTabModules, [TRALACMEModule]);
 end;
 
 end.

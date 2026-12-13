@@ -37,7 +37,7 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Client', [TRALDBBufDataset]);
+  RegisterComponents(cRALTabClientPlugins, [TRALDBBufDataset]);
 
   RegisterComponentEditor(TRALDBBufDataset, TRALDBBufDatasetEditor);
   RegisterPropertyEditor(TypeInfo(StringRAL), TRALDBBufDataset, 'UpdateTable', TRALDBBufDatasetTables);

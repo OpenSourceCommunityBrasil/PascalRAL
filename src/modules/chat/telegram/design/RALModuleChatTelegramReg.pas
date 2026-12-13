@@ -33,7 +33,7 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALChatTelegram]);
+  RegisterComponents(cRALTabClientPlugins, [TRALChatTelegram]);
   RegisterComponentEditor(TRALChatTelegram, TRALChatTelegramEditor);
 end;
 

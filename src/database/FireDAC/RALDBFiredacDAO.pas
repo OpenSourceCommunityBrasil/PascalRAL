@@ -988,7 +988,7 @@ end;
 
 procedure Register;
 begin
-  RegisterComponents('RAL - DAO', [TRALFDQuery, TRALFDConnection]);
+  RegisterComponents(cRALTabDAO, [TRALFDQuery, TRALFDConnection]);
 end;
 
 end.

@@ -28,9 +28,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - DAO', [TRALMQTTDataSetLink]);
+  RegisterComponents(cRALTabClientPlugins, [TRALMQTTDataSetLink]);
   RegisterPropertyEditor(TypeInfo(StringRAL), TRALMQTTDataSetLink, 'Subscription',
     TRALMQTTSubscriptionProperty);
 end;

@@ -15,9 +15,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Server', [TRALSynopseServer]);
+  RegisterComponents(cRALTabServer, [TRALSynopseServer]);
 end;
 
 {$IFDEF FPC}

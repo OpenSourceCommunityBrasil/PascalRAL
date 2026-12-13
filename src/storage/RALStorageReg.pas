@@ -17,9 +17,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Storage', [TRALStorageJSONLink, TRALStorageBINLink, TRALStorageCSVLink]);
+  RegisterComponents(cRALTabStorage, [TRALStorageJSONLink, TRALStorageBINLink, TRALStorageCSVLink]);
 end;
 
 {$IFDEF FPC}

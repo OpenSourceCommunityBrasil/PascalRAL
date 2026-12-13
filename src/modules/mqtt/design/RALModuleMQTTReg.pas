@@ -52,11 +52,11 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Client', [TRALMQTTClient, TRALMQTTSNClient, TRALMQTTBasicAuth,
-    TRALMQTTSCRAMAuth, TRALMQTTNetTokenAuth, TRALMQTTSelfTokenAuth, TRALMQTTSASAuth,
-    TRALMQTTCustomAuth]);
-  RegisterComponents('RAL - Server', [TRALMQTTBroker, TRALMQTTSNGateway]);
-  RegisterComponents('RAL - Modules', [TRALMQTTRestModule]);
+  RegisterComponents(cRALTabClient, [TRALMQTTClient, TRALMQTTSNClient]);
+  RegisterComponents(cRALTabClientPlugins, [TRALMQTTBasicAuth, TRALMQTTSCRAMAuth,
+    TRALMQTTNetTokenAuth, TRALMQTTSelfTokenAuth, TRALMQTTSASAuth, TRALMQTTCustomAuth]);
+  RegisterComponents(cRALTabServer, [TRALMQTTBroker, TRALMQTTSNGateway]);
+  RegisterComponents(cRALTabModules, [TRALMQTTRestModule]);
   {$IF Defined(FPC) or Defined(DELPHIXE3UP)}
   RegisterActions('RAL', [TRALMQTTConnect, TRALMQTTDisconnect, TRALMQTTPublish], nil);
   {$IFEND}

@@ -16,10 +16,13 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALServiceHost, TRALSystemLog, TRALConfig]);
-  RegisterComponents('RAL - Plugins', [TRALScheduler]);
+  RegisterComponents(cRALTabStandalone, [TRALServiceHost, TRALSystemLog, TRALConfig]);
+  RegisterComponents(cRALTabServerPlugins, [TRALScheduler]);
 end;
 
 {$IFDEF FPC}

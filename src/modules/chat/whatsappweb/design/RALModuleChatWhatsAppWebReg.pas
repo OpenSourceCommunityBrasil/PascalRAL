@@ -32,7 +32,7 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALChatWhatsAppWeb]);
+  RegisterComponents(cRALTabClientPlugins, [TRALChatWhatsAppWeb]);
   RegisterComponentEditor(TRALChatWhatsAppWeb, TRALChatWhatsAppWebEditor);
 end;
 

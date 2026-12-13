@@ -15,10 +15,13 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
   {$IFDEF RALAdvancedHTTP}
-  RegisterComponents('RAL - Server', [TRALAdvancedHTTPServer]);
+  RegisterComponents(cRALTabServer, [TRALAdvancedHTTPServer]);
   {$ENDIF}
 end;
 

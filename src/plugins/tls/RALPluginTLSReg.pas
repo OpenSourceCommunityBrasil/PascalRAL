@@ -17,9 +17,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Plugins', [TRALSelfSignedPlugin]);
+  RegisterComponents(cRALTabServerPlugins, [TRALSelfSignedPlugin]);
 end;
 
 {$IFDEF FPC}

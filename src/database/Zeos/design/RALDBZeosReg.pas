@@ -55,7 +55,7 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Client', [TRALDBZMemTable]);
+  RegisterComponents(cRALTabClientPlugins, [TRALDBZMemTable]);
 
   RegisterComponentEditor(TRALDBZMemTable, TRALDBZMemTableEditor);
   {$IFDEF FPC}

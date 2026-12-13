@@ -36,7 +36,7 @@ implementation
 
 procedure register;
 begin
-  RegisterComponents('RAL - Client', [TRALDBFDMemTable]);
+  RegisterComponents(cRALTabClientPlugins, [TRALDBFDMemTable]);
 
   RegisterComponentEditor(TRALDBFDMemTable, TRALDBFDMemTableEditor);
   RegisterPropertyEditor(TypeInfo(StringRAL), TRALDBFDMemTable, 'UpdateTable', TRALDBFDMemTableTables);

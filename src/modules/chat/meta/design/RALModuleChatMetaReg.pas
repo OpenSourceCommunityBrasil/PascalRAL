@@ -33,7 +33,7 @@ implementation
 
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALChatWhatsApp, TRALChatMeta]);
+  RegisterComponents(cRALTabClientPlugins, [TRALChatWhatsApp, TRALChatMeta]);
   RegisterComponentEditor(TRALChatWhatsApp, TRALChatGraphEditor);
   RegisterComponentEditor(TRALChatMeta, TRALChatGraphEditor);
 end;

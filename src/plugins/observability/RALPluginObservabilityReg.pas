@@ -17,9 +17,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Plugins', [TRALLogPlugin, TRALTracePlugin, TRALMetricsPlugin,
+  RegisterComponents(cRALTabServerPlugins, [TRALLogPlugin, TRALTracePlugin, TRALMetricsPlugin,
     TRALHealthPlugin]);
 end;
 

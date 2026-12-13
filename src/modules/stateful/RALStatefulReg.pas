@@ -15,9 +15,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Modules', [TRALStatefulModule]);
+  RegisterComponents(cRALTabModules, [TRALStatefulModule]);
 end;
 
 {$IFDEF FPC}

@@ -18,9 +18,12 @@ procedure Register;
 
 implementation
 
+uses
+  RALConsts;
+
 procedure Register;
 begin
-  RegisterComponents('RAL - Plugins', [TRALRateLimitPlugin, TRALHttpsRedirectPlugin,
+  RegisterComponents(cRALTabServerPlugins, [TRALRateLimitPlugin, TRALHttpsRedirectPlugin,
     TRALMaintenancePlugin, TRALMethodOverridePlugin]);
 end;
 
