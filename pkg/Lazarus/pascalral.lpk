@@ -3,14 +3,15 @@
   <Package Version="5">
     <PathDelim Value="\"/>
     <Name Value="PascalRAL"/>
+    <Type Value="RunTime"/>
     <AddToProjectUsesSection Value="True"/>
     <Author Value="OpenSourceCommunityBrasil"/>
     <CompilerOptions>
       <Version Value="11"/>
       <PathDelim Value="\"/>
       <SearchPaths>
-        <OtherUnitFiles Value="..\..\src\base;..\..\src\utils;..\..\src\database;..\..\src\base\modules;..\..\src\base\plugins"/>
-        <UnitOutputDirectory Value="..\..\compiled"/>
+        <OtherUnitFiles Value="..\..\src\core;..\..\src\common;..\..\src\compress;..\..\src\crypto;..\..\src\plugins"/>
+        <UnitOutputDirectory Value="..\..\compiled\lazarus\$(TargetCPU)-$(TargetOS)\pascalral"/>
       </SearchPaths>
       <Linking>
         <Debugging>
@@ -23,189 +24,281 @@
         </Verbosity>
       </Other>
     </CompilerOptions>
-    <Description Value="Complete component suite for quick development of n-tier applications featuring modern server, client, security, documentation and many more tools!"/>
-    <Version Major="1" Minor="2"/>
-    <Files Count="45">
+    <Description Value="PascalRAL | Core"/>
+    <Version Major="2"/>
+    <Files Count="68">
       <Item1>
-        <Filename Value="..\..\src\base\RALClient.pas"/>
-        <UnitName Value="RALClient"/>
+        <Filename Value="..\..\src\core\RALTypes.pas"/>
+        <UnitName Value="RALTypes"/>
       </Item1>
       <Item2>
-        <Filename Value="..\..\src\base\RALConsts.pas"/>
+        <Filename Value="..\..\src\core\RALConsts.pas"/>
         <UnitName Value="RALConsts"/>
       </Item2>
       <Item3>
-        <Filename Value="..\..\src\base\RALRoutes.pas"/>
-        <UnitName Value="RALRoutes"/>
+        <Filename Value="..\..\src\core\RALCustomObjects.pas"/>
+        <UnitName Value="RALCustomObjects"/>
       </Item3>
       <Item4>
-        <Filename Value="..\..\src\base\RALServer.pas"/>
-        <UnitName Value="RALServer"/>
+        <Filename Value="..\..\src\core\RALParams.pas"/>
+        <UnitName Value="RALParams"/>
       </Item4>
       <Item5>
-        <Filename Value="..\..\src\base\RALTypes.pas"/>
-        <UnitName Value="RALTypes"/>
+        <Filename Value="..\..\src\core\RALRequest.pas"/>
+        <UnitName Value="RALRequest"/>
       </Item5>
       <Item6>
-        <Filename Value="..\..\src\base\RALRequest.pas"/>
-        <UnitName Value="RALRequest"/>
+        <Filename Value="..\..\src\core\RALResponse.pas"/>
+        <UnitName Value="RALResponse"/>
       </Item6>
       <Item7>
-        <Filename Value="..\..\src\base\RALResponse.pas"/>
-        <UnitName Value="RALResponse"/>
+        <Filename Value="..\..\src\core\RALRoutes.pas"/>
+        <UnitName Value="RALRoutes"/>
       </Item7>
       <Item8>
-        <Filename Value="..\..\src\base\RALParams.pas"/>
-        <UnitName Value="RALParams"/>
+        <Filename Value="..\..\src\core\RALPlugin.pas"/>
+        <UnitName Value="RALPlugin"/>
       </Item8>
       <Item9>
-        <Filename Value="..\..\src\utils\RALBase64.pas"/>
-        <UnitName Value="RALBase64"/>
+        <Filename Value="..\..\src\core\RALAuthBase.pas"/>
+        <UnitName Value="RALAuthBase"/>
       </Item9>
       <Item10>
-        <Filename Value="..\..\src\utils\RALHashes.pas"/>
-        <UnitName Value="RALHashes"/>
+        <Filename Value="..\..\src\core\RALServer.pas"/>
+        <UnitName Value="RALServer"/>
       </Item10>
       <Item11>
-        <Filename Value="..\..\src\utils\RALMD5.pas"/>
-        <UnitName Value="RALMD5"/>
+        <Filename Value="..\..\src\core\RALClient.pas"/>
+        <UnitName Value="RALClient"/>
       </Item11>
       <Item12>
-        <Filename Value="..\..\src\utils\RALMIMETypes.pas"/>
-        <UnitName Value="RALMIMETypes"/>
+        <Filename Value="..\..\src\common\RALTools.pas"/>
+        <UnitName Value="RALTools"/>
       </Item12>
       <Item13>
-        <Filename Value="..\..\src\utils\RALSHA2_32.pas"/>
-        <UnitName Value="RALSHA2_32"/>
+        <Filename Value="..\..\src\common\RALStream.pas"/>
+        <UnitName Value="RALStream"/>
       </Item13>
       <Item14>
-        <Filename Value="..\..\src\utils\RALSHA2_64.pas"/>
-        <UnitName Value="RALSHA2_64"/>
+        <Filename Value="..\..\src\common\RALThreadSafe.pas"/>
+        <UnitName Value="RALThreadSafe"/>
       </Item14>
       <Item15>
-        <Filename Value="..\..\src\utils\RALToken.pas"/>
-        <UnitName Value="RALToken"/>
+        <Filename Value="..\..\src\common\RALJson.pas"/>
+        <UnitName Value="RALJson"/>
       </Item15>
       <Item16>
-        <Filename Value="..\..\src\utils\RALTools.pas"/>
-        <UnitName Value="RALTools"/>
+        <Filename Value="..\..\src\common\RALMIMETypes.pas"/>
+        <UnitName Value="RALMIMETypes"/>
       </Item16>
       <Item17>
-        <Filename Value="..\..\src\utils\RALJson.pas"/>
-        <UnitName Value="RALJson"/>
+        <Filename Value="..\..\src\common\RALUrlCoder.pas"/>
+        <UnitName Value="RALUrlCoder"/>
       </Item17>
       <Item18>
-        <Filename Value="..\..\src\utils\RALThreadSafe.pas"/>
-        <UnitName Value="RALThreadSafe"/>
+        <Filename Value="..\..\src\common\RALMultipartCoder.pas"/>
+        <UnitName Value="RALMultipartCoder"/>
       </Item18>
       <Item19>
-        <Filename Value="..\..\src\utils\RALMultipartCoder.pas"/>
-        <UnitName Value="RALMultipartCoder"/>
+        <Filename Value="..\..\src\common\RALNetwork.pas"/>
+        <UnitName Value="RALNetwork"/>
       </Item19>
       <Item20>
-        <Filename Value="..\..\src\utils\RALCustomObjects.pas"/>
-        <UnitName Value="RALCustomObjects"/>
+        <Filename Value="..\..\src\common\RALBase64.pas"/>
+        <UnitName Value="RALBase64"/>
       </Item20>
       <Item21>
-        <Filename Value="..\..\src\utils\RALUrlCoder.pas"/>
-        <UnitName Value="RALUrlCoder"/>
+        <Filename Value="..\..\src\common\RALHexadecimal.pas"/>
+        <UnitName Value="RALHexadecimal"/>
       </Item21>
       <Item22>
-        <Filename Value="..\..\src\utils\RALCripto.pas"/>
-        <UnitName Value="RALCripto"/>
+        <Filename Value="..\..\src\common\RALResponsePages.pas"/>
+        <UnitName Value="RALResponsePages"/>
       </Item22>
       <Item23>
-        <Filename Value="..\..\src\utils\RALCriptoAES.pas"/>
-        <UnitName Value="RALCriptoAES"/>
+        <Filename Value="..\..\src\common\RALDynLibs.pas"/>
+        <UnitName Value="RALDynLibs"/>
       </Item23>
       <Item24>
-        <Filename Value="..\..\src\utils\RALSHA1.pas"/>
-        <UnitName Value="RALSHA1"/>
+        <Filename Value="..\..\src\common\RALErrorCodes.pas"/>
+        <UnitName Value="RALErrorCodes"/>
       </Item24>
       <Item25>
-        <Filename Value="..\..\src\utils\RALCompressZLib.pas"/>
-        <UnitName Value="RALCompressZLib"/>
+        <Filename Value="..\..\src\common\RALExceptions.pas"/>
+        <UnitName Value="RALExceptions"/>
       </Item25>
       <Item26>
-        <Filename Value="..\..\src\base\PascalRAL.inc"/>
-        <Type Value="Include"/>
+        <Filename Value="..\..\src\common\RALBSON.pas"/>
+        <UnitName Value="RALBSON"/>
       </Item26>
       <Item27>
-        <Filename Value="..\..\src\utils\RALCompress.pas"/>
-        <UnitName Value="RALCompress"/>
+        <Filename Value="..\..\src\common\RALQuicFrame.pas"/>
+        <UnitName Value="RALQuicFrame"/>
       </Item27>
       <Item28>
-        <Filename Value="..\..\src\utils\RALStorage.pas"/>
-        <UnitName Value="RALStorage"/>
+        <Filename Value="..\..\src\compress\RALCompress.pas"/>
+        <UnitName Value="RALCompress"/>
       </Item28>
       <Item29>
-        <Filename Value="..\..\src\utils\RALStorageBIN.pas"/>
-        <UnitName Value="RALStorageBIN"/>
+        <Filename Value="..\..\src\compress\RALCompressZLib.pas"/>
+        <UnitName Value="RALCompressZLib"/>
       </Item29>
       <Item30>
-        <Filename Value="..\..\src\utils\RALStorageCSV.pas"/>
-        <UnitName Value="RALStorageCSV"/>
+        <Filename Value="..\..\src\crypto\RALHashBase.pas"/>
+        <UnitName Value="RALHashBase"/>
       </Item30>
       <Item31>
-        <Filename Value="..\..\src\utils\RALStorageJSON.pas"/>
-        <UnitName Value="RALStorageJSON"/>
+        <Filename Value="..\..\src\crypto\RALHashes.pas"/>
+        <UnitName Value="RALHashes"/>
       </Item31>
       <Item32>
-        <Filename Value="..\..\src\base\modules\RALExternalsLibraries.pas"/>
-        <UnitName Value="RALExternalsLibraries"/>
+        <Filename Value="..\..\src\crypto\RALMD5.pas"/>
+        <UnitName Value="RALMD5"/>
       </Item32>
       <Item33>
-        <Filename Value="..\..\src\base\modules\RALPostmanExporter.pas"/>
-        <UnitName Value="RALPostmanExporter"/>
+        <Filename Value="..\..\src\crypto\RALSHA1.pas"/>
+        <UnitName Value="RALSHA1"/>
       </Item33>
       <Item34>
-        <Filename Value="..\..\src\base\modules\RALSwaggerExporter.pas"/>
-        <UnitName Value="RALSwaggerExporter"/>
+        <Filename Value="..\..\src\crypto\RALSHA2_32.pas"/>
+        <UnitName Value="RALSHA2_32"/>
       </Item34>
       <Item35>
-        <Filename Value="..\..\src\base\modules\RALSwaggerModule.pas"/>
-        <UnitName Value="RALSwaggerModule"/>
+        <Filename Value="..\..\src\crypto\RALSHA2_64.pas"/>
+        <UnitName Value="RALSHA2_64"/>
       </Item35>
       <Item36>
-        <Filename Value="..\..\src\base\modules\RALWebModule.pas"/>
-        <UnitName Value="RALWebModule"/>
+        <Filename Value="..\..\src\crypto\RALCRC32.pas"/>
+        <UnitName Value="RALCRC32"/>
       </Item36>
       <Item37>
-        <Filename Value="..\..\src\base\plugins\RALAuthentication.pas"/>
-        <UnitName Value="RALAuthentication"/>
+        <Filename Value="..\..\src\crypto\RALCripto.pas"/>
+        <UnitName Value="RALCripto"/>
       </Item37>
       <Item38>
-        <Filename Value="..\..\src\utils\RALQuicFrame.pas"/>
-        <UnitName Value="RALQuicFrame"/>
+        <Filename Value="..\..\src\crypto\RALCriptoAES.pas"/>
+        <UnitName Value="RALCriptoAES"/>
       </Item38>
       <Item39>
-        <Filename Value="..\..\src\utils\RALNetwork.pas"/>
-        <UnitName Value="RALNetwork"/>
+        <Filename Value="..\..\src\crypto\RALCriptoOpenSSL.pas"/>
+        <UnitName Value="RALCriptoOpenSSL"/>
       </Item39>
       <Item40>
-        <Filename Value="..\..\src\utils\RALCRC32.pas"/>
-        <UnitName Value="RALCRC32"/>
+        <Filename Value="..\..\src\crypto\RALOpenSSL.pas"/>
+        <UnitName Value="RALOpenSSL"/>
       </Item40>
       <Item41>
-        <Filename Value="..\..\src\base\RALDBTypes.pas"/>
-        <UnitName Value="RALDBTypes"/>
+        <Filename Value="..\..\src\crypto\RALBigInt.pas"/>
+        <UnitName Value="RALBigInt"/>
       </Item41>
       <Item42>
-        <Filename Value="..\..\src\utils\RALHashBase.pas"/>
-        <UnitName Value="RALHashBase"/>
+        <Filename Value="..\..\src\crypto\RALASN1.pas"/>
+        <UnitName Value="RALASN1"/>
       </Item42>
       <Item43>
-        <Filename Value="..\..\src\utils\RALHexadecimal.pas"/>
-        <UnitName Value="RALHexadecimal"/>
+        <Filename Value="..\..\src\crypto\RALRSA.pas"/>
+        <UnitName Value="RALRSA"/>
       </Item43>
       <Item44>
-        <Filename Value="..\..\src\utils\RALResponsePages.pas"/>
-        <UnitName Value="RALResponsePages"/>
+        <Filename Value="..\..\src\crypto\RALX509.pas"/>
+        <UnitName Value="RALX509"/>
       </Item44>
       <Item45>
-        <Filename Value="..\..\src\utils\RALStream.pas"/>
-        <UnitName Value="RALStream"/>
+        <Filename Value="..\..\src\crypto\RALJWS.pas"/>
+        <UnitName Value="RALJWS"/>
       </Item45>
+      <Item46>
+        <Filename Value="..\..\src\crypto\RALToken.pas"/>
+        <UnitName Value="RALToken"/>
+      </Item46>
+      <Item47>
+        <Filename Value="..\..\src\plugins\RALSecurity.pas"/>
+        <UnitName Value="RALSecurity"/>
+      </Item47>
+      <Item48>
+        <Filename Value="..\..\src\plugins\RALCORS.pas"/>
+        <UnitName Value="RALCORS"/>
+      </Item48>
+      <Item49>
+        <Filename Value="..\..\src\plugins\RALContent.pas"/>
+        <UnitName Value="RALContent"/>
+      </Item49>
+      <Item50>
+        <Filename Value="..\..\src\plugins\RALConcurrency.pas"/>
+        <UnitName Value="RALConcurrency"/>
+      </Item50>
+      <Item51>
+        <Filename Value="..\..\src\core\PascalRAL.inc"/>
+        <Type Value="Include"/>
+      </Item51>
+      <Item52>
+        <Filename Value="..\..\src\core\RALResponseStream.pas"/>
+        <UnitName Value="RALResponseStream"/>
+      </Item52>
+      <Item53>
+        <Filename Value="..\..\src\common\RALSSE.pas"/>
+        <UnitName Value="RALSSE"/>
+      </Item53>
+      <Item54>
+        <Filename Value="..\..\src\common\RALRegex.pas"/>
+        <UnitName Value="RALRegex"/>
+      </Item54>
+      <Item55>
+        <Filename Value="..\..\src\core\RALRoutesAnon.pas"/>
+        <UnitName Value="RALRoutesAnon"/>
+      </Item55>
+      <Item56>
+        <Filename Value="..\..\src\core\RALKeyValueStore.pas"/>
+        <UnitName Value="RALKeyValueStore"/>
+      </Item56>
+      <Item57>
+        <Filename Value="..\..\src\crypto\RALSCRAM.pas"/>
+        <UnitName Value="RALSCRAM"/>
+      </Item57>
+      <Item58>
+        <Filename Value="..\..\src\crypto\RALBLAKE2.pas"/>
+        <UnitName Value="RALBLAKE2"/>
+      </Item58>
+      <Item59>
+        <Filename Value="..\..\src\crypto\RALBlowfish.pas"/>
+        <UnitName Value="RALBlowfish"/>
+      </Item59>
+      <Item60>
+        <Filename Value="..\..\src\crypto\RALSalsa20.pas"/>
+        <UnitName Value="RALSalsa20"/>
+      </Item60>
+      <Item61>
+        <Filename Value="..\..\src\crypto\RALOTP.pas"/>
+        <UnitName Value="RALOTP"/>
+      </Item61>
+      <Item62>
+        <Filename Value="..\..\src\common\RALYAML.pas"/>
+        <UnitName Value="RALYAML"/>
+      </Item62>
+      <Item63>
+        <Filename Value="..\..\src\core\RALUpgrade.pas"/>
+        <UnitName Value="RALUpgrade"/>
+      </Item63>
+      <Item64>
+        <Filename Value="..\..\src\crypto\RALAESCore.pas"/>
+        <UnitName Value="RALAESCore"/>
+      </Item64>
+      <Item65>
+        <Filename Value="..\..\src\common\RALFloatText.pas"/>
+        <UnitName Value="RALFloatText"/>
+      </Item65>
+      <Item66>
+        <Filename Value="..\..\src\core\RALCookieJar.pas"/>
+        <UnitName Value="RALCookieJar"/>
+      </Item66>
+      <Item67>
+        <Filename Value="..\..\src\crypto\RALSHA3.pas"/>
+        <UnitName Value="RALSHA3"/>
+      </Item67>
+      <Item68>
+        <Filename Value="..\..\src\core\RALTLSLayer.pas"/>
+        <UnitName Value="RALTLSLayer"/>
+      </Item68>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

@@ -1,84 +1,118 @@
+/// FPC part of RALCGIServer: CGI through fcl-web.
 uses
   Classes, SysUtils, DateUtils,
-  custcgi, custweb, fpweb, httpDefs,
+  custcgi, custweb, fpweb, httpDefs, iostream,
   RALServer, RALRequest, RALResponse, RALTools, RALCompress, RALTypes,
-  RALParams, RALNetwork;
+  RALParams, RALConsts, RALNetwork, RALResponseStream, RALCustomObjects;
 
 type
 
-  { TRALCGIServerHandler }
-
+  /// fcl-web CGI handler that hands each request to the server.
   TRALCGIServerHandler = Class(TCgiHandler)
   public
+    { The status, headers and cookies of AResponse into fcl-web's response, after
+      TakeWireStream said what was done to the body }
+    procedure FillHeaders(AServer: TRALServer; AResponse: TRALResponse;
+      ACGIResponse: TResponse);
     procedure HandleRequest(ARequest : Trequest; AResponse : TResponse); override;
   end;
 
-  { TRALCGIServerApp }
-
+  /// fcl-web CGI application of the server.
   TRALCGIServerApp = Class(TCustomCGIApplication)
   protected
    function InitializeWebHandler: TWebHandler; override;
   end;
 
-  { TRALCGIServer }
-
+  /// CGI server engine (FPC, fcl-web).
   TRALCGIServer = class(TRALServer)
   private
+    /// The CGI application.
     FCGIApp : TRALCGIServerApp;
   protected
     procedure SetActive(const AValue: boolean); override;
   public
     constructor Create(AOwner : TComponent); override;
     destructor Destroy; override;
-    /// The address of the web server that started the program, as it tells
-    /// it (SERVER_ADDR, or LOCAL_ADDR on IIS); the machine's otherwise
+
+    { The writer of a stream: the headers by fcl-web, then the body on stdout
+      as it comes. The web server in front frames it (and may hold it: IIS
+      buffers CGI) }
+    function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
+    { The address of the web server that started the program, as it tells
+      it (SERVER_ADDR, or LOCAL_ADDR on IIS); the machine's otherwise. }
     function GetServerAddress(AMode: TRALIpMode = rimIPv4): StringRAL; override;
+    class function SupportsLiveStream: boolean; override;
   end;
 
 
 implementation
 
-{ TRALCGIServerHandler }
-
-{
-procedure TRALCGIServerHandler.HandleRequest(ARequest: Trequest;
-  AResponse: TResponse);
-  procedure AddNV(Const N,V : String);
-  begin
-    AResponse.Contents.Add('<TR><TD>'+N+'</TD><TD>'+V+'</TD></TR>');
+type
+  /// What the stream writer needs of the request being answered.
+  TRALCGIStreamContext = class
+  public
+    /// fcl-web response.
+    CGIResponse: TResponse;
+    /// Handler of the request.
+    Handler: TRALCGIServerHandler;
+    /// The RAL server.
+    Server: TRALServer;
   end;
-var
-  I,P : Integer;
-  N,V : String;
+
+  { TRALCGIStreamWriter }
+
+  /// Writer of a streamed response straight on standard output.
+  TRALCGIStreamWriter = class(TRALStreamWriter)
+  private
+    /// Request the stream belongs to.
+    FContext: TRALCGIStreamContext;
+    /// Standard output.
+    FOutput: TIOStream;
+  public
+    /// A writer for AContext.
+    constructor Create(AContext: TRALCGIStreamContext);
+    destructor Destroy; override;
+
+    procedure WriteHead(AResponse: TRALHTTPHeaderInfo; AStatusCode: IntegerRAL); override;
+    function WriteRaw(const ABuffer; ASize: IntegerRAL): boolean; override;
+  end;
+
+{ TRALCGIStreamWriter }
+
+constructor TRALCGIStreamWriter.Create(AContext: TRALCGIStreamContext);
 begin
-  With AResponse.Contents do
-  begin
-    BeginUpdate;
-    Try
-      Add('<HTML><TITLE>FPC CGI Test page</TITLE><BODY>');
-//      DumpRequest(ARequest, AResponse.Contents);
-      Add('<H1>CGI environment:</H1>');
-      Add('<TABLE BORDER="1">');
-      Add('<TR><TD>Name</TD><TD>Value</TD></TR>');
+  inherited Create;
+  FContext := AContext;
+  // the same unbuffered stdout fcl-web writes through: nothing waits in between
+  FOutput := TIOStream.Create(iosOutPut);
+end;
 
-      for I:=1 to GetEnvironmentVariableCount do
-      begin
-        V:=GetEnvironmentString(i);
-        P:=Pos('=',V);
-        N:=Copy(V,1,P-1);
-        System.Delete(V,1,P);
-        AddNV(N,V);
-      end;
-      Add('</TABLE>');
-      Add('</BODY></HTML>');
+destructor TRALCGIStreamWriter.Destroy;
+begin
+  FreeAndNil(FOutput);
+  inherited Destroy;
+end;
 
-      Add(ARequest.Content);
-    Finally
-      EndUpdate;
-    end;
+procedure TRALCGIStreamWriter.WriteHead(AResponse: TRALHTTPHeaderInfo; AStatusCode: IntegerRAL);
+begin
+  FContext.Handler.FillHeaders(FContext.Server, TRALResponse(AResponse), FContext.CGIResponse);
+  FContext.CGIResponse.Code := AStatusCode;
+  // no ContentStream: fcl-web writes no Content-Length, and the web server frames the
+  // body
+  FContext.CGIResponse.SendHeaders;
+end;
+
+function TRALCGIStreamWriter.WriteRaw(const ABuffer; ASize: IntegerRAL): boolean;
+begin
+  Result := True;
+  try
+    FOutput.WriteBuffer(ABuffer, ASize);
+  except
+    Result := False;
   end;
 end;
-}
+
+{ TRALCGIServerHandler }
 
 procedure TRALCGIServerHandler.HandleRequest(ARequest: Trequest;
   AResponse: TResponse);
@@ -91,8 +125,9 @@ var
 
   vAux1, vAux2: StringRAL;
   vInt, vPos: IntegerRAL;
-  vCookies: TStringList;
+  vContext: TRALCGIStreamContext;
 begin
+  vContext := nil;
   vApp := TRALCGIServerApp(Owner);
   vServer := TRALCGIServer(vApp.Owner);
 
@@ -128,16 +163,19 @@ begin
     vAux1 := GetEnvironmentVariable('REQUEST_METHOD');
     vRequest.Method := HTTPMethodToRALMethod(vAux1);
     vRequest.AcceptEncoding := GetEnvironmentVariable('HTTP_ACCEPT_ENCODING');
+    { never read before, so a compressed body reached the handler still
+      compressed; the Delphi twin had it from TWebRequest all along }
+    vRequest.ContentEncoding := GetEnvironmentVariable('HTTP_CONTENT_ENCODING');
     vRequest.AcceptEncription := GetEnvironmentVariable('HTTP_ACCEPT_ENCRIPTION');
     vRequest.ContentEncription := GetEnvironmentVariable('HTTP_CONTENT_ENCRIPTION');
     vRequest.ContentType := GetEnvironmentVariable('CONTENT_TYPE');
     { the length the client declared, as the Delphi side and every other
       engine report it: it was left at 0 here }
     vRequest.ContentSize := ARequest.ContentLength;
-
-    vRequest.Params.CompressType := vRequest.ContentCompress;
-    vRequest.Params.CriptoOptions.CriptType := vRequest.ContentCripto;
-    vRequest.Params.CriptoOptions.Key := vServer.CriptoOptions.Key;
+    { the client the web server saw: every plugin that judges by address reads it }
+    vRequest.ClientInfo.IP := ARequest.RemoteAddress;
+    vRequest.ClientInfo.Port := StrToIntDef(GetEnvironmentVariable('REMOTE_PORT'), 0);
+    vRequest.ClientInfo.UserAgent := ARequest.UserAgent;
 
     { the request's headers and nothing else of the environment: CGI hands
       them over as HTTP_ACCEPT_ENCODING and the like, plus CONTENT_TYPE and
@@ -158,45 +196,71 @@ begin
     end;
     vRequest.AddCookies(vRequest.Params.GetKind['Cookie', rpkHEADER].AsString);
 
-    vRequest.RequestText := ARequest.Content;
+    { the plugins that act before the body is read - size limit, address lists,
+      the key of an encrypted body - as every other engine runs them }
+    vServer.ValidateRequest(vRequest, vResponse);
+    { a view that holds fcl-web's own string: nothing copied }
+    if vResponse.StatusCode < HTTP_BadRequest then
+      vRequest.SetWireBody(ARequest.Content);
 
+    vContext := TRALCGIStreamContext.Create;
+    vContext.CGIResponse := AResponse;
+    vContext.Handler := Self;
+    vContext.Server := vServer;
+    vResponse.EngineContext := vContext;
     vServer.ProcessCommands(vRequest, vResponse);
+    // a stream already went out; fcl-web then finds the headers sent
+    if vServer.FinishStream(vRequest, vResponse) then
+      Exit;
 
-//    vResponse.ContentCompress := ctNone; // para debug
-    AResponse.ContentStream := vResponse.ResponseStream;
-
-    if vResponse.AcceptEncoding <> '' then
-      vResponse.Params.AddParam('Accept-Encoding', vResponse.AcceptEncoding, rpkHEADER);
-
-    if vResponse.ContentEncription <> '' then
-      vResponse.Params.AddParam('Content-Encription', vResponse.ContentEncription, rpkHEADER);
-
-    if vResponse.ContentDisposition <> '' then
-      vResponse.Params.AddParam('Content-Disposition', vResponse.ContentDisposition, rpkHEADER);
-
-    vResponse.Params.AssignParams(AResponse.CustomHeaders, rpkHEADER, '=');
-
-    { cookies never left this engine - AddCookie and the JWT UseCookie did
-      nothing here. Built like every other engine's (GetParamsCookies), whole,
-      one Set-Cookie line each: fcl-web writes repeated names one by one }
-    vCookies := TStringList.Create;
-    try
-      vResponse.GetParamsCookies(vCookies, IncMinute(Now, vServer.CookieLife));
-      for vInt := 0 to Pred(vCookies.Count) do
-        AResponse.CustomHeaders.Add('Set-Cookie=' + vCookies[vInt]);
-    finally
-      FreeAndNil(vCookies);
-    end;
-
-    AResponse.Server := 'RAL_CGILaz';
-    AResponse.ContentType := vResponse.ContentType;
-    AResponse.ContentEncoding := vResponse.ContentEncoding;
-    AResponse.Code := vResponse.StatusCode;
+    { first: only after it do ContentType and ContentEncoding say what was
+      really done to the body }
+    AResponse.ContentStream := vResponse.TakeWireStream;
+    { the answer is built: what a plugin took for the request - a slot of
+      the concurrency limit - goes back now, before the bytes go out }
+    vRequest.Finish;
+    FillHeaders(vServer, vResponse, AResponse);
     AResponse.FreeContentStream := True;
   finally
     FreeAndNil(vRequest);
     FreeAndNil(vResponse);
+    FreeAndNil(vContext);
   end;
+end;
+
+procedure TRALCGIServerHandler.FillHeaders(AServer: TRALServer; AResponse: TRALResponse;
+  ACGIResponse: TResponse);
+var
+  vInt: IntegerRAL;
+  vCookies: TStringList;
+begin
+  if AResponse.AcceptEncoding <> '' then
+    AResponse.Params.AddParam('Accept-Encoding', AResponse.AcceptEncoding, rpkHEADER);
+
+  if AResponse.ContentEncription <> '' then
+    AResponse.Params.AddParam('Content-Encription', AResponse.ContentEncription, rpkHEADER);
+
+  if AResponse.ContentDisposition <> '' then
+    AResponse.Params.AddParam('Content-Disposition', AResponse.ContentDisposition, rpkHEADER);
+
+  AResponse.Params.AssignParams(ACGIResponse.CustomHeaders, rpkHEADER, '=');
+
+  { cookies never left this engine - AddCookie and the JWT UseCookie did
+    nothing here. Built like every other engine's (GetParamsCookies), whole,
+    one Set-Cookie line each: fcl-web writes repeated names one by one }
+  vCookies := TStringList.Create;
+  try
+    AResponse.GetParamsCookies(vCookies, IncMinute(Now, AServer.CookieLife));
+    for vInt := 0 to Pred(vCookies.Count) do
+      ACGIResponse.CustomHeaders.Add('Set-Cookie=' + vCookies[vInt]);
+  finally
+    FreeAndNil(vCookies);
+  end;
+
+  ACGIResponse.Server := 'RAL_CGILaz';
+  ACGIResponse.ContentType := AResponse.ContentType;
+  ACGIResponse.ContentEncoding := AResponse.ContentEncoding;
+  ACGIResponse.Code := AResponse.StatusCode;
 end;
 
 { TRALCGIServerApp }
@@ -217,6 +281,23 @@ destructor TRALCGIServer.Destroy;
 begin
   FreeAndNil(FCGIApp);
   inherited Destroy;
+end;
+
+class function TRALCGIServer.SupportsLiveStream: boolean;
+begin
+  Result := True;
+end;
+
+function TRALCGIServer.CreateStreamWriter(ARequest: TRALRequest;
+  AResponse: TRALResponse): TRALStreamWriter;
+begin
+  Result := nil;
+  if not (AResponse.EngineContext is TRALCGIStreamContext) then
+    Exit;
+  Result := TRALCGIStreamWriter.Create(TRALCGIStreamContext(AResponse.EngineContext));
+  // the web server in front frames the body
+  Result.FramesItself := True;
+  Result.HeadOnly := ARequest.Method = amHEAD;
 end;
 
 function TRALCGIServer.GetServerAddress(AMode: TRALIpMode): StringRAL;

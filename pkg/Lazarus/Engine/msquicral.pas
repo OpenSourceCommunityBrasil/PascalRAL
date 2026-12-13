@@ -8,14 +8,13 @@ unit MsQuicRAL;
 interface
 
 uses
-  MsQuic, RALMsQuicClient, RALMsQuicRegister, RALMsQuicServer,
-  LazarusPackageIntf;
+  MsQuic, RALMsQuicServer, RALMsQuicClient, RALMsQuicReg, LazarusPackageIntf;
 
 implementation
 
 procedure Register;
 begin
-  RegisterUnit('RALMsQuicRegister', @RALMsQuicRegister.Register);
+  RegisterUnit('RALMsQuicReg', @RALMsQuicReg.Register);
 end;
 
 initialization

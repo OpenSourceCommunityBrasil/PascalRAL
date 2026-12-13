@@ -10,49 +10,98 @@ interface
 uses
   Classes, SysUtils, DB,
   ZConnection, ZDataset, ZDbcIntfs, ZAbstractRODataset, ZMemTable,
+  {$IFDEF FPC}BufDataset,{$ENDIF}
   RALDBBase, RALTypes, RALMIMETypes;
 
 type
 
-  { TRALDBZeos }
-
+  /// The DBWare driver over ZeosLib.
   TRALDBZeos = class(TRALDBBase)
   private
+    /// The Zeos connection.
     FConnector: TZConnection;
   protected
     procedure Conectar; override;
+    /// The Zeos protocol of DatabaseType.
     function FindProtocol: StringRAL;
-
-    procedure OnConnBeforeConnect(ASender : TObject);
+    { On FPC a TBufDataset; on Delphi none (nil): the outputs then go as JSON
+      to a plain HTTP client }
+    function NewMemDataset(AParams: TParams): TDataSet; override;
+    /// Fires OnAfterConnect with the request.
     procedure OnConnAfterConnect(ASender : TObject);
+    /// Fires OnBeforeConnect with the request.
+    procedure OnConnBeforeConnect(ASender : TObject);
   public
     constructor Create; override;
     destructor Destroy; override;
 
     function CanExportNative: boolean; override;
+    procedure Commit; override;
+    class function DatabaseName : StringRAL; override;
     procedure Disconnect; override;
-    function IsConnected: boolean; override;
-    procedure ResetSession; override;
     procedure ExecSQL(ASQL: StringRAL; AParams: TParams; var ARowsAffected: Int64RAL;
                       var ALastInsertId: Int64RAL); override;
+    /// NativeConnection's getter - connects first, see GetNativeConnection
+    function GetConnector: TZConnection;
     function GetDriverType: TRALDBDriverType; override;
     function GetFieldTable(ADataset: TDataSet; AFieldIndex: IntegerRAL) : StringRAL; override;
     function GetNativeConnection: TComponent; override;
-    /// NativeConnection's getter - connects first, see GetNativeConnection
-    function GetConnector: TZConnection;
-    function OpenNative(ASQL: StringRAL; AParams: TParams): TDataset; override;
+    function InTransaction: boolean; override;
+    function IsConnected: boolean; override;
     function OpenCompatible(ASQL: StringRAL; AParams: TParams): TDataset; override;
+    function OpenNative(ASQL: StringRAL; AParams: TParams): TDataset; override;
+    class function PackageDependency : StringRAL; override;
+    procedure ResetSession; override;
+    procedure Rollback; override;
     procedure SaveToStream(ADataset: TDataSet; AStream: TStream;
                            var AContentType: StringRAL;
                            var ANative: boolean); override;
+    procedure StartTransaction; override;
 
-    class function DatabaseName : StringRAL; override;
-    class function PackageDependency : StringRAL; override;
     /// The TZConnection this driver opens - see GetNativeConnection
     property NativeConnection: TZConnection read GetConnector;
   end;
 
 implementation
+
+{ Zeos 7 keeps TParams and Zeos 8 its own TZParams: both are reached through
+  ParamByName, never by the type of the list }
+
+/// AParams into the params of AQuery: type, direction and value
+procedure BindQuery(AQuery: TZAbstractRODataset; AParams: TParams);
+var
+  vInt: integer;
+begin
+  if AParams = nil then
+    Exit;
+  for vInt := 0 to Pred(AParams.Count) do
+  begin
+    AQuery.ParamByName(AParams.Items[vInt].Name).DataType := AParams.Items[vInt].DataType;
+    // ptUnknown keeps what Zeos assumes, as before directions travelled
+    if AParams.Items[vInt].ParamType <> ptUnknown then
+      AQuery.ParamByName(AParams.Items[vInt].Name).ParamType := AParams.Items[vInt].ParamType;
+    if (not AParams.Items[vInt].IsNull) and
+       not (AParams.Items[vInt].ParamType in [ptOutput, ptResult]) then
+      AQuery.ParamByName(AParams.Items[vInt].Name).Value := AParams.Items[vInt].Value;
+  end;
+end;
+
+/// The output params of AQuery back into AParams
+procedure ReadQueryOutputs(AQuery: TZAbstractRODataset; AParams: TParams);
+var
+  vInt: integer;
+begin
+  if AParams = nil then
+    Exit;
+  for vInt := 0 to Pred(AParams.Count) do
+    if AParams.Items[vInt].ParamType in [ptOutput, ptInputOutput, ptResult] then
+    begin
+      if AQuery.ParamByName(AParams.Items[vInt].Name).IsNull then
+        AParams.Items[vInt].Clear
+      else
+        AParams.Items[vInt].Value := AQuery.ParamByName(AParams.Items[vInt].Name).Value;
+    end;
+end;
 
 { TRALDBZeos }
 
@@ -78,11 +127,10 @@ begin
   FConnector.LoginPrompt            := False;
   FConnector.TransactIsolationLevel := tiReadCommitted;
   { SQLite refuses a second writer with "database is locked" the moment the
-    file is busy, and Zeos passes that straight through: with the pool
-    handing out two connections, one of eight concurrent writes was refused
-    (pooler suite, 07/09/2026). FireDAC waits up to 10 s by default
-    (BusyTimeout); ask Zeos for the same, so a pooled SQLite behaves alike
-    under both drivers. Only when the application did not set it }
+    file is busy, and Zeos passes that straight through. FireDAC waits up to
+    10 s by default (BusyTimeout); Zeos is asked for the same, so a pooled
+    SQLite behaves alike under both drivers. Only when the application did
+    not set it }
   ApplyConnectionParams(FConnector.Properties);
 
   if (DatabaseType = dtSQLite) and
@@ -144,25 +192,17 @@ begin
 
   Conectar;
 
-  // o uso de query unidirecional para extracao de dados ajuda a economizar memoria
+  // a unidirectional query reads the data with less memory
   vQuery := TZReadOnlyQuery.Create(nil);
   try
     vQuery.IsUniDirectional := True;
     vQuery.Connection := FConnector;
     vQuery.Close;
     vQuery.SQL.Text := ASQL;
-    if AParams <> nil then
-    begin
-      for vInt := 0 to Pred(AParams.Count) do
-      begin
-        vQuery.ParamByName(AParams.Items[vInt].Name).DataType := AParams.Items[vInt].DataType;
-        if not AParams.Items[vInt].IsNull then
-          vQuery.ParamByName(AParams.Items[vInt].Name).Value := AParams.Items[vInt].Value;
-      end;
-    end;
+    BindQuery(vQuery, AParams);
     vQuery.Open;
 
-    // aqui ocorre uma correcao dos fields devido vQuery ser TZReadOnlyQuery
+    // the fields are corrected here, since vQuery is a TZReadOnlyQuery
     for vInt := 0 to Pred(vQuery.Fields.Count) do
     begin
       vQuery.Fields[vInt].ReadOnly := not vQuery.DbcResultSet.GetMetadata.IsWritable(vInt);
@@ -176,8 +216,8 @@ begin
     begin
       if Assigned(OnErrorQuery) then
         OnErrorQuery(vQuery, e.Message, Request);
-      { nobody else holds it yet: every failed open used to leave one
-        behind, on a connection the pool keeps alive }
+      { nobody else holds it yet, and the pool keeps the connection
+        alive }
       vQuery.Free;
       raise;
     end;
@@ -217,7 +257,7 @@ end;
 
 class function TRALDBZeos.PackageDependency: StringRAL;
 begin
-  Result := '';
+  Result := 'raldbzeospackage';
 end;
 
 procedure TRALDBZeos.Disconnect;
@@ -256,6 +296,29 @@ begin
     FConnector.Rollback;
 end;
 
+procedure TRALDBZeos.StartTransaction;
+begin
+  Conectar;
+  FConnector.StartTransaction;
+end;
+
+procedure TRALDBZeos.Commit;
+begin
+  if FConnector.Connected and FConnector.InTransaction then
+    FConnector.Commit;
+end;
+
+procedure TRALDBZeos.Rollback;
+begin
+  if FConnector.Connected and FConnector.InTransaction then
+    FConnector.Rollback;
+end;
+
+function TRALDBZeos.InTransaction: boolean;
+begin
+  Result := FConnector.Connected and FConnector.InTransaction;
+end;
+
 function TRALDBZeos.CanExportNative: boolean;
 begin
   {$IFNDEF FPC}
@@ -264,19 +327,31 @@ begin
     {$ELSE}
       { Stock ZeosLib ships ZMEMTABLE_ENABLE_STREAM_EXPORT_IMPORT commented out
         in Zeos.inc, so on Delphi TZMemTable has no stream import and
-        TRALDBZMemTable.ZeosLoadFromStream compiles to an empty body. Without
-        this ELSE the function assigned nothing and returned whatever was left
-        in the result register: when that came back non-zero the server exported
-        a native stream no client could load, the dataset stayed closed, and the
-        First in OnQueryResponse raised "Cannot perform this operation on a
-        closed dataset" - inside the callback, which takes the process down.
-
-        False makes the server fall back to the RAL storage format, which both
-        sides do support. }
+        TRALDBZMemTable.ZeosLoadFromStream compiles to an empty body: this ELSE
+        answers False, and the server falls back to the RAL storage format,
+        which both sides support (a native stream no client can load would
+        leave the dataset closed). }
       Result := False;
     {$ENDIF}
   {$ELSE}
     Result := TZAbstractMemTable.MethodAddress('SaveToStream') <> nil;
+  {$ENDIF}
+end;
+
+function TRALDBZeos.NewMemDataset(AParams: TParams): TDataSet;
+begin
+  {$IFDEF FPC}
+  Result := TBufDataset.Create(nil);
+  try
+    AddOutputDefs(AParams, Result.FieldDefs);
+    // CreateDataset opens it
+    TBufDataset(Result).CreateDataset;
+  except
+    FreeAndNil(Result);
+    raise;
+  end;
+  {$ELSE}
+  Result := nil;
   {$ENDIF}
 end;
 
@@ -301,25 +376,17 @@ begin
 
   Conectar;
 
-  // o uso de query unidirecional para extracao de dados ajuda a economizar memoria
+  // a unidirectional query reads the data with less memory
   vQuery := TZReadOnlyQuery.Create(nil);
   try
     vQuery.IsUniDirectional := True;
     vQuery.Connection := FConnector;
     vQuery.Close;
     vQuery.SQL.Text := ASQL;
-    if AParams <> nil then
-    begin
-      for vInt := 0 to Pred(AParams.Count) do
-      begin
-        vQuery.ParamByName(AParams.Items[vInt].Name).DataType := AParams.Items[vInt].DataType;
-        if not AParams.Items[vInt].IsNull then
-          vQuery.ParamByName(AParams.Items[vInt].Name).Value := AParams.Items[vInt].Value;
-      end;
-    end;
+    BindQuery(vQuery, AParams);
     vQuery.Open;
 
-    // aqui ocorre uma correcao dos fields devido vQuery ser TZReadOnlyQuery
+    // the fields are corrected here, since vQuery is a TZReadOnlyQuery
     for vInt := 0 to Pred(vQuery.Fields.Count) do
     begin
       vQuery.Fields[vInt].ReadOnly := not vQuery.DbcResultSet.GetMetadata.IsWritable(vInt);
@@ -333,8 +400,8 @@ begin
     begin
       if Assigned(OnErrorQuery) then
         OnErrorQuery(vQuery, e.Message, Request);
-      { nobody else holds it yet: every failed open used to leave one
-        behind, on a connection the pool keeps alive }
+      { nobody else holds it yet, and the pool keeps the connection
+        alive }
       vQuery.Free;
       raise;
     end;
@@ -345,7 +412,6 @@ procedure TRALDBZeos.ExecSQL(ASQL: StringRAL; AParams: TParams; var ARowsAffecte
                              var ALastInsertId: Int64RAL);
 var
   vQuery: TZQuery;
-  vInt: integer;
 begin
   Conectar;
 
@@ -358,20 +424,14 @@ begin
       vQuery.Connection := FConnector;
       vQuery.Close;
       vQuery.SQL.Text := ASQL;
-      if AParams <> nil then
-      begin
-        for vInt := 0 to Pred(AParams.Count) do
-        begin
-          vQuery.ParamByName(AParams.Items[vInt].Name).DataType := AParams.Items[vInt].DataType;
-          if not AParams.Items[vInt].IsNull then
-            vQuery.ParamByName(AParams.Items[vInt].Name).Value := AParams.Items[vInt].Value;
-        end;
-      end;
+      BindQuery(vQuery, AParams);
       vQuery.ExecSQL;
 
       ARowsAffected := vQuery.RowsAffected;
+      ReadQueryOutputs(vQuery, AParams);
 
-      if DatabaseType = dtMySQL then
+      // one more trip to the server, so only after what can set the id
+      if (DatabaseType = dtMySQL) and RALDBMaySetLastId(ASQL) then
       begin
         vQuery.Close;
         vQuery.SQL.Text := 'select last_insert_id()';

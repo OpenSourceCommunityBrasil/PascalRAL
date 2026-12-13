@@ -1,6 +1,7 @@
+/// The console project the Delphi wizard creates.
 unit RALWizardProjConsole;
 
-{$I ..\..\src\base\PascalRAL.inc}
+{$I ..\..\..\core\PascalRAL.inc}
 
 interface
 
@@ -9,8 +10,8 @@ uses
   RALWizardObjects;
 
 type
-  {TRALWizardProjConsoleCreator}
 
+  /// Creates the console project.
   TRALWizardProjConsoleCreator = class(TNotifierObject, IOTACreator, IOTAProjectCreator
                                        {$IFDEF DELPHIXE5UP}
                                        , IOTAProjectCreator80
@@ -19,46 +20,61 @@ type
                                        {$ENDIF}
                                        )
   private
-    FProjectFile: string;
-    FProjectDir: string;
-    FEngine: integer;
+    /// Authentication chosen.
     FAuth: integer;
-    FOptions: integer;
-
-    FUnitName: string;
-    FFormClass: string;
+    /// Engine chosen.
+    FEngine: integer;
+    /// File of the main unit.
     FFileName: string;
+    /// Class of the main form or module.
+    FFormClass: string;
+    /// Optional modules chosen (bits).
+    FOptions: integer;
+    /// Folder of the project.
+    FProjectDir: string;
+    /// Name of the project.
+    FProjectFile: string;
+    /// Name of the main unit.
+    FUnitName: string;
   protected
-    { IOTACreator }
+    /// IOTACreator: the kind of project.
     function GetCreatorType: string;
+    /// IOTACreator: False, a new project.
     function GetExisting: Boolean;
-    function GetFileSystem: string;
-    function GetOwner: IOTAModule;
-    function GetUnnamed: Boolean;
-
-    { IOTAProjectCreator }
+    /// IOTAProjectCreator: the project file.
     function GetFileName: string;
+    /// IOTACreator: the default file system.
+    function GetFileSystem: string;
+    /// IOTAProjectCreator: no option file.
     function GetOptionFileName: string;
+    /// IOTACreator: no owner.
+    function GetOwner: IOTAModule;
+    /// IOTAProjectCreator: shows the project source.
     function GetShowSource: Boolean;
+    /// IOTACreator: True, the IDE asks a name on save.
+    function GetUnnamed: Boolean;
+    /// IOTAProjectCreator: replaced by NewDefaultProjectModule.
     procedure NewDefaultModule; deprecated;
+    /// IOTAProjectCreator50: creates the modules of the project.
+    procedure NewDefaultProjectModule(const Project: IOTAProject);
+    /// IOTAProjectCreator: no option source.
     function NewOptionSource(const ProjectName: string): IOTAFile;
+    /// IOTAProjectCreator: no resource.
     procedure NewProjectResource(const Project: IOTAProject);
+    /// IOTAProjectCreator: the project source.
     function NewProjectSource(const ProjectName: string): IOTAFile;
 
-    { IOTAProjectCreator50 }
-    procedure NewDefaultProjectModule(const Project: IOTAProject);
-
-    { IOTAProjectCreator80 }
     {$IFDEF DELPHIXE5UP}
+      /// IOTAProjectCreator80: the Delphi personality.
       function GetProjectPersonality: string;
     {$ENDIF}
   public
+    /// Keeps the project and the options chosen.
     constructor Create(AProjectFile, AProjectDir : string;
                        AEngine, AAuth, AOptions : integer);
   end;
 
-  { TRALWizardProjConsoleFile }
-
+  /// The source of the console project.
   TRALWizardProjConsoleFile = class(TRALWizardBaseFile)
   public
     function GetSource: string; override;
@@ -183,7 +199,7 @@ begin
       end;
     end;
 
-    vUnits := 'RALMimeTypes';
+    vUnits := 'RALMIMETypes';
     if Options and 1 > 0 then
       vUnits := vUnits + ', RALSwaggerModule';
     if Options and 2 > 0 then

@@ -1,7 +1,7 @@
 /// Base unit for RALClients using mORMot2 engine
 unit RALSynopseClient;
 
-{$I ..\\..\\base\\PascalRAL.inc}
+{$I ..\..\core\PascalRAL.inc}
 
 { mORMot builds its OpenSSL unit for every target except Android, and honours a
   global DISABLE_OPENSSL (mormot.defines.inc). Its own USE_OPENSSL define does
@@ -20,6 +20,7 @@ interface
 
 uses
   Classes, SysUtils,
+  RALTLSLayer,
   mormot.net.client, mormot.core.base, mormot.net.sock, mormot.core.os.security,
   {$IFDEF RALSYNOPSE_OPENSSL}
   { only for the certificate fingerprint: mORMot hands the peer over as an
@@ -28,49 +29,61 @@ uses
     SSL.Pin fails loudly, see EachPeerVerify }
   mormot.lib.openssl11,
   {$ENDIF}
-  RALClient, RALParams, RALTypes, RALTools, RALConsts, RALAuthentication, RALRequest,
-  RALCompress, RALResponse;
+  RALClient, RALParams, RALTypes, RALTools, RALConsts, RALRequest,
+  RALCompress, RALResponse, RALStream;
 
 type
-  { TRALSynopseClientHTTP }
 
+  { mORMot2 client engine (THttpClientSocket), kept between requests. An answer
+    read whole sits in mORMot2's Content (which stops at 1 GB itself), so
+    TRALClient.MaxResponseSize is checked once it arrived; one read in pieces
+    stops at it. }
   TRALSynopseClientHTTP = class(TRALClientHTTP)
   private
-    { the socket outlives one SendUrl: opening a TCP connection (and a TLS
-      handshake) per request was the whole cost of small calls. Kept while
-      the client asks for KeepAlive and the next URL points at the same
-      scheme://host:port; dropped after any transport error }
-    FHttp: THttpClientSocket;
-    FServer: StringRAL;
-    { handed to OpenUri, so it has to outlive the call - and it is read at
-      connection time, which is when the socket is opened, not per request }
-    FTLS: TNetTlsContext;
     { the last certificate EachPeerVerify saw, and whether it saw any.
       OpenSSL walks the chain from the root down, so the last one is the
       server's - and mORMot's callback, unlike Indy's, does not say at which
       depth it is. SChannel never calls it at all (mormot.net.sock: "not
       implemented on SChannel"), which FCertSeen is what tells apart }
     FCert: TRALCertInfo;
+    /// The verification callback ran for this handshake.
     FCertSeen: boolean;
-    { whether EVERY call of this handshake said ok - see EachPeerVerify }
+    /// Whether every call of this handshake said ok (see EachPeerVerify).
     FChainOk: boolean;
+    { the socket outlives one SendUrl: opening a TCP connection (and a TLS
+      handshake) per request was the whole cost of small calls. Kept while
+      the client asks for KeepAlive and the next URL points at the same
+      scheme://host:port; dropped after any transport error }
+    FHttp: THttpClientSocket;
+    /// scheme://host:port the socket is open to.
+    FServer: StringRAL;
+    { handed to OpenUri, so it has to outlive the call - and it is read at
+      connection time, which is when the socket is opened, not per request }
+    FTLS: TNetTlsContext;
 
-    procedure DropSocket;
-    function EachPeerVerify(ASocket: TNetSocket; AContext: PNetTlsContext;
-                            AWasOk: boolean; ATLS, APeer: pointer): boolean;
+    /// Stops a redirect that would leave TLS where TLS is required.
     function DoRedirect(Sender: THttpClientSocket;
                         var Context: THttpClientRequest): boolean;
+    /// Closes and frees the kept socket.
+    procedure DropSocket;
+    /// OpenSSL verification callback: keeps the chain verdict and judges the leaf.
+    function EachPeerVerify(ASocket: TNetSocket; AContext: PNetTlsContext;
+                            AWasOk: boolean; ATLS, APeer: pointer): boolean;
+  protected
+    { The head mORMot2 read, which it has before the first piece of the body:
+      the status from its status line }
+    procedure ReadStreamHead(AResponse: TRALResponse); override;
   public
     destructor Destroy; override;
-
-    procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
-                      AMethod: TRALMethod); override;
 
     class function EngineName: StringRAL; override;
     class function EngineVersion: StringRAL; override;
     class function PackageDependency: StringRAL; override;
-
+    procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
+                      AMethod: TRALMethod); override;
     class function SupportsCertPin: boolean; override;
+    class function SupportsTLSLayer: boolean; override;
+    class function SupportsMethod(AMethod: TRALMethod): boolean; override;
   end;
 
 implementation
@@ -99,6 +112,11 @@ begin
   FreeAndNil(FHttp);
   FServer := '';
   FCertSeen := False;
+end;
+
+class function TRALSynopseClientHTTP.SupportsTLSLayer: boolean;
+begin
+  Result := True;
 end;
 
 class function TRALSynopseClientHTTP.SupportsCertPin: boolean;
@@ -139,12 +157,8 @@ begin
 
   if AContext <> nil then
     FCert.Error := StringRAL(AContext^.LastError);
-  { the verdict of the whole chain, not of this call: OpenSSL reports an error
-    on the link where it happens and then calls again, with ok, for every link
-    down to the leaf - "the last error (if any) is still in the error value",
-    says its own source, but this callback only gets the flag. Taking the last
-    call's flag made the leaf of ANY chain come out trusted, a self-signed one
-    included, and an OnValidateServerCert answering ACert.Trusted accepted it }
+  { the verdict of the whole chain, not of this call: OpenSSL calls again with ok
+    for every link after the one that failed }
   FChainOk := FChainOk and AWasOk;
   FCert.Trusted := FChainOk;
   FCertSeen := True;
@@ -172,8 +186,22 @@ var
   vUri: TUri;
   vHost: StringRAL;
   vPort: IntegerRAL;
+  vAnswer: TStringList;
 begin
   Result := not (TLSRequired and LeavesTLS(Sender.ServerTls, StringRAL(Context.Url)));
+  { the client's own jar: the 3xx's cookies are filed and the answer that follows
+    is filed under the new address (the Cookie header of the hops is fixed by
+    mORMot, so the next hop does not carry them) }
+  if Result and (OwnCookieJar <> nil) then
+  begin
+    vAnswer := TStringList.Create;
+    try
+      vAnswer.Text := string(Sender.Http.Headers);
+      RedirectCookies(StringRAL(Context.Url), vAnswer, '');
+    finally
+      vAnswer.Free;
+    end;
+  end;
   if Result and IsHttp(Context.Url) and vUri.From(Context.Url) and vUri.Https and
      ((hfConnectionClose in Sender.Http.HeaderFlags) or (vUri.Server <> Sender.Server) or
       (vUri.Port <> Sender.Port) or not Sender.ServerTls) then
@@ -187,10 +215,30 @@ begin
   end;
 end;
 
+procedure TRALSynopseClientHTTP.ReadStreamHead(AResponse: TRALResponse);
+var
+  vLine: StringRAL;
+begin
+  if FHttp = nil then
+    Exit;
+  // 'HTTP/1.1 200 OK'
+  vLine := StringRAL(FHttp.Http.CommandResp);
+  AResponse.StatusCode := StrToIntDef(string(Copy(vLine, 10, 3)), 0);
+  AResponse.ContentType := StringRAL(FHttp.Http.ContentType);
+  AResponse.ContentEncoding := StringRAL(FHttp.Http.HeaderGetValue('CONTENT-ENCODING'));
+  AResponse.ContentEncription := StringRAL(FHttp.Http.HeaderGetValue('CONTENT-ENCRIPTION'));
+  // the headers and cookies too: who reads the pieces may need them now
+  AResponse.Params.AppendParamsListText(StringRAL(FHttp.Headers), rpkHEADER);
+end;
+
 procedure TRALSynopseClientHTTP.SendUrl(AURL: StringRAL; ARequest: TRALRequest;
   AResponse: TRALResponse; AMethod: TRALMethod);
 var
+  vLayerMin13: boolean;
+  vLayerCA, vLayerCert, vLayerKey, vLayerPass: StringRAL;
   vSource: TStream;
+  vBody: TRALBodyStream;
+  vSink: TRALClientStreamSink;
   vHeader: StringRAL;
   vHttp: THttpClientSocket;
   vAddress: UTF8String;
@@ -213,6 +261,8 @@ begin
   vHttp := nil;
   vFailed := False;
   vKeepAlive := 0;
+  vBody := nil;
+  vSink := nil;
 
   try
     { same scheme://host:port as the socket we already hold: reuse it, once the
@@ -225,59 +275,48 @@ begin
     if (FHttp <> nil) and ((vServer = '') or (vServer <> FServer)) then
       DropSocket;
 
-    { a kept socket the server has since closed (restart, idle timeout) must
-      not be used: Request is called with AsRetry=True on purpose - RAL, not
-      mORMot, decides what may be replayed - so mORMot would not reopen it
-      and the request would fail without ever reaching the server. Zero wait:
-      this only asks the socket what it already knows }
+    { a kept socket the server closed is not used (Request runs with AsRetry, so
+      mORMot would not reopen it); asked without waiting }
     if (FHttp <> nil) and (FHttp.SockReceivePending(0) <> cspNoData) then
       DropSocket;
 
     if FHttp = nil then
     begin
-      { the TLS options have to be in place BEFORE the socket is opened - the
-        handshake happens inside OpenUri - so they are set here and not on the
-        vHttp lines below }
-      { IgnoreCertificateErrors is deliberately left alone: it maps to
-        SSL_VERIFY_NONE, and mORMot then does not install the verification
-        callback at all (mormot.lib.openssl11, SetupCtx) - the client would
-        accept everything and OnValidateServerCert would never be called. }
-      { cleared on every connection, not just on first use: TCrtSocket.Open
-        copies the context BACK to whoever passed it (aTLSContext^ := TLS), so
-        the field comes back from a connection carrying that one's Enabled,
-        CipherName, PeerSubject and LastError - and sending that again on the
-        next one feeds dirty input where mORMot expects a clean context.
-        InitNetTlsContext is mORMot's own reset-everything. }
+      { the TLS options before the socket opens (the handshake is inside OpenUri),
+        reset on every connection; IgnoreCertificateErrors stays off, or no
+        verification callback is installed }
       InitNetTlsContext(FTLS);
       {$IFDEF RALWindows}
-      { Windows only, and it is what makes https to a public CA work at all on
-        this engine once OpenSSL is loaded: OpenSSL has no certificate store of
-        its own on Windows, so mORMot's fallback - SSL_CTX_set_default_verify_paths
-        - finds nothing and EVERY certificate fails to verify. Filling
-        CASystemStores makes SetupCtx load the OS roots instead (cached, once
-        per process). [scsCA, scsRoot] is mORMot's own default set.
-
-        Not done on POSIX: there the default verify paths do find /etc/ssl/certs,
-        so there is nothing to fix and no reason to change what works.
-
-        This does not loosen anything: it teaches OpenSSL the roots the machine
-        already trusts - the same ones SChannel uses - so a self-signed
-        certificate is still refused unless a pin or the event says otherwise. }
+      { Windows: OpenSSL has no store of its own, so it loads the roots the system
+        trusts }
       FTLS.CASystemStores := [scsCA, scsRoot];
       {$ENDIF}
 
-      { THE NAME, which mORMot's OpenSSL layer checks only when told: it calls
-        SSL_set1_host for HostNamesCsv and for nothing else, and nobody filled
-        it - so under OpenSSL (always on POSIX, on Windows once it is loaded) a
-        certificate valid for ANY host was accepted for this one. SChannel
-        checks the name by itself and ignores the field. Brackets off an IPv6:
-        OpenSSL 3 takes an address literal as an IP check, and 1.1.1 compares
-        it as a name, against the subject CN when there are no DNS names. With
-        a pin or the event a mismatch only clears Trusted - they decide. }
+      { the host name, which mORMot's OpenSSL layer checks only through
+        HostNamesCsv (an IPv6 without brackets); with a pin or the event a
+        mismatch only clears Trusted }
       if vUri.Https then
       begin
         RALSplitHostPort(StringRAL(vUri.Server), vHostName, vHostPort);
         FTLS.HostNamesCsv := RawUtf8(vHostName);
+      end;
+
+      { the client's TLS plugin: its CA file (besides the system's), its
+        certificate, from files }
+      if (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled then
+      begin
+        if not Parent.TLSLayer.TLSClientFiles(vLayerCA, vLayerCert, vLayerKey,
+                                              vLayerPass, vLayerMin13) then
+          raise Exception.Create('mORMot2 uses the TLS plugin of the client ' +
+            'only from files: give it CAFile, CertFile and KeyFile');
+        if vLayerCA <> '' then
+          FTLS.CACertificatesFile := RawUtf8(vLayerCA);
+        if vLayerCert <> '' then
+        begin
+          FTLS.CertificateFile := RawUtf8(vLayerCert);
+          FTLS.PrivateKeyFile := RawUtf8(vLayerKey);
+          FTLS.PrivatePassword := RawUtf8(vLayerPass);
+        end;
       end;
 
       FCertSeen := False;
@@ -322,11 +361,8 @@ begin
         included - has been sent yet. }
       if CertCheckWanted then
       begin
-        { Leaves through SetTransportError and Exit, not through a raise: a
-          raise from here would be caught by this very SendUrl's except, which
-          would reclassify it as a transport failure and replace the message.
-          What turns this into an exception for the caller is BeforeSendUrl, at
-          the "if vErrorCode <> 0", with the text left in the response. }
+        { leaves through SetTransportError and Exit: a raise would be caught by
+          this SendUrl's own except and reclassified }
         if not FCertSeen then
         begin
           { SChannel completed the handshake without ever asking us, or the
@@ -357,15 +393,11 @@ begin
     vHttp.Accept := '*/*';
     vHttp.RedirectMax := Parent.MaxRedirects;
 
-    { mORMot2 >= 2.4.15007 turned KeepAlive from a boolean into the keep-alive
-      time in milliseconds, and nothing in the 2.4 sources tells that commit
-      apart. On an older mORMot2 replace the line below with
-      "vHttp.KeepAlive := Parent.KeepAlive". }
+    { KeepAlive is the keep-alive time in milliseconds since mORMot2 2.4.15007; an
+      older mORMot2 takes Parent.KeepAlive, a boolean, here }
     vHttp.KeepAlive := Parent.ConnectTimeout;
 
-    { the value handed to Request: zero asks for "Connection: Close", so the
-      server hangs up and the socket cannot be reused. It used to be passed
-      uninitialised - whatever the stack held decided the header. }
+    { the value handed to Request: zero asks for "Connection: Close" }
     if Parent.KeepAlive then
       vKeepAlive := Parent.ConnectTimeout;
 
@@ -373,9 +405,9 @@ begin
 
     { What to compress is decided here; what was ACTUALLY compressed is only
       known after the body is encoded, so the Content-Encoding header is added
-      further down, after RequestStream. EncodeBody declines to compress a
-      multipart request, and adding the header here announced gzip over a body
-      that was never deflated. }
+      further down, after TakeWireStream. A multipart request is not
+      compressed, and adding the header here announced gzip over a body that
+      was never deflated. }
     ARequest.ContentCompress := Parent.CompressType;
 
     // Accept-Encoding states what the client is able to READ, which does not
@@ -395,14 +427,23 @@ begin
       ARequest.Params.AddParam('Accept-Encription', SupportedEncriptKind, rpkHEADER);
     end;
 
-    vSource := ARequest.RequestStream;
+    { built once for this attempt, with no copy of a body that has nothing to
+      transform; the params stay, a retry sends them again }
+    vSource := ARequest.TakeWireStream;
+    { read in pieces: mORMot2 writes each chunk into the sink (OutStream)
+      instead of gathering the body in Content }
+    if StreamWanted then
+    begin
+      vBody := NewResponseBody;
+      vSink := NewResponseSink(AResponse, vBody);
+    end;
     try
       if ARequest.ContentType <> '' then
         ARequest.Params.AddParam('Content-Type', ARequest.ContentType, rpkHEADER);
       if ARequest.ContentDisposition <> '' then
         ARequest.Params.AddParam('Content-Disposition', ARequest.ContentDisposition, rpkHEADER);
-      { after RequestStream, on purpose: only now ContentEncoding says what
-        EncodeBody actually did to the body - see the note above }
+      { after TakeWireStream: only now ContentEncoding says what was done to the
+        body }
       if ARequest.ContentCompress <> ctNone then
         ARequest.Params.AddParam('Content-Encoding', ARequest.ContentEncoding, rpkHEADER);
 
@@ -416,21 +457,23 @@ begin
       try
         case AMethod of
           amGET:
-            vResult := vHttp.Request(vAddress, 'GET', vKeepAlive, vHeader, '', '', True, vSource, nil);
+            vResult := vHttp.Request(vAddress, 'GET', vKeepAlive, vHeader, '', '', True, vSource, vSink);
           amPOST:
-            vResult := vHttp.Request(vAddress, 'POST', vKeepAlive, vHeader, '', '', True, vSource, nil);
+            vResult := vHttp.Request(vAddress, 'POST', vKeepAlive, vHeader, '', '', True, vSource, vSink);
           amPUT:
-            vResult := vHttp.Request(vAddress, 'PUT', vKeepAlive, vHeader, '', '', True, vSource, nil);
+            vResult := vHttp.Request(vAddress, 'PUT', vKeepAlive, vHeader, '', '', True, vSource, vSink);
           amPATCH:
-            vResult := vHttp.Request(vAddress, 'PATCH', vKeepAlive, vHeader, '', '', True, vSource, nil);
+            vResult := vHttp.Request(vAddress, 'PATCH', vKeepAlive, vHeader, '', '', True, vSource, vSink);
           amDELETE:
-            vResult := vHttp.Request(vAddress, 'DELETE', vKeepAlive, vHeader, '', '', True, vSource, nil);
+            vResult := vHttp.Request(vAddress, 'DELETE', vKeepAlive, vHeader, '', '', True, vSource, vSink);
           amTRACE:
-            vResult := vHttp.Request(vAddress, 'TRACE', vKeepAlive, vHeader, '', '', True, vSource, nil);
+            vResult := vHttp.Request(vAddress, 'TRACE', vKeepAlive, vHeader, '', '', True, vSource, vSink);
           amHEAD:
-            vResult := vHttp.Request(vAddress, 'HEAD', vKeepAlive, vHeader, '', '', True, vSource, nil);
+            vResult := vHttp.Request(vAddress, 'HEAD', vKeepAlive, vHeader, '', '', True, vSource, vSink);
           amOPTIONS:
-            vResult := vHttp.Request(vAddress, 'OPTIONS', vKeepAlive, vHeader, '', '', True, vSource, nil);
+            vResult := vHttp.Request(vAddress, 'OPTIONS', vKeepAlive, vHeader, '', '', True, vSource, vSink);
+          amQUERY:
+            vResult := vHttp.Request(vAddress, 'QUERY', vKeepAlive, vHeader, '', '', True, vSource, vSink);
         end;
 
         { mORMot does not raise on a client-side failure: Request returns
@@ -448,7 +491,8 @@ begin
         end
         else
         begin
-          AResponse.Params.AppendParamsListText(vHttp.Headers, rpkHEADER);
+          if not HeadRead then
+            AResponse.Params.AppendParamsListText(vHttp.Headers, rpkHEADER);
 
           AResponse.ContentEncoding := AResponse.ParamByName('Content-Encoding').AsString;
           AResponse.Params.CompressType := AResponse.ContentCompress;
@@ -467,9 +511,25 @@ begin
             ProtocolVersion, so an application never has to know which one is
             running in order to ask. }
           AResponse.Protocol := StringRAL(vHttp.Http.CommandResp);
-          AResponse.ResponseText := vHttp.Content;
+          if vSink <> nil then
+          begin
+            { the end of a body read in pieces: the decoder checks it, and
+              what was kept is decoded already }
+            vSink.Finish;
+            AResponse.SetWireBody(vBody.Detach, boOwned);
+          end
+          else
+            { a view that holds mORMot's string: the next request replaces
+              Content, and this reference keeps the answer alive, uncopied }
+            AResponse.SetWireBody(vHttp.Content);
         end;
       except
+        // a stream handler cancelled: the socket is dropped below
+        on e: ERALStreamCancelled do
+        begin
+          vFailed := True;
+          SetTransportError(AResponse, rteCancelled, -1, e.Message);
+        end;
         on e: ENetSock do
         begin
           vFailed := True;
@@ -487,6 +547,8 @@ begin
         end;
       end;
     finally
+      FreeAndNil(vSink);
+      FreeAndNil(vBody);
       FreeAndNil(vSource);
     end;
   except
@@ -512,6 +574,12 @@ begin
      ((FHttp <> nil) and ((FHttp.Server <> vUri.Server) or (FHttp.Port <> vUri.Port) or
                           (FHttp.ServerTls <> vUri.Https))) then
     DropSocket;
+end;
+
+class function TRALSynopseClientHTTP.SupportsMethod(AMethod: TRALMethod): boolean;
+begin
+  // Request takes any method name
+  Result := (AMethod > amALL) and (AMethod < amUNKNOWN);
 end;
 
 class function TRALSynopseClientHTTP.EngineName: StringRAL;

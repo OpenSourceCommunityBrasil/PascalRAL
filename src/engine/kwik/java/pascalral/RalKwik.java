@@ -171,7 +171,7 @@ public final class RalKwik {
    * one decision, on a Pascal stack, after the handshake.
    */
   private static void judgeCertificate(QuicClientConnection connection,
-      RalQuicCertJudge judge) throws CertificateException {
+      RalQuicCertJudge judge, String host) throws CertificateException {
 
     Result result = RESULT.get();
     List<X509Certificate> chain = null;
@@ -195,6 +195,8 @@ public final class RalKwik {
         trusted = false;
       }
     }
+    // the chain says who issued it, not for whom: the host name is part of Trusted too
+    trusted = trusted && hostMatches(asArray[0], host);
 
     result.certSha256 = sha256Hex(asArray[0]);
     result.certSubject = String.valueOf(asArray[0].getSubjectDN());
@@ -208,6 +210,78 @@ public final class RalKwik {
       result.certRefused = true;
       throw new CertificateException(REFUSED);
     }
+  }
+
+  /**
+   * Whether the certificate is issued for host (RFC 6125): an IP address
+   * against its IP entries, a name against its DNS entries, a wildcard
+   * standing for the whole leftmost label only. The subject's CN is not
+   * read, as browsers and OkHttp do not read it.
+   */
+  static boolean hostMatches(X509Certificate certificate, String host) {
+    if (host == null) {
+      return false;
+    }
+    String name = host.trim().toLowerCase(java.util.Locale.ROOT);
+    if (name.startsWith("[") && name.endsWith("]")) {
+      name = name.substring(1, name.length() - 1);
+    }
+    if (name.endsWith(".")) {
+      name = name.substring(0, name.length() - 1);
+    }
+    if (name.isEmpty()) {
+      return false;
+    }
+    boolean isIp = name.indexOf(':') >= 0 || name.matches("[0-9.]+");
+    java.util.Collection<List<?>> entries;
+    try {
+      entries = certificate.getSubjectAlternativeNames();
+    } catch (Exception e) {
+      return false;
+    }
+    if (entries == null) {
+      return false;
+    }
+    for (List<?> entry : entries) {
+      if (entry == null || entry.size() < 2 || !(entry.get(1) instanceof String)) {
+        continue;
+      }
+      int kind = ((Integer) entry.get(0)).intValue();
+      String value = ((String) entry.get(1)).toLowerCase(java.util.Locale.ROOT);
+      if (isIp && kind == 7 && sameIp(name, value)) {
+        return true;
+      }
+      if (!isIp && kind == 2 && sameName(name, value)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Two IP address literals, compared as the addresses they write (no lookup). */
+  private static boolean sameIp(String a, String b) {
+    try {
+      return java.util.Arrays.equals(java.net.InetAddress.getByName(a).getAddress(),
+          java.net.InetAddress.getByName(b).getAddress());
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  /** A host name against a DNS entry; "*.example.com" stands for one label. */
+  private static boolean sameName(String host, String pattern) {
+    if (pattern.endsWith(".")) {
+      pattern = pattern.substring(0, pattern.length() - 1);
+    }
+    if (!pattern.startsWith("*.")) {
+      return host.equals(pattern);
+    }
+    String suffix = pattern.substring(1); // ".example.com"
+    if (suffix.indexOf('*') >= 0 || suffix.indexOf('.', 1) < 0) {
+      return false; // one wildcard, and never over a top level domain alone
+    }
+    int dot = host.indexOf('.');
+    return dot > 0 && host.substring(dot).equals(suffix);
   }
 
   private static String sha256Hex(X509Certificate certificate) {
@@ -267,7 +341,7 @@ public final class RalKwik {
 
     if (certMode == CERT_JUDGE) {
       try {
-        judgeCertificate(connection, JUDGE.get());
+        judgeCertificate(connection, JUDGE.get(), host);
       } catch (CertificateException e) {
         closeQuietly(connection);
         throw e;

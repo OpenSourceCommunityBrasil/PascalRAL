@@ -66,10 +66,17 @@ __recovery/
 *.stat
 
 # Boss dependency manager vendor folder https://github.com/HashLoad/boss
-modules/
+# (at the root only: src/modules and pkg/*/Modules are RAL's own submodules)
+/modules/
 
 # Lazarus specific ignores
 bak/
 *.lps
 *.ppu
 *.compiled
+
+# build output of the packages
+compiled/
+
+# Local material for AI agents, never committed
+.agents/local/

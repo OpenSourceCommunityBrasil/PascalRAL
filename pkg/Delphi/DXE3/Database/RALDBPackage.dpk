@@ -1,0 +1,46 @@
+package RALDBPackage;
+
+{$R *.res}
+{$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
+{$ALIGN 8}
+{$ASSERTIONS ON}
+{$BOOLEVAL OFF}
+{$DEBUGINFO OFF}
+{$EXTENDEDSYNTAX ON}
+{$IMPORTEDDATA ON}
+{$IOCHECKS ON}
+{$LOCALSYMBOLS ON}
+{$LONGSTRINGS ON}
+{$OPENSTRINGS ON}
+{$OPTIMIZATION OFF}
+{$OVERFLOWCHECKS ON}
+{$RANGECHECKS ON}
+{$REFERENCEINFO ON}
+{$SAFEDIVIDE OFF}
+{$STACKFRAMES ON}
+{$TYPEDADDRESS OFF}
+{$VARSTRINGCHECKS ON}
+{$WRITEABLECONST OFF}
+{$MINENUMSIZE 1}
+{$IMAGEBASE $400000}
+{$DEFINE DEBUG}
+{$ENDIF IMPLICITBUILDING}
+{$DESCRIPTION 'PascalRAL | DBWare'}
+{$RUNONLY}
+{$IMPLICITBUILD ON}
+{$LIBSUFFIX '170'}
+
+requires
+  RALStoragePackage;
+
+contains
+  RALDBBase in '..\..\..\..\src\database\RALDBBase.pas',
+  RALDBPool in '..\..\..\..\src\database\RALDBPool.pas',
+  RALDBSQLCache in '..\..\..\..\src\database\RALDBSQLCache.pas',
+  RALDBConnection in '..\..\..\..\src\database\RALDBConnection.pas',
+  RALDBModule in '..\..\..\..\src\database\RALDBModule.pas',
+  RALDBCatalog in '..\..\..\..\src\database\RALDBCatalog.pas',
+  RALDBFilter in '..\..\..\..\src\database\RALDBFilter.pas',
+  RALDBCrudModule in '..\..\..\..\src\database\RALDBCrudModule.pas';
+
+end.

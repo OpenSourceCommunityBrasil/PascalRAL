@@ -1,173 +1,628 @@
+/// fpHTTP server engine: TRALServer over fcl-web's HTTP server (FPC).
 unit RALfpHTTPServer;
 
-{$I ..\..\base\PascalRAL.inc}
+{$I ..\..\core\PascalRAL.inc}
 
 interface
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, SyncObjs,
   fphttpserver, sslbase, fpHTTP, httpprotocol, fphttpclient, opensslsockets,
   ssockets, HTTPDefs, DateUtils,
   RALServer, RALTypes, RALConsts, RALRequest, RALResponse,
-  RALParams, RALMultipartCoder, RALTools;
+  RALParams, RALMultipartCoder, RALTools, RALResponseStream, RALCustomObjects,
+  RALExceptions, RALTLSLayer;
+
+{ fcl-web 3.3 gives each connection to a TFPHTTPServerConnectionHandler, where 3.2
+  asks CreateConnectionThread for a thread. It also keeps the request body as TBytes
+  (ContentBytes), Content being a copy: no unit-level name marks that, and
+  DefaultMaxHeaderCount marks a later fcl-web, so it stands for it }
+{$IF DECLARED(TFPHTTPServerConnectionHandler)}
+  {$DEFINE RALFPHTTPHANDLER}
+{$IFEND}
+{$IF DECLARED(DefaultMaxHeaderCount)}
+  {$DEFINE RALFPHTTPBYTES}
+{$IFEND}
+{ fcl-web 3.2 (no connection handler) reads a head line with no bound, and its
+  HandleRequest is virtual: RAL reads the head itself there. A fcl-web with the
+  handler but without the 3.3 limits (FPC Unleashed) keeps its own reading }
+{$IF NOT DEFINED(RALFPHTTPBYTES) AND NOT DEFINED(RALFPHTTPHANDLER)}
+  {$DEFINE RALFPHTTPHEAD}
+{$IFEND}
 
 type
 
-  { TRALfpHTTPCertData }
-
+  /// Certificate files of the fpHTTP server.
   TRALfpHTTPCertData = class(TCertificateData)
   private
     function GetFileName(AIndex: Integer) : string;
     procedure SetFileName(AIndex: Integer; AValue : string);
   published
-    property KeyPassword;
+    /// File of the CA chain.
+    property CertCAFile: string Index 4 read GetFileName write SetFileName;
+    /// Certificate file (PEM).
+    property CertificateFile: string Index 0 read GetFileName write SetFileName;
     property CipherList;
     Property HostName;
-    property CertificateFile: string Index 0 read GetFileName write SetFileName;
-    property TrustCertificateFile: string Index 1 read GetFileName write SetFileName;
-    property PrivateKeyFile: string Index 2 read GetFileName write SetFileName;
+    property KeyPassword;
+    /// PFX file, in place of certificate and key.
     property PFXFile: string Index 3 read GetFileName write SetFileName;
-    property CertCAFile: string Index 4 read GetFileName write SetFileName;
+    /// Private key file (PEM).
+    property PrivateKeyFile: string Index 2 read GetFileName write SetFileName;
+    /// Trusted certificates for client authentication.
+    property TrustCertificateFile: string Index 1 read GetFileName write SetFileName;
   end;
 
+  /// TLS settings of the fpHTTP server.
   TRALfpHTTPSSL = class(TRALSSL)
   private
     FSSLOptions: TRALfpHTTPCertData;
+
     procedure SetSSLOptions(const AValue: TRALfpHTTPCertData);
   public
     constructor Create;
     destructor Destroy; override;
   published
+    /// Certificate files.
     property SSLOptions: TRALfpHTTPCertData read FSSLOptions write SetSSLOptions;
   end;
 
   TRALfpHttpServer = class;
 
-  { TRALfpHttpConnectionThread }
+  TRALfpHttpServerCore = class;
 
-  { fcl-web's own connection thread frees the connection (which decrements
-    the server's ConnectionCount) BEFORE taking itself out of the server's
-    thread list. TFPCustomHttpServer.Destroy sees the count reach zero, frees
-    that list, and the thread's Remove then runs on freed memory: an access
-    violation that took whole test processes down as soon as a server was
-    freed while a request was finishing (07/09/2026). This thread lives in a
-    list the RAL owns and leaves it FIRST, so that a server waiting on
-    TRALfpHttpServerCore.WaitHandlers can free everything afterwards }
-  TRALfpHttpConnectionThread = class(TFPHTTPConnectionThread)
+  { A thread of the server's pool: takes the connections the accept loop queues,
+    one at a time, and ends after WorkerIdleTimeout without work. }
+  TRALfpHttpWorker = class(TThread)
   private
-    FHandlers: TThreadList;
-  public
-    constructor CreateHandler(AConnection: TFPHTTPConnection; AHandlers: TThreadList);
+    /// Server whose queue it serves.
+    FCore: TRALfpHttpServerCore;
+  protected
     procedure Execute; override;
+  public
+    /// A worker of ACore, started.
+    constructor Create(ACore: TRALfpHttpServerCore);
   end;
 
-  { TRALfpHttpServerCore }
-
+  /// fcl-web's server with the RAL worker pool and connection count.
   TRALfpHttpServerCore = class(TFPHttpServer)
   private
-    FHandlers: TThreadList;
+    /// Connections being served.
+    FActive: TList;
+    /// Guards the certificate while it is swapped.
+    FCertLock: TCriticalSection;
+    /// Workers waiting for a connection.
+    FIdle: Integer;
+    { the pool: connections accepted and not taken yet, the ones being
+      handled, how many workers wait for one and how many are alive }
+    FPoolLock: TCriticalSection;
+    /// Accepted connections waiting for a worker.
+    FQueue: TList;
+    { workers created and not waiting yet: each will take a queued connection,
+      so they count as waiting when the queue decides to start another }
+    FStarting: Integer;
+    /// The server stops: workers end.
+    FStopping: Boolean;
+    /// Wakes a waiting worker.
+    FWake: TEvent;
+    /// Workers alive.
+    FWorkers: Integer;
+
+    /// Closes the socket of every connection queued or being handled.
+    procedure CloseConnections;
+    /// Takes AConnection out of the list and frees it.
+    procedure ConnectionDone(AConnection: TFPHTTPConnection);
+    /// How many connections are queued or being handled.
+    function PoolCount: Integer;
+    { queues the connection for a worker of the pool, starting one only when
+      none is waiting }
+    procedure QueueConnection(AConnection: TFPHTTPConnection);
+    { the next connection for a worker, or nil when it waited
+      WorkerIdleTimeout for nothing or the server is stopping. AFirst: the
+      worker's first call, when it stops counting as starting }
+    function TakeConnection(AFirst: Boolean): TFPHTTPConnection;
   protected
-    { turns Nagle off on the accepted socket - see the implementation }
+    /// Turns Nagle off on the accepted socket - see the implementation.
     function CreateConnection(Data: TSocketStream): TFPHTTPConnection; override;
+    { a response that can be told to write nothing more: the 101 of an upgrade
+      goes straight on the socket, and fcl-web must add nothing after it }
+    function CreateResponse(ARequest: TFPHTTPConnectionRequest): TFPHTTPConnectionResponse; override;
+    { every TLS connection copies CertificateData into a socket handler of its
+      own (CreateSSLSocketHandler): under the lock, so a certificate replaced
+      meanwhile is copied whole, never half }
+    function GetSocketHandler(const AUseSSL: Boolean): TSocketHandler; override;
+    { the accept loop; when it raises (the port cannot be opened, a client's
+      socket handler cannot be built) the listening socket is freed, so the
+      server is inactive again instead of a port that accepts nothing }
+    procedure StartServerSocket; override;
+  {$IFDEF RALFPHTTPHANDLER}
+    /// Answers the handler that gives every connection to the pool.
+    function CreateConnectionHandler: TFPHTTPServerConnectionHandler; override;
+  {$ELSE}
+    { queues the connection for the pool instead of starting a thread for it.
+      fcl-web ignores what this returns }
     function CreateConnectionThread(Conn: TFPHTTPConnection): TFPHTTPConnectionThread; override;
+  {$ENDIF}
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    { waits until every connection thread has finished. Past ATimeoutMs it
-      closes the sockets still open (a client that connected and never sent
-      a request would otherwise hold a thread forever) and waits again }
+
+    { the limits of the request head where fcl-web reads it with limits of its own
+      (3.3: each line to ASize, ACount header lines); on 3.2 the connection reads
+      the head itself (TRALfpHttpConnection) }
+    procedure ApplyHeadLimits(ASize, ACount: Integer);
+    { the ceiling on open connections, 0 for none, where fcl-web applies it
+      itself instead of asking OnAllowConnect }
+    procedure ApplyMaxConnections(AValue: Integer);
+    { the certificate of the connections accepted from now on: fcl-web builds
+      an OpenSSL context per connection from CertificateData, so replacing it
+      is the whole swap, with the server running }
+    procedure ReplaceCertificateData(ASource: TCertificateData);
+    { waits until every connection has been handled and every worker has
+      ended. Past ATimeoutMs it closes the sockets still open (a client that
+      connected and never sent a request would otherwise hold a worker
+      forever) and waits again }
     procedure WaitHandlers(ATimeoutMs: Integer);
   end;
 
-  { TRALfpHttpServerThread }
-
+  /// Thread of the accept loop.
   TRALfpHttpServerThread = class(TThread)
   private
-    FParent: TRALfpHttpServer;
+    /// The fcl-web server.
     FHttp: TRALfpHttpServerCore;
+    /// Why the port could not be opened; empty when it listens.
+    FListenError: string;
+    { set once the port listens (or failed to): Active := True waits for it,
+      so a client connecting right after finds the port open }
+    FListening: TEvent;
+    /// The RAL server.
+    FParent: TRALfpHttpServer;
+    /// Accept idle timeout configured, put back once the socket listens.
+    FUserIdleTimeout: Integer;
+
+    { The socket listens (first idle call or first connection of the accept loop):
+      the configured idle timeout goes back. }
+    procedure ListenConfirmed(Sender: TObject);
+    /// Idle call of the accept loop: confirms the socket listens.
+    procedure OnAcceptIdle(Sender: TObject);
   protected
+    /// Files the Authorization header of ARequest into AResult.
+    procedure DecodeAuth(ARequest: TFPHTTPConnectionRequest; AResult: TRALRequest);
+    procedure Execute; override;
+    { The status, headers and cookies of AResponse into fcl-web's response, after
+      TakeWireStream said what was done to the body }
+    procedure FillHeaders(ARequest: TRALRequest; AResponse: TRALResponse;
+      AHttpResponse: TFPHTTPConnectionResponse);
     function GetActive: boolean;
-    procedure SetActive(AValue: boolean);
-
+    function GetPort: IntegerRAL;
     function GetQueueSize: Word;
-    procedure SetQueueSize(const AValue: Word);
-
+    /// Base URL of the server.
     function GetURLServer: StringRAL;
+    procedure SetActive(AValue: boolean);
+    procedure SetPort(AValue: IntegerRAL);
+    procedure SetQueueSize(const AValue: Word);
+    {$IFDEF RALHasThreadTerminatedSet}
+    procedure TerminatedSet; override;
+    {$ENDIF}
     { one bounded GET to the server itself: fcl-web's accept loop only
       notices it was stopped when a connection arrives }
     procedure WakeUpAccept;
-
-    function GetPort: IntegerRAL;
-    procedure SetPort(AValue: IntegerRAL);
-
-    function GetSessionTimeout: IntegerRAL;
-    procedure SetSessionTimeout(const AValue: IntegerRAL);
-
-    procedure DecodeAuth(ARequest: TFPHTTPConnectionRequest; AResult: TRALRequest);
-
-    procedure OnCommandProcess(Sender: TObject; var ARequest: TFPHTTPConnectionRequest;
-                               var AResponse: TFPHTTPConnectionResponse);
-
     { fcl-web asks before it accepts, which is where a connection ceiling has
       to be answered - see TRALfpHttpServer.MaxConnections }
     procedure OnAllowConnect(Sender: TObject; ASocket: Longint; var AAllow: Boolean);
-
-    procedure Execute; override;
-    procedure TerminatedSet; override;
+    { Handles a request: turns it into a TRALRequest, runs the server, writes the
+      answer. }
+    procedure OnCommandProcess(Sender: TObject; var ARequest: TFPHTTPConnectionRequest;
+                               var AResponse: TFPHTTPConnectionResponse);
   public
+    /// The thread of AOwner.
     constructor Create(AOwner: TRALfpHttpServer);
     destructor Destroy; override;
   published
+    /// The server listens.
     property Active: boolean read GetActive write SetActive;
+    /// Port listened.
     property Port: IntegerRAL read GetPort write SetPort;
-    property SessionTimeout: IntegerRAL read GetSessionTimeout write SetSessionTimeout;
+    /// Listen backlog.
     property QueueSize: Word read GetQueueSize write SetQueueSize;
   end;
 
+  /// fpHTTP server engine (fcl-web), one request per connection.
   TRALfpHttpServer = class(TRALServer)
   private
+    /// Thread of the accept loop.
     FHttpThread: TRALfpHttpServerThread;
     FMaxConnections: IntegerRAL;
+    FMaxHeaderCount: IntegerRAL;
+    FMaxHeaderSize: IntegerRAL;
   protected
-    procedure SetMaxConnections(const AValue: IntegerRAL);
-    procedure SetActive(const AValue: boolean); override;
-    procedure SetPort(const AValue: IntegerRAL); override;
-
-    function GetSSL: TRALfpHTTPSSL;
-    procedure SetSSL(const AValue: TRALfpHTTPSSL);
-
-    function GetQueueSize: Word;
-    procedure SetQueueSize(const AValue: Word);
-
-    procedure SetSessionTimeout(const AValue: IntegerRAL); override;
     function CreateRALSSL: TRALSSL; override;
+    function GetQueueSize: Word;
+    function GetSSL: TRALfpHTTPSSL;
+    procedure SetActive(const AValue: boolean); override;
+    procedure SetMaxConnections(const AValue: IntegerRAL);
+    procedure SetPort(const AValue: IntegerRAL); override;
+    procedure SetQueueSize(const AValue: Word);
+    procedure SetSSL(const AValue: TRALfpHTTPSSL);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    { The writer of a stream: headers by fcl-web, without Content-Length, then the
+      body straight on the socket, chunked on HTTP/1.1 }
+    function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
+    function GetTLSCertificate(out ACertificate: TRALTLSCertificate): boolean; override;
+    function SetTLSCertificate(const ACertificate: TRALTLSCertificate): TRALTLSApplyResult; override;
+    class function SupportsLiveStream: boolean; override;
+    { True: an upgraded connection stays on the worker thread that answered its
+      handshake (the pool grows as needed), TLS included }
+    class function SupportsWebSocket: boolean; override;
+    function TLSProvisioning: TRALTLSProvisioning; override;
   published
-    /// Ceiling on how many connections may be open AT THE SAME TIME, the same
-    /// knob TRALIndyServer, TRALSaguiServer and TRALSynopseServer publish under
-    /// this name: past it a NEW connection is refused, so no existing client is
-    /// dropped to make room. 0 means no ceiling.
-    ///
-    /// fcl-web has no such setting of its own - what it has is the question it
-    /// asks before accepting (OnAllowConnect) and the count of connections it
-    /// already has (ConnectionCount), and the two together are exactly this.
-    property MaxConnections: IntegerRAL read FMaxConnections write SetMaxConnections default 0;
+    { Most connections open at once, 1000 by default (each holds a worker thread);
+      past it a new connection is refused, no open one is dropped. 0 is no limit. }
+    property MaxConnections: IntegerRAL read FMaxConnections write SetMaxConnections
+      default RALDefaultMaxConnections;
+    { Most header lines of a request, 1000 by default; past it the answer is 431.
+      0 is no limit. Read when the server starts }
+    property MaxHeaderCount: IntegerRAL read FMaxHeaderCount write FMaxHeaderCount
+      default DEFAULTREQUESTHEADLINES;
+    { Largest head of a request in bytes, request line and header lines, 64 KB by
+      default; past it the answer is 431. On fcl-web 3.3, which reads the head
+      itself, each line is held to it. 0 is no limit. Read when the server starts }
+    property MaxHeaderSize: IntegerRAL read FMaxHeaderSize write FMaxHeaderSize
+      default DEFAULTREQUESTHEADSIZE;
+    /// Listen backlog (SOMAXCONN by default).
     property QueueSize : Word read GetQueueSize write SetQueueSize;
+    /// TLS settings.
     property SSL: TRALfpHTTPSSL read GetSSL write SetSSL;
   end;
 
 implementation
 
 uses
-  // units usadas para capturar a constante SOMAXCONN
+  // the SOMAXCONN constant
   {$IFDEF RALWINDOWS}
     WinSock2,
+  {$ELSE}
+    // select and recv of the stream writer - before sockets, whose names must win
+    BaseUnix,
   {$ENDIF}
   // CloseSocket for the handlers still open past the wait
   sockets,
-  RALMIMETypes;
+  RALMIMETypes, RALUpgrade, RALPlugin, RALContent, RALErrorCodes,
+  // RALfpOpenSSLAvailable
+  RALfpHTTPClient;
+
+{$IFDEF RALFPHTTPHEAD}
+threadvar
+  { the status the head of the request this thread handles was refused with
+    (TRALfpHttpConnection.HandleRequest), 0 when it was not: fcl-web 3.2 calls
+    the request handler on the thread that read the head }
+  gfpHeadRefused: IntegerRAL;
+{$ENDIF}
+
+type
+  { The connection fcl-web makes for each socket, reading the body as it
+    arrives: a declared Content-Length reserves nothing ahead, and one above
+    RALRequestBodyLimit (the limits plugin's MaxRequestSize, else
+    RALMaxRequestBody) is not read at all (the answer is 413). On fcl-web 3.2,
+    which reads a head line with no bound, it reads the head first, held to
+    the server's MaxHeaderSize and MaxHeaderCount. It has no field of its own:
+    CreateConnection turns fcl-web's object into it. }
+  TRALfpHttpConnection = class(TFPHTTPConnection)
+  {$IFDEF RALFPHTTPHEAD}
+  private
+    { Reads the head into fcl-web's buffer, where fcl-web takes it from. 0: read
+      (or the peer closed after part of it, which fcl-web reads as it did);
+      431: refused, the buffer holds a stand-in head the request handler answers
+      with that status; -1: nothing to answer (a failed read, or no byte) }
+    function ReadHead: IntegerRAL;
+    { After a refused head: reads what the client still sends, for a while, so
+      closing does not reset the connection before the answer is read }
+    procedure Linger;
+  {$ENDIF}
+  protected
+    procedure ReadRequestContent(ARequest: TFPHTTPConnectionRequest); override;
+  {$IFDEF RALFPHTTPHEAD}
+  public
+    /// The head by ReadHead, then fcl-web's handling.
+    procedure HandleRequest; override;
+  {$ENDIF}
+  end;
+
+  /// Reaches the protected TRequest.InitContent.
+  TRALfpRequestAccess = class(TFPHTTPConnectionRequest);
+
+{$IFNDEF RALFPHTTPBYTES}
+  { The fields of fcl-web 3.2's TFPHTTPConnection, in its order: what it read
+    past the head waits in FBuffer, which is private. Read only after FServer
+    and FSocket are found where this says. }
+  TRALfpConnectionFields = class(TObject)
+  public
+    /// fcl-web's FOnError.
+    FOnError: TRequestErrorHandler;
+    /// fcl-web's FServer.
+    FServer: TFPCustomHTTPServer;
+    /// fcl-web's FSocket.
+    FSocket: TSocketStream;
+    /// fcl-web's FBuffer.
+    FBuffer: AnsiString;
+  end;
+{$ENDIF}
+
+  /// What the stream writer needs of one request, kept for as long as its callback runs.
+  TRALfpHttpStreamContext = class
+  public
+    /// The fcl-web request.
+    HttpRequest: TFPHTTPConnectionRequest;
+    /// The fcl-web response.
+    HttpResponse: TFPHTTPConnectionResponse;
+    /// The RAL request.
+    Request: TRALRequest;
+    /// Thread that serves it.
+    Thread: TRALfpHttpServerThread;
+  end;
+
+  { TRALfpHttpStreamWriter }
+
+  /// Writer of a streamed response straight on the connection socket.
+  TRALfpHttpStreamWriter = class(TRALStreamWriter)
+  private
+    /// Request and connection the stream belongs to.
+    FContext: TRALfpHttpStreamContext;
+  public
+    /// A writer for AContext.
+    constructor Create(AContext: TRALfpHttpStreamContext);
+
+    function Alive: boolean; override;
+    procedure WriteHead(AResponse: TRALHTTPHeaderInfo; AStatusCode: IntegerRAL); override;
+    function WriteRaw(const ABuffer; ASize: IntegerRAL): boolean; override;
+  end;
+
+{ TRALfpHttpStreamWriter }
+
+constructor TRALfpHttpStreamWriter.Create(AContext: TRALfpHttpStreamContext);
+begin
+  inherited Create;
+  FContext := AContext;
+end;
+
+function TRALfpHttpStreamWriter.Alive: boolean;
+var
+  vHandle: LongInt;
+  vByte: Byte;
+  {$IFDEF RALWindows}
+  vSet: WinSock2.TFDSet;
+  vTime: WinSock2.TTimeVal;
+  {$ELSE}
+  vPoll: pollfd;
+  {$ENDIF}
+begin
+  Result := True;
+  if (FContext.HttpRequest.Connection = nil) or
+     (FContext.HttpRequest.Connection.Socket = nil) then
+    Exit;
+  vHandle := FContext.HttpRequest.Connection.Socket.Handle;
+  { the client sends nothing more on this connection: readable means it closed
+    (recv answers 0) or broke }
+  {$IFDEF RALWindows}
+  vTime.tv_sec := 0;
+  vTime.tv_usec := 0;
+  WinSock2.FD_ZERO(vSet);
+  WinSock2.FD_SET(WinSock2.TSocket(vHandle), vSet);
+  if WinSock2.select(0, @vSet, nil, nil, @vTime) > 0 then
+    Result := WinSock2.recv(WinSock2.TSocket(vHandle), vByte, 1, MSG_PEEK) > 0;
+  {$ELSE}
+  // poll, not select: a descriptor past FD_SETSIZE (1024) breaks select
+  vPoll.fd := vHandle;
+  vPoll.events := POLLIN;
+  vPoll.revents := 0;
+  if fpPoll(@vPoll, 1, 0) > 0 then
+    Result := fpRecv(vHandle, @vByte, 1, MSG_PEEK) > 0;
+  {$ENDIF}
+end;
+
+procedure TRALfpHttpStreamWriter.WriteHead(AResponse: TRALHTTPHeaderInfo;
+  AStatusCode: IntegerRAL);
+var
+  vMs: LongInt;
+  {$IFNDEF RALWindows}
+  vTime: TTimeVal;
+  {$ENDIF}
+begin
+  FContext.Thread.FillHeaders(FContext.Request, TRALResponse(AResponse), FContext.HttpResponse);
+  FContext.HttpResponse.Code := AStatusCode;
+  if Chunked then
+    FContext.HttpResponse.CustomHeaders.Add('Transfer-Encoding=chunked');
+  // a client that stops reading cannot hold a Send for good
+  if (SendTimeout > 0) and (FContext.HttpRequest.Connection <> nil) and
+     (FContext.HttpRequest.Connection.Socket <> nil) then
+  begin
+    vMs := SendTimeout;
+    {$IFDEF RALWindows}
+    fpsetsockopt(FContext.HttpRequest.Connection.Socket.Handle, SOL_SOCKET, SO_SNDTIMEO,
+      @vMs, SizeOf(vMs));
+    {$ELSE}
+    vTime.tv_sec := vMs div 1000;
+    vTime.tv_usec := (vMs mod 1000) * 1000;
+    fpsetsockopt(FContext.HttpRequest.Connection.Socket.Handle, SOL_SOCKET, SO_SNDTIMEO,
+      @vTime, SizeOf(vTime));
+    {$ENDIF}
+  end;
+  // no ContentStream was given, so fcl-web writes no Content-Length
+  FContext.HttpResponse.SendHeaders;
+end;
+
+function TRALfpHttpStreamWriter.WriteRaw(const ABuffer; ASize: IntegerRAL): boolean;
+begin
+  Result := (FContext.HttpRequest.Connection <> nil) and
+    (FContext.HttpRequest.Connection.Socket <> nil);
+  if not Result then
+    Exit;
+  try
+    FContext.HttpRequest.Connection.Socket.WriteBuffer(ABuffer, ASize);
+  except
+    Result := False;
+  end;
+end;
+
+type
+  { fcl-web's response, silent once an upgrade wrote its own 101: what fcl-web
+    sends when the handler returns would land after the last WebSocket frame }
+  TRALfpHttpResponse = class(TFPHTTPConnectionResponse)
+  private
+    FSilent: boolean;
+  protected
+    procedure DoSendContent; override;
+    procedure DoSendHeaders(Headers: TStrings); override;
+  public
+    /// Nothing more goes out.
+    property Silent: boolean read FSilent write FSilent;
+  end;
+
+  { The connection of an upgraded request on fcl-web's socket stream (TLS
+    included): the worker thread of the request runs it until it ends }
+  TRALfpHttpUpgradeTransport = class(TRALBlockingUpgradeTransport)
+  private
+    /// The socket stream of the connection.
+    FSocket: TSocketStream;
+  protected
+    procedure DoClose; override;
+    function DoRead(var ABuffer; ACount: IntegerRAL): IntegerRAL; override;
+    function DoWrite(const ABuffer; ASize: IntegerRAL): boolean; override;
+    function WaitReadable(ATimeout: IntegerRAL): boolean; override;
+  public
+    /// A transport over ASocket, which fcl-web keeps and frees.
+    constructor Create(ASocket: TSocketStream);
+
+    procedure SetSendTimeout(AMilliseconds: IntegerRAL); override;
+  end;
+
+{ TRALfpHttpResponse }
+
+procedure TRALfpHttpResponse.DoSendContent;
+begin
+  if not FSilent then
+    inherited DoSendContent;
+end;
+
+procedure TRALfpHttpResponse.DoSendHeaders(Headers: TStrings);
+begin
+  if not FSilent then
+    inherited DoSendHeaders(Headers);
+end;
+
+{ TRALfpHttpUpgradeTransport }
+
+constructor TRALfpHttpUpgradeTransport.Create(ASocket: TSocketStream);
+begin
+  inherited Create;
+  FSocket := ASocket;
+end;
+
+procedure TRALfpHttpUpgradeTransport.DoClose;
+begin
+  // the read waiting on the socket returns; fcl-web closes the handle (2: both ways)
+  fpshutdown(FSocket.Handle, 2);
+end;
+
+function TRALfpHttpUpgradeTransport.DoRead(var ABuffer; ACount: IntegerRAL): IntegerRAL;
+begin
+  try
+    Result := FSocket.Read(ABuffer, ACount);
+  except
+    Result := -1;
+  end;
+end;
+
+function TRALfpHttpUpgradeTransport.DoWrite(const ABuffer; ASize: IntegerRAL): boolean;
+var
+  vData: PByte;
+  vSent: LongInt;
+begin
+  Result := False;
+  vData := @ABuffer;
+  while ASize > 0 do
+  begin
+    vSent := FSocket.Write(vData^, ASize);
+    if vSent <= 0 then
+      Exit;
+    Inc(vData, vSent);
+    Dec(ASize, vSent);
+  end;
+  Result := True;
+end;
+
+function TRALfpHttpUpgradeTransport.WaitReadable(ATimeout: IntegerRAL): boolean;
+var
+  vHandle: LongInt;
+  {$IFDEF RALWindows}
+  vSet: WinSock2.TFDSet;
+  vTime: WinSock2.TTimeVal;
+  {$ELSE}
+  vPoll: pollfd;
+  {$ENDIF}
+begin
+  vHandle := FSocket.Handle;
+  { a whole TLS record is read at once (16 KB at most), so nothing waits inside
+    OpenSSL that the socket does not show }
+  {$IFDEF RALWindows}
+  vTime.tv_sec := ATimeout div 1000;
+  vTime.tv_usec := (ATimeout mod 1000) * 1000;
+  WinSock2.FD_ZERO(vSet);
+  WinSock2.FD_SET(WinSock2.TSocket(vHandle), vSet);
+  Result := WinSock2.select(0, @vSet, nil, nil, @vTime) <> 0;
+  {$ELSE}
+  // poll, not select: a descriptor past FD_SETSIZE (1024) breaks select
+  vPoll.fd := vHandle;
+  vPoll.events := POLLIN;
+  vPoll.revents := 0;
+  Result := fpPoll(@vPoll, 1, ATimeout) <> 0;
+  {$ENDIF}
+end;
+
+procedure TRALfpHttpUpgradeTransport.SetSendTimeout(AMilliseconds: IntegerRAL);
+var
+  vMs: LongInt;
+  {$IFNDEF RALWindows}
+  vTime: TTimeVal;
+  {$ENDIF}
+begin
+  if AMilliseconds <= 0 then
+    Exit;
+  vMs := AMilliseconds;
+  {$IFDEF RALWindows}
+  fpsetsockopt(FSocket.Handle, SOL_SOCKET, SO_SNDTIMEO, @vMs, SizeOf(vMs));
+  {$ELSE}
+  vTime.tv_sec := vMs div 1000;
+  vTime.tv_usec := (vMs mod 1000) * 1000;
+  fpsetsockopt(FSocket.Handle, SOL_SOCKET, SO_SNDTIMEO, @vTime, SizeOf(vTime));
+  {$ENDIF}
+end;
+
+{$IFDEF RALFPHTTPHANDLER}
+type
+  { Gives every connection fcl-web accepts to the server's pool, whatever
+    ThreadMode says: the pool's workers handle it and free it }
+  TRALfpHttpConnectionHandler = class(TFPHTTPServerConnectionHandler)
+  private
+    /// The server this handler belongs to.
+    function Core: TRALfpHttpServerCore;
+  protected
+    /// Takes the connection out of the pool and frees it.
+    procedure RemoveConnection(aConnection: TFPHTTPConnection); override;
+  public
+    /// Does nothing: a worker takes each connection as soon as it is queued.
+    procedure CheckRequests; override;
+    /// Closes the socket of every connection queued or being handled.
+    procedure CloseSockets; override;
+    /// How many connections are queued or being handled.
+    function GetActiveConnectionCount: Integer; override;
+    /// Queues the connection for a worker of the pool.
+    procedure HandleConnection(aConnection: TFPHTTPConnection); override;
+  end;
+{$ENDIF}
 
 { The listen backlog, as large as the system allows and fcl-web can keep: it
   holds QueueSize in a Word, and Windows' SOMAXCONN is $7FFFFFFF. Assigned
@@ -183,12 +638,8 @@ begin
   Result := vMax;
 end;
 
-{ The answer to a request whose handling raised outside ProcessCommands -
-  decoding it, or building the answer. The exception used to be swallowed and
-  fcl-web then sent the response as it stood: 200 by default, over a failure.
-  Whatever the answer had been given already goes with it, since a
-  Content-Encoding or a cipher header over a plain-text error would have the
-  client misread it }
+{ Answers a request whose handling raised outside ProcessCommands with the
+  server's error rules, dropping the headers set on the answer. }
 procedure AnswerFailure(AResponse: TFPHTTPConnectionResponse; const AMessage: string);
 begin
   if AResponse.HeadersSent then
@@ -202,9 +653,7 @@ begin
   AResponse.Code := HTTP_InternalError;
   AResponse.ContentType := rctTEXTPLAIN;
   AResponse.Content := AMessage;
-  {$IF FPC_FULLVERSION < 30300}
-  AResponse.Connection := 'close'; // fcl-web closes - see vConnClose
-  {$IFEND}
+  AResponse.Connection := 'close'; // one request per connection - see OnCommandProcess
 end;
 
 { TRALfpHTTPCertData }
@@ -231,33 +680,55 @@ begin
   end;
 end;
 
-{ TRALfpHttpConnectionThread }
+const
+  { how long a worker of the pool waits for the next connection before it
+    ends: the pool follows the load down, and a burst finds the threads of
+    the previous one still there }
+  WorkerIdleTimeout = 10000;
+  { a wait is never longer than this: a signal two connections collapsed into
+    one costs at most this much, never a whole idle timeout }
+  WorkerWaitStep = 1000;
 
-constructor TRALfpHttpConnectionThread.CreateHandler(AConnection: TFPHTTPConnection;
-  AHandlers: TThreadList);
+{ TRALfpHttpWorker }
+
+constructor TRALfpHttpWorker.Create(ACore: TRALfpHttpServerCore);
 begin
-  FHandlers := AHandlers;
-  FHandlers.Add(Self);
-  { the one-argument constructor: fcl-web's list stays out of it }
-  inherited CreateConnection(AConnection);
+  FCore := ACore;
+  FreeOnTerminate := True;
+  inherited Create(False);
 end;
 
-procedure TRALfpHttpConnectionThread.Execute;
+procedure TRALfpHttpWorker.Execute;
 var
   vConnection: TFPHTTPConnection;
+  vCore: TRALfpHttpServerCore;
+  vFirst: Boolean;
 begin
-  vConnection := Connection;
+  vCore := FCore;
+  vFirst := True;
   try
-    try
-      vConnection.HandleRequest;
-    finally
-      { out of the list first: whoever waits on the list then frees the
-        server only after the connection (and its count) is gone too }
-      FHandlers.Remove(Self);
-      vConnection.Free;
-    end;
-  except
-    // silently ignore errors, as fcl-web does
+    repeat
+      vConnection := vCore.TakeConnection(vFirst);
+      vFirst := False;
+      if vConnection = nil then
+        Break;
+      try
+        try
+          vConnection.HandleRequest;
+        finally
+          { out of the list first, then the connection (and the server's count):
+            WaitHandlers frees the server only once both are gone }
+          vCore.ConnectionDone(vConnection);
+          vConnection.Free;
+        end;
+      except
+        // silently ignore errors, as fcl-web does
+      end;
+    until False;
+  finally
+    { the last thing this thread does to the server: WaitHandlers frees it
+      once the count of workers is zero }
+    InterLockedDecrement(vCore.FWorkers);
   end;
 end;
 
@@ -266,13 +737,144 @@ end;
 constructor TRALfpHttpServerCore.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FHandlers := TThreadList.Create;
+  FCertLock := TCriticalSection.Create;
+  FPoolLock := TCriticalSection.Create;
+  FWake := TEvent.Create(nil, False, False, '');
+  FQueue := TList.Create;
+  FActive := TList.Create;
+  { of the limits fcl-web 3.3 added, the connection ceiling is MaxConnections
+    (ApplyMaxConnections), the time limit SessionTimeout (CreateConnection),
+    the head's the server's MaxHeaderSize and MaxHeaderCount (ApplyHeadLimits)
+    and the body's size the plugins'. KeepConnections stays off - one request
+    per connection }
+  {$IF DECLARED(DefaultMaxLiveConnectionCount)}
+  MaxLiveConnectionCount := 0;
+  Send503OnMaxConnections := False;
+  {$IFEND}
+  ApplyHeadLimits(DEFAULTREQUESTHEADSIZE, DEFAULTREQUESTHEADLINES);
+  {$IF DECLARED(DefaultRequestReadTimeout)}
+  RequestReadTimeout := 0;
+  StrictASCIIURL := False;
+  {$IFEND}
+end;
+
+procedure TRALfpHttpServerCore.ApplyHeadLimits(ASize, ACount: Integer);
+begin
+  {$IF DECLARED(DefaultMaxHeaderCount)}
+  MaxLineLength := ASize;
+  MaxHeaderCount := ACount;
+  {$IFEND}
+end;
+
+procedure TRALfpHttpServerCore.ApplyMaxConnections(AValue: Integer);
+begin
+  { fcl-web asks OnAllowConnect where it has no ceiling of its own, and stops
+    asking where it has one: read on every accept, like OnAllowConnect }
+  {$IF DECLARED(DefaultMaxLiveConnectionCount)}
+  MaxLiveConnectionCount := AValue;
+  {$IFEND}
 end;
 
 destructor TRALfpHttpServerCore.Destroy;
 begin
   inherited Destroy;
-  FreeAndNil(FHandlers);
+  FreeAndNil(FCertLock);
+  FreeAndNil(FQueue);
+  FreeAndNil(FActive);
+  FreeAndNil(FWake);
+  FreeAndNil(FPoolLock);
+end;
+
+function TRALfpHttpServerCore.TakeConnection(AFirst: Boolean): TFPHTTPConnection;
+var
+  vDeadline, vNow: QWord;
+  vWait: QWord;
+begin
+  Result := nil;
+  vDeadline := GetTickCount64 + WorkerIdleTimeout;
+  FPoolLock.Acquire;
+  try
+    if AFirst then
+      Dec(FStarting);
+    Inc(FIdle);
+    repeat
+      if FQueue.Count > 0 then
+      begin
+        Result := TFPHTTPConnection(FQueue[0]);
+        FQueue.Delete(0);
+        FActive.Add(Result);
+        Break;
+      end;
+      vNow := GetTickCount64;
+      if FStopping or (vNow >= vDeadline) then
+        Break;
+      vWait := vDeadline - vNow;
+      if vWait > WorkerWaitStep then
+        vWait := WorkerWaitStep;
+      FPoolLock.Release;
+      try
+        FWake.WaitFor(vWait);
+      finally
+        FPoolLock.Acquire;
+      end;
+    until False;
+    Dec(FIdle);
+    { the event wakes one worker: pass it on while there is still work, or a
+      stop, and someone else waiting }
+    if ((FQueue.Count > 0) or FStopping) and (FIdle > 0) then
+      FWake.SetEvent;
+  finally
+    FPoolLock.Release;
+  end;
+end;
+
+procedure TRALfpHttpServerCore.ConnectionDone(AConnection: TFPHTTPConnection);
+begin
+  FPoolLock.Acquire;
+  try
+    FActive.Remove(AConnection);
+  finally
+    FPoolLock.Release;
+  end;
+end;
+
+function TRALfpHttpServerCore.GetSocketHandler(const AUseSSL: Boolean): TSocketHandler;
+begin
+  if not AUseSSL then
+  begin
+    Result := inherited GetSocketHandler(AUseSSL);
+    Exit;
+  end;
+
+  FCertLock.Acquire;
+  try
+    Result := inherited GetSocketHandler(AUseSSL);
+  finally
+    FCertLock.Release;
+  end;
+end;
+
+procedure TRALfpHttpServerCore.StartServerSocket;
+begin
+  try
+    inherited StartServerSocket;
+  except
+    { fcl-web frees its server socket only after a loop that returned:
+      without this, Active stayed True with the port listening and nobody
+      accepting, clients hung, and the Port of the stop raised }
+    FreeServerSocket;
+    raise;
+  end;
+end;
+
+procedure TRALfpHttpServerCore.ReplaceCertificateData(ASource: TCertificateData);
+begin
+  FCertLock.Acquire;
+  try
+    CertificateData.Assign(ASource);
+  finally
+    FCertLock.Release;
+  end;
 end;
 
 function TRALfpHttpServerCore.CreateConnection(Data: TSocketStream): TFPHTTPConnection;
@@ -290,49 +892,358 @@ begin
     that carries the answer. }
   vNoDelay := 1;
   fpsetsockopt(Data.Handle, IPPROTO_TCP, TCP_NODELAY, @vNoDelay, SizeOf(vNoDelay));
+  { a client silent for SessionTimeout - before its request, in the middle of
+    it - loses the connection, and the worker it held goes back to the pool }
+  if (Owner is TRALServer) and (TRALServer(Owner).SessionTimeout > 0) then
+    Data.IOTimeout := TRALServer(Owner).SessionTimeout;
 
   Result := inherited CreateConnection(Data);
+  // only the exact class: the subclass adds no field, so the object fits it
+  if Result.ClassType = TFPHTTPConnection then
+    PPointer(Result)^ := Pointer(TRALfpHttpConnection);
 end;
 
+{ TRALfpHttpConnection }
+
+procedure TRALfpHttpConnection.ReadRequestContent(ARequest: TFPHTTPConnectionRequest);
+var
+  vLimit: Int64RAL;
+  vLength: Int64RAL;
+{$IFNDEF RALFPHTTPBYTES}
+  vFields: TRALfpConnectionFields;
+  vBody: string;
+  vGot, vRead: Integer;
+  vRoom: Int64RAL;
+{$ENDIF}
+begin
+  vLength := ARequest.ContentLength;
+  // not read at all past it: the request handler answers 413
+  if Server.Owner is TRALServer then
+    vLimit := RALRequestBodyLimit(TRALServer(Server.Owner))
+  else
+    vLimit := RALMaxRequestBody;
+  if (vLimit > 0) and (vLength > vLimit) then
+    Exit;
+  {$IFNDEF RALFPHTTPBYTES}
+  vFields := TRALfpConnectionFields(Pointer(Self));
+  if (vFields.FSocket = Socket) and (vFields.FServer = Server) then
+  begin
+    { what came with the head, never past the declared length (fcl-web copied
+      all of it into a string of that length), then the rest into room that
+      doubles as it fills }
+    vGot := Length(vFields.FBuffer);
+    if vGot > vLength then
+      vGot := vLength;
+    vRoom := 65536;
+    if vRoom < vGot then
+      vRoom := vGot;
+    if vRoom > vLength then
+      vRoom := vLength;
+    SetLength(vBody, vRoom);
+    if vGot > 0 then
+      Move(Pointer(vFields.FBuffer)^, Pointer(vBody)^, vGot);
+    vFields.FBuffer := '';
+    while vGot < vLength do
+    begin
+      if vGot = Length(vBody) then
+      begin
+        vRoom := 2 * Int64RAL(vGot);
+        if vRoom > vLength then
+          vRoom := vLength;
+        SetLength(vBody, vRoom);
+      end;
+      vRead := Socket.Read(vBody[vGot + 1], Length(vBody) - vGot);
+      // as fcl-web: a failed read ends the connection, a closed one the body
+      if vRead < 0 then
+        Abort;
+      if vRead = 0 then
+        Break;
+      Inc(vGot, vRead);
+    end;
+    SetLength(vBody, vGot);
+    TRALfpRequestAccess(ARequest).InitContent(vBody);
+    Exit;
+  end;
+  {$ENDIF}
+  inherited ReadRequestContent(ARequest);
+end;
+
+{$IFDEF RALFPHTTPHEAD}
+procedure TRALfpHttpConnection.HandleRequest;
+var
+  vFields: TRALfpConnectionFields;
+  vStatus: IntegerRAL;
+begin
+  // only where the fields are where the mirror says, under a RAL server
+  vFields := TRALfpConnectionFields(Pointer(Self));
+  if (vFields.FSocket <> Socket) or (vFields.FServer <> Server) or
+     not (Server.Owner is TRALfpHttpServer) then
+  begin
+    inherited HandleRequest;
+    Exit;
+  end;
+  SetupSocket;
+  vStatus := ReadHead;
+  if vStatus < 0 then
+    Exit;
+  gfpHeadRefused := vStatus;
+  try
+    inherited HandleRequest;
+  finally
+    gfpHeadRefused := 0;
+  end;
+  if vStatus <> 0 then
+    Linger;
+end;
+
+function TRALfpHttpConnection.ReadHead: IntegerRAL;
+const
+  cReadSize = 4096;
+  // what fcl-web parses for a refused head: nothing of the real one reaches it
+  cStandIn: AnsiString = 'GET / HTTP/1.1'#13#10#13#10;
+var
+  vFields: TRALfpConnectionFields;
+  vServer: TRALfpHttpServer;
+  vHead: AnsiString;
+  vLen, vScan, vLineStart, vLines, vRead, vMaxSize, vMaxCount: IntegerRAL;
+  vEnd: boolean;
+begin
+  vFields := TRALfpConnectionFields(Pointer(Self));
+  vServer := TRALfpHttpServer(Server.Owner);
+  vMaxSize := vServer.MaxHeaderSize;
+  vMaxCount := vServer.MaxHeaderCount;
+  vHead := vFields.FBuffer;
+  vLen := Length(vHead);
+  vScan := 1;
+  vLineStart := 1;
+  vLines := 0;
+  vEnd := False;
+  Result := 0;
+  repeat
+    { the lines ended in what came since the last look, split at CRLF as
+      fcl-web splits them; a CR at the end waits for the next read }
+    while (vScan < vLen) and (Result = 0) and not vEnd do
+      if (vHead[vScan] = #13) and (vHead[vScan + 1] = #10) then
+      begin
+        // an empty line after the request line ends the head
+        if (vScan = vLineStart) and (vLines > 0) then
+          vEnd := True
+        else
+        begin
+          Inc(vLines);
+          // the request line is no header line
+          if (vMaxCount > 0) and (vLines - 1 > vMaxCount) then
+            Result := HTTP_HeaderFieldsTooLarge;
+          vLineStart := vScan + 2;
+        end;
+        Inc(vScan, 2);
+      end
+      else
+        Inc(vScan);
+    if (Result = 0) and (vMaxSize > 0) and
+       ((vEnd and (vScan - 1 > vMaxSize)) or ((not vEnd) and (vLen > vMaxSize))) then
+      Result := HTTP_HeaderFieldsTooLarge;
+    if (Result <> 0) or vEnd then
+      Break;
+    if Length(vHead) - vLen < cReadSize then
+      SetLength(vHead, 2 * Length(vHead) + cReadSize);
+    vRead := Socket.Read(vHead[vLen + 1], cReadSize);
+    if vRead <= 0 then
+    begin
+      { a failed read or no byte at all: nothing to answer. Part of a head and
+        the end of the connection: fcl-web reads that part, as it did }
+      if (vRead < 0) or (vLen = 0) then
+        Result := -1;
+      Break;
+    end;
+    Inc(vLen, vRead);
+  until False;
+  if Result = HTTP_HeaderFieldsTooLarge then
+    vFields.FBuffer := cStandIn
+  else if Result = 0 then
+  begin
+    // the head and what came after it (the start of the body): fcl-web's to read
+    SetLength(vHead, vLen);
+    vFields.FBuffer := vHead;
+  end;
+end;
+
+procedure TRALfpHttpConnection.Linger;
+var
+  vBuf: array[0..4095] of Byte;
+  vDeadline: QWord;
+begin
+  try
+    // a FIN after the answer, where TLS does not end the connection its own way
+    if not TRALfpHttpServer(Server.Owner).SSL.Enabled then
+      fpshutdown(Socket.Handle, 1);
+    Socket.IOTimeout := 500;
+    vDeadline := GetTickCount64 + 2000;
+    while (Socket.Read(vBuf, SizeOf(vBuf)) > 0) and (GetTickCount64 < vDeadline) do
+      ;
+  except
+    // the client is gone
+  end;
+end;
+{$ENDIF}
+
+function TRALfpHttpServerCore.CreateResponse(ARequest: TFPHTTPConnectionRequest): TFPHTTPConnectionResponse;
+begin
+  Result := TRALfpHttpResponse.Create(ARequest);
+end;
+
+{$IFDEF RALFPHTTPHANDLER}
+function TRALfpHttpServerCore.CreateConnectionHandler: TFPHTTPServerConnectionHandler;
+begin
+  Result := TRALfpHttpConnectionHandler.Create(Self);
+end;
+{$ELSE}
 function TRALfpHttpServerCore.CreateConnectionThread(Conn: TFPHTTPConnection): TFPHTTPConnectionThread;
 begin
-  Result := TRALfpHttpConnectionThread.CreateHandler(Conn, FHandlers);
+  Result := nil;
+  QueueConnection(Conn);
+end;
+{$ENDIF}
+
+procedure TRALfpHttpServerCore.QueueConnection(AConnection: TFPHTTPConnection);
+var
+  vStart: Boolean;
+begin
+  FPoolLock.Acquire;
+  try
+    FQueue.Add(AConnection);
+    { a new worker only when every one waiting already has a connection to
+      take: a route that blocks never holds up the next connection, the same
+      as with a thread per connection. The workers still starting count as
+      waiting: with the CPU busy a new thread takes a while to run, and
+      counting only FIdle started one more per connection meanwhile - 4454
+      threads and 7 GB in one second of one-request connections on a two-core
+      Windows machine, until the heap failed }
+    vStart := FIdle + FStarting < FQueue.Count;
+    if vStart then
+    begin
+      Inc(FStarting);
+      InterLockedIncrement(FWorkers);
+    end;
+    FWake.SetEvent;
+  finally
+    FPoolLock.Release;
+  end;
+  if vStart then
+    try
+      TRALfpHttpWorker.Create(Self);
+    except
+      FPoolLock.Acquire;
+      try
+        Dec(FStarting);
+      finally
+        FPoolLock.Release;
+      end;
+      InterLockedDecrement(FWorkers);
+      raise;
+    end;
+end;
+
+function TRALfpHttpServerCore.PoolCount: Integer;
+begin
+  FPoolLock.Acquire;
+  try
+    Result := FQueue.Count + FActive.Count;
+  finally
+    FPoolLock.Release;
+  end;
+end;
+
+procedure TRALfpHttpServerCore.CloseConnections;
+var
+  vInt: Integer;
+begin
+  FPoolLock.Acquire;
+  try
+    for vInt := FActive.Count - 1 downto 0 do
+      CloseSocket(TFPHTTPConnection(FActive[vInt]).Socket.Handle);
+    for vInt := FQueue.Count - 1 downto 0 do
+      CloseSocket(TFPHTTPConnection(FQueue[vInt]).Socket.Handle);
+  finally
+    FPoolLock.Release;
+  end;
 end;
 
 procedure TRALfpHttpServerCore.WaitHandlers(ATimeoutMs: Integer);
 var
-  vList: TList;
-  vInt: Integer;
   vStart: TDateTime;
 
   function Pending: Boolean;
   begin
-    vList := FHandlers.LockList;
-    try
-      Result := vList.Count > 0;
-    finally
-      FHandlers.UnlockList;
-    end;
-    Result := Result or (ConnectionCount > 0);
+    { fcl-web 3.2 counts the connection objects alive, one created and not
+      queued yet included; 3.3 asks the pool (PoolCount) }
+    Result := (PoolCount > 0) or (ConnectionCount > 0);
   end;
 
 begin
   vStart := Now;
   while Pending and (MilliSecondsBetween(Now, vStart) < ATimeoutMs) do
     Sleep(10);
-  if not Pending then
-    Exit;
-
-  vList := FHandlers.LockList;
-  try
-    for vInt := vList.Count - 1 downto 0 do
-      CloseSocket(TRALfpHttpConnectionThread(vList[vInt]).Connection.Socket.Handle);
-  finally
-    FHandlers.UnlockList;
+  if Pending then
+  begin
+    CloseConnections;
+    while Pending do
+      Sleep(10);
   end;
-  while Pending do
+
+  { and the workers, which hold the server: told to stop, woken, and waited
+    for until the last one has let go of it }
+  FPoolLock.Acquire;
+  try
+    FStopping := True;
+    FWake.SetEvent;
+  finally
+    FPoolLock.Release;
+  end;
+  while FWorkers > 0 do
+  begin
+    FWake.SetEvent;
     Sleep(10);
+  end;
+  FStopping := False;
 end;
+
+{$IFDEF RALFPHTTPHANDLER}
+
+{ TRALfpHttpConnectionHandler }
+
+function TRALfpHttpConnectionHandler.Core: TRALfpHttpServerCore;
+begin
+  Result := TRALfpHttpServerCore(Server);
+end;
+
+procedure TRALfpHttpConnectionHandler.RemoveConnection(aConnection: TFPHTTPConnection);
+begin
+  Core.ConnectionDone(aConnection);
+  aConnection.Free;
+end;
+
+procedure TRALfpHttpConnectionHandler.CheckRequests;
+begin
+  // nothing waits here for a poll
+end;
+
+procedure TRALfpHttpConnectionHandler.CloseSockets;
+begin
+  Core.CloseConnections;
+end;
+
+function TRALfpHttpConnectionHandler.GetActiveConnectionCount: Integer;
+begin
+  Result := Core.PoolCount;
+end;
+
+procedure TRALfpHttpConnectionHandler.HandleConnection(aConnection: TFPHTTPConnection);
+begin
+  Core.QueueConnection(aConnection);
+end;
+
+{$ENDIF}
 
 { TRALfpHttpServerThread }
 
@@ -349,10 +1260,17 @@ end;
 procedure TRALfpHttpServerThread.SetPort(AValue: IntegerRAL);
 var
   vActive: boolean;
+  vDeadline: QWord;
 begin
   vActive := Self.Active;
   Active := False;
 
+  { fcl-web's Active turns False only once its accept loop, on its own thread,
+    saw the stop: a Port set right after Active := False raised "Operation not
+    allowed while server is active" now and then }
+  vDeadline := GetTickCount64 + 5000;
+  while FHttp.Active and (GetTickCount64 < vDeadline) do
+    Sleep(10);
   FHttp.Port := AValue;
 
   Active := vActive;
@@ -366,33 +1284,11 @@ begin
     FHttp.QueueSize := AValue;
 end;
 
-procedure TRALfpHttpServerThread.SetSessionTimeout(const AValue: IntegerRAL);
-begin
-  inherited;
-  FHttp.AcceptIdleTimeout := AValue;
-end;
-
 procedure TRALfpHttpServerThread.DecodeAuth(ARequest: TFPHTTPConnectionRequest; AResult: TRALRequest);
-var
-  vStr, vAux: StringRAL;
-  vInt: IntegerRAL;
 begin
-  if FParent.Authentication = nil then
+  if not FParent.HasAuthentication then
     Exit;
-
-  AResult.Authorization.AuthType := ratNone;
-  AResult.Authorization.AuthString := '';
-
-  vStr := ARequest.GetHeader(hhAuthorization);
-  if vStr <> '' then begin
-    vInt := Pos(' ', vStr);
-    vAux := Trim(Copy(vStr, 1, vInt - 1));
-    if RALSameName(vAux, 'Basic') then
-      AResult.Authorization.AuthType := ratBasic
-    else if RALSameName(vAux, 'Bearer') then
-      AResult.Authorization.AuthType := ratBearer;
-    AResult.Authorization.AuthString := Copy(vStr, vInt + 1, Length(vStr));
-  end;
+  FParent.DecodeAuthValue(AResult, ARequest.GetHeader(hhAuthorization));
 end;
 
 procedure TRALfpHttpServerThread.OnCommandProcess(Sender: TObject;
@@ -402,14 +1298,30 @@ var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
   vInt: integer;
-  vConnClose: boolean;
-  vCookies: TStringList;
-  vParam: TRALParam;
+  vContext: TRALfpHttpStreamContext;
+  {$IFDEF RALFPHTTPBYTES}
+  vBody: TBytes;
+  {$ENDIF}
+  vUpgrade: TRALUpgradeHandler;
+  vTransport: TRALfpHttpUpgradeTransport;
+  vHead: RawByteString;
+  vLimit: Int64RAL;
 begin
+  vContext := nil;
   vRequest := FParent.CreateRequest;
   vResponse := FParent.CreateResponse;
   try
     try
+      {$IFDEF RALFPHTTPHEAD}
+      { a head refused before fcl-web read it (TRALfpHttpConnection): what came
+        stands in for nothing, so nothing judges the request by it }
+      if gfpHeadRefused <> 0 then
+      begin
+        vRequest.ClientInfo.IP := ARequest.RemoteAddress;
+        vResponse.Answer(gfpHeadRefused);
+      end
+      else
+      {$ENDIF}
       with vRequest do
       begin
         AddHeader('RALEngine', ENGINEFPHTTP);
@@ -417,12 +1329,8 @@ begin
         if ClientInfo.IP = '' then
           ClientInfo.IP := ARequest.RemoteHost;
 
-        { the socket of THIS connection: fcl-web keeps one TFPHTTPConnection
-          per connection, so a kept-alive client's requests all report the same
-          handle. With the peer's port above it, as http.sys is keyed: the
-          system hands a closed socket's handle to the next connection, and a
-          hundred connections one after another counted as one. The port is
-          the client's too, which this engine never reported }
+        { the socket of this connection with the peer's port above it: the system
+          hands a closed socket's handle to the next connection }
         if (ARequest.Connection <> nil) and (ARequest.Connection.Socket <> nil) then
         begin
           ClientInfo.Port := NToHs(ARequest.Connection.Socket.RemoteAddress.sin_port);
@@ -445,6 +1353,13 @@ begin
 
         DecodeAuth(ARequest, vRequest);
         Params.AppendParams(ARequest.CustomHeaders, rpkHEADER);
+        { fcl-web's "fields" are the request headers it knows by name - Host,
+          Authorization, Content-Length, User-Agent, Referer - and they were
+          filed as form fields, so AssignParamsUrl(rpkFIELD) handed back the
+          client's credentials. They are headers, filed before ValidateRequest
+          as on every other engine: a validating plugin reads them too }
+        for vInt := 0 to ARequest.FieldCount - 1 do
+          Params.AddParam(ARequest.FieldNames[vInt], ARequest.FieldValues[vInt], rpkHEADER);
 
         { Only take what the params actually carry. FPC parses the standard
           headers into TRequest's own properties and leaves just the unknown
@@ -463,28 +1378,17 @@ begin
         ContentEncription := ParamByName('Content-Encription').AsString;
         AcceptEncription := ParamByName('Accept-Encription').AsString;
 
-        { fcl-web before FPC 3.3 keeps no connection alive - it closes after
-          every answer - and RFC 9112 9.6 asks a server that closes to say so:
-          it never did, and a client reusing the connection sent its next
-          request into a socket about to close. Set before the request is
-          judged: a refused one never reached the assignment below, and the
-          flag was read uninitialised }
-        {$IF FPC_FULLVERSION < 30300}
-        vConnClose := True;
-        {$ELSE}
-        vConnClose := False;
-        {$IFEND}
-
         FParent.ValidateRequest(vRequest, vResponse);
+        { a body above RALRequestBodyLimit was never read (ReadRequestContent):
+          413 even with no limits plugin to say it }
         if vResponse.StatusCode < HTTP_BadRequest then
         begin
-          { fcl-web's "fields" are the request headers it knows by name - Host,
-            Authorization, Content-Length - and they were filed as form
-            fields, so AssignParamsUrl(rpkFIELD) handed back the client's
-            credentials. They are headers }
-          for vInt := 0 to ARequest.FieldCount - 1 do
-            Params.AddParam(ARequest.FieldNames[vInt], ARequest.FieldValues[vInt], rpkHEADER);
-
+          vLimit := RALRequestBodyLimit(FParent);
+          if (vLimit > 0) and (ContentSize > vLimit) then
+            vResponse.Answer(HTTP_RequestEntityTooLarge);
+        end;
+        if vResponse.StatusCode < HTTP_BadRequest then
+        begin
           { the query string was parsed off the URI by Query above, and the
             cookies come from their header as on every engine: QueryFields and
             CookieFields arrive decoded by fcl-web, and AppendParamLine decoded
@@ -498,10 +1402,15 @@ begin
           if Authorization.AuthType = ratNone then
             FParent.DecodeAuth(vRequest);
 
-          Params.CompressType := ContentCompress;
-          Params.CriptoOptions.CriptType := ContentCripto;
-          Params.CriptoOptions.Key := FParent.CriptoOptions.Key;
-          RequestText := ARequest.Content;
+          { a view over fcl-web's own body, never a copy: its string, or its
+            bytes held by vBody until this method returns - after vRequest.
+            Clearing it below only drops fcl-web's reference }
+          {$IFDEF RALFPHTTPBYTES}
+          vBody := ARequest.ContentBytes;
+          SetWireBody(Pointer(vBody), Length(vBody));
+          {$ELSE}
+          SetWireBody(ARequest.Content);
+          {$ENDIF}
 
           Host := ARequest.Host;
           { HttpVersion is the scheme, which the request line does not carry -
@@ -522,12 +1431,11 @@ begin
           else
             Protocol := '1.0';
 
-          if Protocol = '1.0' then
-            vConnClose := True;
-          if SameText(ARequest.GetHeader(hhConnection), 'close') then
-            vConnClose := True;
-
+          {$IFDEF RALFPHTTPBYTES}
+          ARequest.ContentBytes := nil;
+          {$ELSE}
           ARequest.Content := '';
+          {$ENDIF}
           ARequest.QueryFields.Clear;
           ARequest.CustomHeaders.Clear;
           ARequest.CookieFields.Clear;
@@ -535,74 +1443,64 @@ begin
         end;
       end;
 
+      { what a stream writer needs, should the handler call Send }
+      vContext := TRALfpHttpStreamContext.Create;
+      vContext.HttpRequest := ARequest;
+      vContext.HttpResponse := AResponse;
+      vContext.Request := vRequest;
+      vContext.Thread := Self;
+      vResponse.EngineContext := vContext;
       FParent.ProcessCommands(vRequest, vResponse);
+      { a stream already went out: it ends now, or waits here while a Detach
+        holds it; fcl-web then finds the headers sent and adds nothing }
+      if FParent.FinishStream(vRequest, vResponse) then
+        Exit;
+      { a 101: the 101 goes out, and this worker serves the connection until it
+        ends; fcl-web then writes nothing and closes it }
+      vUpgrade := FParent.TakeUpgrade(vRequest, vResponse);
+      if vUpgrade <> nil then
+      begin
+        try
+          vHead := RawByteString(FParent.UpgradeHead(vResponse));
+          if AResponse is TRALfpHttpResponse then
+            TRALfpHttpResponse(AResponse).Silent := True;
+          ARequest.Connection.Socket.WriteBuffer(vHead[1], Length(vHead));
+          vTransport := TRALfpHttpUpgradeTransport.Create(ARequest.Connection.Socket);
+          try
+            vTransport.RemoteIP := vRequest.ClientInfo.IP;
+            vTransport.Run(vUpgrade);
+          finally
+            vTransport.Free;
+          end;
+        finally
+          vUpgrade.Release;
+        end;
+        Exit;
+      end;
       with vResponse do
       begin
-        AResponse.Code := StatusCode;
-
-        if ContentEncoding <> '' then
-          AResponse.ContentEncoding := ContentEncoding;
-
-        if AcceptEncoding <> '' then
-          Params.AddParam('Accept-Encoding', AcceptEncoding, rpkHEADER);
-
-        if ContentEncription <> '' then
-          Params.AddParam('Content-Encription', ContentEncription, rpkHEADER);
-
-        vParam := Params.GetKind['WWW-Authenticate', rpkHEADER];
-        if vParam <> nil then
-        begin
-          AResponse.WWWAuthenticate := RALSafeHeaderText(vParam.AsString);
-          vResponse.Params.DelParam('WWW-Authenticate');
-        end;
-
-        AResponse.Server := 'RAL_fpHTTP';
-        if vConnClose then
-          AResponse.Connection := 'close';
-
-        { every cookie whole, on its own Set-Cookie line, from the builder all
-          engines share. fcl-web's TCookie writes Expires through FormatDateTime
-          with the colons unquoted (HTTPDateFmt), so a locale whose time
-          separator is not ':' sent an invalid date; and a TCookie made a cookie
-          CALLED Set-Cookie out of an AddCookie(TRALCookie) one }
-        vCookies := TStringList.Create;
-        try
-          GetParamsCookies(vCookies, IncMinute(Now, FParent.CookieLife));
-          for vInt := 0 to Pred(vCookies.Count) do
-            AResponse.CustomHeaders.Add('Set-Cookie=' + vCookies[vInt]);
-        finally
-          FreeAndNil(vCookies);
-        end;
-
-        AResponse.ContentStream := ResponseStream;
-
+        { the body first, handed to fcl-web at once so nothing can leak it:
+          only after TakeWireStream do ContentEncoding and ContentType say
+          what was really done (a JPEG goes out uncompressed) }
+        AResponse.ContentStream := TakeWireStream;
         AResponse.FreeContentStream := True;
-        AResponse.ContentType := ContentType;
-
-        if ContentDisposition <> '' then
-          Params.AddParam('Content-Disposition', ContentDisposition, rpkHEADER);
-
-        { '=' and not ': ': TResponse.CustomHeaders is a name=value list, and
-          FPC writes each entry out as Names[i] + ': ' + Values[i]. Storing a
-          ready-made 'Name: Value' line here left no '=' for it to split on, so
-          the whole line landed in the value and every custom header went out
-          prefixed with a stray ': ' - which is why the client never found
-          Content-Encription and handed still-encrypted bodies to the multipart
-          decoder. }
-        Params.AssignParams(AResponse.CustomHeaders, rpkHEADER, '=');
-
-        if vRequest.Method = amHEAD then
-        begin
-          { the headers alone, with the length the GET would send - fcl-web
-            sent the body with them. Its stream is let go once they are out,
-            so what fcl-web sends as the content afterwards is nothing }
-          AResponse.SendHeaders;
-          AResponse.ContentStream := nil;
-          AResponse.SendContent;
-        end
-        else
-          AResponse.SendContent;
+        { the answer is built: what a plugin took for the request - a slot of
+          the concurrency limit - goes back now, before the bytes go out }
+        vRequest.Finish;
       end;
+      FillHeaders(vRequest, vResponse, AResponse);
+
+      if vRequest.Method = amHEAD then
+      begin
+        { the headers alone, with the length the GET would send - fcl-web
+          sent the body with them. Its stream is let go once they are out,
+          so what fcl-web sends as the content afterwards is nothing }
+        AResponse.SendHeaders;
+        AResponse.ContentStream := nil;
+        AResponse.SendContent;
+      end
+      else
+        AResponse.SendContent;
     except
       on e: exception do
       begin
@@ -616,12 +1514,70 @@ begin
   finally
     FreeAndNil(vResponse);
     FreeAndNil(vRequest);
+    FreeAndNil(vContext);
   end;
 end;
 
-function TRALfpHttpServerThread.GetSessionTimeout: IntegerRAL;
+procedure TRALfpHttpServerThread.FillHeaders(ARequest: TRALRequest;
+  AResponse: TRALResponse; AHttpResponse: TFPHTTPConnectionResponse);
+var
+  vInt: integer;
+  vCookies: TStringList;
+  vParam: TRALParam;
 begin
-  Result := FHttp.AcceptIdleTimeout;
+  with AResponse do
+  begin
+    AHttpResponse.Code := StatusCode;
+
+    if ContentEncoding <> '' then
+      AHttpResponse.ContentEncoding := ContentEncoding;
+
+    if AcceptEncoding <> '' then
+      Params.AddParam('Accept-Encoding', AcceptEncoding, rpkHEADER);
+
+    if ContentEncription <> '' then
+      Params.AddParam('Content-Encription', ContentEncription, rpkHEADER);
+
+    vParam := Params.GetKind['WWW-Authenticate', rpkHEADER];
+    if vParam <> nil then
+    begin
+      AHttpResponse.WWWAuthenticate := RALSafeHeaderText(vParam.AsString);
+      AResponse.Params.DelParam('WWW-Authenticate');
+    end;
+
+    AHttpResponse.Server := 'RAL_fpHTTP';
+    { always: one request per connection (RFC 9112 9.6), set after
+      ProcessCommands so a refused request says it too }
+    AHttpResponse.Connection := 'close';
+
+    { every cookie whole, on its own Set-Cookie line, from the builder all
+      engines share. fcl-web's TCookie writes Expires through FormatDateTime
+      with the colons unquoted (HTTPDateFmt), so a locale whose time
+      separator is not ':' sent an invalid date; and a TCookie made a cookie
+      CALLED Set-Cookie out of an AddCookie(TRALCookie) one }
+    vCookies := TStringList.Create;
+    try
+      GetParamsCookies(vCookies, IncMinute(Now, FParent.CookieLife));
+      for vInt := 0 to Pred(vCookies.Count) do
+        AHttpResponse.CustomHeaders.Add('Set-Cookie=' + vCookies[vInt]);
+    finally
+      FreeAndNil(vCookies);
+    end;
+
+    AHttpResponse.ContentType := ContentType;
+
+    if ContentDisposition <> '' then
+      Params.AddParam('Content-Disposition', ContentDisposition, rpkHEADER);
+
+    { '=' and not ': ': TResponse.CustomHeaders is a name=value list, and
+      FPC writes each entry out as Names[i] + ': ' + Values[i]. Storing a
+      ready-made 'Name: Value' line here left no '=' for it to split on, so
+      the whole line landed in the value and every custom header went out
+      prefixed with a stray ': ' - which is why the client never found
+      Content-Encription and handed still-encrypted bodies to the multipart
+      decoder. }
+    Params.AssignParams(AHttpResponse.CustomHeaders, rpkHEADER, '=');
+  end;
 end;
 
 function TRALfpHttpServerThread.GetActive: boolean;
@@ -632,6 +1588,7 @@ end;
 procedure TRALfpHttpServerThread.SetActive(AValue: boolean);
 begin
   if AValue then begin
+    FHttp.ApplyHeadLimits(FParent.MaxHeaderSize, FParent.MaxHeaderCount);
     FHttp.UseSSL := False;
     if FParent.SSL.Enabled then begin
       FHttp.UseSSL := True;
@@ -651,11 +1608,8 @@ procedure TRALfpHttpServerThread.WakeUpAccept;
 var
   vFP : TFPHTTPClient;
 begin
-  // fernando - 30/07/2023
-  // POG para fechar o socket assim q ele for desativado
-  // ao ativar o Server ele congela a thread e ao desativar ele mantem ela
-  // congelada ate que uma conexao client tente conectar, permitindo assim
-  // destruir a thread.
+  { a connection to the server's own port wakes the thread blocked in accept(),
+    so it sees it was terminated }
   vFP := TFPHTTPClient.Create(nil);
   try
     try
@@ -693,13 +1647,29 @@ begin
       the loop is idle-only: without the Sleep it spun at 100% of a core
       the whole time the server was inactive and the thread alive (a server
       created and not yet started, or stopped and not freed) }
-    if (FParent.Active) then
-      FHttp.Active := FParent.Active
+    if FParent.Active and not Terminated and (FListenError = '') then
+    begin
+      FUserIdleTimeout := FHttp.AcceptIdleTimeout;
+      FHttp.AcceptIdleTimeout := 1;
+      try
+        FHttp.Active := FParent.Active;
+      except
+        { the port could not be opened: SetActive raises it }
+        on E: Exception do
+        begin
+          FListenError := E.Message;
+          FHttp.AcceptIdleTimeout := FUserIdleTimeout;
+          FListening.SetEvent;
+        end;
+      end;
+    end
     else
       Sleep(50);
   end;
 end;
 
+{$IFDEF RALHasThreadTerminatedSet}
+{ without it (FPC 3.2.0) Destroy wakes accept() up itself, in its wait loop }
 procedure TRALfpHttpServerThread.TerminatedSet;
 begin
   { still listening: stop it and wake accept() up so Execute can end }
@@ -709,15 +1679,29 @@ begin
   end;
   inherited TerminatedSet;
 end;
+{$ENDIF}
+
+procedure TRALfpHttpServerThread.ListenConfirmed(Sender: TObject);
+begin
+  if Sender is TSocketServer then
+    TSocketServer(Sender).AcceptIdleTimeOut := FUserIdleTimeout;
+  FHttp.AcceptIdleTimeout := FUserIdleTimeout;
+  FListening.SetEvent;
+end;
+
+procedure TRALfpHttpServerThread.OnAcceptIdle(Sender: TObject);
+begin
+  if FListening.WaitFor(0) <> wrSignaled then
+    ListenConfirmed(Sender);
+end;
 
 procedure TRALfpHttpServerThread.OnAllowConnect(Sender: TObject; ASocket: Longint;
   var AAllow: Boolean);
 begin
-  { ConnectionCount is kept by TFPHTTPConnection's own constructor and
-    destructor, so it counts whether or not the server is Threaded, and it is
-    already interlocked. The connection being asked about is NOT in it yet:
-    "<" is what makes MaxConnections the number of connections that may be
-    open, and not one more than that. }
+  if FListening.WaitFor(0) <> wrSignaled then
+    ListenConfirmed(Sender);
+  { the connection asked about is not in ConnectionCount yet: "<" makes
+    MaxConnections the number that may be open }
   AAllow := (FParent.MaxConnections <= 0) or
             (FHttp.ConnectionCount < FParent.MaxConnections);
 end;
@@ -730,30 +1714,24 @@ begin
 
   FHttp := TRALfpHttpServerCore.Create(AOwner);
   FHttp.QueueSize := ListenBacklog;
+  {$IFDEF RALFPHTTPHANDLER}
+  FHttp.ThreadMode := tmThread;
+  {$ELSE}
   FHttp.Threaded := True;
+  {$ENDIF}
   FHttp.OnRequest := @OnCommandProcess;
   FHttp.OnAllowConnect := @OnAllowConnect;
-  { AcceptIdleTimeout stays at fcl-web's default (0, a blocking accept):
-    with an idle loop the server stops on its own within the timeout, but
-    that faster teardown races fcl-web's own connection-thread cleanup on
-    Windows and took the FPC matrix down with an access violation nine
-    cases into the next server (07/09/2026). The stop keeps relying on
-    the wake-up connection made in TerminatedSet }
+  FHttp.OnAcceptIdle := @OnAcceptIdle;
+  FListening := TEvent.Create(nil, True, False, '');
+  { AcceptIdleTimeout stays at fcl-web's default (a blocking accept): stopping
+    relies on the wake-up connection of TerminatedSet }
 
   inherited Create(True);
 end;
 
 destructor TRALfpHttpServerThread.Destroy;
 begin
-  { This destructor never called inherited, so TThread.Destroy - the one
-    that terminates and waits for the thread - never ran: the object was
-    released with the accept loop still running on it. A server stopped
-    with Active := False and then freed left a thread parked in accept()
-    with the port still bound; the next connection to that port (another
-    server on it, in the same process or a child of it) woke the thread up
-    on freed memory and took the process down, and on Linux the process
-    would not exit at all (07/09/2026). The thread ends first, and only
-    then does anything it touches go away }
+  { the thread ends first, and only then does anything it touches go away }
   if not Finished then
   begin
     { TerminatedSet wakes accept() up when the server is still listening }
@@ -762,6 +1740,17 @@ begin
       Execute is skipped once Terminated is set }
     if Suspended then
       Start;
+    { a server freed right after activation may have the thread on its way into
+      accept(): whatever it opens is closed and woken until it has ended }
+    while not Finished do
+    begin
+      if FHttp.Active then
+      begin
+        FHttp.Active := False;
+        WakeUpAccept;
+      end;
+      Sleep(20);
+    end;
     WaitFor;
   end;
   if FHttp.Active then
@@ -769,12 +1758,13 @@ begin
   { the connection threads still handling a request - the wake-up GET of
     TerminatedSet among them - read FParent (CreateRequest,
     ProcessCommands...) and the server itself, so both outlive them: the
-    RAL's own wait (see TRALfpHttpConnectionThread) comes before the free.
+    RAL's own wait (see TRALfpHttpWorker) comes before the free.
     Ten seconds is more than any request in flight needs; whatever is still
     open then is a client that never sent its request, and gets its socket
     closed }
   FHttp.WaitHandlers(10000);
   FreeAndNil(FHttp);
+  FreeAndNil(FListening);
   FParent := nil;
   inherited Destroy;
 end;
@@ -807,16 +1797,91 @@ begin
   SetEngine('fpHTTP ' + {$I %FPCVERSION%});
   FHttpThread := TRALfpHttpServerThread.Create(Self);
   FHttpThread.Port := Port;
+  // a ceiling by default: each connection holds a worker thread
+  MaxConnections := RALDefaultMaxConnections;
+  FMaxHeaderCount := DEFAULTREQUESTHEADLINES;
+  FMaxHeaderSize := DEFAULTREQUESTHEADSIZE;
 end;
 
 procedure TRALfpHttpServer.SetMaxConnections(const AValue: IntegerRAL);
 begin
-  { Nothing to hand over and nothing to restart: OnAllowConnect reads it on
-    every accept, so it takes effect on a running server too }
+  { Nothing to restart: OnAllowConnect, or fcl-web's own ceiling on an fcl-web
+    that does not ask, reads it on every accept, so it takes effect on a
+    running server too }
   if AValue < 0 then
     FMaxConnections := 0
   else
     FMaxConnections := AValue;
+  if FHttpThread <> nil then
+    FHttpThread.FHttp.ApplyMaxConnections(FMaxConnections);
+end;
+
+function TRALfpHttpServer.TLSProvisioning: TRALTLSProvisioning;
+begin
+  Result := tpPEMFiles;
+end;
+
+function TRALfpHttpServer.GetTLSCertificate(out ACertificate: TRALTLSCertificate): boolean;
+begin
+  RALClearTLSCertificate(ACertificate);
+  ACertificate.CertificateFile := StringRAL(SSL.SSLOptions.CertificateFile);
+  ACertificate.PrivateKeyFile := StringRAL(SSL.SSLOptions.PrivateKeyFile);
+  ACertificate.PrivateKeyPassword := StringRAL(SSL.SSLOptions.KeyPassword);
+  ACertificate.PfxFile := StringRAL(SSL.SSLOptions.PFXFile);
+  if ACertificate.PfxFile <> '' then
+    ACertificate.PfxPassword := ACertificate.PrivateKeyPassword;
+  Result := (ACertificate.CertificateFile <> '') or (ACertificate.PfxFile <> '');
+end;
+
+function TRALfpHttpServer.SetTLSCertificate(
+  const ACertificate: TRALTLSCertificate): TRALTLSApplyResult;
+var
+  vCore: TRALfpHttpServerCore;
+begin
+  SSL.SSLOptions.CertificateFile := string(ACertificate.CertificateFile);
+  SSL.SSLOptions.PrivateKeyFile := string(ACertificate.PrivateKeyFile);
+  SSL.SSLOptions.KeyPassword := string(ACertificate.PrivateKeyPassword);
+  { no PFX on top of the files; bytes in Value win over a file name (fcl-web loads
+    the certificate for every connection) }
+  SSL.SSLOptions.PFXFile := '';
+  SSL.SSLOptions.Certificate.Value := ACertificate.CertificateDER;
+  SSL.SSLOptions.PrivateKey.Value := ACertificate.PrivateKeyDER;
+  SSL.Enabled := True;
+  Result := tarApplied;
+
+  vCore := FHttpThread.FHttp;
+  if (vCore = nil) or not vCore.Active then
+    Exit;
+  { the SSL of the engine is not read: the core tells whether it serves TLS }
+  if not vCore.UseSSL then
+  begin
+    Result := tarRestartNeeded;
+    Exit;
+  end;
+  vCore.ReplaceCertificateData(SSL.SSLOptions);
+end;
+
+class function TRALfpHttpServer.SupportsLiveStream: boolean;
+begin
+  Result := True;
+end;
+
+class function TRALfpHttpServer.SupportsWebSocket: boolean;
+begin
+  Result := True;
+end;
+
+function TRALfpHttpServer.CreateStreamWriter(ARequest: TRALRequest;
+  AResponse: TRALResponse): TRALStreamWriter;
+begin
+  Result := nil;
+  if not (AResponse.EngineContext is TRALfpHttpStreamContext) then
+    Exit;
+  Result := TRALfpHttpStreamWriter.Create(TRALfpHttpStreamContext(AResponse.EngineContext));
+  // HTTP/1.0 knows no chunked: the end of the body is the end of the connection
+  Result.Chunked := ARequest.ProtocolVersion <> rhv10;
+  Result.HeadOnly := ARequest.Method = amHEAD;
+  Result.SendTimeout := StreamSendTimeout;
 end;
 
 function TRALfpHttpServer.CreateRALSSL: TRALSSL;
@@ -844,18 +1909,67 @@ end;
 procedure TRALfpHttpServer.SetActive(const AValue: boolean);
 var
   vActive: boolean;
+  vError: string;
+  vCert, vKey, vPass: StringRAL;
+  vMin13: boolean;
 begin
   vActive := Active;
+  { cleared before the thread can see Active: it signals when the port listens }
+  if AValue and not vActive then
+  begin
+    FHttpThread.FListenError := '';
+    FHttpThread.FListening.ResetEvent;
+  end;
 
   inherited;
 
   if AValue = vActive then
     Exit;
 
+  { a TLS plugin on the server rules over the engine's own SSL: its switch and
+    its certificate files become the SSL the rest of the unit reads }
+  if AValue then
+  begin
+    SSL.Enabled := Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
+    if SSL.Enabled then
+    begin
+      if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
+        raise Exception.Create('fpHTTP serves TLS only from certificate files: '
+          + 'give the TLS plugin CertFile and KeyFile');
+      SSL.SSLOptions.CertificateFile := string(vCert);
+      SSL.SSLOptions.PrivateKeyFile := string(vKey);
+      SSL.SSLOptions.KeyPassword := string(vPass);
+      SSL.SSLOptions.PFXFile := '';
+    end;
+  end;
+
+  { checked after the plugins started (a certificate plugin turns TLS on
+    there) and before listening: fcl-web would load OpenSSL only at the first
+    connection, inside the accept loop }
+  if AValue and SSL.Enabled and not RALfpOpenSSLAvailable then
+  begin
+    Active := False;
+    raise ERALException.Create(ecOpenSSLNotLoaded);
+  end;
+
   FHttpThread.Active := AValue;
 
   if AValue then
-    FHttpThread.Start;
+  begin
+    if FHttpThread.Suspended then
+      FHttpThread.Start;
+    { Active := True returns with the port open: a client that connected
+      right after it was refused (at once, on loopback) while the thread had
+      not reached listen yet }
+    FHttpThread.FListening.WaitFor(10000);
+    vError := FHttpThread.FListenError;
+    if vError <> '' then
+    begin
+      Active := False;
+      FHttpThread.FListenError := '';
+      raise ERALException.Create(vError);
+    end;
+  end;
 end;
 
 procedure TRALfpHttpServer.SetPort(const AValue: IntegerRAL);
@@ -870,12 +1984,6 @@ end;
 procedure TRALfpHttpServer.SetQueueSize(const AValue: Word);
 begin
   FHttpThread.QueueSize := AValue;
-end;
-
-procedure TRALfpHttpServer.SetSessionTimeout(const AValue: IntegerRAL);
-begin
-  inherited;
-  FHttpThread.SessionTimeout := AValue;
 end;
 
 procedure TRALfpHttpServer.SetSSL(const AValue: TRALfpHTTPSSL);

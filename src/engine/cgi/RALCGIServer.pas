@@ -1,8 +1,9 @@
+/// CGI server engine: one process per request, run by a web server.
 unit RALCGIServer;
 
 interface
 
-{$I ..\..\base\PascalRAL.inc}
+{$I ..\..\core\PascalRAL.inc}
 
 {$IFDEF FPC}
   {$I RALCGIServer_FPC.inc}

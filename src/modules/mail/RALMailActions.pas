@@ -1,0 +1,241 @@
+{ An action that sends an e-mail from a button, a menu or a route handler,
+  with the message set in the Object Inspector and no code. }
+unit RALMailActions;
+
+{$I ..\..\core\PascalRAL.inc}
+
+{$IFDEF FPC}
+  {$MODE DELPHI}
+{$ENDIF}
+
+interface
+
+{$IF Defined(FPC) or Defined(DELPHIXE3UP)}
+
+uses
+  Classes, SysUtils,
+  {$IFDEF FPC}
+  ActnList,
+  {$ELSE}
+  {$IFDEF DELPHIXE3UP}System.Actions,{$ELSE}ActnList,{$ENDIF}
+  {$ENDIF}
+  RALTypes, RALConsts, RALExceptions, RALMailMIME, RALSMTPClient, RALMailQueue;
+
+type
+  {$IF Defined(FPC) or not Defined(DELPHIXE3UP)}
+  /// Base of the action: TCustomAction of the ActnList unit.
+  TRALMailActionBase = TCustomAction;
+  {$ELSE}
+  /// Base of the action: TContainedAction, shared by VCL and FMX action lists.
+  TRALMailActionBase = TContainedAction;
+  {$IFEND}
+
+  /// Fires on the copy of Message about to go out: fill or change it.
+  TRALSendMailPrepareEvent = procedure(Sender: TObject; AMessage: TRALMailMessage) of object;
+  { Fires after a send: AMessageID of the message, AJobID when it went to the
+    queue (empty when it was sent at once). }
+  TRALSendMailSentEvent = procedure(Sender: TObject; const AMessageID, AJobID: StringRAL) of object;
+  /// Fires when a send fails; with it assigned, the exception is not raised.
+  TRALSendMailFailedEvent = procedure(Sender: TObject; AError: Exception) of object;
+
+  { Sends a copy of Message through Client, or queues it in Queue when one is linked.
+    OnPrepare changes the copy first; Send does the same from code. }
+  TRALSendMail = class(TRALMailActionBase)
+  private
+    FClient: TRALSMTPClient;
+    FMessage: TRALMailMessage;
+    FOnFailed: TRALSendMailFailedEvent;
+    FOnPrepare: TRALSendMailPrepareEvent;
+    FOnSent: TRALSendMailSentEvent;
+    { Copies of Client a send takes and gives back, idle ones with their
+      connection: a thread that ends leaves none behind. }
+    FPool: TRALSMTPClientPool;
+    FQueue: TRALMailQueue;
+
+    procedure SetClient(const AValue: TRALSMTPClient);
+    procedure SetMessage(const AValue: TRALMailMessage);
+    procedure SetQueue(const AValue: TRALMailQueue);
+  protected
+    /// Whether the action can send now: a Client or a Queue is linked.
+    function CanAct: boolean; virtual;
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+
+    /// Sends (OnExecute runs instead when assigned); True when it was done.
+    function Execute: boolean; override;
+    { Sends a copy of Message; True when sent or queued. A failure fires
+      OnFailed and returns False, or raises when OnFailed is not assigned. }
+    function Send: boolean;
+    /// Enables the action when it can send.
+    function Update: boolean; override;
+  published
+    property Caption;
+    /// The SMTP client whose settings send the message.
+    property Client: TRALSMTPClient read FClient write SetClient;
+    property Enabled;
+    property Hint;
+    property ImageIndex;
+    /// The message sent (a copy goes out each time).
+    property Message: TRALMailMessage read FMessage write SetMessage;
+    property OnExecute;
+    /// Fires when a send fails; with it assigned the exception is not raised.
+    property OnFailed: TRALSendMailFailedEvent read FOnFailed write FOnFailed;
+    /// Fires on the copy about to go out.
+    property OnPrepare: TRALSendMailPrepareEvent read FOnPrepare write FOnPrepare;
+    /// Fires after the message was sent or queued.
+    property OnSent: TRALSendMailSentEvent read FOnSent write FOnSent;
+    property OnUpdate;
+    /// The queue the message goes to instead of being sent at once.
+    property Queue: TRALMailQueue read FQueue write SetQueue;
+    property ShortCut;
+    property Visible;
+  end;
+
+{$IFEND}
+
+implementation
+
+{$IF Defined(FPC) or Defined(DELPHIXE3UP)}
+
+{ TRALSendMail }
+
+constructor TRALSendMail.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  // the action works without a handler of its own
+  DisableIfNoHandler := False;
+  FMessage := TRALMailMessage.Create;
+  FPool := TRALSMTPClientPool.Create(RALSMTPPoolMaxIdle);
+end;
+
+destructor TRALSendMail.Destroy;
+begin
+  SetClient(nil);
+  SetQueue(nil);
+  FreeAndNil(FPool);
+  FreeAndNil(FMessage);
+  inherited Destroy;
+end;
+
+procedure TRALSendMail.SetClient(const AValue: TRALSMTPClient);
+begin
+  if FClient = AValue then
+    Exit;
+  if FClient <> nil then
+    FClient.RemoveFreeNotification(Self);
+  FClient := AValue;
+  if FClient <> nil then
+    FClient.FreeNotification(Self);
+  // the copies hold the old settings
+  if FPool <> nil then
+    FPool.Clear;
+end;
+
+procedure TRALSendMail.SetMessage(const AValue: TRALMailMessage);
+begin
+  FMessage.Assign(AValue);
+end;
+
+procedure TRALSendMail.SetQueue(const AValue: TRALMailQueue);
+begin
+  if FQueue = AValue then
+    Exit;
+  if FQueue <> nil then
+    FQueue.RemoveFreeNotification(Self);
+  FQueue := AValue;
+  if FQueue <> nil then
+    FQueue.FreeNotification(Self);
+end;
+
+procedure TRALSendMail.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if Operation <> opRemove then
+    Exit;
+  if AComponent = FClient then
+  begin
+    FClient := nil;
+    if FPool <> nil then
+      FPool.Clear;
+  end
+  else if AComponent = FQueue then
+    FQueue := nil;
+end;
+
+function TRALSendMail.CanAct: boolean;
+begin
+  Result := (FClient <> nil) or (FQueue <> nil);
+end;
+
+function TRALSendMail.Send: boolean;
+var
+  vMessage: TRALMailMessage;
+  vJob: StringRAL;
+  vClient: TRALSMTPClient;
+  vGeneration: IntegerRAL;
+begin
+  Result := False;
+  vMessage := TRALMailMessage.Create;
+  try
+    try
+      if not CanAct then
+        raise ERALException.Create(emMailActionNoClient);
+      vMessage.Assign(FMessage);
+      if Assigned(FOnPrepare) then
+        FOnPrepare(Self, vMessage);
+      vJob := '';
+      if FQueue <> nil then
+        vJob := FQueue.Enqueue(vMessage)
+      else
+      begin
+        vClient := FPool.Take(FClient, vGeneration);
+        if vClient = nil then
+          raise ERALException.Create(emMailActionNoClient);
+        try
+          vClient.Send(vMessage);
+        finally
+          // a refusal leaves the copy usable; a broken connection reopens on the next send
+          FPool.Give(vClient, vGeneration);
+        end;
+      end;
+      Result := True;
+    except
+      on E: Exception do
+      begin
+        if not Assigned(FOnFailed) then
+          raise;
+        FOnFailed(Self, E);
+      end;
+    end;
+    if Result and Assigned(FOnSent) then
+      FOnSent(Self, vMessage.MessageID, vJob);
+  finally
+    vMessage.Free;
+  end;
+end;
+
+function TRALSendMail.Execute: boolean;
+begin
+  if Assigned(OnExecute) then
+  begin
+    Result := inherited Execute;
+    Exit;
+  end;
+  Result := Send;
+end;
+
+function TRALSendMail.Update: boolean;
+begin
+  Result := inherited Update;
+  if not Assigned(OnUpdate) then
+  begin
+    Enabled := CanAct;
+    Result := True;
+  end;
+end;
+
+{$IFEND}
+
+end.

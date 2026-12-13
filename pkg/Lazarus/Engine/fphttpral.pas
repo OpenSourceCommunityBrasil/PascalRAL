@@ -8,13 +8,13 @@ unit fphttpral;
 interface
 
 uses
-  RALfpHTTPClient, RALfpHTTPRegister, RALfpHTTPServer, LazarusPackageIntf;
+  RALfpHTTPServer, RALfpHTTPClient, RALfpHTTPReg, LazarusPackageIntf;
 
 implementation
 
 procedure Register;
 begin
-  RegisterUnit('RALfpHTTPRegister', @RALfpHTTPRegister.Register);
+  RegisterUnit('RALfpHTTPReg', @RALfpHTTPReg.Register);
 end;
 
 initialization

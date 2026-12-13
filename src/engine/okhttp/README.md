@@ -108,7 +108,7 @@ comes with the JDK that RAD Studio already requires for Android.
   `TJavaLocal` and `TJavaArray<T>`, all of them Delphi RTL. FPC would need a
   JNI layer written from scratch.
 - **No design-time package yet.** The other engines have one each under
-  `pkg/Delphi/Engine/`; this one is reached through the library path. An
+  `pkg/Delphi/D<version>/Engine/`; this one is reached through the library path. An
   `OkHttpRAL` package would be Android-only, so it is left to the maintainers
   to decide whether it is worth one.
 - **`MaxRedirects` is honoured as on/off.** OkHttp stops at 20 follow-ups and

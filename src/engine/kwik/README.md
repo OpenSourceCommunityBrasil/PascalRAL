@@ -115,7 +115,16 @@ off, and the builder exposes no way to install a verifier of your own. Since
 stop mattering — which is the normal case for a self-signed certificate reached
 by IP — the engine turns both checks off in that mode and judges the chain
 itself, **after the handshake and before the first byte of the request**. The
-mORMot2 engine settles it the same way, for the same reason.
+mORMot2 engine settles it the same way, for the same reason. `Trusted` is then
+the platform's verdict on the chain **and** the host name, which `RalKwik`
+checks against the certificate's DNS and IP names (RFC 6125, no CN). After a
+change to `java/pascalral/*.java`, rebuild the jar (Java 8 bytecode):
+
+```
+javac --release 8 -cp kwik-0.11.jar;agent15-3.3.jar;hkdf-2.0.0.jar;io.whitfin.siphash-2.0.1.jar ^
+      -d classes java/pascalral/*.java
+jar --create --file java/ralkwik.jar -C classes .
+```
 
 ## What it supports
 

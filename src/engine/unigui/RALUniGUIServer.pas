@@ -7,23 +7,28 @@ uses
   Classes, SysUtils, DateUtils,
   UniGUIServer, uIdCustomHTTPServer, uIdContext, uIdCookie,
   RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest, RALResponse,
-  RALParams, RALTools;
+  RALParams, RALTools, RALStream;
 
 type
-  { TRALUniGUIServer }
 
+  /// UniGUI server engine: RAL routes inside a UniGUI application's server.
   TRALUniGUIServer = class(TRALServer)
   private
+    /// UniGUI's own command handler, called for what RAL does not answer.
     FOnHTTPCommand: TUniHTTPCommandEvent;
+    /// UniGUI's own authentication parser.
     FOnParseAuthentication: TIdHTTPParseAuthenticationEvent;
   protected
+    /// Files the Authorization of ARequest into AResult.
     procedure DecodeAuth(ARequest: TIdHTTPRequestInfo; AResult: TRALRequest);
     procedure SetActive(const AValue: boolean); override;
 
+    /// Answers the request when it is a RAL route, else hands it to UniGUI.
     procedure OnRALHTTPCommand(ARequestInfo: TIdHTTPRequestInfo;
                                AResponseInfo: TIdHTTPResponseInfo;
                                var Handled: Boolean);
 
+    /// Files the Authorization for RAL; Indy decodes nothing.
     procedure OnRALParseAuthentication(AContext: TIdContext; const AAuthType,
                                        AAuthData: string; var VUsername,
                                        VPassword: string; var VHandled: Boolean);
@@ -44,26 +49,10 @@ end;
 
 procedure TRALUniGUIServer.DecodeAuth(ARequest: TIdHTTPRequestInfo;
   AResult: TRALRequest);
-var
-  vStr, vAux: StringRAL;
-  vInt: IntegerRAL;
 begin
-  if Authentication = nil then
+  if not HasAuthentication then
     Exit;
-
-  AResult.Authorization.AuthType := ratNone;
-  AResult.Authorization.AuthString := '';
-
-  vStr := ARequest.RawHeaders.Values['Authorization'];
-  if vStr <> '' then begin
-    vInt := Pos(' ', vStr);
-    vAux := Trim(Copy(vStr, 1, vInt - 1));
-    if RALSameName(vAux, 'Basic') then
-      AResult.Authorization.AuthType := ratBasic
-    else if RALSameName(vAux, 'Bearer') then
-      AResult.Authorization.AuthType := ratBearer;
-    AResult.Authorization.AuthString := Copy(vStr, vInt + 1, Length(vStr));
-  end;
+  DecodeAuthValue(AResult, ARequest.RawHeaders.Values['Authorization']);
 end;
 
 destructor TRALUniGUIServer.Destroy;
@@ -96,13 +85,11 @@ begin
   vResponse := CreateResponse;
 
   try
+  try
     with vRequest do
     begin
       ClientInfo.IP := ARequestInfo.RemoteIP;
-      { ClientInfo.ConnectionID stays 0 on purpose: the server here is UniGUI's,
-        RAL only hooks its events, and the hook hands over the request info
-        without the context that owns the socket. Zero is the documented
-        answer for "the engine cannot tell" - see TRALClientInfo.ConnectionID }
+      { ClientInfo.ConnectionID stays 0: the hook gets no context owning the socket }
       ClientInfo.MACAddress := '';
       ClientInfo.UserAgent := ARequestInfo.UserAgent;
 
@@ -112,8 +99,8 @@ begin
       AcceptEncoding := ARequestInfo.AcceptEncoding;
       ContentSize := ARequestInfo.ContentLength;
 
-      Query := Copy(ARequestInfo.Document, 5, Length(ARequestInfo.Document));
-      Query := FixRoute(Query);
+      // Indy decoded the path, the query string came apart (QueryParams)
+      SetDecodedPath(Copy(ARequestInfo.Document, 5, Length(ARequestInfo.Document)));
 
       Method := HTTPMethodToRALMethod(ARequestInfo.Command);
 
@@ -125,22 +112,22 @@ begin
       ContentEncription := ParamByName('Content-Encription').AsString;
       AcceptEncription := ParamByName('Accept-Encription').AsString;;
 
+      { the query, decoded once, before the validation: a ppValidate plugin reads it.
+        Indy's Params mixes the query string with a urlencoded form, both already
+        decoded - and AppendParamLine decoded them again, so a '%2B' turned into a
+        space: the raw text goes through the one parser }
+      Params.AppendParamsText(ARequestInfo.QueryParams, rpkQUERY);
+
       ValidateRequest(vRequest, vResponse);
       if vResponse.StatusCode < HTTP_BadRequest then
       begin
-        { each param with the kind of where it came from, decoded once.
-          Indy's Params mixes the query string with a urlencoded form, both already
-          decoded - and AppendParamLine decoded them again, so a '%2B' turned into a
-          space. The raw texts go through the one parser; the cookies come from
-          their header, as on every engine }
-        Params.AppendParamsText(ARequestInfo.QueryParams, rpkQUERY);
         Params.AppendParamsText(ARequestInfo.FormParams, rpkFIELD);
         AddCookies(Params.GetKind['Cookie', rpkHEADER].AsString);
 
-        Params.CompressType := ContentCompress;
-        Params.CriptoOptions.CriptType := ContentCripto;
-        Params.CriptoOptions.Key := CriptoOptions.Key;
-        RequestStream := ARequestInfo.PostStream;
+        { lent, not copied: the Indy under UniGUI frees PostStream after this
+          callback returns, and nobody reads it again - so the cipher may work
+          on it in place }
+        SetWireBody(ARequestInfo.PostStream, boBorrowedWritable);
 
         Host := ARequestInfo.Host;
         vInt := Pos('/', ARequestInfo.Version);
@@ -154,10 +141,8 @@ begin
           Protocol := '1.0';
         end;
 
-        // limpando para economia de memoria
-        if (ARequestInfo.PostStream <> nil) then
-          ARequestInfo.PostStream.Size := 0;
-
+        { PostStream is not emptied: it is the body, and the params read from it until
+          the request is freed }
         ARequestInfo.RawHeaders.Clear;
         ARequestInfo.CustomHeaders.Clear;
         ARequestInfo.Cookies.Clear;
@@ -169,6 +154,16 @@ begin
 
     with vResponse do
     begin
+      { the body first, handed over at once so nothing can leak it: only
+        after TakeWireStream do ContentEncoding and ContentType say what was
+        really done }
+      AResponseInfo.ContentText := '';
+      AResponseInfo.ContentStream := TakeWireStream;
+      AResponseInfo.FreeContentStream := AResponseInfo.ContentStream <> nil;
+      { the answer is built: what a plugin took for the request - a slot of
+        the concurrency limit - goes back now, before the bytes go out }
+      vRequest.Finish;
+
       AResponseInfo.ResponseNo := StatusCode;
 
       AResponseInfo.Server := 'RAL_UniGUI';
@@ -203,8 +198,6 @@ begin
         FreeAndNil(vCookies);
       end;
 
-      AResponseInfo.ContentText := '';
-      AResponseInfo.ContentStream := ResponseStream;
       AResponseInfo.ContentType := ContentType;
       AResponseInfo.ContentDisposition := ContentDisposition;
 
@@ -218,6 +211,31 @@ begin
 
       AResponseInfo.WriteContent;
     end;
+  except
+    { a failure outside the handler (a plugin, the encoder, the write) answers
+      by the server's rules, as on the Indy engine: UniGUI's Indy would send
+      the exception's text, whatever HideErrorDetails says }
+    on e: Exception do
+    begin
+      if not AResponseInfo.HeaderHasBeenWritten then
+      begin
+        AResponseInfo.ContentStream.Free;
+        AResponseInfo.ContentStream := nil;
+        AResponseInfo.CustomHeaders.Clear;
+        AResponseInfo.Cookies.Clear;
+        AResponseInfo.WWWAuthenticate.Clear;
+        AResponseInfo.ContentEncoding := '';
+        AResponseInfo.ContentDisposition := '';
+        AResponseInfo.ResponseNo := HTTP_InternalError;
+        AResponseInfo.ContentType := rctTEXTPLAIN;
+        AResponseInfo.ContentText := string(ErrorText(e));
+      end;
+      if Assigned(OnServerError) then
+        OnServerError(e)
+      else if RaiseError then
+        raise;
+    end;
+  end;
   finally
     FreeAndNil(vResponse);
     FreeAndNil(vRequest);

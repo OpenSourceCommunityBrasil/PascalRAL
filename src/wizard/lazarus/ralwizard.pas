@@ -1,3 +1,4 @@
+/// The "New RAL application" project descriptor of the Lazarus IDE.
 unit ralwizard;
 
 {$mode objfpc}{$H+}
@@ -8,44 +9,56 @@ uses
   Classes, SysUtils, ProjectIntf, Forms, LazIDEIntf, System.UITypes, Dialogs;
 
 type
-  { TRALWizard }
 
+  /// The project descriptor of a RAL application.
   TRALWizard = class(TProjectDescriptor)
   private
+    /// Type of the application chosen.
     FApplicationType : integer;
-    FEngineType : integer;
+    /// Authentication chosen.
     FAuthType : integer;
-    FSwagger : boolean;
-    FWebModule : boolean;
+    /// Engine chosen.
+    FEngineType : integer;
+    /// Folder of the project.
     FProjectDir : string;
+    /// Whether the Swagger module is added.
+    FSwagger : boolean;
+    /// Whether the web module is added.
+    FWebModule : boolean;
   protected
-    function CreateProjStandAlone(AProject: TLazProject) : TModalResult;
-    function CreateProjConsole(AProject: TLazProject) : TModalResult;
+    /// Writes the CGI project.
     function CreateProjCGI(AProject: TLazProject) : TModalResult;
+    /// Writes the console project.
+    function CreateProjConsole(AProject: TLazProject) : TModalResult;
+    /// Writes the stand-alone project.
+    function CreateProjStandAlone(AProject: TLazProject) : TModalResult;
   public
-    function GetLocalizedName: string; override;
-    function GetLocalizedDescription: string; override;
-    function DoInitDescriptor: TModalResult; override;
-    function InitProject(AProject: TLazProject): TModalResult; override;
     function CreateStartFiles(AProject: TLazProject): TModalResult; override;
+    function DoInitDescriptor: TModalResult; override;
+    function GetLocalizedDescription: string; override;
+    function GetLocalizedName: string; override;
+    function InitProject(AProject: TLazProject): TModalResult; override;
   end;
 
-  { TRALWizardApplication }
-
+  /// The stand-alone application descriptor, with its main form.
   TRALWizardApplication = class(TRALWizard)
   protected
+    /// Writes the main form of the stand-alone project.
     function CreateFormStandAlone(AProject: TLazProject) : TModalResult;
   public
     constructor Create; override;
-    function GetLocalizedName: string; override;
-    function GetLocalizedDescription: string; override;
-    function InitProject(AProject: TLazProject): TModalResult; override;
+
     function DoInitDescriptor: TModalResult; override;
+    function GetLocalizedDescription: string; override;
+    function GetLocalizedName: string; override;
+    function InitProject(AProject: TLazProject): TModalResult; override;
   end;
 
+/// Registers the project descriptor.
 procedure Register;
 
 var
+  /// The registered descriptor.
   RALWizardApplication : TRALWizardApplication;
 
 implementation
@@ -108,6 +121,12 @@ begin
   AProject.AddPackageDependency('LCL');
   AProject.AddPackageDependency('pascalral');
   AProject.AddPackageDependency(vServerPkg);
+  if FAuthType > 0 then
+    AProject.AddPackageDependency('ralpluginauthpackage');
+  if FSwagger then
+    AProject.AddPackageDependency('ralmoduleswaggerpackage');
+  if FWebModule then
+    AProject.AddPackageDependency('ralmodulewebpackage');
 
   vFile := TStringList.Create;
   try
@@ -204,7 +223,7 @@ begin
     end;
   end;
 
-  vUnits := 'RALMimeTypes, RALTypes';
+  vUnits := 'RALMIMETypes, RALTypes';
   if FSwagger then
     vUnits := vUnits + ', RALSwaggerModule';
   if FWebModule then
@@ -214,6 +233,12 @@ begin
 
   AProject.AddPackageDependency('pascalral');
   AProject.AddPackageDependency(vServerPkg);
+  if FAuthType > 0 then
+    AProject.AddPackageDependency('ralpluginauthpackage');
+  if FSwagger then
+    AProject.AddPackageDependency('ralmoduleswaggerpackage');
+  if FWebModule then
+    AProject.AddPackageDependency('ralmodulewebpackage');
 
   vFile := TStringList.Create;
   try
@@ -380,12 +405,18 @@ begin
   vServerClass := 'TRALCGIServer';
   vServerPkg := 'cgiral';
 
-  vUnits := 'RALMimeTypes, RALTypes';
+  vUnits := 'RALMIMETypes, RALTypes';
   if FSwagger then
     vUnits := vUnits + ', RALSwaggerModule';
 
   AProject.AddPackageDependency('pascalral');
   AProject.AddPackageDependency(vServerPkg);
+  if FAuthType > 0 then
+    AProject.AddPackageDependency('ralpluginauthpackage');
+  if FSwagger then
+    AProject.AddPackageDependency('ralmoduleswaggerpackage');
+  if FWebModule then
+    AProject.AddPackageDependency('ralmodulewebpackage');
 
   vFile := TStringList.Create;
   try
@@ -564,7 +595,7 @@ begin
     end;
   end;
 
-  vUnits := 'RALMimeTypes';
+  vUnits := 'RALMIMETypes';
   if FSwagger then
     vUnits := vUnits + ', RALSwaggerModule';
   if FWebModule then

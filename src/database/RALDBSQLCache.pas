@@ -3,54 +3,101 @@ unit RALDBSQLCache;
 
 interface
 
-{$I ..\base\PascalRAL.inc}
+{$I ..\core\PascalRAL.inc}
 
 uses
   {$IFDEF FPC}
   bufstream,
   {$ENDIF}
   Classes, SysUtils, DB, TypInfo, Variants,
-  RALDBTypes, RALDBBase, RALTypes, RALConsts, RALStream, RALMIMETypes,
-  RALStorage;
+  RALExceptions, RALErrorCodes, RALStorageTypes, RALDBBase, RALTypes, RALConsts,
+  RALStream, RALMIMETypes, RALStorage;
 
 type
-  TRALDBExecType = (etOpen, etExecute);
+  { What a statement of the cache does: etOpen answers rows, etExecute runs,
+    etProc calls the stored procedure named in SQL (wire version 2) }
+  TRALDBExecType = (etOpen, etExecute, etProc);
 
-  { TRALDBSQLResponse }
+  { One result set of an answer after the first: native or in the storage, with its
+    content type }
+  TRALDBResultSet = class
+  private
+    FContentType: StringRAL;
+    FNative: boolean;
+    FStream: TMemoryStream;
+  public
+    constructor Create;
+    destructor Destroy; override;
 
+    /// Content type of Stream
+    property ContentType: StringRAL read FContentType write FContentType;
+    /// Stream is in the native format of the server's driver
+    property Native: boolean read FNative write FNative;
+    /// The rows, owned
+    property Stream: TMemoryStream read FStream;
+  end;
+
+  /// The answer of one statement: its dataset or count, or its error.
   TRALDBSQLResponse = class
   private
     FContentType: StringRAL;
     FError: boolean;
     FLastId: Int64RAL;
+    /// The result sets after the first, owned.
+    FMoreResultSets: TList;
     FNative: boolean;
+    FOutParams: TParams;
     FRowsAffected: Int64RAL;
+    /// The dataset of the answer.
     FStream: TStream;
   protected
     function GetStream: TStream;
+    function GetStrError: StringRAL;
     procedure SetStream(AValue: TStream);
     procedure SetStrError(AError: StringRAL);
-    function GetStrError: StringRAL;
   public
     constructor Create;
     destructor Destroy; override;
 
+    { Adds a result set after the first one, taking AStream: the first is
+      Stream, Native and ContentType themselves }
+    procedure AddResultSet(ANative: boolean; const AContentType: StringRAL;
+      AStream: TMemoryStream);
     { Takes AStream - a memory stream - as Stream, without copying it: the
-      response frees it. Stream := copies, which held a result twice }
+      response frees it. Assigning Stream copies }
     procedure AdoptStream(AStream: TMemoryStream);
+    /// Empties the answer.
     procedure Clear;
+    /// Drops the result sets after the first
+    procedure ClearResultSets;
+    { The result set AIndex, 0 being Stream itself, with its format; nil past the
+      last. An error has none }
+    function GetResultSet(AIndex: IntegerRAL; out ANative: boolean;
+      out AContentType: StringRAL): TStream;
+    /// Count of result sets: 0 for an error or a statement that answered no rows
+    function ResultSetCount: IntegerRAL;
+
+    { Output params of the statement - a stored procedure call, a statement
+      with params marked ptOutput - with their values (wire version 2) }
+    property OutParams: TParams read FOutParams;
   published
+    /// The media type of Stream.
     property ContentType: StringRAL read FContentType write FContentType;
+    /// Whether the statement failed.
     property Error: boolean read FError write FError;
+    /// The last insert id.
     property LastId: Int64RAL read FLastId write FLastId;
+    /// Whether Stream is in the native format of the server's driver.
     property Native: boolean read FNative write FNative;
+    /// The rows the statement affected.
     property RowsAffected: Int64RAL read FRowsAffected write FRowsAffected;
-    property StrError: StringRAL read GetStrError write SetStrError;
+    /// The dataset of the answer; assigning copies it.
     property Stream: TStream read GetStream write SetStream;
+    /// The message of the error.
+    property StrError: StringRAL read GetStrError write SetStrError;
   end;
 
-  { TRALDBSQL }
-
+  /// One statement of a DBWare request: SQL, params, kind and answer.
   TRALDBSQL = class
   private
     FBookMark: TBookMark;
@@ -65,69 +112,180 @@ type
   public
     constructor Create;
     destructor Destroy; override;
+
+    /// The library of the client dataset that sent it.
     property DriverType: TRALDBDriverType read FDriverType write FDriverType;
   published
+    /// The record of the client dataset the statement belongs to.
     property BookMark: TBookMark read FBookMark write FBookMark;
+    /// Whether the statement opens, executes or calls a procedure.
     property ExecType: TRALDBExecType read FExecType write FExecType;
+    /// The params; assigning copies them.
     property Params: TParams read FParams write SetParams;
+    /// The answer.
     property Response: TRALDBSQLResponse read FResponse;
+    /// The statement, or the procedure name of etProc.
     property SQL: StringRAL read FSQL write FSQL;
+    /// Index of the statement in the request, or -1.
     property SQLIndex: IntegerRAL read FSQLIndex write FSQLIndex;
   end;
 
-  { TRALDBSQLCache }
-
+  /// The statements of a DBWare request and their answers: the envelope on the wire.
   TRALDBSQLCache = class
   private
+    /// The statements, owned.
     FSQLList: TList;
     FStorage: TRALStorageLink;
+    FTransaction: boolean;
+    FVersion: byte;
   protected
-    function GetQuerySQL(ADataset: TDataSet): StringRAL;
-    function GetQueryParams(ADataset: TDataSet): TParams;
-    function GetSQLList(AIndex: IntegerRAL): TRALDBSQL;
-
-    procedure SetStorage(const AValue: TRALStorageLink);
+    /// Raises emQueryVersionError for a version this unit does not read
+    procedure CheckVersion(AVersion: byte);
+    /// Reads the storage format and creates its link.
     procedure CreateStorage(AWriter : TRALBinaryWriter);
+    /// The params of ADataset, by RTTI; nil when it has none.
+    function GetQueryParams(ADataset: TDataSet): TParams;
+    /// The SQL of ADataset, by RTTI.
+    function GetQuerySQL(ADataset: TDataSet): StringRAL;
+    function GetSQLList(AIndex: IntegerRAL): TRALDBSQL;
+    /// Reads one param of the wire into AParams; AVersion 2 carries its direction
+    procedure ReadParam(AWriter: TRALBinaryWriter; AParams: TParams; AVersion: byte);
+    { Reads ACount params of the wire into AParams in one update: Delphi's TParams
+      looks every name up again after each Add, cubic in the count otherwise }
+    procedure ReadParams(AWriter: TRALBinaryWriter; AParams: TParams; ACount: IntegerRAL;
+      AVersion: byte);
+    procedure SetStorage(const AValue: TRALStorageLink);
+    /// Writes AParam to the wire; AVersion 2 carries its direction
+    procedure WriteParam(AWriter: TRALBinaryWriter; AParam: TParam; AVersion: byte);
   public
     constructor Create;
     destructor Destroy; override;
 
-    procedure Clear;
-    function Count: IntegerRAL;
-
-    function GetQueryClass(ADataset: TDataSet): TRALDBDriverType;
-
+    /// Adds the SQL and params of ADataset.
     procedure Add(ADataset: TDataSet;
                   AExecType: TRALDBExecType = etOpen); overload;
+    /// Adds a statement.
     procedure Add(ASQL: StringRAL; AParams: TParams = nil;
                   ABookMark: TBookMark = nil;
                   AExecType: TRALDBExecType = etExecute;
                   ADriverType: TRALDBDriverType = qtOther); overload;
-
-    procedure SaveToStream(AStream: TStream); overload;
-    function SaveToStream: TStream; overload;
-    procedure SaveToFile(AFileName: StringRAL);
-
-    procedure ResponseToStream(AStream: TStream); overload;
-    function ResponseToStream: TStream; overload;
-    procedure ResponseToFile(AFileName: StringRAL);
-
-    procedure LoadFromStream(AStream: TStream);
-    procedure LoadFromFile(AFileName: StringRAL);
-
-    procedure ResponseFromStream(AStream: TStream);
-    procedure ReponseFromFile(AFileName: StringRAL);
-
+    /// Frees every statement.
+    procedure Clear;
+    /// Number of statements.
+    function Count: IntegerRAL;
+    /// The library of ADataset by its class, or qtOther.
+    function GetQueryClass(ADataset: TDataSet): TRALDBDriverType;
+    { The version this unit writes: 2, or 1 under RALLegacyWire. It reads both,
+      and answers a cache in the version the cache came in }
     function GetStructureVersion: byte;
+    /// Reads the statements from a file.
+    procedure LoadFromFile(AFileName: StringRAL);
+    /// Reads the statements from a stream.
+    procedure LoadFromStream(AStream: TStream);
+    /// Reads the answers from a file.
+    procedure ReponseFromFile(AFileName: StringRAL);
+    /// Reads the answers from a stream.
+    procedure ResponseFromStream(AStream: TStream);
+    /// Writes the answers to a file.
+    procedure ResponseToFile(AFileName: StringRAL);
+    /// Writes the answers to a stream.
+    procedure ResponseToStream(AStream: TStream); overload;
+    /// The answers in a new stream, owned by the caller.
+    function ResponseToStream: TStream; overload;
+    /// Writes the statements to a file.
+    procedure SaveToFile(AFileName: StringRAL);
+    /// Writes the statements to a stream.
+    procedure SaveToStream(AStream: TStream); overload;
+    /// The statements in a new stream, owned by the caller.
+    function SaveToStream: TStream; overload;
 
+    /// The statement at AIndex.
     property SQLList[AIndex: IntegerRAL]: TRALDBSQL read GetSQLList;
+    { The client asks the statements to run as one transaction: all of them or
+      none (wire version 2; TRALDBConnection.StartTransaction sets it) }
+    property Transaction: boolean read FTransaction write FTransaction;
+    /// Version of the last cache read; GetStructureVersion before any
+    property Version: byte read FVersion;
   published
+    /// The storage the datasets travel in; assigning copies it.
     property Storage: TRALStorageLink read FStorage write SetStorage;
   end;
 
 implementation
 
+{ TRALDBResultSet }
+
+constructor TRALDBResultSet.Create;
+begin
+  inherited Create;
+  FStream := TMemoryStream.Create;
+end;
+
+destructor TRALDBResultSet.Destroy;
+begin
+  FreeAndNil(FStream);
+  inherited Destroy;
+end;
+
 { TRALDBSQLResponse }
+
+procedure TRALDBSQLResponse.AddResultSet(ANative: boolean; const AContentType: StringRAL;
+  AStream: TMemoryStream);
+var
+  vSet: TRALDBResultSet;
+begin
+  vSet := TRALDBResultSet.Create;
+  vSet.Native := ANative;
+  vSet.ContentType := AContentType;
+  FreeAndNil(vSet.FStream);
+  vSet.FStream := AStream;
+  AStream.Position := 0;
+  FMoreResultSets.Add(vSet);
+end;
+
+procedure TRALDBSQLResponse.ClearResultSets;
+begin
+  while FMoreResultSets.Count > 0 do
+  begin
+    TObject(FMoreResultSets.Items[FMoreResultSets.Count - 1]).Free;
+    FMoreResultSets.Delete(FMoreResultSets.Count - 1);
+  end;
+end;
+
+function TRALDBSQLResponse.GetResultSet(AIndex: IntegerRAL; out ANative: boolean;
+  out AContentType: StringRAL): TStream;
+var
+  vSet: TRALDBResultSet;
+begin
+  Result := nil;
+  ANative := False;
+  AContentType := '';
+  if (AIndex < 0) or (AIndex >= ResultSetCount) then
+    Exit;
+  if AIndex = 0 then
+  begin
+    ANative := FNative;
+    AContentType := FContentType;
+    Result := FStream;
+  end
+  else
+  begin
+    vSet := TRALDBResultSet(FMoreResultSets.Items[AIndex - 1]);
+    ANative := vSet.Native;
+    AContentType := vSet.ContentType;
+    Result := vSet.Stream;
+  end;
+  Result.Position := 0;
+end;
+
+function TRALDBSQLResponse.ResultSetCount: IntegerRAL;
+begin
+  // the first one is Stream: an answer without rows leaves it empty
+  if FError or (FStream.Size = 0) then
+    Result := 0
+  else
+    Result := 1 + FMoreResultSets.Count;
+end;
 
 function TRALDBSQLResponse.GetStrError: StringRAL;
 begin
@@ -135,8 +293,11 @@ begin
   if (not FError) or (FStream.Size = 0) then
     Exit;
 
+  { from the start, every time: a second read must not go on from the end }
   SetLength(Result, FStream.Size);
+  FStream.Position := 0;
   FStream.Read(Result[POSINISTR], FStream.Size);
+  FStream.Position := 0;
 end;
 
 function TRALDBSQLResponse.GetStream: TStream;
@@ -168,11 +329,16 @@ constructor TRALDBSQLResponse.Create;
 begin
   inherited;
   FStream := TMemoryStream.Create;
+  FMoreResultSets := TList.Create;
+  FOutParams := TParams.Create;
   Clear;
 end;
 
 destructor TRALDBSQLResponse.Destroy;
 begin
+  ClearResultSets;
+  FreeAndNil(FMoreResultSets);
+  FreeAndNil(FOutParams);
   FreeAndNil(FStream);
   inherited Destroy;
 end;
@@ -186,6 +352,8 @@ begin
   FLastId := 0;
   FNative := False;
   FRowsAffected := 0;
+  FOutParams.Clear;
+  ClearResultSets;
 end;
 
 procedure TRALDBSQLResponse.SetStrError(AError: StringRAL);
@@ -220,12 +388,6 @@ destructor TRALDBSQL.Destroy;
 begin
   FreeAndNil(FParams);
   FreeAndNil(FResponse);
-//  // no delphi 7 o TBookMark é um Pointer
-//  // no radstudo 2007 o TBookmark é um TBytes
-//  {$IF (Defined(FPC) AND Defined(noautomatedbookmark))
-//  OR (not Defined(FPC) AND not Defined(DELPHI2007UP))}
-//  FreeMem(FBookMark);
-//  {$IFEND}
   inherited Destroy;
 end;
 
@@ -306,7 +468,7 @@ var
   vParam: TParam;
   vValue: Variant;
 begin
-  Result := nil; // a dataset without a Params property used to return garbage
+  Result := nil; // a dataset without a Params property returns nil
   vColetion := TCollection(GetObjectProp(ADataset, 'Params'));
   if vColetion <> nil then
   begin
@@ -321,12 +483,12 @@ begin
       vType := GetEnumProp(vColetItem, 'DataType');
       vParam.DataType := RALNameToFieldType(vType);
 
-      { TParam.Size is an Integer, and reading it as Int64 made the assignment
-        back into an Integer a checked conversion: with range checking on - the
-        default of every Debug build the IDE produces - any query carrying a
-        parameter died here with ERangeError, while Release truncated silently
-        and worked. }
+      { TParam.Size is an Integer: read as an Integer, so the assignment is
+        not a checked conversion (ERangeError in a Debug build) }
       vParam.Size := GetOrdProp(vColetItem, 'Size');
+      // the direction travels from wire version 2 on: outputs come back
+      if IsPublishedProp(vColetItem, 'ParamType') then
+        vParam.ParamType := TParamType(GetOrdProp(vColetItem, 'ParamType'));
       vParam.Clear;
 
       vValue := GetVariantProp(vColetItem, 'Value');
@@ -341,6 +503,143 @@ begin
   inherited;
   FSQLList := TList.Create;
   FStorage := nil;
+  FVersion := GetStructureVersion;
+end;
+
+procedure TRALDBSQLCache.CheckVersion(AVersion: byte);
+begin
+  if (AVersion < 1) or (AVersion > 2) then
+    raise ERALException.Create(ecQueryVersionError);
+end;
+
+procedure TRALDBSQLCache.WriteParam(AWriter: TRALBinaryWriter; AParam: TParam; AVersion: byte);
+var
+  vStorType: TRALFieldType;
+begin
+  // name
+  AWriter.WriteString(AParam.Name);
+
+  // datatype
+  vStorType := TRALDB.FieldTypeToRALFieldType(AParam.DataType);
+  AWriter.WriteByte(Ord(vStorType));
+
+  // direction, from version 2 on
+  if AVersion >= 2 then
+    AWriter.WriteByte(Ord(AParam.ParamType));
+
+  // size - of a date and time param, which of the three it is
+  if vStorType = sftDateTime then
+    AWriter.WriteInteger(RALDateTimeKind(AParam.DataType))
+  else
+    AWriter.WriteInteger(AParam.Size);
+
+  // param null
+  AWriter.WriteBoolean(AParam.IsNull);
+
+  if not AParam.IsNull then begin
+    // values
+    case vStorType of
+      sftShortInt: AWriter.WriteShortint(AParam.AsInteger);
+      sftSmallInt: AWriter.WriteSmallint(AParam.AsInteger);
+      sftInteger : AWriter.WriteInteger(AParam.AsInteger);
+      sftInt64   : AWriter.WriteInt64(AParam.AsLargeInt);
+      sftByte    : AWriter.WriteByte(AParam.AsInteger);
+      sftWord    : AWriter.WriteWord(AParam.AsInteger);
+      {$IFDEF FPC}
+      sftCardinal: AWriter.WriteLongWord(AParam.AsLargeInt);
+      {$ELSE}
+      sftCardinal: AWriter.WriteLongWord(AParam.AsLongWord);
+      {$ENDIF}
+      sftQWord   : AWriter.WriteQWord(AParam.AsLargeInt);
+      sftDouble  : AWriter.WriteFloat(AParam.AsFloat);
+      sftBoolean : AWriter.WriteBoolean(AParam.AsBoolean);
+      sftString  : AWriter.WriteString(AParam.AsString);
+      sftBlob    : AWriter.WriteBytes(AParam.AsBlob);
+      sftMemo    : AWriter.WriteString(AParam.AsString);
+      sftDateTime: AWriter.WriteDateTime(AParam.AsDateTime);
+      sftBCD     : AWriter.WriteString(RALBCDToText(AParam.AsFMTBCD));
+    end;
+  end;
+end;
+
+procedure TRALDBSQLCache.ReadParam(AWriter: TRALBinaryWriter; AParams: TParams; AVersion: byte);
+var
+  vParam: TParam;
+  vStorType: TRALFieldType;
+  vSize: IntegerRAL;
+  vTypeByte: byte;
+begin
+  vParam := TParam(AParams.Add);
+
+  // name
+  vParam.Name := AWriter.ReadString;
+
+  // datatype - a byte of the request body, checked before it becomes
+  // an enum: the value below is read by a case over it (see
+  // RALStorageTypes)
+  vTypeByte := AWriter.ReadByte;
+  if not RALIsFieldTypeOrdinal(vTypeByte) then
+    raise ERALException.Create(ecStorageInvalidBinary);
+  vStorType := TRALFieldType(vTypeByte);
+  vParam.DataType := TRALDB.RALFieldTypeToFieldType(vStorType);
+
+  // direction, from version 2 on
+  if AVersion >= 2 then
+    vParam.ParamType := TParamType(AWriter.ReadEnum(Ord(High(TParamType))));
+
+  // size - of a date and time param, which of the three it is
+  vSize := AWriter.ReadInteger;
+  if vStorType = sftDateTime then
+    vParam.DataType := RALDateTimeKindType(vSize)
+  else
+    vParam.Size := vSize;
+  vParam.Clear;
+
+  // is null
+  if AWriter.ReadBoolean then
+    Exit;
+
+  // values
+  case vStorType of
+    sftShortInt: vParam.AsInteger := AWriter.ReadShortint;
+    sftSmallInt: vParam.AsInteger := AWriter.ReadSmallint;
+    sftInteger : vParam.AsInteger := AWriter.ReadInteger;
+    sftInt64   : vParam.AsLargeInt := AWriter.ReadInt64;
+    sftByte    : vParam.AsInteger := AWriter.ReadByte;
+    sftWord    : vParam.AsInteger := AWriter.ReadWord;
+    sftCardinal: vParam.AsLargeInt := AWriter.ReadLongWord;
+    sftQWord   : vParam.AsLargeInt := AWriter.ReadQWord;
+    sftDouble  : vParam.AsFloat := AWriter.ReadFloat;
+    sftBoolean : vParam.AsBoolean := AWriter.ReadBoolean;
+    sftString  : vParam.AsString := AWriter.ReadString;
+    sftBlob    : vParam.AsBlob := AWriter.ReadBytes;
+    { Value keeps the wide memo set above: AsMemo would make it
+      ftMemo, which is ANSI on Delphi and binds what CP_ACP has no
+      place for as '?' }
+    sftMemo    : vParam.Value := string(AWriter.ReadString);
+    // AsDateTime would make every one of them ftDateTime again
+    sftDateTime: case vParam.DataType of
+                   ftDate: vParam.AsDate := AWriter.ReadDateTime;
+                   ftTime: vParam.AsTime := AWriter.ReadDateTime;
+                 else
+                   vParam.AsDateTime := AWriter.ReadDateTime;
+                 end;
+    sftBCD     : vParam.AsFMTBCD := RALTextToBCD(AWriter.ReadString);
+  end;
+end;
+
+procedure TRALDBSQLCache.ReadParams(AWriter: TRALBinaryWriter; AParams: TParams;
+  ACount: IntegerRAL; AVersion: byte);
+var
+  vInt: IntegerRAL;
+begin
+  AParams.BeginUpdate;
+  try
+    for vInt := 1 to ACount do
+      ReadParam(AWriter, AParams, AVersion);
+  finally
+    AParams.EndUpdate;
+  end;
 end;
 
 procedure TRALDBSQLCache.CreateStorage(AWriter: TRALBinaryWriter);
@@ -353,7 +652,7 @@ begin
     indexes two tables further down }
   vByte := AWriter.ReadByte;
   if vByte > Ord(High(TRALStorageFormat)) then
-    raise Exception.CreateFmt(emStorageLinkNotFound, [IntToStr(vByte)]);
+    raise ERALException.CreateFmt(ecStorageLinkNotFound, [IntToStr(vByte)]);
   vFormat := TRALStorageFormat(vByte);
   if vFormat = rsfAuto then
     Exit;
@@ -366,10 +665,9 @@ begin
   end
   else
   begin
-    { the class is nil in this branch - that is what put us here - so asking it
-      for a ClassName faulted instead of showing the message it was meant to.
-      The format number is what identifies the link that is missing. }
-    raise Exception.CreateFmt(emStorageLinkNotFound, [IntToStr(Ord(vFormat))]);
+    { the class is nil in this branch - that is what put us here - so the
+      format number identifies the link that is missing }
+    raise ERALException.CreateFmt(ecStorageLinkNotFound, [IntToStr(Ord(vFormat))]);
   end;
 end;
 
@@ -390,6 +688,8 @@ begin
   vSQL := GetQuerySQL(ADataset);
   vDriver := GetQueryClass(ADataset);
   vParams := GetQueryParams(ADataset);
+  if FStorage <> nil then
+    FStorage.PrepareForDataSet(ADataset);
   try
     Add(vSQL, vParams, nil, AExecType, vDriver);
   finally
@@ -418,13 +718,30 @@ var
   vDBSQL: TRALDBSQL;
   vStrSQLList: TStringList;
   vWriter: TRALBinaryWriter;
-  vStorType: TRALFieldType;
   vInt1, vInt2: IntegerRAL;
+  vVersion: byte;
 begin
+  vVersion := GetStructureVersion;
+  // version 1 has no calls by name and no directions: refused rather than lost
+  if vVersion < 2 then
+    for vInt1 := 0 to Pred(FSQLList.Count) do
+    begin
+      vDBSQL := TRALDBSQL(FSQLList.Items[vInt1]);
+      if vDBSQL.ExecType = etProc then
+        raise ERALException.Create(ecDBLegacyWireProc);
+      for vInt2 := 0 to Pred(vDBSQL.Params.Count) do
+        if vDBSQL.Params.Items[vInt2].ParamType in [ptOutput, ptInputOutput, ptResult] then
+          raise ERALException.Create(ecDBLegacyWireProc);
+    end;
+
   vWriter := TRALBinaryWriter.Create(AStream);
   try
     // versao da estrutura
-    vWriter.WriteByte(GetStructureVersion);
+    vWriter.WriteByte(vVersion);
+
+    // flags, from version 2 on: bit 0 asks for one transaction
+    if vVersion >= 2 then
+      vWriter.WriteByte(Ord(FTransaction));
 
     if FStorage <> nil then
       FStorage.SavePropsToStream(vWriter)
@@ -474,48 +791,7 @@ begin
       vWriter.WriteByte(vDBSQL.Params.Count);
 
       for vInt2 := 0 to Pred(vDBSQL.Params.Count) do
-      begin
-        // name
-        vWriter.WriteString(vDBSQL.Params.Items[vInt2].Name);
-
-        // datatype
-        vStorType := TRALDB.FieldTypeToRALFieldType(vDBSQL.Params.Items[vInt2].DataType);
-        vWriter.WriteByte(Ord(vStorType));
-
-        // size - of a date and time param, which of the three it is
-        if vStorType = sftDateTime then
-          vWriter.WriteInteger(RALDateTimeKind(vDBSQL.Params.Items[vInt2].DataType))
-        else
-          vWriter.WriteInteger(vDBSQL.Params.Items[vInt2].Size);
-
-        // param null
-        vWriter.WriteBoolean(vDBSQL.Params.Items[vInt2].IsNull);
-
-        if not vDBSQL.Params.Items[vInt2].IsNull then begin
-          // values
-          case vStorType of
-            sftShortInt: vWriter.WriteShortint(vDBSQL.Params.Items[vInt2].AsInteger);
-            sftSmallInt: vWriter.WriteSmallint(vDBSQL.Params.Items[vInt2].AsInteger);
-            sftInteger : vWriter.WriteInteger(vDBSQL.Params.Items[vInt2].AsInteger);
-            sftInt64   : vWriter.WriteInt64(vDBSQL.Params.Items[vInt2].AsLargeInt);
-            sftByte    : vWriter.WriteByte(vDBSQL.Params.Items[vInt2].AsInteger);
-            sftWord    : vWriter.WriteWord(vDBSQL.Params.Items[vInt2].AsInteger);
-            {$IFDEF FPC}
-            sftCardinal: vWriter.WriteLongWord(vDBSQL.Params.Items[vInt2].AsLargeInt);
-            {$ELSE}
-            sftCardinal: vWriter.WriteLongWord(vDBSQL.Params.Items[vInt2].AsLongWord);
-            {$ENDIF}
-            sftQWord   : vWriter.WriteQWord(vDBSQL.Params.Items[vInt2].AsLargeInt);
-            sftDouble  : vWriter.WriteFloat(vDBSQL.Params.Items[vInt2].AsFloat);
-            sftBoolean : vWriter.WriteBoolean(vDBSQL.Params.Items[vInt2].AsBoolean);
-            sftString  : vWriter.WriteString(vDBSQL.Params.Items[vInt2].AsString);
-            sftBlob    : vWriter.WriteBytes(vDBSQL.Params.Items[vInt2].AsBlob);
-            sftMemo    : vWriter.WriteString(vDBSQL.Params.Items[vInt2].AsString);
-            sftDateTime: vWriter.WriteDateTime(vDBSQL.Params.Items[vInt2].AsDateTime);
-            sftBCD     : vWriter.WriteString(RALBCDToText(vDBSQL.Params.Items[vInt2].AsFMTBCD));
-          end;
-        end;
-      end;
+        WriteParam(vWriter, vDBSQL.Params.Items[vInt2], vVersion);
     end;
   finally
     FreeAndNil(vWriter);
@@ -534,8 +810,8 @@ begin
   if FStorage <> nil then
     FreeAndNil(FStorage);
 
-  { nil is a legitimate value - the memtables pass it on Storage := nil and
-    when their storage component is freed - and Clone on nil was an AV }
+  { nil is a legitimate value: the memtables pass it on Storage := nil and
+    when their storage component is freed }
   if AValue <> nil then
     FStorage := AValue.Clone;
 end;
@@ -558,12 +834,14 @@ var
   vDBSQL: TRALDBSQL;
   vWriter: TRALBinaryWriter;
 
-  vInt: IntegerRAL;
+  vInt, vInt2: IntegerRAL;
+  vSet: TRALDBResultSet;
 begin
   vWriter := TRALBinaryWriter.Create(AStream);
   try
-    // versao da estrutura
-    vWriter.WriteByte(GetStructureVersion);
+    { the version the cache came in: a client of version 1 reads nothing else.
+      What only version 2 holds - outputs, more result sets - is left out }
+    vWriter.WriteByte(FVersion);
 
     // tamanhos do cache
     vWriter.WriteInteger(FSQLList.Count);
@@ -579,6 +857,24 @@ begin
       vWriter.WriteInt64(vDBSQL.Response.RowsAffected);
       vWriter.WriteInt64(vDBSQL.Response.LastId);
       vWriter.WriteStream(vDBSQL.Response.Stream);
+
+      if FVersion >= 2 then
+      begin
+        // output params
+        vWriter.WriteByte(vDBSQL.Response.OutParams.Count);
+        for vInt2 := 0 to Pred(vDBSQL.Response.OutParams.Count) do
+          WriteParam(vWriter, vDBSQL.Response.OutParams.Items[vInt2], FVersion);
+
+        // the result sets after the first, which is Stream
+        vWriter.WriteInteger(vDBSQL.Response.FMoreResultSets.Count);
+        for vInt2 := 0 to Pred(vDBSQL.Response.FMoreResultSets.Count) do
+        begin
+          vSet := TRALDBResultSet(vDBSQL.Response.FMoreResultSets.Items[vInt2]);
+          vWriter.WriteBoolean(vSet.Native);
+          vWriter.WriteString(vSet.ContentType);
+          vWriter.WriteStream(vSet.Stream);
+        end;
+      end;
     end;
   finally
     FreeAndNil(vWriter);
@@ -609,22 +905,25 @@ procedure TRALDBSQLCache.LoadFromStream(AStream: TStream);
 var
   vStrSQLList: TStringList;
   vDBSQL: TRALDBSQL;
-  vParam: TParam;
-  vStorType: TRALFieldType;
   vWriter: TRALBinaryWriter;
 
-  vInt1, vInt2, vInt3, vSize: IntegerRAL;
-  vByte, vTypeByte: byte;
-  vBoolean: boolean;
+  vInt1, vInt2: IntegerRAL;
+  vByte: byte;
 begin
   Clear;
   AStream.Position := 0;
 
   vWriter := TRALBinaryWriter.Create(AStream);
   try
-    // version
-    if vWriter.ReadByte <> GetStructureVersion then
-      raise Exception.Create(emQueryVersionError);
+    // version: 1 and 2 are read; the answer goes in the same one
+    vByte := vWriter.ReadByte;
+    CheckVersion(vByte);
+    FVersion := vByte;
+
+    // flags
+    FTransaction := False;
+    if FVersion >= 2 then
+      FTransaction := (vWriter.ReadByte and 1) <> 0;
 
     CreateStorage(vWriter);
 
@@ -643,9 +942,8 @@ begin
       // lendo e criado o cache
       for vInt2 := 1 to vInt1 do
       begin
-        { in the list at once: Clear frees what is there, and a body that
-          breaks off below - or lies about its counts - used to leak the one
-          being read, on every request }
+        { in the list at once: Clear frees what is there, so a body that
+          breaks off below - or lies about its counts - leaks nothing }
         vDBSQL := TRALDBSQL.Create;
         FSQLList.Add(vDBSQL);
 
@@ -661,66 +959,7 @@ begin
         vDBSQL.SQL := vStrSQLList.Strings[vDBSQL.SQLIndex];
 
         // qtd de parametros
-        vByte := vWriter.ReadByte;
-
-        for vInt3 := 1 to vByte do
-        begin
-          vParam := TParam(vDBSQL.Params.Add);
-
-          // name
-          vParam.Name := vWriter.ReadString;
-
-          // datatype - a byte of the request body, checked before it becomes
-          // an enum: the value below is read by a case over it, and on Win32
-          // a type from 128 up was folded onto another one (see RALDBTypes)
-          vTypeByte := vWriter.ReadByte;
-          if not RALIsFieldTypeOrdinal(vTypeByte) then
-            raise Exception.Create(emStorageInvalidBinary);
-          vStorType := TRALFieldType(vTypeByte);
-          vParam.DataType := TRALDB.RALFieldTypeToFieldType(vStorType);
-
-          // size - of a date and time param, which of the three it is
-          vSize := vWriter.ReadInteger;
-          if vStorType = sftDateTime then
-            vParam.DataType := RALDateTimeKindType(vSize)
-          else
-            vParam.Size := vSize;
-          vParam.Clear;
-
-          // is null
-          vBoolean := vWriter.ReadBoolean;
-
-          if not vBoolean then begin
-            // values
-            case vStorType of
-              sftShortInt: vParam.AsInteger := vWriter.ReadShortint;
-              sftSmallInt: vParam.AsInteger := vWriter.ReadSmallint;
-              sftInteger : vParam.AsInteger := vWriter.ReadInteger;
-              sftInt64   : vParam.AsLargeInt := vWriter.ReadInt64;
-              sftByte    : vParam.AsInteger := vWriter.ReadByte;
-              sftWord    : vParam.AsInteger := vWriter.ReadWord;
-              sftCardinal: vParam.AsLargeInt := vWriter.ReadLongWord;
-              sftQWord   : vParam.AsLargeInt := vWriter.ReadQWord;
-              sftDouble  : vParam.AsFloat := vWriter.ReadFloat;
-              sftBoolean : vParam.AsBoolean := vWriter.ReadBoolean;
-              sftString  : vParam.AsString := vWriter.ReadString;
-              sftBlob    : vParam.AsBlob := vWriter.ReadBytes;
-              { Value keeps the wide memo set above; AsMemo made it ftMemo,
-                which is ANSI on Delphi: an ideograph in a memo param was
-                bound as '?' - stored that way by an ExecSQL, and never found
-                by the WHERE of an ApplyUpdates, which then saved nothing }
-              sftMemo    : vParam.Value := string(vWriter.ReadString);
-              // AsDateTime would make every one of them ftDateTime again
-              sftDateTime: case vParam.DataType of
-                             ftDate: vParam.AsDate := vWriter.ReadDateTime;
-                             ftTime: vParam.AsTime := vWriter.ReadDateTime;
-                           else
-                             vParam.AsDateTime := vWriter.ReadDateTime;
-                           end;
-              sftBCD     : vParam.AsFMTBCD := RALTextToBCD(vWriter.ReadString);
-            end;
-          end;
-        end;
+        ReadParams(vWriter, vDBSQL.Params, vWriter.ReadByte, FVersion);
       end;
     finally
       FreeAndNil(vStrSQLList);
@@ -747,15 +986,19 @@ var
   vDBSQL: TRALDBSQL;
   vWriter: TRALBinaryWriter;
 
-  vInt1, vInt2: IntegerRAL;
+  vInt1, vInt2, vInt3, vCount: IntegerRAL;
+  vVersion: byte;
+  vNative: boolean;
+  vContentType: StringRAL;
+  vStream: TMemoryStream;
 begin
   AStream.Position := 0;
 
   vWriter := TRALBinaryWriter.Create(AStream);
   try
     // version
-    if vWriter.ReadByte <> GetStructureVersion then
-      raise Exception.Create(emQueryVersionError);
+    vVersion := vWriter.ReadByte;
+    CheckVersion(vVersion);
 
     // tamanho do dados
     vInt1 := vWriter.ReadInteger;
@@ -779,11 +1022,32 @@ begin
       vDBSQL.Response.RowsAffected := vWriter.ReadInt64;
       vDBSQL.Response.LastId := vWriter.ReadInt64;
 
-      { emptied first: a cache read before - a memtable keeps one - left the
-        last answer in it, and ReadStream writes over it from the start, so a
-        shorter or an empty answer kept the old one's tail }
+      { emptied first: a cache read before (a memtable keeps one) holds the
+        last answer, and ReadStream writes over it from the start }
       vDBSQL.Response.Stream.Size := 0;
       vWriter.ReadStream(vDBSQL.Response.Stream);
+
+      vDBSQL.Response.OutParams.Clear;
+      vDBSQL.Response.ClearResultSets;
+      if vVersion >= 2 then
+      begin
+        ReadParams(vWriter, vDBSQL.Response.OutParams, vWriter.ReadByte, vVersion);
+
+        vCount := vWriter.ReadInteger;
+        for vInt3 := 1 to vCount do
+        begin
+          vNative := vWriter.ReadBoolean;
+          vContentType := vWriter.ReadString;
+          vStream := TMemoryStream.Create;
+          try
+            vWriter.ReadStream(vStream);
+          except
+            vStream.Free;
+            raise;
+          end;
+          vDBSQL.Response.AddResultSet(vNative, vContentType, vStream);
+        end;
+      end;
     end;
   finally
     FreeAndNil(vWriter);
@@ -804,7 +1068,10 @@ end;
 
 function TRALDBSQLCache.GetStructureVersion: byte;
 begin
-  Result := 1;
+  if RALLegacyWire then
+    Result := 1
+  else
+    Result := 2;
 end;
 
 end.

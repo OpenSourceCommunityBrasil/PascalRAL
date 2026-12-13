@@ -8,16 +8,9 @@ unit RALDBPackage;
 interface
 
 uses
-  RALDBBase, RALDBModule, RALDBRegister, RALDBConnection, RALDBSQLCache, 
-  RALDBPool, LazarusPackageIntf;
+  RALDBBase, RALDBPool, RALDBSQLCache, RALDBConnection, RALDBModule, 
+  RALDBCatalog, RALDBFilter, RALDBCrudModule;
 
 implementation
 
-procedure Register;
-begin
-  RegisterUnit('RALDBRegister', @RALDBRegister.Register);
-end;
-
-initialization
-  RegisterPackage('RALDBPackage', @Register);
 end.

@@ -1,66 +1,157 @@
 /// Base unit for RALClients using Indy engine
 unit RALIndyClient;
 
-{$I ..\..\base\PascalRAL.inc}
+{$I ..\..\core\PascalRAL.inc}
 
 interface
 
 uses
   Classes, SysUtils,
   IdSSLOpenSSL, IdSSLOpenSSLHeaders, IdHTTP, IdMultipartFormData,
-  IdAuthentication, IdGlobal,
-  IdCookie, IdCookieManager, IdURI, IdHeaderList, IdGlobalProtocols,
+  IdAuthentication, IdGlobal, IdHeaderList,
+  IdCookie, IdCookieManager, IdURI, IdGlobalProtocols,
   IdException, IdExceptionCore, IdStack,
   RALClient, RALParams, RALTypes, RALTools, RALConsts, RALCompress, RALRequest,
-  RALResponse, RALStream;
+  RALResponse, RALStream, RALNetwork, RALTLSLayer;
 
 type
-  { TRALIndyClientHTTP }
 
+  /// Indy client engine: one TIdHTTP per engine, kept between requests.
   TRALIndyClientHTTP = class(TRALClientHTTP)
   private
-    FHttp: TIdHTTP;
-    FHandlerSSL: TIdSSLIOHandlerSocketOpenSSL;
     { True when it was OUR validation that refused the certificate: from the
       outside the failure is indistinguishable from the one OpenSSL raises }
     FCertRefused: boolean;
     { the request being sent, for the redirect handler: the next hop's Cookie
       header is rebuilt from its params and the jar }
     FCurrent: TRALRequest;
+    /// TLS handler of FHttp.
+    FHandlerSSL: TIdSSLIOHandlerSocketOpenSSL;
+    /// Password of the key of the client TLS plugin.
+    FLayerPassword: string;
+    /// The Indy client.
+    FHttp: TIdHTTP;
+    /// The Accept TIdHTTP was created with, sent when the request names none
+    FIndyAccept: string;
 
+    /// Takes the Set-Cookie headers of the answer into the client's cookie jar.
+    procedure DoHeadersAvailable(Sender: TObject; AHeaders: TIdHeaderList;
+                                 var VContinue: boolean);
+    /// Stops a redirect that would leave TLS where TLS is required.
+    procedure DoRedirect(Sender: TObject; var dest: string; var NumRedirect: Integer;
+                         var Handled: boolean; var VMethod: TIdHTTPMethod);
     /// what the client's jar holds for AURI, as a Cookie value
     function JarCookiesFor(AURI: TIdURI): StringRAL;
     /// where a redirect to ADest lands, from the hop FHttp is on
     function RedirectURI(const ADest: string): TIdURI;
-    procedure DoHeadersAvailable(Sender: TObject; AHeaders: TIdHeaderList;
-                                 var VContinue: boolean);
+    { TIdHTTP answers every 401 itself (DoOnAuthorization, with or without
+      hoInProcessAuth), creates an authenticator of its own - its Digest only
+      knows MD5 - and keeps it on the reused TIdHTTP, where its Authorization
+      then replaces the one RAL writes. RAL's authenticator decides; Indy's is
+      refused here }
+    procedure SelectAuthorization(Sender: TObject;
+      var AuthenticationClass: TIdAuthenticationClass; AuthInfo: TIdHeaderList);
+    /// The handler asks the key's password.
+    procedure LayerPassword(var APassword: string);
+    /// Judges the server certificate by the client's rule.
     function VerifyPeer(ACertificate: TIdX509; AOk: boolean;
                         ADepth, AError: Integer): boolean;
-    procedure DoRedirect(Sender: TObject; var dest: string; var NumRedirect: Integer;
-                         var Handled: boolean; var VMethod: TIdHTTPMethod);
   protected
     class function NewCookieJar: TObject; override;
+    /// The head TIdHTTP parsed, which it has before the first piece of the body.
+    procedure ReadStreamHead(AResponse: TRALResponse); override;
   public
     constructor Create(AOwner: TRALClient); override;
     destructor Destroy; override;
 
-    procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
-                      AMethod: TRALMethod); override;
-
     class function EngineName : StringRAL; override;
     class function EngineVersion : StringRAL; override;
     class function PackageDependency : StringRAL; override;
-
+    procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
+                      AMethod: TRALMethod); override;
     class function SupportsCertPin: boolean; override;
+    class function SupportsTLSLayer: boolean; override;
+    class function SupportsMethod(AMethod: TRALMethod): boolean; override;
   end;
 
 implementation
+
+type
+  /// Reaches TIdHTTP.DoRequest, the protected method behind Get, Post and the rest.
+  TIdHTTPAccess = class(TIdHTTP);
+  /// Reaches TIdX509.FX509, protected in every Indy (the Certificate property is newer).
+  TIdX509Access = class(TIdX509);
+
+  /// OpenSSL's X509_check_host (1.0.2 and later).
+  TRALX509CheckHost = function(x: Pointer; chk: PAnsiChar; chklen: NativeUInt;
+    flags: Cardinal; peername: Pointer): Integer; cdecl;
+  /// OpenSSL's X509_check_ip_asc (1.0.2 and later).
+  TRALX509CheckIPAsc = function(x: Pointer; ipasc: PAnsiChar; flags: Cardinal): Integer; cdecl;
+
+const
+  /// OpenSSL's X509_V_ERR_HOSTNAME_MISMATCH, the error a name that does not match reports.
+  cHostNameMismatch = 62;
+
+{$IF NOT DECLARED(LoadLibFunction)}
+/// The function AName of the library AHandle (older Indy has no LoadLibFunction).
+{$IFDEF MSWINDOWS}
+/// kernel32's GetProcAddress, declared here: the Windows unit would hide RegisterClass.
+function RALGetProcAddress(AModule: NativeUInt; AProcName: PAnsiChar): Pointer; stdcall;
+  external 'kernel32.dll' name 'GetProcAddress';
+{$ENDIF}
+
+function LoadLibFunction(AHandle: NativeUInt; const AName: string): Pointer;
+begin
+  {$IFDEF MSWINDOWS}
+  Result := RALGetProcAddress(AHandle, PAnsiChar(AnsiString(AName)));
+  {$ELSE}
+  Result := GetProcAddress(AHandle, PChar(AName));
+  {$ENDIF}
+end;
+{$IFEND}
+
+{ True when the certificate ACert names AHost (an IP address in its own
+  field), by the OpenSSL Indy loaded; False when that OpenSSL cannot tell. }
+function CertMatchesHost(ACert: PX509; const AHost: string): boolean;
+var
+  vHost: AnsiString;
+  vCheckHost: TRALX509CheckHost;
+  vCheckIP: TRALX509CheckIPAsc;
+begin
+  Result := False;
+  vHost := AnsiString(AHost);
+  if (Length(vHost) > 1) and (vHost[1] = '[') and (vHost[Length(vHost)] = ']') then
+    vHost := Copy(vHost, 2, Length(vHost) - 2);
+  if (ACert = nil) or (vHost = '') then
+    Exit;
+  {$IF DECLARED(GetCryptLibHandle)}
+  if RALIsIPAddress(StringRAL(vHost), rimIPv4) or RALIsIPAddress(StringRAL(vHost), rimIPv6) then
+  begin
+    vCheckIP := TRALX509CheckIPAsc(LoadLibFunction(GetCryptLibHandle, 'X509_check_ip_asc'));
+    Result := Assigned(vCheckIP) and (vCheckIP(ACert, PAnsiChar(vHost), 0) = 1);
+  end
+  else
+  begin
+    vCheckHost := TRALX509CheckHost(LoadLibFunction(GetCryptLibHandle, 'X509_check_host'));
+    Result := Assigned(vCheckHost) and
+      (vCheckHost(ACert, PAnsiChar(vHost), Length(vHost), 0, nil) = 1);
+  end;
+  {$IFEND}
+  { else Indy links OpenSSL statically (iOS devices, STATICLOAD_OPENSSL): there is
+    no library handle to look the functions up in, so this OpenSSL cannot tell }
+end;
 
 { TRALIndyClientHTTP }
 
 class function TRALIndyClientHTTP.SupportsCertPin: boolean;
 begin
   Result := True;
+end;
+
+procedure TRALIndyClientHTTP.SelectAuthorization(Sender: TObject;
+  var AuthenticationClass: TIdAuthenticationClass; AuthInfo: TIdHeaderList);
+begin
+  AuthenticationClass := nil;
 end;
 
 { Not followed off TLS - see TRALClientHTTP.LeavesTLS. Declined, Indy hands the
@@ -70,6 +161,8 @@ procedure TRALIndyClientHTTP.DoRedirect(Sender: TObject; var dest: string;
   var NumRedirect: Integer; var Handled: boolean; var VMethod: TIdHTTPMethod);
 var
   vURI: TIdURI;
+  vCookies: StringRAL;
+  vSame: boolean;
 begin
   if Handled and TLSRequired and
      LeavesTLS(SameText(FHttp.URL.Protocol, 'https'), StringRAL(dest)) then
@@ -77,16 +170,22 @@ begin
 
   { the next hop goes to another URL, and the jar may hold other cookies for
     it - this answer's among them, stored by DoHeadersAvailable. CustomHeaders
-    is copied into every hop's headers, so rewriting it here is enough }
-  if Handled and (FCurrent <> nil) then
-  begin
-    vURI := RedirectURI(dest);
-    try
-      FHttp.Request.CustomHeaders.Values['Cookie'] :=
-        string(FCurrent.Params.CookieHeaderText(JarCookiesFor(vURI)));
-    finally
-      FreeAndNil(vURI);
-    end;
+    is copied into every hop's headers, so rewriting it here is enough. To
+    another origin go the jar's cookies for it alone: neither the token nor
+    the application's cookies }
+  if not Handled then
+    Exit;
+  vSame := SameOrigin(StringRAL(FHttp.URL.URI), StringRAL(dest));
+  if not vSame then
+    DropCredentials(FHttp.Request.CustomHeaders);
+  vURI := RedirectURI(dest);
+  try
+    vCookies := JarCookiesFor(vURI);
+    if vSame and (FCurrent <> nil) then
+      vCookies := FCurrent.Params.CookieHeaderText(vCookies);
+    FHttp.Request.CustomHeaders.Values['Cookie'] := string(vCookies);
+  finally
+    FreeAndNil(vURI);
   end;
 end;
 
@@ -194,16 +293,29 @@ begin
     nobody trusts, an intermediate sent by whoever sits in the middle - is let
     through above, and OpenSSL then reaches the leaf with ok set and that
     error still in AError ("the last error (if any) is still in the error
-    value", its own source). Trusted is the chain's verdict, so both count.
-    The host name is not part of it on this engine: Indy never checks it. }
+    value", its own source). Trusted is the chain's verdict, so both count,
+    and the host name: neither Indy nor OpenSSL checks it unless asked }
   vCert.Trusted := AOk and (AError = 0);
-  if vCert.Trusted then
-    vCert.Error := ''
-  else
-    vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [AError]));
+  if not vCert.Trusted then
+    vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [AError]))
+  else if not CertMatchesHost(TIdX509Access(ACertificate).FX509, FHttp.URL.Host) then
+  begin
+    vCert.Trusted := False;
+    vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [cHostNameMismatch]));
+  end;
 
   Result := AcceptServerCert(vCert);
   FCertRefused := not Result;
+end;
+
+procedure TRALIndyClientHTTP.LayerPassword(var APassword: string);
+begin
+  APassword := FLayerPassword;
+end;
+
+class function TRALIndyClientHTTP.SupportsTLSLayer: boolean;
+begin
+  Result := True;
 end;
 
 constructor TRALIndyClientHTTP.Create(AOwner: TRALClient);
@@ -225,6 +337,8 @@ begin
     PATCH. TIdTCPClientCustom.Connect copies this onto the socket, so it also
     survives the IOHandler being swapped for the SSL one. }
   FHttp.UseNagle := False;
+  FIndyAccept := FHttp.Request.Accept;
+  FHttp.OnSelectAuthorization := {$IFDEF FPC}@{$ENDIF}SelectAuthorization;
   FHttp.OnRedirect := {$IFDEF FPC}@{$ENDIF}DoRedirect;
 
   { TIdHTTP's own jar wrote a second Cookie line after RAL's, and the server
@@ -246,12 +360,29 @@ begin
   inherited;
 end;
 
+procedure TRALIndyClientHTTP.ReadStreamHead(AResponse: TRALResponse);
+begin
+  AResponse.StatusCode := FHttp.ResponseCode;
+  AResponse.ContentType := FHttp.Response.ContentType;
+  AResponse.ContentEncoding := FHttp.Response.ContentEncoding;
+  AResponse.ContentEncription := FHttp.Response.RawHeaders.Values['Content-Encription'];
+  // the headers and cookies too: who reads the pieces may need them now
+  AResponse.Params.AppendParams(FHttp.Response.RawHeaders, rpkHEADER);
+  AResponse.Params.AppendParams(FHttp.Response.CustomHeaders, rpkHEADER);
+end;
+
 procedure TRALIndyClientHTTP.SendUrl(AURL: StringRAL; ARequest: TRALRequest;
   AResponse: TRALResponse; AMethod: TRALMethod);
 var
-  vSource, vResult: TStream;
+  vSource: TStream;
+  vResult: TRALBodyStream;
+  vSink: TRALClientStreamSink;
+  vDest: TStream;
   vCookieText: StringRAL;
   vURI: TIdURI;
+  vAcceptPos: Integer;
+  vLayerOn, vMin13: boolean;
+  vCA, vCert, vKey, vPass: StringRAL;
 
   { Winsock codes that mean the request never reached a server: connection
     refused, timed out, network or host unreachable, host not found. Anything
@@ -278,7 +409,8 @@ begin
   FHttp.ReadTimeout := Parent.RequestTimeout;
   FHttp.Request.UserAgent := Parent.UserAgent;
   FHttp.RedirectMaximum := Parent.MaxRedirects;
-  FHttp.HandleRedirects := true;
+  // 0: the 3xx is the answer, never followed
+  FHttp.HandleRedirects := Parent.MaxRedirects > 0;
 
   { the IOHandler is what holds the socket: resetting it to nil on every call
     made TIdHTTP build a new one, and open a new connection, per request.
@@ -292,7 +424,37 @@ begin
       on Windows, where the OpenSSL Indy loads has no certificate store.
       Set here, not in Create: the engine is built before the client is
       configured, and this reflects whatever is set at request time. }
-    if CertCheckWanted then
+    { nobody asking to decide, SSL.Verify does: svAlways is OpenSSL's chain
+      check plus the host name, which OpenSSL leaves to the caller (see
+      VerifyPeer), and anything else leaves VerifyMode empty, which is
+      SSL_VERIFY_NONE and what this engine has always done }
+    vLayerOn := (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled;
+    if vLayerOn then
+    begin
+      { the client's TLS plugin rules: its CAs (the system's when none),
+        its certificate and its lowest version }
+      if not Parent.TLSLayer.TLSClientFiles(vCA, vCert, vKey, vPass, vMin13) then
+        raise Exception.Create('Indy uses the TLS plugin of the client only from ' +
+          'files: give it CAFile, CertFile and KeyFile');
+      FLayerPassword := string(vPass);
+      FHandlerSSL.OnGetPassword := {$IFDEF FPC}@{$ENDIF}LayerPassword;
+      FHandlerSSL.SSLOptions.RootCertFile := string(vCA);
+      FHandlerSSL.SSLOptions.CertFile := string(vCert);
+      FHandlerSSL.SSLOptions.KeyFile := string(vKey);
+      FHandlerSSL.SSLOptions.SSLVersions := [sslvTLSv1_2];
+    end
+    else
+    begin
+      FHandlerSSL.OnGetPassword := nil;
+      FHandlerSSL.SSLOptions.RootCertFile := '';
+      FHandlerSSL.SSLOptions.CertFile := '';
+      FHandlerSSL.SSLOptions.KeyFile := '';
+      FHandlerSSL.SSLOptions.SSLVersions := [sslvTLSv1, sslvTLSv1_1, sslvTLSv1_2];
+    end;
+    { Verify = svNever still turns the check off with the plugin, whose CAs
+      are then only offered }
+    if CertCheckWanted or (vLayerOn and (Parent.SSL.Verify <> svNever)) or
+       (Parent.SSL.Verify = svAlways) then
     begin
       FHandlerSSL.SSLOptions.VerifyMode := [sslvrfPeer];
       FHandlerSSL.SSLOptions.VerifyDepth := 9;
@@ -300,18 +462,8 @@ begin
     end
     else
     begin
-      { nobody asked us to decide, so SSL.Verify does: svAlways turns OpenSSL's
-        own check on - with no callback, which is what makes it enforce - and
-        anything else leaves VerifyMode empty, which is SSL_VERIFY_NONE and
-        what this engine has always done }
       FHandlerSSL.OnVerifyPeer := nil;
-      if Parent.SSL.Verify = svAlways then
-      begin
-        FHandlerSSL.SSLOptions.VerifyMode := [sslvrfPeer];
-        FHandlerSSL.SSLOptions.VerifyDepth := 9;
-      end
-      else
-        FHandlerSSL.SSLOptions.VerifyMode := [];
+      FHandlerSSL.SSLOptions.VerifyMode := [];
     end;
 
     if FHttp.IOHandler <> FHandlerSSL then
@@ -379,8 +531,28 @@ begin
 
   ARequest.Params.AssignParams(FHttp.Request.CustomHeaders, rpkHEADER, ': ');
 
-  vSource := ARequest.RequestStream;
-  vResult := TMemoryStream.Create;
+  { TIdHTTP writes its own Accept (text/html, */*) before the custom headers,
+    and a server reads the first one: the request's goes into that property }
+  vAcceptPos := FHttp.Request.CustomHeaders.IndexOfName('Accept');
+  if vAcceptPos >= 0 then
+  begin
+    FHttp.Request.Accept := FHttp.Request.CustomHeaders.Values['Accept'];
+    FHttp.Request.CustomHeaders.Delete(vAcceptPos);
+  end
+  else
+    FHttp.Request.Accept := FIndyAccept;
+
+  { built once for this attempt, with no copy of a body that has nothing to
+    transform; the params stay, a retry sends them again }
+  vSource := ARequest.TakeWireStream;
+  { where Indy writes the answer: memory, blocks above RALChunkAbove, a file
+    above SpoolAbove - and the response adopts it, no copy }
+  vResult := NewResponseBody;
+  { read in pieces: TIdHTTP writes each chunk into the sink as it reads it }
+  vSink := NewResponseSink(AResponse, vResult);
+  vDest := vResult;
+  if vSink <> nil then
+    vDest := vSink;
   try
     { These three are state of the TIdHTTP OBJECT, not of this call, and they
       survive until the next one overwrites them. Harmless while each engine
@@ -391,8 +563,8 @@ begin
       headers first. }
     FHttp.Request.ContentType := ARequest.ContentType;
     FHttp.Request.ContentDisposition := ARequest.ContentDisposition;
-    { after RequestStream, on purpose: only now ContentEncoding says what
-      EncodeBody actually did to the body - see the note above }
+    { after TakeWireStream: only now ContentEncoding says what was done to the
+      body }
     if ARequest.ContentCompress <> ctNone then
       FHttp.Request.ContentEncoding := ARequest.ContentEncoding;
 
@@ -400,24 +572,30 @@ begin
     try
       case AMethod of
         amGET:
-          FHttp.Get(AURL, vResult);
+          FHttp.Get(AURL, vDest);
         amPOST:
-          FHttp.Post(AURL, vSource, vResult);
+          FHttp.Post(AURL, vSource, vDest);
         amPUT:
-          FHttp.Put(AURL, vSource, vResult);
+          FHttp.Put(AURL, vSource, vDest);
         amPATCH:
-          FHttp.Patch(AURL, vSource, vResult);
+          FHttp.Patch(AURL, vSource, vDest);
         amDELETE:
-          FHttp.Delete(AURL, vResult);
+          FHttp.Delete(AURL, vDest);
         amTRACE:
-          FHttp.Trace(AURL, vResult);
+          FHttp.Trace(AURL, vDest);
         amHEAD:
           FHttp.Head(AURL);
         amOPTIONS:
-          FHttp.Options(AURL, vResult);
+          FHttp.Options(AURL, vDest);
+        amQUERY:
+          // TIdHTTP has no QUERY of its own: the method it uses for all of them
+          TIdHTTPAccess(FHttp).DoRequest('QUERY', AURL, vSource, vDest, []);
       end;
-      AResponse.Params.AppendParams(FHttp.Response.RawHeaders, rpkHEADER);
-      AResponse.Params.AppendParams(FHttp.Response.CustomHeaders, rpkHEADER);
+      if not HeadRead then
+      begin
+        AResponse.Params.AppendParams(FHttp.Response.RawHeaders, rpkHEADER);
+        AResponse.Params.AppendParams(FHttp.Response.CustomHeaders, rpkHEADER);
+      end;
 
       AResponse.ContentEncoding := FHttp.Response.ContentEncoding;
       AResponse.Params.CompressType := AResponse.ContentCompress;
@@ -439,12 +617,17 @@ begin
         pv1_1: AResponse.ProtocolVersion := rhv11;
       end;
 
-      AResponse.ResponseStream := vResult;
+      { the end of a body read in pieces: the decoder checks it, and what was
+        kept is decoded already }
+      if vSink <> nil then
+        vSink.Finish;
+      AResponse.SetWireBody(vResult.Detach, boOwned);
     except
-      // the timeouts come first on purpose: they are the two that must not be
-      // told apart by a numeric code, since Indy reports both as 10060 and
-      // only one of them (the read one) means the server already has the
-      // request and may have run it.
+      { the timeouts come first: Indy reports both as 10060, and only the read one
+        means the server has the request }
+      // a stream handler cancelled: the socket is dropped below
+      on e: ERALStreamCancelled do
+        SetTransportError(AResponse, rteCancelled, -1, e.Message);
       on e: EIdConnectTimeout do
         SetTransportError(AResponse, rteConnect, 10060, e.Message);
       on e: EIdReadTimeout do
@@ -469,15 +652,9 @@ begin
           SetTransportError(AResponse, rteOther, -1, e.Message);
     end;
 
-    { A failed exchange leaves the socket in a state nobody knows, and TIdHTTP
-      keeps it: after a read timeout Response.KeepAlive is still True for any
-      1.1 connection the server has not closed, so the answer that arrived
-      late was read as the answer to the NEXT request on this engine - one
-      dataset delivered to another query, and every reply after it shifted by
-      one. The engine outlives the call (the pool, the kept engine), so it has
-      to be dropped here; the next request reconnects. The except is because
-      closing a broken TLS socket can raise, and the error being reported is
-      the one above. }
+    { a failed exchange drops the connection (a late answer would be read as the
+      next request's); closing a broken TLS socket may raise, and the error to
+      report is the one above }
     if AResponse.TransportError <> rteNone then
       try
         FHttp.Disconnect;
@@ -485,9 +662,16 @@ begin
       end;
   finally
     FCurrent := nil;
+    FreeAndNil(vSink);
     FreeAndNil(vResult);
     FreeAndNil(vSource);
   end;
+end;
+
+class function TRALIndyClientHTTP.SupportsMethod(AMethod: TRALMethod): boolean;
+begin
+  // QUERY goes through DoRequest, which takes any method name
+  Result := (AMethod > amALL) and (AMethod < amUNKNOWN);
 end;
 
 class function TRALIndyClientHTTP.EngineName: StringRAL;

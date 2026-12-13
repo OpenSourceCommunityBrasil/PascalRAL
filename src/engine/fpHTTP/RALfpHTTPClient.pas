@@ -1,25 +1,28 @@
-﻿unit RALfpHTTPClient;
+﻿/// fpHTTP client engine: TRALClient over fphttpclient (FPC).
+unit RALfpHTTPClient;
 
-{$I ..\..\base\PascalRAL.inc}
+{$I ..\..\core\PascalRAL.inc}
 
 interface
 
 uses
   Classes, SysUtils,
   fphttpclient, fphttp, ssockets, sslsockets, opensslsockets, fpopenssl,
-  RALClient, RALTypes, RALConsts, RALAuthentication, RALParams,
-  RALRequest, RALCompress, RALResponse, RALMIMETypes;
+  RALErrorCodes, RALClient, RALTypes, RALConsts, RALParams, RALRequest, RALCompress,
+  RALResponse, RALMIMETypes, RALStream, RALTLSLayer;
 
 type
-  { TRALfpHttpClientCore }
 
   { fphttpclient with its own resend taken away (ReadResponse) and the
     server's "Connection: close" honoured (HasConnectionClose) }
   TRALfpHttpClientCore = class(TFPHTTPClient)
   protected
+    { Leaves out the empty Cookie line fphttpclient writes for its own empty
+      list: the cookies go as a header of their own (see SendUrl). }
+    function AllowHeader(var AHeader: String): Boolean; override;
+    function HasConnectionClose: Boolean; override;
     function ReadResponse(Stream: TStream; const AllowedResponseCodes: array of Integer;
                           HeadersOnly: Boolean = False): Boolean; override;
-    function HasConnectionClose: Boolean; override;
   public
     { True while a socket is open, i.e. while the next request will reuse it;
       fphttpclient keeps Connected protected }
@@ -28,51 +31,62 @@ type
 
   { ERALfpConnectionClosed }
 
-  { the server closed the connection before a status line arrived }
+  /// The server closed the connection before a status line arrived.
   ERALfpConnectionClosed = class(EHTTPClient);
 
-  { TRALfpHttpClientHTTP }
-
+  /// fpHTTP client engine: one fphttpclient per engine, kept between requests.
   TRALfpHttpClientHTTP = class(TRALClientHTTP)
   private
+    { scheme://host:port the kept socket was opened to. fphttpclient never
+      checks it: with KeepConnection on it writes any URL to the socket it
+      has, so a client handed to another address, or left connected by a
+      redirect elsewhere, sent its requests to the previous server }
+    FAuthority: String;
+    /// True when it was our validation that refused the certificate - see VerifyCert.
+    FCertRefused: boolean;
+    /// The fphttpclient, kept between requests.
     FHttp: TRALfpHttpClientCore;
+    { the socket fphttpclient connected last, recorded by the socket handlers
+      this engine hands it (fphttpclient keeps its own private): what
+      SocketIdle asks before a kept connection is used again }
+    FSocketHandle: LongInt;
     { True when the previous request finished and left the socket open, so this
       one is reusing it. fphttpclient reports "could not read the socket" the
       same way for a read timeout and for a kept-alive connection the server
       had already closed, and only this tells them apart: on a reused socket
       the request was never processed and may be sent again. }
     FSocketReused: boolean;
-    { the Cookie value of the request being sent - see DoRedirect }
-    FCookieText: StringRAL;
-    { the socket fphttpclient connected last, recorded by the socket handlers
-      this engine hands it (fphttpclient keeps its own private): what
-      SocketIdle asks before a kept connection is used again }
-    FSocketHandle: LongInt;
-    { scheme://host:port the kept socket was opened to. fphttpclient never
-      checks it: with KeepConnection on it writes any URL to the socket it
-      has, so a client handed to another address, or left connected by a
-      redirect elsewhere, sent its requests to the previous server }
-    FAuthority: String;
-    { True when it was our validation that refused the certificate - see VerifyCert }
-    FCertRefused: boolean;
 
-    procedure VerifyCert(Sender: TObject; var Allow: boolean);
+    /// Stops a redirect that would leave TLS where TLS is required.
     procedure DoRedirect(Sender: TObject; const ASrc: String; var ADest: String);
+    {$IFDEF RALHasFPCertVerify}
+    /// Judges the server certificate by the client's rule.
+    procedure VerifyCert(Sender: TObject; var Allow: boolean);
+    {$ENDIF}
   protected
+    /// The head fphttpclient read, which it has before the first piece of the body.
+    procedure ReadStreamHead(AResponse: TRALResponse); override;
+    /// Gives fphttpclient the RAL socket handler, plain or TLS.
     procedure OnGetSocketHandler(Sender: TObject; Const UseSSL: Boolean; Out AHandler: TSocketHandler);
   public
     constructor Create(AOwner: TRALClient); override;
     destructor Destroy; override;
 
-    procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
-                      AMethod: TRALMethod); override;
-
     class function EngineName: StringRAL; override;
     class function EngineVersion: StringRAL; override;
     class function PackageDependency: StringRAL; override;
-
+    procedure SendUrl(AURL: StringRAL; ARequest: TRALRequest; AResponse: TRALResponse;
+                      AMethod: TRALMethod); override;
     class function SupportsCertPin: boolean; override;
+    class function SupportsTLSLayer: boolean; override;
+    class function SupportsMethod(AMethod: TRALMethod): boolean; override;
   end;
+
+{ True when fcl-net's OpenSSL binding (unit openssl: the TLS of fphttpclient
+  and fcl-web) is loaded or loads now. FPC 3.2's binding knows only the
+  OpenSSL 1.0 and 1.1 names on Windows: when neither loads, it is pointed at
+  the OpenSSL 3 libraries, which export what it binds }
+function RALfpOpenSSLAvailable: boolean;
 
 implementation
 
@@ -81,10 +95,71 @@ uses
   {$IFDEF RALWindows}WinSock2,{$ELSE}BaseUnix,{$ENDIF}
   // fpsetsockopt, IPPROTO_TCP and TCP_NODELAY
   sockets,
+  // cint, in the signature of CheckSocketConnectTimeout
+  {$IFDEF RALWindows}ctypes,{$ENDIF}
   // ParseURI, the parse fphttpclient itself connects by
-  URIParser;
+  URIParser,
+  // ERALException, for FPC 3.2.0 (OnGetSocketHandler)
+  RALExceptions,
+  // the peer certificate and X509_check_host, for the host name of svAlways
+  openssl, dynlibs, RALNetwork;
 
-{ where fphttpclient connects for this URL, read the way it reads it }
+var
+  /// Serialises the first load of the OpenSSL binding (RALfpOpenSSLAvailable).
+  gOpenSSLLock: TRTLCriticalSection;
+
+{$IFNDEF RALWindows}
+{ A TLS peer that closes makes OpenSSL's write raise SIGPIPE, whose default
+  ends the process (fcl-net does not ask MSG_NOSIGNAL): ignored, as RALTLS does,
+  unless the application installed a handler of its own }
+var
+  /// Set once SIGPIPE was looked at (a second look would undo nothing).
+  gSigPipeChecked: boolean = False;
+
+procedure IgnoreDefaultSIGPIPE;
+var
+  vOld: SignalHandler;
+begin
+  if gSigPipeChecked then
+    Exit;
+  gSigPipeChecked := True;
+  vOld := fpSignal(SIGPIPE, SignalHandler(SIG_IGN));
+  if (vOld <> SignalHandler(SIG_DFL)) and (vOld <> SignalHandler(SIG_IGN)) then
+    fpSignal(SIGPIPE, vOld);
+end;
+{$ENDIF}
+
+function RALfpOpenSSLAvailable: boolean;
+begin
+  {$IFNDEF RALWindows}
+  IgnoreDefaultSIGPIPE;
+  {$ENDIF}
+  Result := IsSSLloaded;
+  if Result then
+    Exit;
+  EnterCriticalSection(gOpenSSLLock);
+  try
+    Result := InitSSLInterface;
+    {$IF Defined(RALWindows) and Declared(DLLSSLName3) and Declared(DLLUtilName2)}
+    if not Result then
+    begin
+      { every name of the binding at OpenSSL 3, so the two libraries it loads
+        are always one pair; literals, so a thread reading a name meanwhile
+        never sees a freed string }
+      DLLSSLName := {$IFDEF CPU64}'libssl-3-x64.dll'{$ELSE}'libssl-3.dll'{$ENDIF};
+      DLLSSLName2 := {$IFDEF CPU64}'libssl-3-x64.dll'{$ELSE}'libssl-3.dll'{$ENDIF};
+      DLLSSLName3 := {$IFDEF CPU64}'libssl-3-x64.dll'{$ELSE}'libssl-3.dll'{$ENDIF};
+      DLLUtilName := {$IFDEF CPU64}'libcrypto-3-x64.dll'{$ELSE}'libcrypto-3.dll'{$ENDIF};
+      DLLUtilName2 := {$IFDEF CPU64}'libcrypto-3-x64.dll'{$ELSE}'libcrypto-3.dll'{$ENDIF};
+      Result := InitSSLInterface;
+    end;
+    {$IFEND}
+  finally
+    LeaveCriticalSection(gOpenSSLLock);
+  end;
+end;
+
+/// Where fphttpclient connects for this URL, read the way it reads it.
 function FPAuthority(const AURL: String): String;
 var
   vURI: TURI;
@@ -96,27 +171,52 @@ end;
 
 type
   { fphttpclient keeps its socket private and exposes no way to set an option
-    on it. The socket handler's Connect - called right after the connect call
-    succeeded - is the only hook over it, and fphttpclient asks for the handler
-    through OnGetSocketHandler, which RAL already answers. Two classes because
-    the plain and the TLS handlers share no ancestor below TSocketHandler. }
+    on it. The socket handler is the only hook over it - SetSocket, called
+    when the socket is created and before it connects, and Connect, called
+    right after the connect call succeeded - and fphttpclient asks for the
+    handler through OnGetSocketHandler, which RAL already answers. Two classes
+    because the plain and the TLS handlers share no ancestor below
+    TSocketHandler. }
 
   { TRALfpNoDelayHandler }
 
+  /// Plain socket handler with TCP_NODELAY and the fast refused connect.
   TRALfpNoDelayHandler = class(TSocketHandler)
+  protected
+    procedure SetSocket(const AStream: TSocketStream); override;
   public
-    { the engine that asked for it: told which socket was connected }
+    /// The engine that asked for it: told which socket was connected.
     Engine: TRALfpHttpClientHTTP;
+
     function Connect: boolean; override;
   end;
 
   { TRALfpNoDelaySSLHandler }
 
+  /// TLS socket handler with TCP_NODELAY and the client's certificate rule.
   TRALfpNoDelaySSLHandler = class(TOpenSSLSocketHandler)
+  protected
+    procedure SetSocket(const AStream: TSocketStream); override;
   public
+    /// Engine whose client judges the certificate.
     Engine: TRALfpHttpClientHTTP;
+
     function Connect: boolean; override;
   end;
+
+  {$IFDEF RALWindows}
+  { TRALfpInetSocket }
+
+  { The socket fphttpclient builds, with a connect wait that hears a refusal.
+    fphttpclient creates a plain TInetSocket itself and keeps it private, so
+    the handler turns the one it is given into this class before Connect runs
+    (RALSocketBeforeConnect); it adds no field, only a method. }
+  TRALfpInetSocket = class(TInetSocket)
+  public
+    function CheckSocketConnectTimeout(ASocket: cint; AFDSPtr: Pointer;
+      ATimeVPtr: Pointer): TCheckTimeoutResult; override;
+  end;
+  {$ENDIF}
 
 { TCP_NODELAY on the connected socket. Without it a request carrying a body
   stalls: SendRequest writes the headers and then the body as two sends, Nagle
@@ -135,12 +235,9 @@ begin
   fpsetsockopt(ASocket.Handle, IPPROTO_TCP, TCP_NODELAY, @vNoDelay, SizeOf(vNoDelay));
 end;
 
-{ Whether a socket kept between requests is fit for the next one. An idle HTTP
-  connection has nothing to read: a socket that IS readable was closed by the
-  peer - a server restarted, an idle timeout; the read would answer 0 - or
-  holds bytes nobody asked for, and either way must not carry a request.
-  Asked without waiting. A handle that is no socket any more fails the select
-  and counts as unfit too }
+{ Whether a socket kept between requests is fit for the next one: an idle one has
+  nothing to read (readable means closed by the peer, or stray bytes). Asked
+  without waiting. }
 function SocketIdle(AHandle: LongInt): boolean;
 var
   {$IFDEF RALWindows}
@@ -164,7 +261,121 @@ begin
   {$ENDIF}
 end;
 
+{$IFDEF RALWindows}
+const
+  /// SIO_TCP_INITIAL_RTO of mstcpip.h, which WinSock2 does not translate.
+  SIO_TCP_INITIAL_RTO = $98000011;
+  /// Lets Windows pick the initial RTT.
+  TCP_INITIAL_RTO_UNSPECIFIED_RTT = $FFFF;
+  /// No SYN retransmission: a refused connect fails at once.
+  TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS = $FE;
+
+type
+  { TCP_INITIAL_RTO_PARAMETERS: natural alignment, 4 bytes - packed, Windows
+    refuses it with WSAEFAULT }
+  TRALTcpInitialRto = record
+    /// Initial RTT in milliseconds.
+    Rtt: Word;
+    /// SYN retransmissions allowed.
+    MaxSynRetransmissions: Byte;
+  end;
+
+{ Whether fphttpclient will connect to this machine: the host as written, which
+  is all there is before the connect (fphttpclient resolves it later) }
+function RALIsLoopbackHost(const AHost: String): boolean;
+begin
+  Result := SameText(AHost, 'localhost') or (Copy(AHost, 1, 4) = '127.') or
+            (AHost = '::1') or (AHost = '[::1]');
+end;
+{$ENDIF}
+
+{ Called by both handlers with the socket fphttpclient has just created, before
+  it connects. On Windows a refused connect is slow twice over:
+  - fcl-net waits for it with a select on the write set alone, and Windows
+    reports a failed connect in the except set, so the wait ran all of
+    ConnectTimeout (TRALfpInetSocket hears both);
+  - Windows answers a refusal (RST) by sending the SYN again, twice, so even
+    heard it takes ~2 s. On loopback no SYN is ever lost, so retransmitting
+    is turned off there and a closed port fails at once; elsewhere it stays
+    on, since a SYN lost on a real network has to be sent again.
+  Elsewhere a refused connect wakes the write set and nothing is changed. }
+procedure RALSocketBeforeConnect(AStream: TSocketStream);
+{$IFDEF RALWindows}
+var
+  vHost: String;
+  vRto: TRALTcpInitialRto;
+  vReturned: DWORD;
+{$ENDIF}
+begin
+  {$IFDEF RALWindows}
+  // only the exact class: anything else is not the instance this was written for
+  if (AStream = nil) or (AStream.ClassType <> TInetSocket) then
+    Exit;
+
+  PPointer(AStream)^ := Pointer(TRALfpInetSocket);
+
+  {$IF DECLARED(TNonBlockingSocketStream)}
+  // fcl-net 3.3 - its Host is deprecated
+  vHost := TInetSocket(AStream).NetworkAddress.Address;
+  {$ELSE}
+  vHost := TInetSocket(AStream).Host;
+  {$IFEND}
+  if RALIsLoopbackHost(vHost) then
+  begin
+    vRto.Rtt := TCP_INITIAL_RTO_UNSPECIFIED_RTT;
+    vRto.MaxSynRetransmissions := TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS;
+    // Windows 8 and later; an older one refuses it and keeps its retries
+    WinSock2.WSAIoctl(WinSock2.TSocket(AStream.Handle), SIO_TCP_INITIAL_RTO,
+      @vRto, SizeOf(vRto), nil, 0, @vReturned, nil, nil);
+  end;
+  {$ENDIF}
+end;
+
+{$IFDEF RALWindows}
+{ TRALfpInetSocket }
+
+{ fcl-net's own wait, asked of the write and the except set together: a
+  connect that failed is in the except set, and SO_ERROR says why. Also takes
+  the milliseconds of ConnectTimeout, which fcl-net 3.2 dropped (a timeout
+  below 1000 waited nothing) }
+function TRALfpInetSocket.CheckSocketConnectTimeout(ASocket: cint;
+  AFDSPtr: Pointer; ATimeVPtr: Pointer): TCheckTimeoutResult;
+var
+  vWrite, vExcept: WinSock2.TFDSet;
+  vTime: WinSock2.TTimeVal;
+  vError, vLength: LongInt;
+begin
+  WinSock2.FD_ZERO(vWrite);
+  WinSock2.FD_SET(WinSock2.TSocket(ASocket), vWrite);
+  vExcept := vWrite;
+  vTime.tv_sec := ConnectTimeout div 1000;
+  vTime.tv_usec := (ConnectTimeout mod 1000) * 1000;
+
+  case WinSock2.select(0, nil, @vWrite, @vExcept, @vTime) of
+    0: Result := ctrTimeout;
+    SOCKET_ERROR: Result := ctrError;
+  else
+    Result := ctrError;
+    if WinSock2.FD_ISSET(WinSock2.TSocket(ASocket), vWrite) then
+    begin
+      vError := 0;
+      vLength := SizeOf(vError);
+      WinSock2.getsockopt(WinSock2.TSocket(ASocket), SOL_SOCKET, SO_ERROR,
+        @vError, vLength);
+      if vError = 0 then
+        Result := ctrOK;
+    end;
+  end;
+end;
+{$ENDIF}
+
 { TRALfpNoDelayHandler }
+
+procedure TRALfpNoDelayHandler.SetSocket(const AStream: TSocketStream);
+begin
+  inherited SetSocket(AStream);
+  RALSocketBeforeConnect(AStream);
+end;
 
 function TRALfpNoDelayHandler.Connect: boolean;
 begin
@@ -176,6 +387,12 @@ end;
 
 { TRALfpNoDelaySSLHandler }
 
+procedure TRALfpNoDelaySSLHandler.SetSocket(const AStream: TSocketStream);
+begin
+  inherited SetSocket(AStream);
+  RALSocketBeforeConnect(AStream);
+end;
+
 function TRALfpNoDelaySSLHandler.Connect: boolean;
 begin
   RALSocketNoDelay(Socket);
@@ -186,21 +403,8 @@ end;
 
 { TRALfpHttpClientCore }
 
-{ ReadResponse answers False when the connection was closed before a status
-  line arrived, and on a kept-alive connection fphttpclient then reconnects
-  and calls SendRequest again (DoKeepConnectionRequest). That resend is
-  broken: SendRequest writes the body with CopyFrom(RequestBody, Size) from
-  wherever the stream was left - its end, after the first send - so every
-  request carrying a body died with EReadError "Stream read error", and the
-  cookies, which the first send had handed over to the wire, were gone too. It
-  also resends whatever the method and however long the server took.
-
-  Raising here takes that resend away, and the case lands in SendUrl, which
-  already resends a request from a dead kept-alive socket properly: body
-  rewound, cookies reassigned, and only when the failure cannot have been a
-  request the server already processed. On a connection that is not kept
-  alive (DoNormalRequest) the False used to be ignored altogether and the
-  request "succeeded" with status 0 and no body. }
+{ Raises ERALfpConnectionClosed when the connection closed before a status line:
+  SendUrl resends properly, fphttpclient's own resend does not. }
 function TRALfpHttpClientCore.ReadResponse(Stream: TStream;
   const AllowedResponseCodes: array of Integer; HeadersOnly: Boolean): Boolean;
 begin
@@ -214,13 +418,12 @@ end;
   for "Connection: close" in the REQUEST headers only (GetHeader reads
   RequestHeaders), so a server announcing that it is closing the connection
   was never heard: the socket was kept and the next request was written into
-  one the server had already closed. The answer's header counts too now.
-  This is the only hook INSIDE a call: a redirect is followed in
-  fphttpclient's own loop (HTTPMethod), so the hop after a 3xx answered with
-  "Connection: close" - fcl-web, this engine's own server, answers every
-  request that way - was written into the closed socket and failed with
-  "Error reading data from socket", where ServerCloses in SendUrl only gets
-  to look after the whole chain. }
+  one the server had already closed. The answer's header counts too now. }
+function TRALfpHttpClientCore.AllowHeader(var AHeader: String): Boolean;
+begin
+  Result := inherited AllowHeader(AHeader) and not SameText(Trim(AHeader), 'Cookie:');
+end;
+
 function TRALfpHttpClientCore.HasConnectionClose: Boolean;
 begin
   Result := inherited HasConnectionClose or
@@ -234,9 +437,83 @@ end;
 
 { TRALfpHttpClientHTTP }
 
-class function TRALfpHttpClientHTTP.SupportsCertPin: boolean;
+class function TRALfpHttpClientHTTP.SupportsTLSLayer: boolean;
 begin
   Result := True;
+end;
+
+class function TRALfpHttpClientHTTP.SupportsCertPin: boolean;
+begin
+  // FPC 3.2.0: the certificate event cannot refuse (see OnGetSocketHandler)
+  Result := {$IFDEF RALHasFPCertVerify}True{$ELSE}False{$ENDIF};
+end;
+
+{$IFDEF RALHasFPCertVerify}
+type
+  /// OpenSSL's SSL_get1_peer_certificate (3.0), SSL_get_peer_certificate before.
+  TRALPeerCertificate = function(ssl: PSSL): PX509; cdecl;
+  /// OpenSSL's X509_check_host (1.0.2 and later).
+  TRALX509CheckHost = function(x: PX509; chk: PAnsiChar; chklen: PtrUInt;
+    flags: Cardinal; peername: Pointer): Integer; cdecl;
+  /// OpenSSL's X509_check_ip_asc (1.0.2 and later).
+  TRALX509CheckIPAsc = function(x: PX509; ipasc: PAnsiChar; flags: Cardinal): Integer; cdecl;
+
+const
+  /// OpenSSL's X509_V_ERR_HOSTNAME_MISMATCH, the error a name that does not match reports.
+  cHostNameMismatch = 62;
+
+/// The host ASocket connects to, as the URL named it.
+function SocketHost(ASocket: TInetSocket): string;
+begin
+  {$IF DECLARED(TNonBlockingSocketStream)}
+  // fcl-net 3.3 - its Host is deprecated
+  Result := ASocket.NetworkAddress.Address;
+  {$ELSE}
+  Result := ASocket.Host;
+  {$IFEND}
+end;
+
+{ True when the certificate the server presented on ASSL names AHost (an IP
+  address in its own field); False when the OpenSSL loaded cannot tell. }
+function PeerMatchesHost(ASSL: PSSL; const AHost: string): boolean;
+var
+  vCert: PX509;
+  vGet: TRALPeerCertificate;
+  vCheckHost: TRALX509CheckHost;
+  vCheckIP: TRALX509CheckIPAsc;
+  vHost: AnsiString;
+begin
+  Result := False;
+  vHost := AnsiString(AHost);
+  if (Length(vHost) > 1) and (vHost[1] = '[') and (vHost[Length(vHost)] = ']') then
+    vHost := Copy(vHost, 2, Length(vHost) - 2);
+  if vHost = '' then
+    Exit;
+  // OpenSSL 3 renamed it, and FPC 3.2's binding looks for the old name only
+  vCert := SslGetPeerCertificate(ASSL);
+  if vCert = nil then
+  begin
+    vGet := TRALPeerCertificate(GetProcedureAddress(SSLLibHandle, 'SSL_get1_peer_certificate'));
+    if Assigned(vGet) then
+      vCert := vGet(ASSL);
+  end;
+  if vCert = nil then
+    Exit;
+  try
+    if RALIsIPAddress(StringRAL(vHost), rimIPv4) or RALIsIPAddress(StringRAL(vHost), rimIPv6) then
+    begin
+      vCheckIP := TRALX509CheckIPAsc(GetProcedureAddress(SSLUtilHandle, 'X509_check_ip_asc'));
+      Result := Assigned(vCheckIP) and (vCheckIP(vCert, PAnsiChar(vHost), 0) = 1);
+    end
+    else
+    begin
+      vCheckHost := TRALX509CheckHost(GetProcedureAddress(SSLUtilHandle, 'X509_check_host'));
+      Result := Assigned(vCheckHost) and
+        (vCheckHost(vCert, PAnsiChar(vHost), Length(vHost), 0, nil) = 1);
+    end;
+  finally
+    X509Free(vCert);
+  end;
 end;
 
 { WARNING about what this engine does when nobody asks for certificate control:
@@ -269,10 +546,19 @@ begin
       vHex := vHex + IntToHex(Ord(vRaw[vInt]), 2);
 
     vCert.Fingerprint := RALNormalizeFingerprint(StringRAL(vHex));
+    { the chain and the host name: OpenSSL checks no name it was not given,
+      and fcl-net gives it none }
     vCert.Trusted := vSSL.VerifyResult = 0;
     if not vCert.Trusted then
       vCert.Error := StringRAL(Format(wmCertOpenSSLVerify,
-                                      [vSSL.VerifyResult]));
+                                      [vSSL.VerifyResult]))
+    else if not ((TOpenSSLSocketHandler(Sender).Socket is TInetSocket) and
+                 PeerMatchesHost(vSSL.SSL, SocketHost(TInetSocket(
+                   TOpenSSLSocketHandler(Sender).Socket)))) then
+    begin
+      vCert.Trusted := False;
+      vCert.Error := StringRAL(Format(wmCertOpenSSLVerify, [cHostNameMismatch]));
+    end;
   end
   else
   begin
@@ -293,10 +579,15 @@ begin
     difference, so it records it for SendUrl to classify. }
   FCertRefused := not Allow;
 end;
+{$ENDIF}
 
 procedure TRALfpHttpClientHTTP.OnGetSocketHandler(Sender: TObject;
   const UseSSL: Boolean; out AHandler: TSocketHandler);
+var
+  vLayerOn, vMin13, vJudge: boolean;
+  vCA, vCert, vKey, vPass: StringRAL;
 begin
+  vJudge := False;
   if not UseSSL then
   begin
     { what fphttpclient would have built here is a plain TSocketHandler; this
@@ -306,18 +597,49 @@ begin
     Exit;
   end;
 
+  // the OpenSSL 3 names where the binding knows only 1.x; else its own error
+  RALfpOpenSSLAvailable;
   AHandler := TRALfpNoDelaySSLHandler.Create;
   TRALfpNoDelaySSLHandler(AHandler).Engine := Self;
 
-  if CertCheckWanted or (Parent.SSL.Verify = svAlways) then
-    { only the callback, and deliberately NOT VerifyPeerCert: that one maps to
-      SSL_VERIFY_PEER with a nil callback (opensslsockets, InitContext), so
-      OpenSSL aborts the handshake on an unknown CA before FPC ever calls
-      DoVerifyCert - and a certificate trusted by a pin instead of by a store
-      would never get the chance to be looked at. With it off the handshake
-      completes, OpenSSL still records its verdict in VerifyResult, and the
-      callback below decides. }
+  { the client's TLS plugin rules: its CAs, its certificate; the certificate
+    is then judged by the chain and the host name like svAlways }
+  vLayerOn := (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled;
+  if vLayerOn then
+  begin
+    { the plugin brings the CAs and the certificate; Verify = svNever still
+      turns the check of the peer off, as without the plugin }
+    vJudge := Parent.SSL.Verify <> svNever;
+    if not Parent.TLSLayer.TLSClientFiles(vCA, vCert, vKey, vPass, vMin13) then
+      raise Exception.Create('fpHTTP uses the TLS plugin of the client only from ' +
+        'files: give it CAFile, CertFile and KeyFile');
+    with TSSLSocketHandler(AHandler).CertificateData do
+    begin
+      CertCA.FileName := string(vCA);
+      if vCert <> '' then
+      begin
+        Certificate.FileName := string(vCert);
+        PrivateKey.FileName := string(vKey);
+        KeyPassword := string(vPass);
+      end;
+    end;
+  end;
+
+  {$IFDEF RALHasFPCertVerify}
+  if CertCheckWanted or (vLayerOn and vJudge) or (Parent.SSL.Verify = svAlways) then
+    { only the callback, never VerifyPeerCert, which aborts the handshake on an
+      unknown CA before a pin can be judged; OpenSSL's verdict stays in
+      VerifyResult for the callback }
     TSSLSocketHandler(AHandler).OnVerifyCertificate := @VerifyCert;
+  {$ELSE}
+  { FPC 3.2.0: the certificate event cannot refuse a certificate, so
+    OnValidateServerCert cannot be honoured (a pin was refused before connecting);
+    svAlways is OpenSSL's own check }
+  if CertCheckWanted then
+    raise ERALException.CreateFmt(ecCertPinUnsupported, [EngineName]);
+  if (vLayerOn and vJudge) or (Parent.SSL.Verify = svAlways) then
+    TSSLSocketHandler(AHandler).VerifyPeerCert := True;
+  {$ENDIF}
 end;
 
 constructor TRALfpHttpClientHTTP.Create(AOwner: TRALClient);
@@ -342,6 +664,10 @@ end;
   there; SendUrl turns it back on for the next one. }
 procedure TRALfpHttpClientHTTP.DoRedirect(Sender: TObject; const ASrc: String;
   var ADest: String);
+var
+  vInt, vPos: IntegerRAL;
+  vCookies: StringRAL;
+  vJarOn: boolean;
 begin
   if TLSRequired and LeavesTLS(IsTLSURL(StringRAL(ASrc)), StringRAL(ADest)) then
   begin
@@ -353,14 +679,39 @@ begin
     if FHttp.KeepConnection and IsAbsoluteURI(ADest) and
        (FPAuthority(ADest) <> FPAuthority(ASrc)) then
       FHttp.KeepConnection := False;
-    { for a hop to the same host fphttpclient sends what it parsed out of the
-      3xx's Set-Cookie - cut at every ';', so "hop=1; Path=/" went out as two
-      cookies - in place of the ones that were sent, and the application's were
-      lost. They go on instead, as on every engine that keeps no jar (for
-      another host fphttpclient puts the sent ones back by itself) }
+    { the next hop would send what fphttpclient parsed out of the 3xx's
+      Set-Cookie - cut at every ';', so "hop=1; Path=/" went out as two
+      cookies. The application's cookies are in the headers instead, as on
+      every engine that keeps no jar; to another origin neither they nor the
+      token go }
     FHttp.Cookies.Clear;
-    if FCookieText <> '' then
-      FHttp.Cookies.Add(string(FCookieText));
+    { the client's own jar: the 3xx's cookies go in, and the next hop carries the
+      ones that match it }
+    vJarOn := OwnCookieJar <> nil;
+    vCookies := '';
+    if vJarOn then
+      for vInt := 0 to FHttp.RequestHeaders.Count - 1 do
+      begin
+        vPos := Pos(':', FHttp.RequestHeaders[vInt]);
+        if (vPos > 0) and SameText(Trim(Copy(FHttp.RequestHeaders[vInt], 1, vPos - 1)),
+                                   'Cookie') then
+          vCookies := Trim(Copy(FHttp.RequestHeaders[vInt], vPos + 1, MaxInt));
+      end;
+    if not SameOrigin(StringRAL(ASrc), StringRAL(ADest)) then
+      DropCredentials(FHttp.RequestHeaders);
+    if vJarOn then
+    begin
+      vCookies := RedirectCookies(StringRAL(ADest), FHttp.ResponseHeaders, vCookies);
+      for vInt := FHttp.RequestHeaders.Count - 1 downto 0 do
+      begin
+        vPos := Pos(':', FHttp.RequestHeaders[vInt]);
+        if (vPos > 0) and SameText(Trim(Copy(FHttp.RequestHeaders[vInt], 1, vPos - 1)),
+                                   'Cookie') then
+          FHttp.RequestHeaders.Delete(vInt);
+      end;
+      if vCookies <> '' then
+        FHttp.RequestHeaders.Add('Cookie: ' + string(vCookies));
+    end;
   end;
 end;
 
@@ -370,27 +721,30 @@ begin
   inherited Destroy;
 end;
 
+procedure TRALfpHttpClientHTTP.ReadStreamHead(AResponse: TRALResponse);
+begin
+  AResponse.StatusCode := FHttp.ResponseStatusCode;
+  AResponse.ContentType := Trim(FHttp.ResponseHeaders.Values['Content-Type']);
+  AResponse.ContentEncoding := Trim(FHttp.ResponseHeaders.Values['Content-Encoding']);
+  AResponse.ContentEncription := Trim(FHttp.ResponseHeaders.Values['Content-Encription']);
+  // the headers and cookies too: who reads the pieces may need them now
+  AResponse.Params.AppendParams(FHttp.ResponseHeaders, rpkHEADER);
+end;
+
 procedure TRALfpHttpClientHTTP.SendUrl(AURL: StringRAL; ARequest: TRALRequest;
   AResponse: TRALResponse; AMethod: TRALMethod);
 var
-  vSource, vResult: TStream;
+  vSource: TStream;
+  vResult: TRALBodyStream;
+  vSink: TRALClientStreamSink;
+  vDest: TStream;
   vCookies: StringRAL;
   vAttempt: IntegerRAL;
   vRetry, vReusing: boolean;
   vStart: QWord;
   vAuthority: String;
 
-  { SetTransportError resets compression, crypto and the content type - that
-    last one matters here because ResponseText runs the message through
-    DecodeBody, and leaving the failed response's multipart content type in
-    place made the decoder parse a plain error string as multipart and die with
-    an access violation inside the error handler itself.
-
-    There used to be an `AResponse.ResponseStream := nil` after ResponseText
-    here, which freed the very stream ResponseText had just filled: the message
-    was wiped and BeforeSendUrl raised with an empty text. SetResponseText
-    already frees the previous stream, so the line was redundant on top of
-    being harmful. }
+  /// Records a transport error: the code, and the message as the response text.
   procedure HandleException(AError: TRALTransportError; ACode: IntegerRAL;
     AMessage: StringRAL);
   begin
@@ -412,7 +766,8 @@ var
     be a read timeout. }
   function SocketIsDead: boolean;
   begin
-    Result := vReusing and (vAttempt = 1) and
+    // an answer already handed over in pieces is never sent again
+    Result := (not StreamDelivered) and vReusing and (vAttempt = 1) and
               (GetTickCount64 - vStart < Cardinal(Parent.RequestTimeout) div 2);
   end;
 
@@ -445,7 +800,8 @@ begin
 
   FHttp.ResponseHeaders.Clear;
   FHttp.RequestHeaders.Clear;
-  FHttp.AllowRedirect := true;
+  // 0: the 3xx is the answer, never followed
+  FHttp.AllowRedirect := Parent.MaxRedirects > 0;
   FHttp.MaxRedirects := Parent.MaxRedirects;
 
   { a socket kept for another address is no use here - see FAuthority.
@@ -483,9 +839,9 @@ begin
 
   { What to compress is decided here; what was ACTUALLY compressed is only
     known after the body is encoded, so the Content-Encoding header is added
-    further down, after RequestStream. EncodeBody declines to compress a
-    multipart request, and adding the header here announced gzip over a body
-    that was never deflated. }
+    further down, after TakeWireStream. A multipart request is not compressed,
+    and adding the header here announced gzip over a body that was never
+    deflated. }
   ARequest.ContentCompress := Parent.CompressType;
 
   // Accept-Encoding states what the client is able to READ, which does not
@@ -507,36 +863,30 @@ begin
 
   ARequest.Params.AddParam('User-Agent', Parent.UserAgent, rpkHEADER);
 
-  vSource := ARequest.RequestStream;
-  vResult := TStringStream.Create;
+  { built once for all the attempts below, with no copy of a body that has
+    nothing to transform }
+  vSource := ARequest.TakeWireStream;
+  { where fphttpclient writes the answer: memory, blocks above RALChunkAbove,
+    a file above SpoolAbove - and the response adopts it, no copy }
+  vResult := NewResponseBody;
+  { read in pieces: fphttpclient writes into the sink, which hands them over }
+  vSink := NewResponseSink(AResponse, vResult);
+  vDest := vResult;
+  if vSink <> nil then
+    vDest := vSink;
   try
     if ARequest.ContentType <> '' then
       ARequest.Params.AddParam('Content-Type', ARequest.ContentType, rpkHEADER);
     if ARequest.ContentDisposition <> '' then
       ARequest.Params.AddParam('Content-Disposition', ARequest.ContentDisposition, rpkHEADER);
-    { after RequestStream, on purpose: only now ContentEncoding says what
-      EncodeBody actually did to the body - see the note above }
+    { after TakeWireStream: only now ContentEncoding says what was done to the
+      body }
     if ARequest.ContentCompress <> ctNone then
       ARequest.Params.AddParam('Content-Encoding', ARequest.ContentEncoding, rpkHEADER);
 
-    ARequest.Params.AssignParams(FHttp.RequestHeaders, rpkHEADER, ': ');
-
-    { Reconnect-once loop. A kept-alive socket the server has already closed
-      fails on the very next use. When the WRITE fails nothing was delivered,
-      and reissuing is correct for any method, POST included (RFC 7230 6.3.1).
-      When the read fails the request is out, and only an idempotent method
-      goes again - see the EHTTPClient branch.
-
-      What must NOT be reissued is a read timeout, and fphttpclient reports
-      both the same way (EHTTPClient with SErrReadingSocket and StatusCode 0).
-      Two conditions separate them: the socket has to have been one this client
-      left open (FSocketReused), and the failure has to come back far too fast
-      to be a timeout. Without the second test, every timeout on a warm
-      connection would be sent again and waited out twice.
-
-      The retry lives here rather than in BeforeSendUrl because the token
-      routines (SetTokenJWT and friends) call SendUrl through their own loops
-      and abort on any ErrorCode; only an engine-level reconnect covers them. }
+    { reconnect once on a dead kept-alive socket: a failed write goes again for any
+      method, a failed read only for an idempotent one, and a read timeout never
+      (RFC 7230 6.3.1) }
     vAttempt := 0;
     repeat
       vRetry := False;
@@ -545,38 +895,41 @@ begin
       vStart := GetTickCount64;
 
       vResult.Size := 0;
+      if vSink <> nil then
+        vSink.Size := 0;
       if vSource <> nil then
         vSource.Position := 0;
       FHttp.RequestBody := vSource;
 
-      { per attempt, not once: fphttpclient hands Cookies over to the wire and
-        drops the list on every send, so a request reissued after a dead
-        kept-alive socket went out without its cookies. They used to be
-        assigned twice before the loop, which also doubled every cookie. }
-      FHttp.Cookies.Clear;
+      { per attempt: a redirect to another origin takes the credentials out of
+        the headers (DoRedirect). The cookies go as a header too: what
+        fphttpclient keeps in Cookies it sends again to another host }
+      FHttp.RequestHeaders.Clear;
+      ARequest.Params.AssignParams(FHttp.RequestHeaders, rpkHEADER, ': ');
       vCookies := ARequest.Params.CookieHeaderText;
-      FCookieText := vCookies;
       if vCookies <> '' then
-        FHttp.Cookies.Add(vCookies);
+        FHttp.RequestHeaders.Add('Cookie: ' + string(vCookies));
+      FHttp.Cookies.Clear;
 
-    // não deve ser usado o método direto e sim como HTTPMethod,
-    // devido o parâmetro AllowedResponseCodes
+    // HTTPMethod rather than the per-verb calls, for AllowedResponseCodes
     try
       case AMethod of
-        amGET    : FHttp.HTTPMethod('GET', AURL, vResult, []);
-        amPOST   : FHttp.HTTPMethod('POST', AURL, vResult, []);
-        amPUT    : FHttp.HTTPMethod('PUT', AURL, vResult, []);
-        amPATCH  : FHttp.HTTPMethod('PATCH', AURL, vResult, []); // sem funcao
-        amDELETE : FHttp.HTTPMethod('DELETE', AURL, vResult, []);
-        amTRACE  : FHttp.HTTPMethod('TRACE', AURL, vResult, []); // sem funcao
-        amHEAD   : FHttp.HTTPMethod('HEAD', AURL, vResult, []); // trata diferente
-        amOPTIONS: FHttp.HTTPMethod('OPTIONS', AURL, vResult, []);
+        amGET    : FHttp.HTTPMethod('GET', AURL, vDest, []);
+        amPOST   : FHttp.HTTPMethod('POST', AURL, vDest, []);
+        amPUT    : FHttp.HTTPMethod('PUT', AURL, vDest, []);
+        amPATCH  : FHttp.HTTPMethod('PATCH', AURL, vDest, []);
+        amDELETE : FHttp.HTTPMethod('DELETE', AURL, vDest, []);
+        amTRACE  : FHttp.HTTPMethod('TRACE', AURL, vDest, []);
+        amHEAD   : FHttp.HTTPMethod('HEAD', AURL, vDest, []);
+        amOPTIONS: FHttp.HTTPMethod('OPTIONS', AURL, vDest, []);
+        amQUERY  : FHttp.HTTPMethod('QUERY', AURL, vDest, []);
       end;
       { the Set-Cookie headers become the answer's cookies right there
         (AddSetCookie). FHttp.Cookies is not read: fphttpclient splits each
         Set-Cookie at every ';', so Path, Expires and Max-Age came back as
         cookies of their own }
-      AResponse.Params.AppendParams(FHttp.ResponseHeaders, rpkHEADER);
+      if not HeadRead then
+        AResponse.Params.AppendParams(FHttp.ResponseHeaders, rpkHEADER);
 
       { trimmed: fphttpclient splits its header list at the colon alone, so
         every value read by name comes with the blank after it - a typed
@@ -596,7 +949,11 @@ begin
         the point: every engine fills ProtocolVersion, so an application never
         has to know which one is running in order to ask. }
       AResponse.Protocol := StringRAL(FHttp.ServerHTTPVersion);
-      AResponse.ResponseStream := vResult;
+      { the end of a body read in pieces: the decoder checks it, and what was
+        kept is decoded already }
+      if vSink <> nil then
+        vSink.Finish;
+      AResponse.SetWireBody(vResult.Detach, boOwned);
       { A server that closes the connection after this answer says so (RFC
         9112 9.3), and fphttpclient 3.2 only looks for "Connection: close" in
         its own REQUEST. TRALfpHttpClientCore.HasConnectionClose already reads
@@ -604,15 +961,13 @@ begin
         HTTP/1.0 answer that did not ask to keep the connection }
       if ServerCloses then
         FHttp.KeepConnection := False;
-      // the request went through; if the socket is still open, the NEXT
-      // request will be reusing it. Asked of fphttpclient, not assumed from
-      // KeepAlive: an answer carrying "Connection: close" makes it disconnect,
-      // and the next request then runs on a fresh socket, where a fast
-      // failure says nothing about an aged-out connection. Nor when a redirect
-      // elsewhere or the server's own answer turned KeepConnection off - see
-      // DoRedirect
+      { the next request reuses this socket only when fphttpclient still has it
+        open (Connection: close or a redirect elsewhere turn it off) }
       FSocketReused := Parent.KeepAlive and FHttp.KeepConnection and FHttp.SocketOpen;
     except
+      { a stream handler cancelled: the socket goes, with the rest of the body }
+      on e: ERALStreamCancelled do
+        HandleException(rteCancelled, -1, e.Message);
       on e: ESocketError do
       begin
         { our validation refused the certificate: to fphttpclient that is just
@@ -643,22 +998,9 @@ begin
         else
           HandleException(rteOther, -1, Format(emConnectionClosedNoResponse, [AURL]));
       end;
-      { EHTTPClient means two different things in fphttpclient, and only the
-        StatusCode tells them apart:
-
-          StatusCode > 0 - the server ANSWERED and the status was not allowed
-            (SErrUnexpectedResponse). That belongs in StatusCode, not in
-            ErrorCode: BeforeSendUrl ends with "if vErrorCode <> 0 then raise",
-            so putting an HTTP status there turned every 4xx/5xx arriving on
-            this path into an exception instead of a response.
-
-          StatusCode = 0 - SErrReadingSocket: the socket was connected and the
-            answer could not be read. A read timeout lands here, NOT on
-            ESocketError; SocketIsDead tells that case apart from an aged-out
-            kept-alive connection. But the request WAS written, and a server
-            that ran it and died before answering fails just as fast - so only
-            a method that may run twice goes again (RFC 7230 6.3.1). A clean
-            close never gets here: it is ERALfpConnectionClosed, above. }
+      { StatusCode > 0: the server answered (a status, not an error); 0: the answer
+        could not be read after the request was written, so only an idempotent
+        method goes again }
       on e: EHTTPClient do
       begin
         if e.StatusCode > 0 then
@@ -683,9 +1025,16 @@ begin
     end;
     until not vRetry;
   finally
+    FreeAndNil(vSink);
     FreeAndNil(vResult);
     FreeAndNil(vSource);
   end;
+end;
+
+class function TRALfpHttpClientHTTP.SupportsMethod(AMethod: TRALMethod): boolean;
+begin
+  // HTTPMethod takes any method name
+  Result := (AMethod > amALL) and (AMethod < amUNKNOWN);
 end;
 
 class function TRALfpHttpClientHTTP.EngineName: StringRAL;
@@ -704,10 +1053,12 @@ begin
 end;
 
 initialization
+  InitCriticalSection(gOpenSSLLock);
   RegisterClass(TRALfpHttpClientHTTP);
   RegisterEngine(TRALfpHttpClientHTTP);
 
 finalization
   UnregisterEngine(TRALfpHttpClientHTTP);
+  DoneCriticalSection(gOpenSSLLock);
 
 end.

@@ -5,6 +5,17 @@ every client engine, and how to make the self-signed certificate each one wants 
 the exact `openssl` command, for each engine, and what to do when there is no
 certificate authority in sight.
 
+> **RAL 2.0: the server's https is the TLS plugin's alone.** A server engine no longer
+> reads its own `SSL.Enabled` or its certificate properties. With a TLS plugin
+> (`TRALSSLPlugin`, or `TRALSelfSignedPlugin`, which carries one inside) linked and
+> switched on, the server serves https; with no plugin, or the plugin off, it serves
+> plain http, whatever the engine's `SSL` says. One TLS, the one of `RALNetPackage`,
+> serves every engine. The engine-by-engine sections below describe what each engine's
+> library wants and remain the reference for the client side and for the files; for the
+> server, read `SSL.Enabled` and the `SSL.*Certificate*` lines as "give it to the plugin
+> (`CertFile`/`KeyFile`/`CertPEM`/`KeyPEM`)". The one exception is `smHttpSys`, which
+> serves what the machine's certificate store binds to the port.
+
 Companion to [`HTTP2.md`](HTTP2.md), which covers the protocol version. The two meet in
 one place: **HTTP/2 only ever happens inside a TLS handshake**, so a server that does not
 serve https never serves h2 either.
@@ -20,6 +31,8 @@ by a RAL client, with the pin accepting it and a wrong pin refusing it.
 - [The short version](#the-short-version)
 - [Three things TLS needs](#three-things-tls-needs)
 - [Making a self-signed certificate](#making-a-self-signed-certificate)
+- [RALSelfSigned: RAL makes it, attaches it and renews it](#ralselfsigned-ral-makes-it-attaches-it-and-renews-it)
+- [One SSL for every server: TRALSSLPlugin](#one-ssl-for-every-server-tralsslplugin)
 - [Which file does my engine want?](#which-file-does-my-engine-want)
 - [Server: Indy](#server-indy) *(and the SSLVersions trap)*
 - [Server: fpHTTP](#server-fphttp)
@@ -98,6 +111,12 @@ openssl x509 -in cert.pem -noout -fingerprint -sha256
 
 Nothing has to be installed on the user's machine, no certificate store is touched, and
 a server with a *real* certificate keeps working with no entry at all.
+
+**Or let RAL do the first two steps.** Drop a `TRALSelfSigned` on the form and point
+its `Server` at the server: it makes the certificate, hands it to the engine in the form
+that engine wants, turns `SSL` on, and renews it before it expires - see
+[RALSelfSigned](#ralselfsigned-ral-makes-it-attaches-it-and-renews-it). The client side
+stays the same: pin `Fingerprint`.
 
 ---
 
@@ -260,10 +279,218 @@ Inspector. Assign it in code, from wherever your application keeps its secrets.
 
 ---
 
+## RALSelfSigned: RAL makes it, attaches it and renews it
+
+`TRALSelfSigned` (`src/plugins/tls/RALSelfSigned.pas`, palette **RAL - Plugins**) does
+everything the section above does with `openssl`, in Pascal, for whichever engine the
+server is:
+
+```pascal
+RALSelfSigned1.Server := RALServer1;     // or RALServer1.AddPlugin(RALSelfSigned1)
+RALServer1.Active := True;               // https, with a certificate made on the spot
+ShowMessage(RALSelfSigned1.Fingerprint); // what the clients pin
+```
+
+Nothing else is needed: no `openssl`, no files to prepare, no `SSL` property to fill in.
+The key and the certificate are RSA 2048 / SHA-256, a leaf with the names in
+`subjectAltName` - the same recipe as the command above, which
+`openssl verify`, `openssl x509 -text`, `openssl pkcs12 -info` and Windows' `certutil`
+all accept (checked on every build that went into these notes).
+
+### What it does when the server starts
+
+It looks at what the engine was given first, and only then decides:
+
+| The engine has | The plugin |
+|---|---|
+| a certificate issued by a CA (public or your own) | **does nothing** - not even watch the date |
+| a TLS plugin of the application already on the server | **does nothing** (`State = sssExternal`): that certificate is the application's choice |
+| nothing else on the server | uses its own files in `Folder` when they are good, makes them otherwise (new ones when expired or due, `RenewBeforeDays`), and serves them through a TLS plugin of its own that it attaches to the server: https on every engine, with no `SSL` setting |
+| `smHttpSys` | gives the certificate to the engine, which binds it in the machine's store (`RALHttpSysCert`) |
+| no TLS of its own (CGI, UniGUI) | does nothing - `State = sssUnsupported` |
+
+Without the plugin nothing changes at all. A certificate the plugin cannot read (a
+`.pfx` off Windows, a key protected by a password) counts as the application's and is
+left alone. The plugin's own certificate, still configured from an earlier run (http.sys
+keeps the binding of a port after the process ends), is recognized by the plugin's files
+and handled as its own.
+
+### Renewing with the server running
+
+While the server runs a thread checks every `CheckInterval` seconds (default an hour)
+and renews ahead of the expiry. The new certificate reaches the engine without stopping
+it: connections already open keep the certificate they started with, the next handshakes
+get the new one. What each engine does underneath:
+
+| Engine | How the new certificate is taken |
+|---|---|
+| Indy | a new OpenSSL context, published where every accepted connection reads it |
+| fpHTTP | the certificate data every connection copies, replaced under a lock (and handed over in memory, so no handshake ever reads a file half written) |
+| mORMot2 `smThreads`/`smAsync` | a new TLS context (SChannel or OpenSSL), published where each accepted connection reads its certificate |
+| mORMot2 `smHttpSys` | the `.pfx` imported into `LocalMachine\My` and the port bound again, which is what `netsh http add sslcert` does |
+| MsQuic | a new configuration, handed to every connection accepted from then on |
+| Sagui | **the listener is reopened** - libsagui only takes a certificate when it starts listening, so the connections open at that moment are dropped. The one exception |
+
+Measured on loopback: a client opening a new connection in a loop while the certificate
+changed three times - 492 requests on Indy, 172 on mORMot2, 606 on MsQuic, 73 on fpHTTP -
+and none failed.
+
+`Renew` does the same on demand; `Generate` makes a new one whatever the date.
+
+### A renewed certificate has a new fingerprint
+
+That is the part to plan for. A client that pins the old fingerprint refuses the new
+certificate on its next new connection. `OnCertificateRenewed` hands over both
+fingerprints (old and new) for whoever distributes the pins, and `SSL.Pins` takes
+several lines for the same host - keep the old and the new together while the clients
+catch up, exactly as in [Rotating a certificate](#rotating-a-certificate).
+
+`RenewBeforeDays` (30 by default) is that window: the new certificate exists a month
+before the old one stops being valid.
+
+One client-side detail measured with **netHTTP**: in a process that already talked to
+the server, the first new connection after a renewal may still report the previous
+certificate (WinHTTP/SChannel state kept in the client process; a new process sees the
+new one at once, and the server was checked with `openssl s_client` to resume nothing).
+With both fingerprints pinned, that connection is accepted like any other.
+
+### Exporting the fingerprint
+
+```pascal
+RALSelfSigned1.ExportFingerprint('C:\shared\server.fingerprint');
+```
+
+writes one `Name=Value` per line - `SHA256` (with colons), `SHA1` (the Windows
+thumbprint), `Pin` (the value to paste into `SSL.Pins`), `Subject`, `NotBefore` and
+`NotAfter` (UTC). The same values are the properties `Fingerprint`, `FingerprintSHA1`,
+`FingerprintText(':')`, `NotBefore` and `NotAfter`.
+
+### Without a server
+
+It is also a generator:
+
+```pascal
+Gen := TRALSelfSigned.Create(nil);
+Gen.Folder := 'C:\certs';
+Gen.FileName := 'api';
+Gen.HostNames.Text := 'api.local'#13'192.168.1.10'#13'localhost';
+Gen.ValidDays := 825;
+Gen.Generate;          // api.crt, api.key, api.pfx
+Gen.ExportFingerprint; // api.fingerprint
+```
+
+`LoadOrGenerate` keeps what is there when it is still good (same names, key matching,
+not due).
+
+### Properties
+
+| Property | Default | |
+|---|---|---|
+| `HostNames` | localhost, 127.0.0.1, ::1 and this computer's name | DNS names (`*.example.com` too) and IP addresses, one per line; `DNS:` / `IP:` force the kind |
+| `CommonName` | the first DNS name | |
+| `ValidDays` | 365 | |
+| `RenewBeforeDays` | 30 | keep it well below `ValidDays` |
+| `AutoRenew` / `CheckInterval` | True / 3600 s | |
+| `Folder` | `%LOCALAPPDATA%\PascalRAL\certs` (`~/.config/pascalral/certs`) | **not** next to the executable, where a web module serving files would publish the key |
+| `FileName` | `ralselfsigned-<port>` | `.crt` and `.key` (PEM) and `.pfx` |
+| `PfxPassword` | random for each run | the PEM files are what lasts; the `.pfx` is made again at every start |
+| `KeyBits` | 2048 | |
+
+The key file is not encrypted - the same as `-nodes` above - so the folder is what
+protects it; on POSIX the file is made readable by its owner only.
+
+### What each engine needs
+
+The plugin needs nothing: the certificate is made in Pascal. The engine still needs what
+it always needs to *serve* TLS - the OpenSSL DLLs for Indy and fpHTTP, `msquic.dll` for
+MsQuic, a libsagui built with TLS for Sagui. Two engines have a condition of their own:
+
+- **mORMot2 on Windows (SChannel)** reads the `.pfx` the plugin writes, which uses AES-256
+  and SHA-256 like OpenSSL 3: Windows 10 1709 / Server 2019 or later.
+- **mORMot2 `smHttpSys`** writes to `LocalMachine\My` and to the http.sys configuration,
+  which needs **administrator rights**, exactly like `netsh`. Without them the server does
+  not start, and the message says so. Renewing removes the certificate it replaced from
+  the store, with the key the import left in the machine key set - only one this plugin
+  put there (its friendly name starts with `PascalRAL self-signed`). Binding again a
+  certificate that is already in the store (the next run of the application) imports
+  nothing. The binding stays on the port after the server stops, like one made by
+  `netsh`; the next run finds it and turns SSL on with it.
+
+### Events and state
+
+`OnCertificateCreated(Fingerprint)`, `OnCertificateRenewed(Old, New)` and
+`OnError(Exception)` fire on the thread that did the work: the one starting the server,
+or the renewal thread. A failure while starting also goes up and keeps the server
+stopped; in the renewal thread only `OnError` hears it, and the next check tries again.
+`State` is one of `sssActive`, `sssExternal` (left alone), `sssUnsupported`,
+`sssFailed`; `LastError` keeps the message.
+
+A plugin added to a server that is already listening on plain http restarts it on https.
+
+---
+
+## One SSL for every server: TRALSSLPlugin
+
+`RALPluginSSLPackage` holds one TLS profile (certificate as files or PEM text,
+lowest version, key exchange groups) that a server's engine takes instead of
+its own `SSL` properties.
+
+```pascal
+uses RALSSLPlugin;
+
+PluginTLS1.Server := Server;
+PluginTLS1.CertFile := 'cert.pem';
+PluginTLS1.KeyFile := 'key.pem';
+Server.Active := True;
+```
+
+- **The plugin is sovereign.** `SSL.Enabled` and the engine's certificate
+  properties are ignored: `PluginTLS1.Enabled := False`, or no plugin at all,
+  means plain http even if the engine has a certificate.
+- **SNI and mutual TLS.** `SNICertificates` (lines `name=certfile,keyfile`; `*.example.com`
+  covers one level) gives other names their own certificate, and `ClientCAFile` (+
+  `RequireClientCert`) asks the client for a certificate from those CAs. Both are served by
+  the TLS of `RALNetPackage` (NgHttp2, the terminator of Sagui/AdvancedHTTP, MQTT, mail,
+  balancer); Indy, fpHTTP and mORMot2 take files only and do not ask. Measured with
+  `openssl s_client`: the SNI name gets its certificate and any other name the default;
+  without a client certificate, or with one of another CA, the handshake ends in an alert.
+- **Behind the terminator** (Sagui, AdvancedHTTP) the engine listens on the loopback only,
+  so the plain port is not reachable from the network, but any local user can reach it:
+  do not put secrets there. The client address the engine sees is restored by the plugin;
+  `TRALTLSTerminator.MaxConnections` (10000) and `HandshakeTimeout` (10 s) bound idle and
+  half-open connections.
+- **Without OpenSSL the server does not start** and the message says why.
+- **Who takes it:** NgHttp2 (its own TLS, files or PEM), Indy, fpHTTP and
+  mORMot2 `smThreads`/`smAsync` (files only; Indy serves TLS 1.2 as the lowest),
+  XSocket (PEM, read from the files), Sagui and AdvancedHTTP (through the
+  terminator below, started by the engine itself: the library listens on the
+  loopback only, whatever its own `SSL` says, and with the plugin off or absent
+  by the plugin there is no TLS on the port), and the servers on RAL's own
+  sockets: the MQTT broker, SMTP/POP3/IMAP and the balancer. http.sys, MsQuic,
+  CGI and UniGUI do not take it yet. A certificate held only as PEM text is
+  refused by the engines that load files, with the reason.
+- **An engine with no TLS of its own** (a libsagui built without it, or any TCP
+  server) can sit behind `TRALTLSTerminator` (`RALTLSTerminator`): it listens on
+  the public port, ends TLS with the plugin's profile and copies plain bytes to a
+  local port. The engine behind sees 127.0.0.1 as the peer: do not list the
+  loopback as a trusted proxy in `TRALForwardedPlugin` there.
+
+### The client's plugin: TRALSSLClientPlugin
+
+`TRALSSLClientPlugin.Client` links it to a `TRALClient` or to any client
+component with an `SSL` property (MQTT, MQTT-SN, WebSocket, Redis, SMTP, IMAP,
+POP3). It gives the client its own CAs (`CAFile`/`CAPEM`, plus the system's while
+`UseSystemCAs`), a client certificate for mutual TLS and the lowest version; the
+server certificate is then checked against the chain and the host name, a pin or
+`OnValidateServerCert` still deciding first. `TRALClient` engines that take it:
+Indy, fpHTTP and mORMot2 (files only) and NgHttp2; netHTTP, OkHttp, Kwik, MsQuic
+and XSocket refuse an https call with it on (`ecTLSLayerUnsupported`, 1004). It
+lives in `SSL.TLSLayer` (`IRALTLSClientLayer`, `RALTLSLayer`).
+
 ## Which file does my engine want?
 
-The single table to keep at hand. Every server engine also needs `SSL.Enabled := True`,
-set **before** `Active := True`.
+The single table to keep at hand: what each engine's library wants. Since 2.0 you give
+these to the TLS plugin, not to the engine; the engine's own `SSL.Enabled` is not read.
 
 | Engine | Certificate | Private key | Form | CA / chain |
 |---|---|---|---|---|
@@ -275,9 +502,8 @@ set **before** `Active := True`.
 | **Sagui** | `SSL.Certificate` | `SSL.PrivateKey` | the **PEM text itself** | `SSL.Trust` |
 | **MsQuic** | `SSL.CertificateFile` | `SSL.PrivateKeyFile` | `.pem` **file names** | - |
 
-MsQuic is the exception to `SSL.Enabled`: QUIC carries TLS 1.3 inside the transport and
-has no plain mode, so the listener refuses to start without the two files whatever
-`Enabled` says.
+MsQuic has no plain mode: QUIC carries TLS 1.3 inside the transport, so the listener
+refuses to start without a TLS plugin on, with `CertFile` and `KeyFile`.
 
 Three traps live in that table, and each has cost somebody an afternoon:
 
@@ -346,6 +572,10 @@ RALServer.SSL.SSLOptions.SSLVersions := [sslvTLSv1, sslvTLSv1_1, sslvTLSv1_2];
 Leaving 1.0 and 1.1 in the set is harmless - they are offered and never chosen. What
 matters is that **1.2 is in there**. Measured: with the default set every call failed
 with 12175; with 1.2 added, every one behaved exactly as this document says.
+
+`TRALSelfSigned` does this for you when it hands Indy a certificate: a set still at
+Indy's default `[sslvTLSv1]` becomes `[sslvTLSv1_1, sslvTLSv1_2]`. A set the application
+chose is left as it is.
 
 **What has to be on the machine.** Indy in Delphi 12 loads **OpenSSL 1.0.2** by its old
 names: `ssleay32.dll` and `libeay32.dll` (the 64-bit builds keep the same names). Put
@@ -553,6 +783,10 @@ netsh http delete sslcert ipport=0.0.0.0:9988
 netsh http delete urlacl url=https://+:9988/
 ```
 
+Steps 1 to 3 are what `TRALSelfSigned` does by itself in this mode, from its own `.pfx`
+(or keeps, when the port already has a certificate from a CA bound) - it needs the same
+administrator rights `netsh` does. Step 4 is still yours.
+
 If `Active := True` raises `emHttpSysAddUrl` with code **5**, that is access denied: the
 URL is not reserved, so run step 4. The full checklist, including what makes http.sys
 answer in HTTP/2 rather than 1.1, is in [`HTTP2.md`](HTTP2.md).
@@ -680,7 +914,7 @@ OnValidateServerCert assigned?
 | Value | Meaning |
 |---|---|
 | `svEngine` | **default** - whatever that engine has always done, which is not the same everywhere |
-| `svAlways` | turn validation on where it is off |
+| `svAlways` | turn validation on where it is off: the chain, the dates **and the host name** |
 | `svNever` | accept any certificate, on every engine |
 
 The default is the honest one and not the safe-sounding one, because the engines
@@ -836,12 +1070,12 @@ Fields an engine cannot produce come back **empty, never invented**. Returning `
 closes the connection before one byte of the request - the token included - has been
 sent.
 
-**`Trusted` covers the host name everywhere except Indy and fpHTTP**, which never check
-one: there it is the chain and the dates only, so a handler answering `ACert.Trusted` on
-those two accepts a valid certificate issued for another name - pin those hosts instead.
-On OkHttp, mORMot2 with OpenSSL and the Indy chain this was not true before 02/10/2026:
-OkHttp's `Trusted` was the chain alone, mORMot2's came out True for any chain, and Indy's
-ignored an error OpenSSL had found higher up the chain.
+**`Trusted` covers the host name on every engine.** Indy and fpHTTP ask OpenSSL
+(`X509_check_host`, `X509_check_ip_asc`, 1.0.2 or later) about the name of the URL being
+connected, since neither library checks one itself: an OpenSSL without those functions
+makes `Trusted` False. Kwik checks the certificate's DNS and IP names in `RalKwik`, as
+agent15's own verifier is off in the mode that judges. An IP address in the URL is matched
+against the IP entries of the certificate, never against a DNS name.
 
 ---
 
@@ -985,6 +1219,29 @@ if Response.TransportError = rteCertificate then
 ```
 
 ---
+
+## Key exchange groups (post-quantum hybrid)
+
+TLS 1.3 settles the key exchange in a *group*. OpenSSL 3.5 and later offer the hybrid
+`X25519MLKEM768` (X25519 plus ML-KEM-768) and use it by default; earlier versions know
+only the classical ones. RAL does not change what the library does: `Groups` is an option,
+empty by default.
+
+Where RAL's own TLS layer (`RALTLS`, over OpenSSL loaded at run time) holds the
+connection, `SSL.Groups` takes OpenSSL's colon list in order of preference
+(`'X25519MLKEM768:X25519'`), and a group the loaded OpenSSL does not know raises
+`ERALTLSError` when the context is made, never a silent fallback. `TRALTLSChannel.NegotiatedGroup`
+says what the handshake settled on, and `TRALTLSContext.GroupsAvailable` asks the library
+beforehand.
+
+| engine or component | TLS stack | `Groups` | measured |
+|---|---|---|---|
+| MQTT client and broker, WebSocket client, Redis, mail clients and servers, balancer, NgHttp2 server | `RALTLS` (OpenSSL) | yes, `SSL.Groups` | `RALTLS` against OpenSSL 3.6: the RAL server and the RAL client both settle on `X25519MLKEM768`; against OpenSSL 3.0 the client settles on `x25519` and `Groups := 'X25519MLKEM768'` raises |
+| Indy, Synopse, fpHTTP, Sagui, MsQuic, netHTTP, OkHttp, Kwik, XSocket, UniGUI | the library's own | no (what the library does) | not measured: whether one offers the hybrid depends on the OpenSSL, GnuTLS or system stack it uses |
+
+A server that must serve a post-quantum certificate (ML-DSA, `RALPQCX509`) needs OpenSSL
+3.5 or later on its side as well; RAL signs and verifies those certificates itself, but the
+engines read them through their library. `RALSelfSigned` makes RSA certificates only.
 
 ## Troubleshooting
 

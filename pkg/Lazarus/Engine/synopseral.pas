@@ -8,13 +8,14 @@ unit SynopseRAL;
 interface
 
 uses
-  RALSynopseClient, RALSynopseRegister, RALSynopseServer, LazarusPackageIntf;
+  RALSynopseServer, RALSynopseClient, RALHttpSysCert, RALSynopseReg, 
+  LazarusPackageIntf;
 
 implementation
 
 procedure Register;
 begin
-  RegisterUnit('RALSynopseRegister', @RALSynopseRegister.Register);
+  RegisterUnit('RALSynopseReg', @RALSynopseReg.Register);
 end;
 
 initialization

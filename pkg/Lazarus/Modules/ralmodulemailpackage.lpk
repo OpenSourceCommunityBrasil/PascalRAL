@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="5">
+    <PathDelim Value="\"/>
+    <Name Value="RALModuleMailPackage"/>
+    <Type Value="RunAndDesignTime"/>
+    <AddToProjectUsesSection Value="True"/>
+    <Author Value="OpenSourceCommunityBrasil"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <PathDelim Value="\"/>
+      <SearchPaths>
+        <OtherUnitFiles Value="..\..\..\src\modules\mail"/>
+        <UnitOutputDirectory Value="..\..\..\compiled\lazarus\$(TargetCPU)-$(TargetOS)\ralmodulemailpackage"/>
+      </SearchPaths>
+      <Linking>
+        <Debugging>
+          <DebugInfoType Value="dsDwarf3"/>
+        </Debugging>
+      </Linking>
+      <Other>
+        <Verbosity>
+          <ShowLineNum Value="True"/>
+        </Verbosity>
+      </Other>
+    </CompilerOptions>
+    <Description Value="PascalRAL | Mail module (MIME, SMTP client and server, queue, DKIM)"/>
+    <Version Major="2"/>
+    <Files Count="20">
+      <Item1>
+        <Filename Value="..\..\..\src\modules\mail\RALMailMIME.pas"/>
+        <UnitName Value="RALMailMIME"/>
+      </Item1>
+      <Item2>
+        <Filename Value="..\..\..\src\modules\mail\RALDKIM.pas"/>
+        <UnitName Value="RALDKIM"/>
+      </Item2>
+      <Item3>
+        <Filename Value="..\..\..\src\modules\mail\RALSMTPClient.pas"/>
+        <UnitName Value="RALSMTPClient"/>
+      </Item3>
+      <Item4>
+        <Filename Value="..\..\..\src\modules\mail\RALMailQueue.pas"/>
+        <UnitName Value="RALMailQueue"/>
+      </Item4>
+      <Item5>
+        <Filename Value="..\..\..\src\modules\mail\RALSMTPServer.pas"/>
+        <UnitName Value="RALSMTPServer"/>
+      </Item5>
+      <Item6>
+        <Filename Value="..\..\..\src\modules\mail\RALDNS.pas"/>
+        <UnitName Value="RALDNS"/>
+      </Item6>
+      <Item7>
+        <Filename Value="..\..\..\src\modules\mail\RALMailVerifier.pas"/>
+        <UnitName Value="RALMailVerifier"/>
+      </Item7>
+      <Item8>
+        <Filename Value="..\..\..\src\modules\mail\RALMailTransport.pas"/>
+        <UnitName Value="RALMailTransport"/>
+      </Item8>
+      <Item9>
+        <Filename Value="..\..\..\src\modules\mail\RALIMAPClient.pas"/>
+        <UnitName Value="RALIMAPClient"/>
+      </Item9>
+      <Item10>
+        <Filename Value="..\..\..\src\modules\mail\RALPOP3Client.pas"/>
+        <UnitName Value="RALPOP3Client"/>
+      </Item10>
+      <Item11>
+        <Filename Value="..\..\..\src\modules\mail\RALSMIME.pas"/>
+        <UnitName Value="RALSMIME"/>
+      </Item11>
+      <Item12>
+        <Filename Value="..\..\..\src\modules\mail\RALMailStore.pas"/>
+        <UnitName Value="RALMailStore"/>
+      </Item12>
+      <Item13>
+        <Filename Value="..\..\..\src\modules\mail\RALMailServerBase.pas"/>
+        <UnitName Value="RALMailServerBase"/>
+      </Item13>
+      <Item14>
+        <Filename Value="..\..\..\src\modules\mail\RALPOP3Server.pas"/>
+        <UnitName Value="RALPOP3Server"/>
+      </Item14>
+      <Item15>
+        <Filename Value="..\..\..\src\modules\mail\RALIMAPServer.pas"/>
+        <UnitName Value="RALIMAPServer"/>
+      </Item15>
+      <Item16>
+        <Filename Value="..\..\..\src\modules\mail\RALPGPAEAD.pas"/>
+        <UnitName Value="RALPGPAEAD"/>
+      </Item16>
+      <Item17>
+        <Filename Value="..\..\..\src\modules\mail\RALOpenPGP.pas"/>
+        <UnitName Value="RALOpenPGP"/>
+      </Item17>
+      <Item18>
+        <Filename Value="..\..\..\src\modules\mail\RALMailRestModule.pas"/>
+        <UnitName Value="RALMailRestModule"/>
+      </Item18>
+      <Item19>
+        <Filename Value="..\..\..\src\modules\mail\RALMailActions.pas"/>
+        <UnitName Value="RALMailActions"/>
+      </Item19>
+      <Item20>
+        <Filename Value="..\..\..\src\modules\mail\RALSMIMEPQC.pas"/>
+        <UnitName Value="RALSMIMEPQC"/>
+      </Item20>
+    </Files>
+    <CompatibilityMode Value="True"/>
+    <RequiredPkgs Count="7">
+      <Item1>
+        <PackageName Value="PascalRAL"/>
+        <MinVersion Major="2" Valid="True"/>
+      </Item1>
+      <Item2>
+        <PackageName Value="RALNetPackage"/>
+        <MinVersion Major="2" Valid="True"/>
+      </Item2>
+      <Item3>
+        <PackageName Value="RALCryptoCurvesPackage"/>
+        <MinVersion Major="2" Valid="True"/>
+      </Item3>
+      <Item4>
+        <PackageName Value="RALCryptoPQCPackage"/>
+        <MinVersion Major="2" Valid="True"/>
+      </Item4>
+      <Item5>
+        <PackageName Value="RALCryptoPasswordPackage"/>
+        <MinVersion Major="2" Valid="True"/>
+      </Item5>
+      <Item6>
+        <PackageName Value="RALHostingJobQueuePackage"/>
+        <MinVersion Major="2" Valid="True"/>
+      </Item6>
+      <Item7>
+        <PackageName Value="FCL"/>
+      </Item7>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+      <UseFileFilters Value="True"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>

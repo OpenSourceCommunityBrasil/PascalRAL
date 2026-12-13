@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="5">
+    <PathDelim Value="\"/>
+    <Name Value="RALModuleWebPackage"/>
+    <Type Value="RunAndDesignTime"/>
+    <AddToProjectUsesSection Value="True"/>
+    <Author Value="OpenSourceCommunityBrasil"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <PathDelim Value="\"/>
+      <SearchPaths>
+        <OtherUnitFiles Value="..\..\..\src\modules\web"/>
+        <UnitOutputDirectory Value="..\..\..\compiled\lazarus\$(TargetCPU)-$(TargetOS)\ralmodulewebpackage"/>
+      </SearchPaths>
+      <Linking>
+        <Debugging>
+          <DebugInfoType Value="dsDwarf3"/>
+        </Debugging>
+      </Linking>
+      <Other>
+        <Verbosity>
+          <ShowLineNum Value="True"/>
+        </Verbosity>
+      </Other>
+    </CompilerOptions>
+    <Description Value="PascalRAL | Web module"/>
+    <Version Major="2"/>
+    <Files Count="12">
+      <Item1>
+        <Filename Value="..\..\..\src\modules\web\RALWebModule.pas"/>
+        <UnitName Value="RALWebModule"/>
+      </Item1>
+      <Item2>
+        <Filename Value="..\..\..\src\modules\web\RALModuleWebReg.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="RALModuleWebReg"/>
+      </Item2>
+      <Item3>
+        <Filename Value="ralmodulewebpackage.lrs"/>
+        <Type Value="LRS"/>
+      </Item3>
+      <Item4>
+        <Filename Value="..\..\..\src\modules\web\RALHtml.pas"/>
+        <UnitName Value="RALHtml"/>
+      </Item4>
+      <Item5>
+        <Filename Value="..\..\..\src\modules\web\RALTemplate.pas"/>
+        <UnitName Value="RALTemplate"/>
+      </Item5>
+      <Item6>
+        <Filename Value="..\..\..\src\modules\web\RALTemplateDB.pas"/>
+        <UnitName Value="RALTemplateDB"/>
+      </Item6>
+      <Item7>
+        <Filename Value="..\..\..\src\modules\web\RALHtmx.pas"/>
+        <UnitName Value="RALHtmx"/>
+      </Item7>
+      <Item8>
+        <Filename Value="..\..\..\src\modules\web\RALViewModule.pas"/>
+        <UnitName Value="RALViewModule"/>
+      </Item8>
+      <Item9>
+        <Filename Value="..\..\..\src\modules\web\RALCSRF.pas"/>
+        <UnitName Value="RALCSRF"/>
+      </Item9>
+      <Item10>
+        <Filename Value="..\..\..\src\modules\web\RALUserAgent.pas"/>
+        <UnitName Value="RALUserAgent"/>
+      </Item10>
+      <Item11>
+        <Filename Value="..\..\..\src\modules\web\RALUploadScan.pas"/>
+        <UnitName Value="RALUploadScan"/>
+      </Item11>
+      <Item12>
+        <Filename Value="..\..\..\src\modules\web\RALClamAV.pas"/>
+        <UnitName Value="RALClamAV"/>
+      </Item12>
+    </Files>
+    <CompatibilityMode Value="True"/>
+    <RequiredPkgs Count="3">
+      <Item1>
+        <PackageName Value="PascalRAL"/>
+        <MinVersion Major="2" Valid="True"/>
+      </Item1>
+      <Item2>
+        <PackageName Value="FCL"/>
+      </Item2>
+      <Item3>
+        <PackageName Value="ralnetpackage"/>
+      </Item3>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+      <UseFileFilters Value="True"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>

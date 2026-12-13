@@ -8,13 +8,13 @@ unit IndyRAL;
 interface
 
 uses
-  RALIndyClient, RALIndyRegister, RALIndyServer, LazarusPackageIntf;
+  RALIndyServer, RALIndyClient, RALIndyReg, LazarusPackageIntf;
 
 implementation
 
 procedure Register;
 begin
-  RegisterUnit('RALIndyRegister', @RALIndyRegister.Register);
+  RegisterUnit('RALIndyReg', @RALIndyReg.Register);
 end;
 
 initialization

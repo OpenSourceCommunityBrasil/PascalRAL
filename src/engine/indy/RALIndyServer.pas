@@ -6,77 +6,326 @@ interface
 uses
   Classes, SysUtils, DateUtils,
   IdSSLOpenSSL, IdHTTPServer, IdCustomHTTPServer, IdContext, IdMessageCoder,
-  IdGlobalProtocols, IdGlobal, IdCookie,
+  IdGlobalProtocols, IdGlobal, IdCookie, IdHeaderList, IdStackConsts,
+  {$IFDEF FPC}IdSchedulerOfThreadPool,{$ENDIF}
   RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest, RALResponse,
-  RALParams, RALTools;
+  RALParams, RALTools, RALStream, RALPlugin, RALContent, RALResponseStream,
+  RALCustomObjects, RALUpgrade;
 
 type
+  /// Indy TLS options with the key password.
   TIdSSLOptionsRAL = class(TIdSSLOptions)
   private
     FKeyPassword: StringRAL;
   public
+    /// Gives Key to OpenSSL as the key password.
     procedure GetPassword(var Password: string);
   published
+    /// Password of the private key.
     property Key: StringRAL read FKeyPassword write FKeyPassword;
   end;
 
+  /// TLS settings of the Indy server.
   TRALIndySSL = class(TRALSSL)
   private
     FSSLOptions: TIdSSLOptionsRAL;
+
     procedure SetSSLOptions(const AValue: TIdSSLOptionsRAL);
   public
     constructor Create;
     destructor Destroy; override;
   published
+    /// Certificate files and TLS versions.
     property SSLOptions: TIdSSLOptionsRAL read FSSLOptions write SetSSLOptions;
   end;
 
-  { TRALIndyServer }
+  { Indy's server TLS handler that takes a new certificate while the server runs:
+    each connection gets the context of the moment it is accepted. }
+  TRALIdServerIOHandlerSSL = class(TIdServerIOHandlerSSLOpenSSL)
+  private
+    /// Contexts replaced, freed when the server stops.
+    FRetired: TList;
 
+    /// Frees the replaced contexts.
+    procedure FreeRetired;
+  public
+    destructor Destroy; override;
+
+    { A new context with these files, then published. Raises, and keeps the
+      current one, when OpenSSL refuses them. }
+    procedure ReplaceCertificate(const ACertFile, AKeyFile: string);
+    procedure Shutdown; override;
+  end;
+
+  /// Indy server engine (TIdHTTPServer).
   TRALIndyServer = class(TRALServer)
   private
+    /// TLS handler of FHttp.
+    FHandlerSSL: TRALIdServerIOHandlerSSL;
+    /// The Indy server.
     FHttp: TIdHTTPServer;
-    FHandlerSSL: TIdServerIOHandlerSSLOpenSSL;
   protected
     function CreateRALSSL: TRALSSL; override;
-    function IPv6IsImplemented: Boolean; override;
+    { The status, headers and cookies of AResponse into Indy's response, after
+      TakeWireStream said what was done to the body }
+    procedure FillHeaders(AResponse: TRALResponse; AResponseInfo: TIdHTTPResponseInfo;
+      AKeepAlive: boolean);
     function GetListenQueue: IntegerRAL;
     function GetMaxConnections: IntegerRAL;
     function GetSSL: TRALIndySSL;
+    function IPv6IsImplemented: Boolean; override;
+    /// Says Indy the server's port speaks TLS.
     procedure QuerySSLPort(APort: TIdPort; var VUseSSL: Boolean);
     procedure SetActive(const AValue: Boolean); override;
     procedure SetListenQueue(const AValue: IntegerRAL);
     procedure SetMaxConnections(const AValue: IntegerRAL);
     procedure SetPort(const AValue: IntegerRAL); override;
-    procedure SetSessionTimeout(const AValue: IntegerRAL); override;
     procedure SetSSL(const AValue: TRALIndySSL);
-
+    { Handles a request: turns it into a TRALRequest, runs the server, writes the
+      answer. }
     procedure OnCommandProcess(AContext: TIdContext; ARequestInfo: TIdHTTPRequestInfo;
       AResponseInfo: TIdHTTPResponseInfo);
+    { A connection opened: every read on it waits at most SessionTimeout, so a
+      silent client gives its thread back. }
+    procedure OnConnect(AContext: TIdContext);
+    { Where Indy writes the body it receives. Left to Indy (a TMemoryStream)
+      for an ordinary body; a large one, or one of unknown size, goes into a
+      TRALBodyStream - blocks above RALChunkAbove, a temporary file above the
+      limits plugin's SpoolAbove - so it is never one contiguous buffer }
+    procedure OnCreatePostStream(AContext: TIdContext; AHeaders: TIdHeaderList;
+      var VPostStream: TStream);
+    /// Files the Authorization of the request for RAL to decode; Indy decodes nothing.
     procedure OnParseAuthentication(AContext: TIdContext;
       const AAuthType, AAuthData: String; var VUsername, VPassword: String;
       var VHandled: Boolean);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    { The writer of a stream: headers by Indy with Transfer-Encoding: chunked (no
+      Content-Length), the pieces on the connection's IOHandler; the connection is
+      kept alive after the last chunk }
+    function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
+    function GetTLSCertificate(out ACertificate: TRALTLSCertificate): boolean; override;
+    function SetTLSCertificate(const ACertificate: TRALTLSCertificate): TRALTLSApplyResult; override;
+    class function SupportsLiveStream: boolean; override;
+    /// True: a WebSocket keeps one thread of the scheduler's pool until it ends.
+    class function SupportsWebSocket: boolean; override;
+    function TLSProvisioning: TRALTLSProvisioning; override;
   published
+    /// Listen backlog.
     property ListenQueue: IntegerRAL read GetListenQueue write SetListenQueue;
-    /// Ceiling on how many connections may be open AT THE SAME TIME, the same
-    /// knob TRALfpHTTPServer, TRALSaguiServer and TRALSynopseServer publish
-    /// under this name: past it Indy refuses a NEW connection
-    /// (DoMaxConnectionsExceeded), so no existing client is dropped to make
-    /// room. 0 means no ceiling.
-    property MaxConnections: IntegerRAL read GetMaxConnections write SetMaxConnections;
+    { Most connections open at once, 1000 by default (each holds a thread); past
+      it a new connection is refused, no open one is dropped. 0 is no limit. }
+    property MaxConnections: IntegerRAL read GetMaxConnections write SetMaxConnections
+      default RALDefaultMaxConnections;
+    /// TLS settings.
     property SSL: TRALIndySSL read GetSSL write SetSSL;
   end;
 
 implementation
 
-{ The answer to a request whose handling raised outside ProcessCommands -
-  decoding it, or building the answer. The exception used to be swallowed and
-  Indy then wrote its own default page: "200 OK" over a failure. Whatever the
-  answer had been given already goes with it, since a Content-Encoding or a
-  cipher header over a plain-text error would have the client misread it }
+uses
+  RALTLSLayer, IdStack, IdIOHandler,
+  {$IFDEF FPC}
+  sockets;
+  {$ELSE}
+  {$IFDEF MSWINDOWS}WinSock{$ELSE}Posix.SysSocket{$ENDIF};
+  {$ENDIF}
+
+{ shutdown() of a socket Indy owns: a read waiting on it returns, the handle
+  stays Indy's to close }
+procedure ShutdownSocket(AHandle: TIdStackSocketHandle);
+begin
+  {$IFDEF FPC}
+  fpshutdown(AHandle, 2);
+  {$ELSE}
+  shutdown(AHandle, 2);
+  {$ENDIF}
+end;
+
+type
+  /// What the stream writer needs of one request, kept for as long as its callback runs.
+  TRALIndyStreamContext = class
+  public
+    /// Indy connection.
+    Context: TIdContext;
+    /// The connection stays open after the stream.
+    KeepAlive: boolean;
+    /// Indy response.
+    ResponseInfo: TIdHTTPResponseInfo;
+    /// The RAL server.
+    Server: TRALIndyServer;
+  end;
+
+  { TRALIndyStreamWriter }
+
+  /// Writer of a streamed response straight on the Indy connection.
+  TRALIndyStreamWriter = class(TRALStreamWriter)
+  private
+    /// Connection the stream goes to.
+    FContext: TRALIndyStreamContext;
+  public
+    /// A writer for AContext.
+    constructor Create(AContext: TRALIndyStreamContext);
+
+    function Alive: boolean; override;
+    procedure WriteEnd(AAborted: boolean); override;
+    procedure WriteHead(AResponse: TRALHTTPHeaderInfo; AStatusCode: IntegerRAL); override;
+    function WriteRaw(const ABuffer; ASize: IntegerRAL): boolean; override;
+  end;
+
+{ TRALIndyStreamWriter }
+
+constructor TRALIndyStreamWriter.Create(AContext: TRALIndyStreamContext);
+begin
+  inherited Create;
+  FContext := AContext;
+end;
+
+function TRALIndyStreamWriter.Alive: boolean;
+begin
+  try
+    Result := FContext.Context.Connection.Connected;
+  except
+    Result := False;
+  end;
+end;
+
+procedure TRALIndyStreamWriter.WriteEnd(AAborted: boolean);
+begin
+  { a body cut short must end with the connection, and HTTP/1.0 has no other
+    way to end it; a chunked one that ended as asked keeps it alive }
+  if AAborted or not Chunked then
+    FContext.ResponseInfo.CloseConnection := True;
+end;
+
+procedure TRALIndyStreamWriter.WriteHead(AResponse: TRALHTTPHeaderInfo; AStatusCode: IntegerRAL);
+begin
+  FContext.Server.FillHeaders(TRALResponse(AResponse), FContext.ResponseInfo, FContext.KeepAlive);
+  FContext.ResponseInfo.ResponseNo := AStatusCode;
+  if Chunked then
+    FContext.ResponseInfo.TransferEncoding := 'chunked'
+  else
+  begin
+    { HTTP/1.0: no Content-Length, and the end of the connection ends the
+      body. -2 and not -1: with -1 and no content Indy counts a length, and
+      writes a page of its own as the body }
+    FContext.ResponseInfo.ContentLength := -2;
+    FContext.ResponseInfo.CloseConnection := True;
+  end;
+  {$IFDEF MSWINDOWS}
+  // a client that stops reading cannot hold a Send for good
+  if SendTimeout > 0 then
+    FContext.Context.Binding.SetSockOpt(Id_SOL_SOCKET, Id_SO_SNDTIMEO, SendTimeout);
+  {$ENDIF}
+  FContext.ResponseInfo.WriteHeader;
+end;
+
+function TRALIndyStreamWriter.WriteRaw(const ABuffer; ASize: IntegerRAL): boolean;
+begin
+  Result := True;
+  try
+    FContext.Context.Connection.IOHandler.Write(RawToBytes(ABuffer, ASize));
+  except
+    Result := False;
+  end;
+end;
+
+type
+  { An upgraded connection on the IOHandler of its context (TLS included): the
+    thread of the context runs it until it ends }
+  TRALIndyUpgradeTransport = class(TRALBlockingUpgradeTransport)
+  private
+    /// The Indy connection.
+    FContext: TIdContext;
+  protected
+    procedure DoClose; override;
+    function DoRead(var ABuffer; ACount: IntegerRAL): IntegerRAL; override;
+    function DoWrite(const ABuffer; ASize: IntegerRAL): boolean; override;
+    function WaitReadable(ATimeout: IntegerRAL): boolean; override;
+  public
+    /// A transport over the connection of AContext, which Indy keeps.
+    constructor Create(AContext: TIdContext);
+
+    procedure SetSendTimeout(AMilliseconds: IntegerRAL); override;
+  end;
+
+{ TRALIndyUpgradeTransport }
+
+constructor TRALIndyUpgradeTransport.Create(AContext: TIdContext);
+begin
+  inherited Create;
+  FContext := AContext;
+end;
+
+procedure TRALIndyUpgradeTransport.DoClose;
+begin
+  // the wait of the context returns; Indy closes the socket itself
+  if (FContext.Binding <> nil) and (FContext.Binding.HandleAllocated) then
+    ShutdownSocket(FContext.Binding.Handle);
+end;
+
+function TRALIndyUpgradeTransport.DoRead(var ABuffer; ACount: IntegerRAL): IntegerRAL;
+var
+  vIO: TIdIOHandler;
+  vBytes: TIdBytes;
+begin
+  Result := -1;
+  try
+    vIO := FContext.Connection.IOHandler;
+    if vIO.InputBufferIsEmpty then
+    begin
+      vIO.CheckForDataOnSource(0);
+      vIO.CheckForDisconnect(True, True);
+    end;
+    Result := vIO.InputBuffer.Size;
+    if Result <= 0 then
+    begin
+      // readable and nothing came: the peer closed
+      Result := -1;
+      Exit;
+    end;
+    if Result > ACount then
+      Result := ACount;
+    vIO.ReadBytes(vBytes, Result, False);
+    Move(vBytes[0], ABuffer, Result);
+  except
+    Result := -1;
+  end;
+end;
+
+function TRALIndyUpgradeTransport.DoWrite(const ABuffer; ASize: IntegerRAL): boolean;
+begin
+  Result := True;
+  try
+    FContext.Connection.IOHandler.Write(RawToBytes(ABuffer, ASize));
+  except
+    Result := False;
+  end;
+end;
+
+function TRALIndyUpgradeTransport.WaitReadable(ATimeout: IntegerRAL): boolean;
+begin
+  try
+    Result := (not FContext.Connection.IOHandler.InputBufferIsEmpty) or
+      FContext.Binding.Readable(ATimeout);
+  except
+    Result := True;
+  end;
+end;
+
+procedure TRALIndyUpgradeTransport.SetSendTimeout(AMilliseconds: IntegerRAL);
+begin
+  {$IFDEF MSWINDOWS}
+  // a client that stops reading cannot hold a Send for good
+  if AMilliseconds > 0 then
+    FContext.Binding.SetSockOpt(Id_SOL_SOCKET, Id_SO_SNDTIMEO, AMilliseconds);
+  {$ENDIF}
+end;
+
+{ Answers a request whose handling raised outside ProcessCommands with the
+  server's error rules, dropping the headers set on the answer. }
 procedure AnswerFailure(AResponseInfo: TIdHTTPResponseInfo; const AMessage: string);
 begin
   if AResponseInfo.HeaderHasBeenWritten then
@@ -114,21 +363,36 @@ begin
     thing on its own, in TCrtSocket.SetupConnection. }
   FHttp.UseNagle := False;
 
-  { 0, not -1: Indy reads anything <= 0 as "no ceiling" all the same, and 0 is
-    what the other three RAL servers publish under this name }
-  MaxConnections := 0;
+  { RAL parses QueryParams and FormParams itself: Indy's Params decoding is not
+    needed }
+  FHttp.ParseParams := False;
+
+{$IFDEF FPC}
+  { on FPC the thread of an ended connection waits for the next one (up to
+    PoolSize idle); Delphi keeps Indy's default scheduler }
+  FHttp.Scheduler := TIdSchedulerOfThreadPool.Create(FHttp);
+  TIdSchedulerOfThreadPool(FHttp.Scheduler).PoolSize := 2 * RALCPUCount;
+{$ENDIF}
+
+  { a ceiling by default: each connection holds a thread. 0 is none, and Indy
+    reads anything <= 0 as none all the same }
+  MaxConnections := RALDefaultMaxConnections;
   ListenQueue := -1;
-  FHandlerSSL := TIdServerIOHandlerSSLOpenSSL.Create(nil);
+  FHandlerSSL := TRALIdServerIOHandlerSSL.Create(nil);
 
 {$IFDEF FPC}
   FHttp.OnCommandGet := @OnCommandProcess;
   FHttp.OnCommandOther := @OnCommandProcess;
+  FHttp.OnConnect := @OnConnect;
+  FHttp.OnCreatePostStream := @OnCreatePostStream;
   FHttp.OnParseAuthentication := @OnParseAuthentication;
   FHandlerSSL.OnGetPassword := @Self.SSL.FSSLOptions.GetPassword;
   FHttp.OnQuerySSLPort := @QuerySSLPort;
 {$ELSE}
   FHttp.OnCommandGet := OnCommandProcess;
   FHttp.OnCommandOther := OnCommandProcess;
+  FHttp.OnConnect := OnConnect;
+  FHttp.OnCreatePostStream := OnCreatePostStream;
   FHttp.OnParseAuthentication := OnParseAuthentication;
   FHttp.OnQuerySSLPort := QuerySSLPort;
   FHandlerSSL.OnGetPassword := Self.SSL.FSSLOptions.GetPassword;
@@ -164,16 +428,88 @@ begin
   Result := TRALIndySSL(GetDefaultSSL);
 end;
 
+class function TRALIndyServer.SupportsWebSocket: boolean;
+begin
+  Result := True;
+end;
+
+class function TRALIndyServer.SupportsLiveStream: boolean;
+begin
+  Result := True;
+end;
+
+function TRALIndyServer.CreateStreamWriter(ARequest: TRALRequest;
+  AResponse: TRALResponse): TRALStreamWriter;
+begin
+  Result := nil;
+  if not (AResponse.EngineContext is TRALIndyStreamContext) then
+    Exit;
+  Result := TRALIndyStreamWriter.Create(TRALIndyStreamContext(AResponse.EngineContext));
+  // HTTP/1.0 knows no chunked: the end of the body is the end of the connection
+  Result.Chunked := ARequest.ProtocolVersion <> rhv10;
+  Result.HeadOnly := ARequest.Method = amHEAD;
+  Result.SendTimeout := StreamSendTimeout;
+end;
+
+procedure TRALIndyServer.FillHeaders(AResponse: TRALResponse;
+  AResponseInfo: TIdHTTPResponseInfo; AKeepAlive: boolean);
+var
+  vInt: IntegerRAL;
+  vCookies: TStringList;
+  vParam: TRALParam;
+begin
+  with AResponse do
+  begin
+    AResponseInfo.ResponseNo := StatusCode;
+    AResponseInfo.Server := 'RAL_Indy';
+    AResponseInfo.ContentEncoding := ContentEncoding;
+
+    vParam := Params.GetKind['WWW-Authenticate', rpkHEADER];
+    if vParam <> nil then
+    begin
+      AResponseInfo.WWWAuthenticate.Add(RALSafeHeaderText(vParam.AsString));
+      AResponse.Params.DelParam('WWW-Authenticate');
+    end;
+
+    if AResponse.AcceptEncoding <> '' then
+      Params.AddParam('Accept-Encoding', AResponse.AcceptEncoding, rpkHEADER);
+
+    if AResponse.ContentEncription <> '' then
+      Params.AddParam('Content-Encription', AResponse.ContentEncription, rpkHEADER);
+
+    Params.AssignParams(AResponseInfo.CustomHeaders, rpkHEADER, ': ');
+
+    { every cookie whole, on its own Set-Cookie line, from the builder all
+      engines share - a TIdCookie made a cookie CALLED Set-Cookie out of an
+      AddCookie(TRALCookie) one, which is why that case went out raw }
+    vCookies := TStringList.Create;
+    try
+      GetParamsCookies(vCookies, IncMinute(Now, CookieLife));
+      for vInt := 0 to Pred(vCookies.Count) do
+        AResponseInfo.CustomHeaders.AddValue('Set-Cookie', vCookies[vInt]);
+    finally
+      FreeAndNil(vCookies);
+    end;
+
+    AResponseInfo.ContentType := ContentType;
+    AResponseInfo.ContentDisposition := ContentDisposition;
+    AResponseInfo.CloseConnection := not AKeepAlive;
+  end;
+end;
+
 procedure TRALIndyServer.OnCommandProcess(AContext: TIdContext;
   ARequestInfo: TIdHTTPRequestInfo; AResponseInfo: TIdHTTPResponseInfo);
 var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
   vInt: IntegerRAL;
-  vCookies: TStringList;
-  vParam: TRALParam;
   vKeepAlive: boolean;
+  vContext: TRALIndyStreamContext;
+  vUpgrade: TRALUpgradeHandler;
+  vTransport: TRALIndyUpgradeTransport;
+  vHead: StringRAL;
 begin
+  vContext := nil;
   vRequest := CreateRequest;
   vResponse := CreateResponse;
 
@@ -184,23 +520,22 @@ begin
         AddHeader('RALEngine', ENGINEINDY);
         ClientInfo.IP := ARequestInfo.RemoteIP;
         ClientInfo.Port := AContext.Binding.PeerPort;
-        { the socket of THIS connection: Indy keeps one TIdContext per
-          connection, so a kept-alive client's requests all report the same
-          handle. With the peer's port above it, as http.sys is keyed: the
-          system hands a closed socket's handle to the next connection, and
-          a hundred connections one after another counted as one }
+        { the socket of this connection with the peer's port above it: the system
+          hands a closed socket's handle to the next connection }
         ClientInfo.ConnectionID := (Int64RAL(AContext.Binding.PeerPort) shl 48) xor
           Int64RAL(AContext.Binding.Handle);
         ClientInfo.MACAddress := '';
         ClientInfo.UserAgent := ARequestInfo.UserAgent;
 
         ContentType := ARequestInfo.ContentType;
-        ContentDisposition := ARequestInfo.ContentDisposition; // the REQUEST's, not the empty response's
+        // the request's own, not the empty response's
+        ContentDisposition := ARequestInfo.ContentDisposition;
         ContentEncoding := ARequestInfo.ContentEncoding;
         AcceptEncoding := ARequestInfo.AcceptEncoding;
         ContentSize := ARequestInfo.ContentLength;
 
-        Query := ARequestInfo.Document;
+        // Indy decoded the path, the query string came apart (QueryParams)
+        SetDecodedPath(ARequestInfo.Document);
         Method := HTTPMethodToRALMethod(ARequestInfo.Command);
 
         if AContext.Data is TRALAuthorization then
@@ -224,15 +559,15 @@ begin
           ((Pos('1.1', ARequestInfo.Version) > 0) and
            not SameText(ARequestInfo.Connection, 'close'));
 
+        { the query, decoded once, before the validation: a ppValidate plugin reads it.
+          Indy's Params mixes the query string with a urlencoded form, both already
+          decoded - and AppendParamLine decoded them again, so a '%2B' turned into a
+          space: the raw text goes through the one parser }
+        Params.AppendParamsText(ARequestInfo.QueryParams, rpkQUERY);
+
         ValidateRequest(vRequest, vResponse);
         if vResponse.StatusCode < HTTP_BadRequest then
         begin
-          { each param with the kind of where it came from, decoded once.
-            Indy's Params mixes the query string with a urlencoded form, both already
-            decoded - and AppendParamLine decoded them again, so a '%2B' turned into a
-            space. The raw texts go through the one parser; the cookies come from
-            their header, as on every engine }
-          Params.AppendParamsText(ARequestInfo.QueryParams, rpkQUERY);
           Params.AppendParamsText(ARequestInfo.FormParams, rpkFIELD);
           AddCookies(Params.GetKind['Cookie', rpkHEADER].AsString);
 
@@ -242,15 +577,15 @@ begin
           if Authorization.AuthType = ratNone then
             DecodeAuth(vRequest);
 
-          Params.CompressType := ContentCompress;
-          Params.CriptoOptions.CriptType := ContentCripto;
-          Params.CriptoOptions.Key := CriptoOptions.Key;
-
-          RequestStream := ARequestInfo.PostStream;
+          { lent, not copied: Indy frees PostStream only after this callback
+            returns, and it is a stream of Indy's own making (or ours, from
+            OnCreatePostStream) that nobody reads again - so the cipher may
+            work on it in place }
+          SetWireBody(ARequestInfo.PostStream, boBorrowedWritable);
 
           Host := ARequestInfo.Host;
-          { HttpVersion is the scheme, which the request line does not carry -
-            it says HTTP/1.1 over TLS too, and this used to copy the 'HTTP' }
+          { HttpVersion is the scheme, which the request line does not carry (it
+            says HTTP/1.1 over TLS too) }
           if Self.SSLEnabled then
             HttpVersion := 'HTTPS'
           else
@@ -261,10 +596,8 @@ begin
           else
             Protocol := '1.0';
 
-          // limpando para economia de memoria
-          if (ARequestInfo.PostStream <> nil) then
-            ARequestInfo.PostStream.Size := 0;
-
+          { PostStream is not emptied: it is the body, and the params read from it
+            until the request is freed }
           ARequestInfo.RawHeaders.Clear;
           ARequestInfo.CustomHeaders.Clear;
           ARequestInfo.Cookies.Clear;
@@ -272,61 +605,62 @@ begin
         end;
       end;
 
+      { what a stream writer needs, should the handler call Send }
+      vContext := TRALIndyStreamContext.Create;
+      vContext.Context := AContext;
+      vContext.KeepAlive := vKeepAlive;
+      vContext.ResponseInfo := AResponseInfo;
+      vContext.Server := Self;
+      vResponse.EngineContext := vContext;
       ProcessCommands(vRequest, vResponse);
-
-      with vResponse do
+      { a stream already went out: it ends now, or waits here while a Detach
+        holds it; Indy then finds the headers written and nothing to send }
+      if FinishStream(vRequest, vResponse) then
+        Exit;
+      { a 101: the 101 goes out, and this thread serves the connection until it
+        ends; Indy then finds the headers written, nothing to send, and closes }
+      vUpgrade := TakeUpgrade(vRequest, vResponse);
+      if vUpgrade <> nil then
       begin
-        AResponseInfo.ResponseNo := StatusCode;
-
-        AResponseInfo.Server := 'RAL_Indy';
-        AResponseInfo.ContentEncoding := ContentEncoding;
-
-        vParam := Params.GetKind['WWW-Authenticate', rpkHEADER];
-        if vParam <> nil then
-        begin
-          AResponseInfo.WWWAuthenticate.Add(RALSafeHeaderText(vParam.AsString));
-          vResponse.Params.DelParam('WWW-Authenticate');
-        end;
-
-        if vResponse.AcceptEncoding <> '' then
-          Params.AddParam('Accept-Encoding', vResponse.AcceptEncoding, rpkHEADER);
-
-        if vResponse.ContentEncription <> '' then
-          Params.AddParam('Content-Encription', vResponse.ContentEncription, rpkHEADER);
-
-        Params.AssignParams(AResponseInfo.CustomHeaders, rpkHEADER, ': ');
-
-        { every cookie whole, on its own Set-Cookie line, from the builder all
-          engines share - a TIdCookie made a cookie CALLED Set-Cookie out of an
-          AddCookie(TRALCookie) one, which is why that case went out raw }
-        vCookies := TStringList.Create;
         try
-          GetParamsCookies(vCookies, IncMinute(Now, CookieLife));
-          for vInt := 0 to Pred(vCookies.Count) do
-            AResponseInfo.CustomHeaders.AddValue('Set-Cookie', vCookies[vInt]);
+          vHead := UpgradeHead(vResponse);
+          AResponseInfo.HeaderHasBeenWritten := True;
+          AResponseInfo.CloseConnection := True;
+          AContext.Connection.IOHandler.Write(RawToBytes(Pointer(vHead)^, Length(vHead)));
+          vTransport := TRALIndyUpgradeTransport.Create(AContext);
+          try
+            vTransport.RemoteIP := vRequest.ClientInfo.IP;
+            vTransport.Run(vUpgrade);
+          finally
+            vTransport.Free;
+          end;
         finally
-          FreeAndNil(vCookies);
+          vUpgrade.Release;
         end;
-
-        AResponseInfo.ContentStream := ResponseStream;
-        AResponseInfo.ContentType := ContentType;
-        AResponseInfo.ContentDisposition := ContentDisposition;
-        AResponseInfo.CloseConnection := not vKeepAlive;
-
-        if AResponseInfo.ContentStream = nil then
-          AResponseInfo.ContentStream := TMemoryStream.Create;
-
-        { Indy sends no body for a HEAD and leaves its length uncounted, then
-          writes Content-Length: 0 - which RFC 9110 9.3.2 forbids unless the
-          GET would send nothing. The size of what a GET would send goes
-          instead; Indy still keeps the body itself back }
-        if ARequestInfo.CommandType = hcHEAD then
-          AResponseInfo.ContentLength := AResponseInfo.ContentStream.Size;
-
-        AResponseInfo.FreeContentStream := True;
-
-        AResponseInfo.WriteContent;
+        Exit;
       end;
+
+      { the body first, handed to Indy at once so nothing can leak it: only
+        after TakeWireStream do ContentEncoding and ContentType say what
+        was really done (a JPEG goes out uncompressed) }
+      AResponseInfo.ContentStream := vResponse.TakeWireStream;
+      if AResponseInfo.ContentStream = nil then
+        AResponseInfo.ContentStream := TMemoryStream.Create;
+      AResponseInfo.FreeContentStream := True;
+
+      { the answer is built: what a plugin took for the request - a slot of
+        the concurrency limit - goes back now, before the bytes go out }
+      vRequest.Finish;
+      FillHeaders(vResponse, AResponseInfo, vKeepAlive);
+
+      { Indy sends no body for a HEAD and leaves its length uncounted, then
+        writes Content-Length: 0 - which RFC 9110 9.3.2 forbids unless the
+        GET would send nothing. The size of what a GET would send goes
+        instead; Indy still keeps the body itself back }
+      if ARequestInfo.CommandType = hcHEAD then
+        AResponseInfo.ContentLength := AResponseInfo.ContentStream.Size;
+
+      AResponseInfo.WriteContent;
     except
       on e: exception do
       begin
@@ -340,7 +674,24 @@ begin
   finally
     FreeAndNil(vResponse);
     FreeAndNil(vRequest);
+    FreeAndNil(vContext);
   end;
+end;
+
+procedure TRALIndyServer.OnCreatePostStream(AContext: TIdContext;
+  AHeaders: TIdHeaderList; var VPostStream: TStream);
+var
+  vSize, vSpool: Int64RAL;
+  vLimits: TRALServerPlugin;
+begin
+  vSize := StrToInt64Def(Trim(AHeaders.Values['Content-Length']), -1);
+  vSpool := 0;
+  vLimits := FindPlugin(TRALLimitsPlugin);
+  if vLimits <> nil then
+    vSpool := TRALLimitsPlugin(vLimits).SpoolAbove;
+
+  if (vSize < 0) or (vSize > RALChunkAbove) or ((vSpool > 0) and (vSize > vSpool)) then
+    VPostStream := TRALBodyStream.Create(vSize, vSpool);
 end;
 
 procedure TRALIndyServer.OnParseAuthentication(AContext: TIdContext;
@@ -348,26 +699,65 @@ procedure TRALIndyServer.OnParseAuthentication(AContext: TIdContext;
   var VHandled: Boolean);
 var
   vAuth: TRALAuthorization;
+  vType: TRALAuthTypes;
 begin
+  { the scheme the client sent decides, not the one of Authentication: a
+    server may have several authenticators (Basic and Digest together), and
+    one linked as a plugin only has no Authentication at all. Handled either
+    way, so Indy never tries a decoding of its own }
   VHandled := True;
-  if Authentication <> nil then
+  if not HasAuthentication then
+    Exit;
+  vType := AuthTypeOf(AAuthType);
+  if vType = ratNone then
+    Exit;
+  vAuth := TRALAuthorization.Create;
+  vAuth.AuthType := vType;
+  vAuth.AuthString := AAuthData;
+  AContext.Data := vAuth;
+end;
+
+function TRALIndyServer.TLSProvisioning: TRALTLSProvisioning;
+begin
+  Result := tpPEMFiles;
+end;
+
+function TRALIndyServer.GetTLSCertificate(out ACertificate: TRALTLSCertificate): boolean;
+begin
+  RALClearTLSCertificate(ACertificate);
+  ACertificate.CertificateFile := StringRAL(SSL.SSLOptions.CertFile);
+  ACertificate.PrivateKeyFile := StringRAL(SSL.SSLOptions.KeyFile);
+  ACertificate.PrivateKeyPassword := SSL.SSLOptions.Key;
+  Result := ACertificate.CertificateFile <> '';
+end;
+
+function TRALIndyServer.SetTLSCertificate(
+  const ACertificate: TRALTLSCertificate): TRALTLSApplyResult;
+begin
+  SSL.SSLOptions.CertFile := string(ACertificate.CertificateFile);
+  SSL.SSLOptions.KeyFile := string(ACertificate.PrivateKeyFile);
+  SSL.SSLOptions.Key := ACertificate.PrivateKeyPassword;
+  { Indy's own default is TLS 1.0 alone, which nothing current accepts - and
+    OpenSSL 3 refuses to negotiate at its default security level. Left at
+    that default the certificate would be served to nobody, so the versions
+    that still count take its place; a choice of the application stays }
+  if SSL.SSLOptions.SSLVersions = [sslvTLSv1] then
+    SSL.SSLOptions.SSLVersions := [sslvTLSv1_1, sslvTLSv1_2];
+  SSL.Enabled := True;
+  Result := tarApplied;
+
+  if not FHttp.Active then
+    Exit;
+  { a listener opened on plain http cannot turn TLS on; the SSL of the engine
+    is not read, the handler tells whether the listener serves TLS }
+  if FHttp.IOHandler <> FHandlerSSL then
   begin
-    case Authentication.AuthType of
-      ratBasic:
-        VHandled := SameText(AAuthType, 'basic');
-      ratBearer:
-        VHandled := SameText(AAuthType, 'bearer');
-    end;
-
-    if VHandled then
-    begin
-      vAuth := TRALAuthorization.Create;
-      vAuth.AuthType := Authentication.AuthType;
-      vAuth.AuthString := AAuthData;
-
-      AContext.Data := vAuth;
-    end;
+    Result := tarRestartNeeded;
+    Exit;
   end;
+  SSL.SSLOptions.AssignTo(FHandlerSSL.SSLOptions);
+  FHandlerSSL.ReplaceCertificate(string(ACertificate.CertificateFile),
+    string(ACertificate.PrivateKeyFile));
 end;
 
 procedure TRALIndyServer.QuerySSLPort(APort: TIdPort; var VUseSSL: Boolean);
@@ -379,6 +769,9 @@ end;
 procedure TRALIndyServer.SetActive(const AValue: Boolean);
 var
   vActive: boolean;
+  vUseTLS: boolean;
+  vCert, vKey, vPass: StringRAL;
+  vMin13: boolean;
 begin
   vActive := Active;
 
@@ -389,8 +782,19 @@ begin
 
   FHttp.Active := False;
 
-  if (Assigned(SSL) and (SSL.Enabled)) then
+  { TLS is the TLS plugin's alone: the engine's own SSL.Enabled is not read }
+  vUseTLS := AValue and Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
+
+  if vUseTLS then
   begin
+    if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
+      raise Exception.Create('Indy serves TLS only from certificate files: ' +
+        'give the TLS plugin CertFile and KeyFile');
+    SSL.SSLOptions.CertFile := string(vCert);
+    SSL.SSLOptions.KeyFile := string(vKey);
+    SSL.SSLOptions.Key := vPass;
+    { Indy's OpenSSL has no TLS 1.3 switch: 1.2 is the lowest it serves }
+    SSL.SSLOptions.SSLVersions := [sslvTLSv1_2];
     SSL.SSLOptions.AssignTo(FHandlerSSL.SSLOptions);
 
     FHttp.IOHandler := FHandlerSSL;
@@ -439,10 +843,12 @@ begin
   FHttp.MaxConnections := AValue;
 end;
 
-procedure TRALIndyServer.SetSessionTimeout(const AValue: IntegerRAL);
+procedure TRALIndyServer.OnConnect(AContext: TIdContext);
 begin
-  inherited;
-  FHttp.SessionTimeOut := AValue;
+  { Indy reads with no time limit by default: a client that sends nothing, or
+    a byte now and then, held its thread for ever }
+  if SessionTimeout > 0 then
+    AContext.Connection.IOHandler.ReadTimeout := SessionTimeout;
 end;
 
 procedure TRALIndyServer.SetSSL(const AValue: TRALIndySSL);
@@ -462,9 +868,8 @@ begin
 
   FHttp.DefaultPort := AValue;
 
-  { inherited BEFORE reactivating: SetActive binds Self.Port, which is still
-    the old value until the base class stores the new one - a port changed on
-    a live server came back up listening on the old port }
+  { inherited before reactivating: SetActive binds Port, which the base class
+    stores }
   inherited;
   Active := vActive;
 end;
@@ -493,6 +898,66 @@ begin
   RALAssignOwned(FSSLOptions, AValue);
 end;
 
+{ TRALIdServerIOHandlerSSL }
+
+type
+  /// InitContext is protected in TIdSSLContext.
+  TIdSSLContextAccess = class(TIdSSLContext);
+
+destructor TRALIdServerIOHandlerSSL.Destroy;
+begin
+  FreeRetired;
+  FreeAndNil(FRetired);
+  inherited;
+end;
+
+procedure TRALIdServerIOHandlerSSL.FreeRetired;
+var
+  vInt: IntegerRAL;
+begin
+  if FRetired = nil then
+    Exit;
+  for vInt := 0 to FRetired.Count - 1 do
+    TObject(FRetired.Items[vInt]).Free;
+  FRetired.Clear;
+end;
+
+procedure TRALIdServerIOHandlerSSL.ReplaceCertificate(const ACertFile, AKeyFile: string);
+var
+  vOld, vNew: TIdSSLContext;
+begin
+  vOld := fSSLContext;
+  { not started yet: Init builds the context from SSLOptions }
+  if vOld = nil then
+    Exit;
+
+  vNew := vOld.Clone;
+  try
+    vNew.Parent := Self;
+    vNew.CertFile := ACertFile;
+    vNew.KeyFile := AKeyFile;
+    vNew.DHParamsFile := vOld.DHParamsFile;
+    vNew.CipherList := vOld.CipherList;
+    vNew.VerifyDirs := vOld.VerifyDirs;
+    TIdSSLContextAccess(vNew).InitContext(sslCtxServer);
+  except
+    vNew.Free;
+    raise;
+  end;
+
+  if FRetired = nil then
+    FRetired := TList.Create;
+  FRetired.Add(vOld);
+  { a pointer write: Accept reads the field once per connection }
+  fSSLContext := vNew;
+end;
+
+procedure TRALIdServerIOHandlerSSL.Shutdown;
+begin
+  { the server closed its connections before shutting its handler down }
+  FreeRetired;
+  inherited;
+end;
 
 { TIdSSLOptionsRAL }
 

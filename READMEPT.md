@@ -1,7 +1,7 @@
 ![Banner](Assets/Banner.png)
 <br><a href=".\READMEPT.md"><img src="https://img.shields.io/badge/Traduzir-PT--BR-blue" /></a><a href=".\READMEES.md"><img src="https://img.shields.io/badge/Traducir-ES--ES-blue" /></a><a href=".\README.md"><img src="https://img.shields.io/badge/Translate-EN--US-blue" /></a>
 
-Pascal REST API Lite é uma suíte de componentes de criação e consumo de APIs de forma simples, leve e rápida.
+**Pascal Rapid API Library** (RAL) é uma suíte de componentes para Delphi e Lazarus de criação e consumo de APIs de forma simples, leve e rápida: HTTP e REST, WebSocket e SignalR, gRPC, GraphQL, SOAP, JSON-RPC e MCP, MQTT, e-mail (SMTP, IMAP, POP3), chatbots e proxy reverso. O framework Pascal mais rápido, mais leve e mais completo.
 
 ## Fluxo mínimo para agentes de IA (compacto)
 Existe um guia curto e orientado a agentes, otimizado para janelas de contexto pequenas:
@@ -18,6 +18,7 @@ Veja `SECURITY.md` para versões suportadas e como relatar vulnerabilidades.
 
 * [Lista de compatibilidade com as IDEs](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/compatibilidade)
 * [Guia de instalação](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/instalacao)
+* Instale pelo [Delphi Package Manager](https://delphi.dev) (Delphi XE2 ao 13; [quais pacotes e versões](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/instalacao-dpm)): `dpm install OpenSourceCommunityBrasil.PascalRAL.Engine.Indy MeuProjeto.dproj`
 * [Exemplos de uso](https://github.com/OpenSourceCommunityBrasil/PascalRAL-Samples)
 
 Grupos de Suporte:

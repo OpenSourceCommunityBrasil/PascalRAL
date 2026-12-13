@@ -1,35 +1,60 @@
+/// Delphi part of RALCGIServer: CGI through Web.CGIApp.
 uses
   {$IFDEF RALWindows}
     Windows,
   {$ENDIF}
   Classes, SysUtils, DateUtils,
   Web.HTTPApp, CGIApp, Web.WebBroker, Web.WebReq,
-  RALServer, RALRequest, RALResponse, RALTools, RALTypes, RALParams, RALNetwork;
+  RALServer, RALRequest, RALResponse, RALTools, RALTypes, RALParams, RALConsts,
+  RALStream, RALNetwork;
 
 type
+  /// Web dispatcher that hands each CGI request to the server.
   TRALCGIServerHandler = class(TCustomWebDispatcher)
   private
+    /// Handles the request through the RAL server.
     procedure OnDefaultAction(Sender: TObject; ARequest: TWebRequest;
                               AResponse: TWebResponse; var AHandled: Boolean);
   public
     constructor Create(AOwner: TComponent); override;
   end;
 
+  /// CGI server engine (Delphi, Web.CGIApp).
   TRALCGIServer = class(TRALServer)
   protected
     procedure SetActive(const AValue: boolean); override;
   public
     constructor Create(AOwner : TComponent); override;
     destructor Destroy; override;
-    /// The address of the web server that started the program, as it tells
-    /// it (SERVER_ADDR, or LOCAL_ADDR on IIS); the machine's otherwise
+
+    { The address of the web server that started the program, as it tells
+      it (SERVER_ADDR, or LOCAL_ADDR on IIS); the machine's otherwise. }
     function GetServerAddress(AMode: TRALIpMode = rimIPv4): StringRAL; override;
   end;
 
 implementation
 
 var
+  /// The CGI application.
   FCGIApp : TCGIApplication;
+
+{ The body as it arrived, bytes and all. TWebRequest.Content is a string
+  decoded by the charset of the request, which a gzip or AES body does not
+  survive; RawContent is the bytes - an AnsiString up to XE3 or so, TBytes
+  since (XE5 checked), so the compiler picks the overload by what it is. Both
+  keep the engine's own buffer, nothing is copied: a TBytesStream holds a
+  reference to the array, a string view to the string }
+procedure SetRawBody(ARequest: TRALRequest; const ARaw: TBytes); overload;
+begin
+  if Length(ARaw) > 0 then
+    ARequest.SetWireBody(TBytesStream.Create(ARaw), boOwned);
+end;
+
+/// Gives ARaw to ARequest as its body.
+procedure SetRawBody(ARequest: TRALRequest; const ARaw: AnsiString); overload;
+begin
+  ARequest.SetWireBody(RawByteString(ARaw));
+end;
 
 { One cookie of GetParamsCookies, as Web.HTTPApp can send it. TWebResponse
   writes its custom headers by name (Values[Name]), so a second Set-Cookie line
@@ -70,6 +95,7 @@ end;
 { TRALCGIServer }
 
 {$IFDEF RALWindows}
+  /// Number of environment variables.
   function GetEnvironmentVariableCount : Integer;
   var
     hp,p : pchar;
@@ -88,6 +114,7 @@ end;
     FreeEnvironmentStrings(p);
   end;
 
+  /// Environment variable Index, as "name=value".
   function GetEnvironmentString(Index : Integer) : AnsiString;
   var
     hp,p : pchar;
@@ -111,11 +138,13 @@ end;
     FreeEnvironmentStrings(p);
   end;
 {$ELSE}
+  /// Number of environment variables.
   function GetEnvironmentVariableCount : Integer;
   begin
     Result := 0; // todo
   end;
 
+  /// Environment variable Index, as "name=value".
   function GetEnvironmentString(Index : Integer) : AnsiString;
   begin
     Result := ''; // todo
@@ -241,15 +270,20 @@ begin
     end;
     vRequest.AddCookies(vRequest.Params.GetKind['Cookie', rpkHEADER].AsString);
 
-    vRequest.Params.CompressType := vRequest.ContentCompress;
-    vRequest.Params.CriptoOptions.CriptType := vRequest.ContentCripto;
-    vRequest.Params.CriptoOptions.Key := vServer.CriptoOptions.Key;
-
-    vRequest.RequestText := ARequest.Content;
+    { the plugins that act before the body is read - size limit, address lists,
+      the key of an encrypted body - as every other engine runs them }
+    vServer.ValidateRequest(vRequest, vResponse);
+    if vResponse.StatusCode < HTTP_BadRequest then
+      SetRawBody(vRequest, ARequest.RawContent);
 
     vServer.ProcessCommands(vRequest, vResponse);
 
-    AResponse.ContentStream := vResponse.ResponseStream;
+    { first: only after it do ContentType and ContentEncoding say what was
+      really done to the body }
+    AResponse.ContentStream := vResponse.TakeWireStream;
+    { the answer is built: what a plugin took for the request - a slot of
+      the concurrency limit - goes back now, before the bytes go out }
+    vRequest.Finish;
 
     if vResponse.AcceptEncoding <> '' then
       vResponse.Params.AddParam('Accept-Encoding', vResponse.AcceptEncoding, rpkHEADER);

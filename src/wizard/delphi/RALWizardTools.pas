@@ -1,6 +1,7 @@
+/// Helpers of the Delphi wizard: project group, names and paths.
 unit RALWizardTools;
 
-{$I ..\..\src\base\PascalRAL.inc}
+{$I ..\..\core\PascalRAL.inc}
 
 interface
 
@@ -10,12 +11,19 @@ uses
   {$ENDIF}
   Classes, SysUtils, ToolsAPI;
 
+/// The first ProjectN not in AProjectGroup.
 function FindNewProjectName(const AProjectGroup: IOTAProjectGroup): string;
+/// Whether AProjectGroup has a project named AProject.
 function ProjectExists(const AProjectGroup: IOTAProjectGroup; AProject: string): Boolean;
+/// The project group open in the IDE, or nil.
 function GetActiveProjectGroup: IOTAProjectGroup;
+/// The default projects folder of the IDE.
 function GetIDEProjectPath: string;
+/// The active project, or nil.
 function GetCurrentProject: IOTAProject;
+/// The path of ABaseFileName.AExtension in AProjectDir.
 function MakeFileName(AProjectDir, ABaseFileName, AExtension: string): string;
+/// Appends AStr to wizard.txt (debugging).
 procedure WizardLogar(AStr: string);
 
 implementation
@@ -70,6 +78,7 @@ begin
   end;
 end;
 
+/// The registry key of this IDE.
 function GetDelphiGlobalKey : string;
 begin
   Result := '';
@@ -133,6 +142,7 @@ begin
 end;
 
 {$IFDEF MSWINDOWS}
+  /// The documents folder of the user.
   function GetMyDocuments: string;
   var
     vPItem: PItemIDList;
@@ -166,9 +176,14 @@ begin
     if (vPath = '') or (not DirectoryExists(vPath)) then
     begin
       vReg := TRegistry.Create;
-      vReg.Rootkey := HKEY_CURRENT_USER;
-      if vReg.Openkey(GetDelphiGlobalKey, False) then
-        vPath := vReg.Readstring('DefaultProjectsDirectory');
+      try
+        vReg.Rootkey := HKEY_CURRENT_USER;
+        if vReg.Openkey(GetDelphiGlobalKey, False) then
+          vPath := vReg.Readstring('DefaultProjectsDirectory');
+      finally
+        // Free closes the key too
+        vReg.Free;
+      end;
     end;
 
     if (vPath = '') or (not DirectoryExists(vPath)) then
@@ -203,25 +218,22 @@ begin
   for vInt := 0 to Pred(vServices.Modulecount) do
   begin
     vModule := vServices.Modules[vInt];
-    if vServices.Queryinterface(IOTAProjectGroup, vProjectGroup) = S_OK then
+    // a project group names the active project
+    if vModule.QueryInterface(IOTAProjectGroup, vProjectGroup) = S_OK then
     begin
       Result := vProjectGroup.ActiveProject;
       Exit;
     end
-    else if vServices.Queryinterface(IOTAProject, vProject) = S_OK then
+    else if vModule.QueryInterface(IOTAProject, vProject) = S_OK then
     begin
       if Result = nil then
-      begin
         Result := vProject
-      end
       else
-      begin
         vMultipleProjects := True;
-        Exit;
-      end;
     end;
   end;
 
+  // several projects without a group: none of them is the active one
   if vMultipleProjects then
     Result := nil;
 end;

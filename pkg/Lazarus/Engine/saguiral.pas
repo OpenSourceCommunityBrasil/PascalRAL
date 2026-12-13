@@ -2,21 +2,21 @@
   This source is only used to compile and install the package.
  }
 
-unit saguiral;
+unit SaguiRAL;
 
 {$warn 5023 off : no warning about unused units}
 interface
 
 uses
-  RALSaguiServer, RALSaguiRegister, LazarusPackageIntf;
+  libsagui, RALSaguiServer, RALSaguiReg, LazarusPackageIntf;
 
 implementation
 
 procedure Register;
 begin
-  RegisterUnit('RALSaguiRegister', @RALSaguiRegister.Register);
+  RegisterUnit('RALSaguiReg', @RALSaguiReg.Register);
 end;
 
 initialization
-  RegisterPackage('saguiral', @Register);
+  RegisterPackage('SaguiRAL', @Register);
 end.

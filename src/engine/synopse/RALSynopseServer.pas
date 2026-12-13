@@ -1,27 +1,38 @@
 ﻿/// Base unit for RALServer component using mORMot2 Engine
 unit RALSynopseServer;
 
-{$I ..\\..\\base\\PascalRAL.inc}
+{$I ..\..\core\PascalRAL.inc}
 
 interface
 
 uses
   Classes, SysUtils, syncobjs, StrUtils, DateUtils,
   {$IFDEF RALWindows}
-  { only to read the request version from http.sys - see OnCommandProcess.
-    Before the mORMot units on purpose: on an ambiguous name the last one in
-    the list wins, and nothing here should start resolving through this one. }
+  { only to read the request version from http.sys; listed first, so an ambiguous
+    name resolves through the mORMot units }
   mormot.lib.winhttp,
   {$ENDIF}
   mormot.net.server, mormot.net.http, mormot.net.async, mormot.core.os,
   mormot.core.base, mormot.rest.http.server, mormot.rest.server, mormot.net.sock,
-  RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest, RALResponse,
-  RALParams, RALTools, RALBase64, RALNetwork, RALStream;
+  {$IFDEF RALWindows}
+  RALHttpSysCert,
+  {$ENDIF}
+  RALExceptions, RALErrorCodes, RALTLSLayer, RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest, RALResponse,
+  RALParams, RALTools, RALBase64, RALRSA, RALX509, RALNetwork, RALStream,
+  RALResponseStream, RALCustomObjects, RALUpgrade, RALRoutes;
+
+{ mORMot2 2.4.16714 (03/09/2026) made every thread of its own hand back, when it
+  ends, the number and name mormot.core.log keeps for it, and its thread events
+  now take a TThreadAbstract; before it, the engine did that itself }
+{$IF DECLARED(SYNOPSE_FRAMEWORK_COMMIT)}
+  {$IF SYNOPSE_FRAMEWORK_COMMIT >= 16714}
+    {$DEFINE RALMormotThreadEnds}
+  {$IFEND}
+{$IFEND}
 
 type
 
-  { TRALSynopseSSL }
-
+  /// TLS settings of the mORMot2 server.
   TRALSynopseSSL = class(TRALSSL)
   private
     FCACertificatesFile: TFileName;
@@ -29,58 +40,28 @@ type
     FPrivateKeyFile: TFileName;
     FPrivateKeyPassword: StringRAL;
   published
+    /// File of the CA chain.
     property CACertificatesFile: TFileName read FCACertificatesFile write FCACertificatesFile;
+    /// Certificate file (PEM); not used by smHttpSys.
     property CertificateFile: TFileName read FCertificateFile write FCertificateFile;
+    /// Private key file (PEM); not used by smHttpSys.
     property PrivateKeyFile: TFileName read FPrivateKeyFile write FPrivateKeyFile;
+    /// Password of the private key.
     property PrivateKeyPassword: StringRAL read FPrivateKeyPassword write FPrivateKeyPassword;
   end;
 
-  { How mORMot2 waits for the sockets underneath this server.
-
-    smThreads is what RAL has always done and stays the default: a pool answers
-    the accept and the first headers, and then every KEPT-ALIVE connection gets
-    a thread of its own for as long as it lives. It is simple and fast per
-    request, and it puts a ceiling on how many clients can stay connected -
-    MaxKeepAliveConnections, 512 by default, for the whole server. Past that
-    the server keeps answering but stops granting keep-alive, so every request
-    goes back to paying a fresh TCP (and TLS) handshake.
-
-    smAsync is one event loop instead - IOCP on Windows, epoll/kqueue on POSIX.
-    An idle connection then costs a socket and a buffer rather than a thread,
-    so thousands of them stay open, and MaxKeepAliveConnections stops meaning
-    anything. The request itself is still processed on a worker thread, so a
-    handler that blocks on a database does not stall the loop.
-
-    Which one to pick: many connections that are mostly idle - handheld
-    scanners, mobile apps, anything polling - is what smAsync is for. Few
-    clients hammering the server is what smThreads is best at.
-
-    smHttpSys hands the sockets to the Windows kernel (http.sys) instead, and
-    is the ONLY mode that serves HTTP/2 - neither of the other two implements
-    it, and mORMot2 has no HTTP/2 of its own. The kernel also gives the same
-    connection scale as smAsync, since nothing in user space waits on a socket.
-
-    It costs a different deployment, though, and the difference is not
-    cosmetic:
-      - the TLS certificate does NOT come from SSL.CertificateFile. http.sys
-        takes it from the machine store, bound to the port from outside, with
-        "netsh http add sslcert", which takes the port, the certificate
-        thumbprint and an application GUID.
-        SSL.Enabled still matters - it is what makes RAL listen on https - but
-        the file properties are ignored, and saying so here is cheaper than
-        letting someone wonder why their .pem is not being read.
-      - the port must be reserved for the user, or the process needs
-        Administrator rights:
-          netsh http add urlacl url=https://+:<port>/ user=<user>
-      - Windows only.
-    HTTP/2 itself needs nothing else: http.sys offers it by ALPN as soon as
-    TLS is bound, and turns it off with EnableHttp2Tls in the registry. }
+  { How mORMot2 serves the sockets: smThreads, a thread per kept-alive connection
+    (up to MaxKeepAliveConnections); smAsync, one event loop (IOCP, epoll); smHttpSys,
+    the Windows kernel, the only one with HTTP/2 (certificate and URL reserved
+    with netsh). }
   TRALSynopseMode = (smThreads, smAsync, smHttpSys);
 
-  { TRALSynopseServer }
-
+  /// mORMot2 server engine: threads, async or http.sys (Mode).
   TRALSynopseServer = class(TRALServer)
   private
+    { The "no limit" of the async loop, read from mORMot2's own constructor (0 would
+      refuse everything). }
+    FAsyncNoCeiling: IntegerRAL;
     { THttpServerGeneric, and not THttpServerSocketGeneric: http.sys is a
       sibling branch of the tree, and what the three modes have in common lives
       in the wider ancestor - OnRequest, OnSendFile, ServerName, Shutdown. What
@@ -88,101 +69,163 @@ type
     FHttp: THttpServerGeneric;
     FHttpSysDomain: StringRAL;
     FMaxConnections: IntegerRAL;
-    { WHAT mORMot2 ITSELF CALLS "NO CEILING".
-
-      The async loop rejects when the count goes ABOVE Async.MaxConnections, so
-      writing 0 there does not say "no ceiling": it says "refuse everything",
-      since any count is greater than zero. mORMot2 solves it with a huge
-      number that its own constructor writes - and which is READ from there
-      here, rather than copied. Copying would leave two sources for one number,
-      and ours would age in silence the day it changed its own. }
-    FAsyncNoCeiling: IntegerRAL;
     FMaxKeepAliveConnections: IntegerRAL;
     FMode: TRALSynopseMode;
     FPoolCount: IntegerRAL;
+    { the PKCS#12 made from the TLS plugin's PEM files for SChannel, which reads
+      no PEM; deleted when the server stops }
+    FTLSPfxFile: string;
     FQueueSize: IntegerRAL;
+    { the TLS contexts a certificate swap put in place of the one the server
+      bound: an accepted connection reads the certificate pointer they hold,
+      so they live until the server object is gone }
+    FRetiredTls: array of INetTls;
+    /// TLS contexts replaced, freed when the server stops.
+    FRetiredTlsContexts: array of PNetTlsContext;
+
+    /// Frees the replaced TLS contexts.
+    procedure ReleaseRetiredTls;
+    { a new context loaded from SSL, then published where every connection
+      accepted from now on reads its certificate (Sock.TLS.AcceptCert) - the
+      threads and the async modes alike, SChannel and OpenSSL alike }
+    procedure ReplaceSocketCertificate;
   protected
+    { Hands MaxConnections to whichever server object this mode created, if
+      that object has anywhere to put it - see the property. }
+    procedure ApplyMaxConnections;
     function CreateRALSSL: TRALSSL; override;
+    { The headers of AResponse into mORMot2's request, after TakeWireStream said
+      what was done to the body }
+    procedure FillHeaders(AResponse: TRALResponse; AContext: THttpServerRequestAbstract);
     function GetSSL: TRALSynopseSSL;
     function IPv6IsImplemented: boolean; override;
+    { True when APath (a request line's URL) is a WebSocket route of a linked
+      module: smAsync runs the pipeline of those while it decodes the headers }
+    function IsWebSocketPath(const APath: StringRAL): boolean;
+    { An answer of 101: the threads mode serves the connection here until it
+      ends; the async mode hands the handler to its connection (see
+      TRALAsyncConnection). Releases AUpgrade or passes it on }
+    function RunUpgrade(ARequest: TRALRequest; AResponse: TRALResponse;
+      AUpgrade: TRALUpgradeHandler): Cardinal;
     procedure SetActive(const AValue: boolean); override;
-    procedure SetPort(const AValue: IntegerRAL); override;
+    {$IFDEF RALWindows}
+    /// SChannel takes a PKCS#12 only: ACert and AKey (PEM files) become one.
+    procedure PfxFromPEM(var ACert, AKey, APass: StringRAL);
+    {$ENDIF}
+    procedure DropTLSPfx;
     procedure SetMaxConnections(const AValue: IntegerRAL);
     procedure SetMode(const AValue: TRALSynopseMode);
     procedure SetPoolCount(const AValue: IntegerRAL);
+    procedure SetPort(const AValue: IntegerRAL); override;
     procedure SetQueueSize(const AValue: IntegerRAL);
     procedure SetSSL(const AValue: TRALSynopseSSL);
-    /// Hands MaxConnections to whichever server object this mode created, if
-    /// that object has anywhere to put it - see the property.
-    procedure ApplyMaxConnections;
+    { Handles a request: turns it into a TRALRequest, runs the server, writes the
+      answer. }
     function OnCommandProcess(AContext: THttpServerRequestAbstract): Cardinal;
+    /// Called when the mORMot2 server terminates: marks the RAL server stopped.
     procedure OnHttpTerminate(ASender: TObject);
+    {$IFNDEF RALMormotThreadEnds}
+    { Called first in each worker thread: does nothing, but mORMot2 only calls
+      the end-of-thread event (OnThreadEnded) for a thread whose start it
+      notified. }
+    procedure OnHttpThreadStart(ASender: TThread);
+    {$ENDIF}
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    { The writer of a stream: mORMot2's chunked response, in smThreads with a
+      mORMot2 that has it (BeginChunkedResponse); smAsync and smHttpSys keep the
+      pieces and send them when the handler returns }
+    function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
+    { smHttpSys reads HttpSysDomain too: 'localhost' is the loopback, an
+      address literal is that address - see the base. }
+    function GetServerAddress(AMode: TRALIpMode = rimIPv4): StringRAL; override;
+    function GetTLSCertificate(out ACertificate: TRALTLSCertificate): boolean; override;
     /// Three of the properties below belong to one mode each - see the base
     function IsPropertyRelevant(const AName: StringRAL): boolean; override;
-    /// smHttpSys reads HttpSysDomain too: 'localhost' is the loopback, an
-    /// address literal is that address - see the base
-    function GetServerAddress(AMode: TRALIpMode = rimIPv4): StringRAL; override;
+    { smHttpSys: imports the PFX into LocalMachine\My and binds it to the port,
+      which needs administrator rights like netsh does - and like netsh, it
+      takes effect on the next handshake with the server running }
+    function SetTLSCertificate(const ACertificate: TRALTLSCertificate): TRALTLSApplyResult; override;
+    class function SupportsLiveStream: boolean; override;
+    { True: smThreads keeps an upgraded connection on its thread, smAsync on its
+      event loop; see WebSocketAvailable }
+    class function SupportsWebSocket: boolean; override;
+    { tpPFXFile in the socket modes (one file that SChannel and OpenSSL both
+      read), tpWindowsStore in smHttpSys. }
+    function TLSProvisioning: TRALTLSProvisioning; override;
+    /// False in smHttpSys, where http.sys keeps the socket.
+    function WebSocketAvailable: boolean; override;
   published
-    /// smHttpSys only: which host part of the URL to listen on, and it has to
-    /// be the SAME text the reservation used. http.sys matches prefixes
-    /// literally, so a server asking for "*" is not covered by a reservation
-    /// made for "localhost", and the AddUrl comes back with access denied.
-    ///   '*'         - any host name that reaches this machine (weak wildcard)
-    ///   '+'         - every interface, including by IP (strong wildcard)
-    ///   'localhost' - loopback only, which needs no firewall exception and
-    ///                 raises no prompt: the right choice for a local service
-    ///                 or for a test.
-    /// Ignored by the other two modes, which bind a socket themselves.
+    { smHttpSys only: the host part of the URL ('*', '+' or 'localhost'), the same
+      text the netsh reservation used. }
     property HttpSysDomain: StringRAL read FHttpSysDomain write FHttpSysDomain;
-    /// Ceiling on how many connections may be open AT THE SAME TIME, the same
-    /// knob TRALIndyServer, TRALfpHTTPServer and TRALSaguiServer publish under
-    /// this name: past it a NEW connection is refused, so an existing client is
-    /// never dropped to make room. 0 means no ceiling.
-    ///
-    /// smThreads IGNORES it - mORMot2's socket server has no such ceiling there,
-    /// only the keep-alive one below. A leftover value is not an error and never
-    /// raises: the property simply does not apply to that mode, and the IDE
-    /// hides it while the mode is selected.
+    { Most connections open at once; past it a new connection is refused, no open
+      one is dropped. 0 is no limit. Not applied in smThreads. }
     property MaxConnections: IntegerRAL read FMaxConnections write SetMaxConnections default 0;
-    /// How many clients may hold a KEPT-ALIVE connection at the same time,
-    /// server-wide. Only smThreads is limited by it, because there the limit
-    /// is really "how many threads", and mORMot2's default of 512 was chosen
-    /// for a 32-bit process (each thread reserves stack). On a 64-bit server
-    /// raising it costs reserved address space and little else.
-    /// Past the limit the server still answers, but WITHOUT keep-alive: it
-    /// closes the socket after each response, and every request of every
-    /// client goes back to paying a whole TCP and TLS handshake. That is a
-    /// latency cliff, and it arrives silently - which is why the number is
-    /// here instead of buried in the engine. 0 keeps mORMot2's default.
-    ///
-    /// Not the same thing as MaxConnections above: this one never refuses a
-    /// client, it only stops granting keep-alive. The other two modes have no
-    /// such ceiling at all - an idle connection there costs a socket, not a
-    /// thread - so they ignore it, and the IDE hides it for them.
+    { How many clients may hold a KEPT-ALIVE connection at the same time,
+      server-wide. Only smThreads is limited by it, because there the limit
+      is really "how many threads", and mORMot2's default of 512 was chosen
+      for a 32-bit process (each thread reserves stack). On a 64-bit server
+      raising it costs reserved address space and little else.
+      Past the limit the server still answers, but WITHOUT keep-alive: it
+      closes the socket after each response, and every request of every
+      client goes back to paying a whole TCP and TLS handshake. That is a
+      latency cliff, and it arrives silently - which is why the number is
+      here instead of buried in the engine. 0 keeps mORMot2's default.
+      Not the same thing as MaxConnections above: this one never refuses a
+      client, it only stops granting keep-alive. The other two modes have no
+      such ceiling at all - an idle connection there costs a socket, not a
+      thread - so they ignore it, and the IDE hides it for them. }
     property MaxKeepAliveConnections: IntegerRAL read FMaxKeepAliveConnections
       write FMaxKeepAliveConnections default 0;
     /// Thread per kept-alive connection, or one event loop - see TRALSynopseMode
     property Mode: TRALSynopseMode read FMode write SetMode default smThreads;
+    /// Worker threads; changing it restarts a running server.
     property PoolCount: IntegerRAL read FPoolCount write SetPoolCount;
+    /// Listen backlog.
     property QueueSize: IntegerRAL read FQueueSize write SetQueueSize;
+    /// TLS settings.
     property SSL: TRALSynopseSSL read GetSSL write SetSSL;
   end;
 
 implementation
 
 uses
+  {$IFDEF RALWindows}
+  { mORMot2 2.4.17934 (09/11/2026) moved the http.sys server out of
+    mormot.net.server, which declares it in the older ones }
+  {$IF NOT DECLARED(THttpApiServer)}
+  {$DEFINE RALMormotServerWin}
+  mormot.net.server.win,
+  {$IFEND}
+  {$ENDIF}
   mormot.core.log, mormot.core.threads;
 
 type
+  {$IFDEF RALMormotServerWin}
+  { MORMOT2: since 2.4.17934 a request of http.sys is a THttpApiServerRequest,
+    declared in the implementation of mormot.net.server.win, and
+    THttpServerRequest.HttpApiRequest is gone. Its first two fields are api and
+    req (the PHTTP_REQUEST): this class has the same layout, and is only cast to
+    an object of that class name. }
+  TRALHttpApiRequestView = class(THttpServerRequest)
+  public
+    Api: TObject;
+    Req: PHTTP_REQUEST;
+  end;
+  {$ENDIF}
+
   { THttpAsyncServer - the smAsync mode - with what this engine needs of it
     that mORMot2 does not do yet, each marked MORMOT2 where it is done. Kept
     here, and only here, so that the day mORMot2 does them the classes go and
     the server is created as a plain THttpAsyncServer again }
   TRALAsyncHttpServer = class(THttpAsyncServer)
   public
+    /// The RAL server this one serves.
+    RALServer: TRALSynopseServer;
+
     { the parameter names are not the ancestor's: FPC refuses a parameter
       named after a property of the class, ProcessName }
     constructor Create(const APort: RawUtf8; const AOnStart, AOnStop: TOnNotifyThread;
@@ -191,26 +234,200 @@ type
       ALog: TSynLogClass = nil); override;
   end;
 
-  { one connection of TRALAsyncHttpServer }
+  TRALAsyncUpgradeTransport = class;
+
+  /// One connection of TRALAsyncHttpServer.
   TRALAsyncConnection = class(THttpAsyncServerConnection)
   protected
+    /// Transport of an upgraded connection; nil otherwise.
+    FTransport: TRALAsyncUpgradeTransport;
+    /// Handler of an upgraded connection; nil otherwise.
+    FUpgrade: TRALUpgradeHandler;
+
+    function AfterWrite: TPollAsyncSocketOnReadWrite; override;
+    { a WebSocket handshake of a WebSocket route: the pipeline runs here, and a
+      101 switches the connection to the handler (the bytes then go to it) }
+    function DecodeHeaders: integer; override;
+    /// The handler hears that the connection ended, and lets it go.
+    procedure EndUpgrade;
     { what a request starts with, where THttpRequestContext.Reset leaves it
       otherwise }
     procedure ResetRequestDefaults;
-    function AfterWrite: TPollAsyncSocketOnReadWrite; override;
+    procedure OnClose; override;
+    function OnRead: TPollAsyncSocketOnReadWrite; override;
   public
     procedure Recycle(const aRemoteIP: TNetAddr); override;
+    { The peer's address as text: mORMot2's async connections leave a loopback
+      peer as '' whatever RemoteIPLocalHostAsVoidInServers says }
+    procedure SetPeerIP(const aRemoteIP: TNetAddr);
   end;
 
-  { the connections of TRALAsyncHttpServer }
+  /// The connections of TRALAsyncHttpServer.
   TRALAsyncConnections = class(THttpAsyncConnections)
   protected
     function ConnectionCreate(aSocket: TNetSocket; const aRemoteIp: TNetAddr;
       out aConnection: TAsyncConnection): boolean; override;
   end;
 
+  { An upgraded connection of the async mode: writes go to mORMot2's queue,
+    the bytes that arrive are pushed by TRALAsyncConnection.OnRead }
+  TRALAsyncUpgradeTransport = class(TRALUpgradeTransport)
+  private
+    /// The connection; nil once it closed.
+    FConnection: TRALAsyncConnection;
+  protected
+    procedure DoClose; override;
+    function DoWrite(const ABuffer; ASize: IntegerRAL): boolean; override;
+  public
+    /// A transport over AConnection.
+    constructor Create(AConnection: TRALAsyncConnection);
+
+    function PendingBytes: Int64RAL; override;
+  end;
+
+  { THttpServer - the smThreads mode - that keeps the socket of the request it
+    processes where OnCommandProcess (same thread) finds it for an upgrade }
+  TRALThreadHttpServer = class(THttpServer)
+  protected
+    procedure Process(ClientSock: THttpServerSocket;
+      ConnectionID: THttpServerConnectionID; ConnectionThread: TSynThread); override;
+  end;
+
+  { An upgraded connection of the threads mode, on mORMot2's socket (TLS
+    included): the thread of the connection runs it until it ends }
+  TRALThreadUpgradeTransport = class(TRALBlockingUpgradeTransport)
+  private
+    /// The socket of the connection.
+    FSock: THttpServerSocket;
+  protected
+    procedure DoClose; override;
+    function DoRead(var ABuffer; ACount: IntegerRAL): IntegerRAL; override;
+    function DoWrite(const ABuffer; ASize: IntegerRAL): boolean; override;
+    function WaitReadable(ATimeout: IntegerRAL): boolean; override;
+  public
+    /// A transport over ASock, which mORMot2 keeps and frees.
+    constructor Create(ASock: THttpServerSocket);
+
+    procedure SetSendTimeout(AMilliseconds: IntegerRAL); override;
+  end;
+
+threadvar
+  /// The socket of the request the threads mode processes on this thread.
+  GRALThreadSock: THttpServerSocket;
+  /// The async mode runs a handshake on this thread: RunUpgrade hands over.
+  GRALAsyncCapture: boolean;
+  /// What RunUpgrade handed over in the async mode.
+  GRALAsyncHandler: TRALUpgradeHandler;
+  /// The 101 RunUpgrade built in the async mode.
+  GRALAsyncHead: RawByteString;
+
+{ TRALThreadHttpServer }
+
+procedure TRALThreadHttpServer.Process(ClientSock: THttpServerSocket;
+  ConnectionID: THttpServerConnectionID; ConnectionThread: TSynThread);
+var
+  vPeer: TNetAddr;
+  vIP: RawUtf8;
+begin
+  { mORMot2 leaves a loopback peer as '' (RemoteIPLocalHostAsVoidInServers,
+    a process-wide setting this engine does not change): the address is
+    asked of the socket }
+  if (ClientSock.RemoteIP = '') and (ClientSock.Sock <> nil) and
+     (ClientSock.Sock^.GetPeer(vPeer) = nrOk) then
+  begin
+    vPeer.IP(vIP, False);
+    ClientSock.RemoteIP := vIP;
+  end;
+  GRALThreadSock := ClientSock;
+  try
+    inherited Process(ClientSock, ConnectionID, ConnectionThread);
+  finally
+    GRALThreadSock := nil;
+  end;
+end;
+
+{ TRALThreadUpgradeTransport }
+
+constructor TRALThreadUpgradeTransport.Create(ASock: THttpServerSocket);
+begin
+  inherited Create;
+  FSock := ASock;
+end;
+
+procedure TRALThreadUpgradeTransport.DoClose;
+begin
+  // the wait of the thread returns; mORMot2 closes the socket itself
+  if FSock.Sock <> nil then
+    FSock.Sock^.RawShutdown;
+end;
+
+function TRALThreadUpgradeTransport.DoRead(var ABuffer; ACount: IntegerRAL): IntegerRAL;
+var
+  vLen: integer;
+begin
+  // what mORMot2 already buffered while it read the headers goes first
+  vLen := FSock.SockInPending(-1);
+  if vLen > 0 then
+  begin
+    if vLen > ACount then
+      vLen := ACount;
+    Result := FSock.SockInRead(@ABuffer, vLen, False);
+    Exit;
+  end;
+  vLen := ACount;
+  if FSock.TrySockRecv(@ABuffer, vLen, True) and (vLen > 0) then
+    Result := vLen
+  else
+    Result := -1;
+end;
+
+function TRALThreadUpgradeTransport.DoWrite(const ABuffer; ASize: IntegerRAL): boolean;
+begin
+  Result := FSock.TrySndLow(@ABuffer, ASize);
+end;
+
+function TRALThreadUpgradeTransport.WaitReadable(ATimeout: IntegerRAL): boolean;
+begin
+  Result := (FSock.SockInPending(-1) > 0) or
+    (FSock.SockReceivePending(ATimeout) <> cspNoData);
+end;
+
+procedure TRALThreadUpgradeTransport.SetSendTimeout(AMilliseconds: IntegerRAL);
+begin
+  if AMilliseconds > 0 then
+    FSock.SendTimeout := AMilliseconds;
+end;
+
+{ TRALAsyncUpgradeTransport }
+
+constructor TRALAsyncUpgradeTransport.Create(AConnection: TRALAsyncConnection);
+begin
+  inherited Create;
+  FConnection := AConnection;
+end;
+
+procedure TRALAsyncUpgradeTransport.DoClose;
+begin
+  // the event loop sees the end and calls OnClose, which detaches the handler
+  if (FConnection <> nil) and (FConnection.fSocket <> nil) then
+    FConnection.fSocket^.RawShutdown;
+end;
+
+function TRALAsyncUpgradeTransport.DoWrite(const ABuffer; ASize: IntegerRAL): boolean;
+begin
+  Result := (FConnection <> nil) and
+    FConnection.fOwner.Write(FConnection, @ABuffer, ASize, 1000);
+end;
+
+function TRALAsyncUpgradeTransport.PendingBytes: Int64RAL;
+begin
+  Result := 0;
+  if FConnection <> nil then
+    Result := FConnection.fWr.Len;
+end;
+
 {$IFDEF RALWindows}
-{ declared here: the Winsock units of the two compilers do not agree on it }
+/// Declared here: the Winsock units of the two compilers do not agree on it.
 function RALSetSockOpt(s: PtrUInt; level, optname: Integer; optval: Pointer;
   optlen: Integer): Integer; stdcall; external 'ws2_32.dll' name 'setsockopt';
 {$ENDIF}
@@ -252,12 +469,140 @@ end;
 
 procedure TRALAsyncConnection.Recycle(const aRemoteIP: TNetAddr);
 begin
+  EndUpgrade;
   inherited Recycle(aRemoteIP);
   ResetRequestDefaults;
 end;
 
+procedure TRALAsyncConnection.SetPeerIP(const aRemoteIP: TNetAddr);
+begin
+  if fRemoteIP = '' then
+    aRemoteIP.IP(fRemoteIP, False);
+end;
+
+function TRALAsyncConnection.DecodeHeaders: integer;
+var
+  vServer: TRALSynopseServer;
+  vRequest: THttpServerRequest;
+  vHandler: TRALUpgradeHandler;
+  vHead: RawByteString;
+  vStatus: integer;
+begin
+  Result := inherited DecodeHeaders;
+  if (Result <> HTTP_SUCCESS) or (fHttp.Upgrade = '') or
+     not (hfConnectionUpgrade in fHttp.HeaderFlags) or
+     not (fServer is TRALAsyncHttpServer) then
+    Exit;
+  vServer := TRALAsyncHttpServer(fServer).RALServer;
+  if (vServer = nil) or not vServer.IsWebSocketPath(StringRAL(fHttp.CommandUri)) then
+    Exit;
+  { the request goes through the whole pipeline now, while the headers are
+    decoded (as mORMot2's own WebSocket server does): an answer that is not a
+    101 is sent as a rejection with its status, and the connection closes }
+  vRequest := THttpServerRequest.Create(fServer, fConnectionID, fReadThread, fHandle,
+    fRequestFlags, GetConnectionOpaque);
+  try
+    vRequest.Prepare(fHttp, fRemoteIP, fServer.Authorize);
+    GRALAsyncCapture := True;
+    GRALAsyncHandler := nil;
+    GRALAsyncHead := '';
+    try
+      vStatus := vServer.OnCommandProcess(vRequest);
+    finally
+      GRALAsyncCapture := False;
+    end;
+    vHandler := GRALAsyncHandler;
+    vHead := GRALAsyncHead;
+    GRALAsyncHandler := nil;
+    GRALAsyncHead := '';
+    if vHandler = nil then
+    begin
+      Result := vStatus;
+      if (Result < HTTP_BADREQUEST) then
+        Result := HTTP_BADREQUEST;
+      Exit;
+    end;
+    fHttp.State := hrsUpgraded;
+    include(fInternalFlags, ifSeparateWLock);
+    if not fOwner.WriteString(Self, vHead, 1000) then
+    begin
+      vHandler.Release;
+      Result := HTTP_BADREQUEST;
+      Exit;
+    end;
+    FUpgrade := vHandler;
+    FTransport := TRALAsyncUpgradeTransport.Create(Self);
+    FTransport.RemoteIP := StringRAL(fRemoteIP);
+    FUpgrade.Attached(FTransport);
+    Result := HTTP_SUCCESS;
+  finally
+    vRequest.Free;
+  end;
+end;
+
+function TRALAsyncConnection.OnRead: TPollAsyncSocketOnReadWrite;
+begin
+  if FUpgrade = nil then
+  begin
+    Result := inherited OnRead;
+    if (Result <> soContinue) or (FUpgrade = nil) then
+      Exit;
+  end;
+  // the bytes of the upgraded connection, the first ones left after the head
+  Result := soContinue;
+  if fRd.Len > 0 then
+  begin
+    try
+      FUpgrade.Feed(fRd.Buffer^, fRd.Len);
+    except
+      Result := soClose;
+    end;
+    fRd.Reset;
+  end;
+  if FTransport.Closed then
+    Result := soClose;
+end;
+
+procedure TRALAsyncConnection.EndUpgrade;
+var
+  vHandler: TRALUpgradeHandler;
+  vTransport: TRALAsyncUpgradeTransport;
+begin
+  vHandler := FUpgrade;
+  vTransport := FTransport;
+  FUpgrade := nil;
+  FTransport := nil;
+  if vHandler = nil then
+    Exit;
+  vTransport.Close;
+  vTransport.Lock;
+  try
+    vTransport.FConnection := nil;
+  finally
+    vTransport.Unlock;
+  end;
+  try
+    vHandler.Detached;
+  finally
+    vHandler.Release;
+    vTransport.Free;
+  end;
+end;
+
+procedure TRALAsyncConnection.OnClose;
+begin
+  EndUpgrade;
+  inherited OnClose;
+end;
+
 function TRALAsyncConnection.AfterWrite: TPollAsyncSocketOnReadWrite;
 begin
+  // frames go out whole, the 101 included: nothing of HTTP follows them
+  if fHttp.State = hrsUpgraded then
+  begin
+    Result := soContinue;
+    Exit;
+  end;
   Result := inherited AfterWrite;
   { a kept-alive connection the inherited just reset for its next request -
     soContinue alone is also a body still going out }
@@ -292,6 +637,9 @@ begin
   end;
   {$ENDIF}
   Result := inherited ConnectionCreate(aSocket, aRemoteIp, aConnection);
+  // a new connection and a recycled one both come through here
+  if Result and (aConnection is TRALAsyncConnection) then
+    TRALAsyncConnection(aConnection).SetPeerIP(aRemoteIp);
 end;
 
 { TRALSynopseServer }
@@ -301,6 +649,9 @@ var
   vAddr: StringRAL;
   vOptions: THttpServerOptions;
   vActive: boolean;
+  vCert, vKey, vPass: StringRAL;
+  vMin13: boolean;
+  vOnStart, vOnStop: TOnNotifyThread;
   {$IFDEF RALWindows}
   vError: IntegerRAL;
   {$ENDIF}
@@ -316,6 +667,29 @@ begin
   if AValue = vActive then
     Exit;
 
+  { a TLS plugin on the server rules over the engine's own SSL (http.sys keeps
+    the machine's certificate store: the plugin does not reach it) }
+  if AValue and (Mode <> smHttpSys) then
+  begin
+    SSL.Enabled := Assigned(TLSLayer) and TLSLayer.TLSLayerEnabled;
+    if SSL.Enabled then
+    begin
+      if not TLSLayer.TLSLayerFiles(vCert, vKey, vPass, vMin13) then
+        raise Exception.Create('mORMot2 serves TLS only from certificate files: ' +
+          'give the TLS plugin CertFile and KeyFile');
+      {$IFDEF RALWindows}
+      { OpenSSL, when the application loaded it, reads the PEM files as they are }
+      if Pointer(NewNetTls) = Pointer(@NewSChannelNetTls) then
+        PfxFromPEM(vCert, vKey, vPass);
+      {$ENDIF}
+      SSL.CertificateFile := TFileName(vCert);
+      SSL.PrivateKeyFile := TFileName(vKey);
+      SSL.PrivateKeyPassword := string(vPass);
+    end;
+  end;
+  if not AValue then
+    DropTLSPfx;
+
   if AValue then
   begin
     { anything below that raises must leave Active False: the base already
@@ -324,12 +698,9 @@ begin
       Same guard on every engine. }
     try
     {$IFNDEF RALWindows}
-    { http.sys IS the Windows kernel, so THttpApiServer does not even exist
-      here. Without this the smHttpSys branch below is compiled away and the
-      "else" quietly starts a smThreads server instead: no error, no HTTP/2,
-      and an application convinced it is running on the kernel queue. }
+    // smHttpSys is Windows only: elsewhere it raises instead of falling back
     if FMode = smHttpSys then
-      raise Exception.Create(emHttpSysWindowsOnly);
+      raise ERALException.Create(ecHttpSysWindowsOnly);
     {$ENDIF}
 
     if IPConfig.IPv6Enabled then
@@ -337,18 +708,31 @@ begin
     else
       vAddr := IntToStr(Self.Port);
 
-    // THttpAsyncServer - AB funciona com a opcao -v
-    // THttpServer - AB funciona sem opcao -v
 
     vOptions := [hsoNoXPoweredHeader, hsoNoStats, hsoHeadersInterning,
                  hsoThreadSmooting, hsoHeadersUnfiltered];
     //                 hsoThreadCpuAffinity, hsoThreadSocketAffinity];
 
-    // variavel definida mormot.net.sock
-    RemoteIPLocalHostAsVoidInServers := False;
-
+    { mORMot2's RemoteIPLocalHostAsVoidInServers is left as it is: it is
+      process-wide, and every mode asks the peer's address itself
+      (TRALThreadHttpServer.Process, TRALAsyncConnection.SetPeerIP, the
+      http.sys request) }
     if SSL.Enabled then
       vOptions := vOptions + [hsoEnableTls];
+
+    { every worker thread hands back, when it ends, the number and the name
+      mormot.core.log keeps for it in a process-wide table; without this each
+      start of the server left its pool there for good (TRestHttpServer does
+      the same through TRest.EndCurrentThread); a thread gets it only when its
+      start was notified, hence the empty OnStart; a newer mORMot2 does it itself
+      (RALMormotThreadEnds) }
+    {$IFDEF RALMormotThreadEnds}
+    vOnStart := nil;
+    vOnStop := nil;
+    {$ELSE}
+    vOnStart := {$IFDEF FPC}@{$ENDIF}OnHttpThreadStart;
+    vOnStop := {$IFDEF FPC}@{$ENDIF}TSynLogFamily.OnThreadEnded;
+    {$ENDIF}
 
     {$IFDEF RALWindows}
     if FMode = smHttpSys then
@@ -356,18 +740,20 @@ begin
         no thread per connection: the only number left is how many requests are
         processed at once. The URL comes later, in the TLS block below, because
         that is where http or https is known. }
-      FHttp := THttpApiServer.Create('', nil, nil, '', vOptions, nil, FPoolCount)
+      FHttp := THttpApiServer.Create('', vOnStart, vOnStop, '', vOptions, nil, FPoolCount)
     else
     {$ENDIF}
-    { The socket ones descend from THttpServerSocketGeneric and share the SAME
-      constructor, so everything that follows holds for both without an "if". }
+    { both socket servers descend from THttpServerSocketGeneric and share its
+      constructor }
     if FMode = smAsync then
       { mORMot2's, with what it does not do yet - see TRALAsyncHttpServer }
-      FHttp := TRALAsyncHttpServer.Create(vAddr, nil, nil, '', FPoolCount,
+      FHttp := TRALAsyncHttpServer.Create(vAddr, vOnStart, vOnStop, '', FPoolCount,
                                           SessionTimeout, vOptions)
     else
-      FHttp := THttpServer.Create(vAddr, nil, nil, '', FPoolCount,
+      FHttp := TRALThreadHttpServer.Create(vAddr, vOnStart, vOnStop, '', FPoolCount,
                                   SessionTimeout, vOptions);
+    if FHttp is TRALAsyncHttpServer then
+      TRALAsyncHttpServer(FHttp).RALServer := Self;
 
     { as soon as the object exists, before any setting of ours }
     if FHttp is THttpAsyncServer then
@@ -382,31 +768,21 @@ begin
       THttpServer(FHttp).ThreadPool.MaxBodyThreadCount := FMaxKeepAliveConnections;
 
     ApplyMaxConnections;
-    { MaximumAllowedContentLength is deliberately NOT set from MaxRequestSize:
-      mORMot2 enforces it by resetting the socket while the client is still
-      sending, so no client ever sees the 413 - Indy, netHTTP and mORMot2's
-      own client all fail with a transport error instead. The RAL check in
-      ValidateRequest answers 413 after the body is read, like every engine }
-    { no OnSendFile: mORMot2 sends a file answered as STATICFILE_CONTENT_TYPE
-      itself - see OnCommandProcess. The handler that sat here answered True,
-      "sent", without sending anything }
+    { MaximumAllowedContentLength is not set (mORMot2 resets the socket, and no
+      client sees the 413); no OnSendFile: mORMot2 sends a STATICFILE answer itself }
     FHttp.ServerName := 'RAL_Mormot2';
     FHttp.OnTerminate := {$IFDEF FPC}@{$ENDIF}OnHttpTerminate;
-    //    FHttp.RegisterCompressGzStatic := True;
     FHttp.OnRequest := {$IFDEF FPC}@{$ENDIF}OnCommandProcess;
 
     {$IFDEF RALWindows}
     if FHttp is THttpApiServer then
     begin
-      { aRegisterUri is False on purpose: registering the URL needs
-        administrator rights, and a server that only starts elevated is worse
-        than one that says to reserve the port once. AddUrl's error already
-        tells which case it is - 5 is access denied, and that is the missing
-        netsh add urlacl. }
+      { aRegisterUri False: registering needs administrator rights; error 5 of
+        AddUrl is the missing netsh add urlacl }
       vError := THttpApiServer(FHttp).AddUrl('', IntToStr(Self.Port), SSL.Enabled,
                                             RawUtf8(FHttpSysDomain), False);
       if vError <> 0 then
-        raise Exception.CreateFmt(emHttpSysAddUrl, [Self.Port, vError]);
+        raise ERALException.CreateFmt(ecHttpSysAddUrl, [Self.Port, vError]);
       THttpApiServer(FHttp).WaitStarted(30);
     end
     else
@@ -452,6 +828,7 @@ begin
       if not (FHttp is THttpServerSocketGeneric) then
       begin
         FreeAndNil(FHttp);
+        ReleaseRetiredTls;
         Exit;
       end;
       {$IFDEF FPC}
@@ -467,13 +844,15 @@ begin
       vSock.Sock.Close;
       if NewSocket(vSock.Sock.Server, vSock.Sock.Port, nlTcp, False,
            10, 10, 10, 0, vDummy) = nrOK then
-        vDummy^.ShutdownAndClose(False); // TNetSocket is ^TNetSocketWrap (an object) on FPC
+        // TNetSocket is ^TNetSocketWrap (an object) on FPC
+        vDummy^.ShutdownAndClose(False);
       {$ELSE}
       THttpServerSocketGeneric(FHttp).Sock.Close;
       FHttp.Terminate;
       {$ENDIF}
       FHttp.WaitFor;
       FreeAndNil(FHttp);
+      ReleaseRetiredTls;
     end;
   end;
 end;
@@ -488,13 +867,8 @@ begin
     Result := FMode = smThreads
   else if SameText(AName, 'MaxConnections') then
     Result := FMode <> smThreads
-  { The certificate of smHttpSys does NOT come from these four: http.sys
-    takes it from the machine store, bound to the port from outside with
-    "netsh http add sslcert". Leaving a CertificateFile on screen there
-    invites someone to fill it in and then wonder why the .pem is never
-    read - so it goes away, and comes back for the two socket modes, which
-    do read it. SSL.Enabled stays in all three: it is what makes RAL listen
-    on https, whoever ends up holding the certificate. }
+  { smHttpSys takes the certificate from the machine store: the file properties
+    are hidden there; SSL.Enabled stays in every mode }
   else if SameText(AName, 'SSL.CertificateFile') or
           SameText(AName, 'SSL.PrivateKeyFile') or
           SameText(AName, 'SSL.PrivateKeyPassword') or
@@ -529,10 +903,7 @@ begin
       THttpAsyncServer(FHttp).Async.MaxConnections := FAsyncNoCeiling;
   end;
 
-  { smThreads falls through on purpose: THttpServer accepts everything the
-    backlog hands it, and the only ceiling it has is MaxKeepAliveConnections.
-    Silence here is the documented behaviour of the property, not an oversight -
-    a leftover value from another mode must not stop a server from starting. }
+  { smThreads falls through: its only limit is MaxKeepAliveConnections }
 end;
 
 procedure TRALSynopseServer.SetMaxConnections(const AValue: IntegerRAL);
@@ -557,9 +928,7 @@ begin
 
   FMode := AValue;
 
-  { The mode IS the class of the server object, so it can only change by
-    building another one - same as SetPoolCount and SetPort. Assigning it to a
-    running server used to do nothing at all until the next restart. }
+  { the mode is the class of the server object: a running server restarts }
   vActive := Active;
   Active := False;
   Active := vActive;
@@ -647,6 +1016,69 @@ end;
 
 { the Range header a socket server parsed into the context and left out of
   the list - see OnCommandProcess }
+{$IF DECLARED(THttpServerChunkedState)}
+type
+  /// What the stream writer needs of the request being answered.
+  TRALSynopseStreamContext = class
+  public
+    /// mORMot2 request.
+    Request: THttpServerRequest;
+    /// The RAL server.
+    Server: TRALSynopseServer;
+  end;
+
+  { TRALSynopseStreamWriter }
+
+  { The pieces go through mORMot2's chunked response (BeginChunkedResponse,
+    SendChunk), which frames them itself }
+  TRALSynopseStreamWriter = class(TRALStreamWriter)
+  private
+    /// Request the stream belongs to.
+    FContext: TRALSynopseStreamContext;
+  public
+    /// A writer for AContext.
+    constructor Create(AContext: TRALSynopseStreamContext);
+
+    function Alive: boolean; override;
+    procedure WriteEnd(AAborted: boolean); override;
+    procedure WriteHead(AResponse: TRALHTTPHeaderInfo; AStatusCode: IntegerRAL); override;
+    function WriteRaw(const ABuffer; ASize: IntegerRAL): boolean; override;
+  end;
+
+{ TRALSynopseStreamWriter }
+
+constructor TRALSynopseStreamWriter.Create(AContext: TRALSynopseStreamContext);
+begin
+  inherited Create;
+  FContext := AContext;
+end;
+
+function TRALSynopseStreamWriter.Alive: boolean;
+begin
+  Result := FContext.Request.ChunkedConnected;
+end;
+
+procedure TRALSynopseStreamWriter.WriteEnd(AAborted: boolean);
+begin
+  FContext.Request.EndChunkedResponse(AAborted);
+end;
+
+procedure TRALSynopseStreamWriter.WriteHead(AResponse: TRALHTTPHeaderInfo;
+  AStatusCode: IntegerRAL);
+begin
+  FContext.Server.FillHeaders(TRALResponse(AResponse), FContext.Request);
+  FContext.Request.RespStatus := AStatusCode;
+  FContext.Request.OutContent := '';
+  FContext.Request.BeginChunkedResponse;
+end;
+
+function TRALSynopseStreamWriter.WriteRaw(const ABuffer; ASize: IntegerRAL): boolean;
+begin
+  Result := FContext.Request.SendChunk(@ABuffer, ASize);
+end;
+{$IFEND}
+
+/// The Range header of AContext; empty when absent.
 function RangeHeaderOf(const AContext: THttpRequestContext): StringRAL;
 begin
   Result := 'bytes=' + StringRAL(IntToStr(AContext.RangeOffset)) + '-';
@@ -654,13 +1086,136 @@ begin
     Result := Result + StringRAL(IntToStr(AContext.RangeOffset + AContext.RangeLength - 1));
 end;
 
+class function TRALSynopseServer.SupportsWebSocket: boolean;
+begin
+  Result := True;
+end;
+
+function TRALSynopseServer.WebSocketAvailable: boolean;
+begin
+  Result := FMode <> smHttpSys;
+end;
+
+function TRALSynopseServer.IsWebSocketPath(const APath: StringRAL): boolean;
+var
+  vRequest: TRALRequest;
+  vRoute: TRALRoute;
+  vInt: IntegerRAL;
+begin
+  Result := False;
+  vRequest := CreateRequest;
+  try
+    vRequest.Query := APath;
+    vRequest.Method := amGET;
+    for vInt := 0 to CountSubModules - 1 do
+    begin
+      vRoute := SubModule[vInt].Routes.CanAnswerRoute(vRequest);
+      if (vRoute <> nil) and vRoute.WebSocket then
+      begin
+        Result := True;
+        Exit;
+      end;
+    end;
+  finally
+    vRequest.Free;
+  end;
+end;
+
+function TRALSynopseServer.RunUpgrade(ARequest: TRALRequest; AResponse: TRALResponse;
+  AUpgrade: TRALUpgradeHandler): Cardinal;
+var
+  vHead: RawByteString;
+  vSock: THttpServerSocket;
+  vTransport: TRALThreadUpgradeTransport;
+begin
+  Result := HTTP_SwitchingProtocols;
+  vHead := RawByteString(UpgradeHead(AResponse));
+  if GRALAsyncCapture then
+  begin
+    GRALAsyncHandler := AUpgrade;
+    GRALAsyncHead := vHead;
+    Exit;
+  end;
+  vSock := GRALThreadSock;
+  if vSock = nil then
+  begin
+    // an upgrade the mode cannot hand over
+    AUpgrade.Release;
+    Result := HTTP_NotImplemented;
+    Exit;
+  end;
+  try
+    if vSock.TrySndLow(Pointer(vHead), Length(vHead)) then
+    begin
+      vTransport := TRALThreadUpgradeTransport.Create(vSock);
+      try
+        vTransport.RemoteIP := ARequest.ClientInfo.IP;
+        vTransport.Run(AUpgrade);
+      finally
+        vTransport.Free;
+      end;
+    end;
+  finally
+    AUpgrade.Release;
+    // what mORMot2 sends when this returns must not follow the frames
+    vSock.Close;
+  end;
+end;
+
+class function TRALSynopseServer.SupportsLiveStream: boolean;
+begin
+  {$IF DECLARED(THttpServerChunkedState)}
+  Result := True;
+  {$ELSE}
+  Result := False;
+  {$IFEND}
+end;
+
+function TRALSynopseServer.CreateStreamWriter(ARequest: TRALRequest;
+  AResponse: TRALResponse): TRALStreamWriter;
+begin
+  Result := nil;
+  {$IF DECLARED(THttpServerChunkedState)}
+  // only the threads mode sends the pieces as they come (THttpServer)
+  if (FMode <> smThreads) or not (AResponse.EngineContext is TRALSynopseStreamContext) then
+    Exit;
+  Result := TRALSynopseStreamWriter.Create(TRALSynopseStreamContext(AResponse.EngineContext));
+  Result.FramesItself := True;
+  Result.HeadOnly := ARequest.Method = amHEAD;
+  {$IFEND}
+end;
+
+procedure TRALSynopseServer.FillHeaders(AResponse: TRALResponse;
+  AContext: THttpServerRequestAbstract);
+var
+  vHeaders: StringRAL;
+begin
+  AResponse.Params.AddParam('Content-Disposition', AResponse.ContentDisposition, rpkHEADER);
+  AResponse.Params.AddParam('Content-Encoding', AResponse.ContentEncoding, rpkHEADER);
+  AResponse.Params.AddParam('Accept-Encoding', AResponse.AcceptEncoding, rpkHEADER);
+  AResponse.Params.AddParam('Content-Encription', AResponse.ContentEncription, rpkHEADER);
+
+  vHeaders := AResponse.Params.AssignParamsListText(rpkHEADER, ': ');
+  { Set-Cookie lines, as the other engines send them }
+  if AResponse.Params.Count(rpkCOOKIE) > 0 then
+    vHeaders := vHeaders + HTTPLineBreak +
+      AResponse.GetParamsCookiesText(IncMinute(Now, CookieLife));
+
+  AContext.OutCustomHeaders := Trim(vHeaders);
+  if AContext.OutContentType = '' then
+    AContext.OutContentType := AResponse.ContentType;
+end;
+
 function TRALSynopseServer.OnCommandProcess(AContext: THttpServerRequestAbstract): Cardinal;
 var
   vRequest: TRALRequest;
   vResponse: TRALResponse;
-  vHeaders: StringRAL;
   vStream: TStream;
   vHasRange: boolean;
+  vUpgrade: TRALUpgradeHandler;
+  {$IF DECLARED(THttpServerChunkedState)}
+  vContext: TRALSynopseStreamContext;
+  {$IFEND}
   {$IFDEF RALWindows}
   vApiReq: PHTTP_REQUEST;
   vPeer: PNetAddr;
@@ -669,16 +1224,18 @@ var
   vInt: IntegerRAL;
   {$ENDIF}
 begin
+  {$IF DECLARED(THttpServerChunkedState)}
+  vContext := nil;
+  {$IFEND}
   vRequest := CreateRequest;
   vResponse := CreateResponse;
 
   try
     try
       vRequest.AddHeader('RALEngine', ENGINESYNOPSE);
+      { empty when the address is unknown: never taken for the loopback, which
+        would make an unknown client local to the address lists }
       vRequest.ClientInfo.IP := RawUtf8(AContext.RemoteIP);
-      if vRequest.ClientInfo.IP = EmptyStr then
-        vRequest.ClientInfo.IP := '127.0.0.1';
-      //ClientInfo.Porta := StrToInt(AContext.RemotePort);
       vRequest.ClientInfo.Port := 0;
       { The connection underneath. The socket modes fill it from their
         connection object; smHttpSys overrides it below with the peer's
@@ -755,61 +1312,37 @@ begin
       end;
       vHasRange := vRequest.Params.GetKind['Range', rpkHEADER] <> nil;
 
-      { WHICH VERSION THIS CLIENT ARRIVED ON - and only the server knows.
-
-        The version is settled by ALPN, inside the TLS handshake, before any
-        request exists. There is nowhere to read it on the client side: WinHTTP
-        only tells by the status line, which an HTTP/2 response does not have.
-        Here it comes from the driver itself, the one that negotiated it.
-
-        Every mode answers, because Protocol/ProtocolVersion is what the other
-        five engines fill from the request line and an application must not
-        have to know which engine is running to ask. 1.1 is the floor: a
-        request that reached this handler was parsed as HTTP/1.x unless a flag
-        below says otherwise. }
+      { the HTTP version the request arrived on, as negotiated by ALPN; 1.1 unless
+        a flag says otherwise }
       if hsrHttp10 in AContext.ConnectionFlags then
         vRequest.ProtocolVersion := rhv10
       else
         vRequest.ProtocolVersion := rhv11;
 
       {$IFDEF RALWindows}
-      { And it is NOT read from the Version field - that is the trap, and it
-        cost one wrong measurement. HTTP_REQUEST has the shape of HTTP/1, and
-        http.sys hands back Version=1.1 for those who arrived on HTTP/2 too:
-        checked against a real h2 client, which reported HTTP_2 on its side
-        while this field said 1.1. What tells the truth is the flag.
-
-        Only the smHttpSys mode gets here, because it is the only one that
-        speaks HTTP/2 - mORMot2 has no h2 of its own. }
+      { http.sys: the HTTP2 flag, not the Version field (which says 1.1 for
+        HTTP/2 too) }
+      {$IFDEF RALMormotServerWin}
+      if AContext.ClassNameIs('THttpApiServerRequest') then
+      begin
+        vApiReq := TRALHttpApiRequestView(AContext).Req;
+      {$ELSE}
       if AContext is THttpServerRequest then
       begin
         vApiReq := THttpServerRequest(AContext).HttpApiRequest;
+      {$ENDIF}
         if (vApiReq <> nil) and
            ((vApiReq^.Flags and HTTP_REQUEST_FLAG_HTTP2) <> 0) then
           vRequest.ProtocolVersion := rhv2;
-        { WHICH TCP CONNECTION, taken from the peer's address AND PORT - the
-          definition of a TCP connection, which no Windows version can report
-          differently.
-
-          Both ids http.sys offers failed this, one after the other.
-          ConnectionId is per STREAM under HTTP/2, so a multiplexing client
-          counted one connection per request - and an afternoon of
-          measurements concluded WinHTTP did not reuse h2 connections, while a
-          relay counting TCP sockets showed it did. RawConnectionId fixed it on
-          Windows 10 and not on a Windows Server VPS: there 1500 h2 requests
-          still counted as 1500 connections, while the server's own TCP table
-          showed a peak of 10. The source port is what every stream of one
-          connection shares, and what two connections never do at the same
-          time.
-
-          IPv4 packs losslessly - address in the upper bits, port in the lower
-          16. IPv6 does not fit in 64 bits with its port, so it is hashed
-          (FNV-1a over address and port); a collision would merge two
-          connections in a COUNT, which is the only use this value has. }
+        { the TCP connection: peer address and port (IPv4 packed, IPv6 hashed with
+          FNV-1a); http.sys connection ids are per stream under HTTP/2 }
         if (vApiReq <> nil) and (vApiReq^.Address.pRemoteAddress <> nil) then
         begin
           vPeer := vApiReq^.Address.pRemoteAddress;
           vRequest.ClientInfo.Port := vPeer^.Port;
+          // mORMot2 leaves a loopback peer as '': the address itself
+          if vRequest.ClientInfo.IP = '' then
+            vRequest.ClientInfo.IP := StringRAL(vPeer^.IP(False));
           if vPeer^.Family = nfIP4 then
             vRequest.ClientInfo.ConnectionID :=
               (Int64RAL(vPeer^.IP4) shl 16) or vPeer^.Port
@@ -834,28 +1367,48 @@ begin
       ValidateRequest(vRequest, vResponse);
       if vResponse.StatusCode < HTTP_BadRequest then
       begin
-        vRequest.Params.CompressType := vRequest.ContentCompress;
-        vRequest.Params.CriptoOptions.CriptType := vRequest.ContentCripto;
-        vRequest.Params.CriptoOptions.Key := CriptoOptions.Key;
-
-        vRequest.RequestText := RawUtf8(AContext.InContent);
+        { a view that holds mORMot's own string: the reference is shared,
+          not the bytes copied - clearing InContent below only drops
+          mORMot's half of it }
+        vRequest.SetWireBody(AContext.InContent);
         vRequest.Host := AContext.Host;
-        { Protocol is NOT set here: it is a face of ProtocolVersion, filled
-          further up from what the connection actually negotiated. It used to
-          be a hardcoded '1.1', which stopped being true the day this engine
-          learned to serve HTTP/2. }
-        vRequest.HttpVersion := IfThen(SSL.Enabled, 'HTTPS', 'HTTP');
+        // Protocol is ProtocolVersion, filled above from what was negotiated
+        { not IfThen: it answers a string, converted from UTF-16 on every
+          request on Delphi }
+        if SSL.Enabled then
+          vRequest.HttpVersion := 'HTTPS'
+        else
+          vRequest.HttpVersion := 'HTTP';
 
-        //if SSL.Enabled then
-        //  vRequest.HttpVersion := 'HTTPS'
-        //else
-        //  vRequest.HttpVersion := 'HTTP';
 
         AContext.InContent := EmptyStr;
         AContext.InHeaders := EmptyStr;
       end;
 
+      {$IF DECLARED(THttpServerChunkedState)}
+      { what a stream writer needs, should the handler call Send }
+      if AContext is THttpServerRequest then
+      begin
+        vContext := TRALSynopseStreamContext.Create;
+        vContext.Request := THttpServerRequest(AContext);
+        vContext.Server := Self;
+        vResponse.EngineContext := vContext;
+      end;
+      {$IFEND}
       ProcessCommands(vRequest, vResponse);
+      { a stream already went out: it ends now, or waits here while a Detach
+        holds it }
+      if FinishStream(vRequest, vResponse) then
+      begin
+        Result := vResponse.StatusCode;
+        Exit;
+      end;
+      vUpgrade := TakeUpgrade(vRequest, vResponse);
+      if vUpgrade <> nil then
+      begin
+        Result := RunUpgrade(vRequest, vResponse, vUpgrade);
+        Exit;
+      end;
 
       { mORMot2 cuts any answer to the request's Range on its own, whatever its
         status - so a part of the part the WebModule answered, and a slice of
@@ -868,16 +1421,17 @@ begin
 
       //with vResponse do
       begin
-        { the wire body: compressed, ciphered. A whole file that nothing
-          transforms is handed to mORMot2 by name instead - it sends it from
-          the disk in pieces, http.sys from the kernel - and this process never
-          holds it: read into the string below, every request held all of it.
+        { first: only after it do ContentType and ContentEncoding say what was
+          really done to the body. A whole file that nothing transforms is
+          handed to mORMot2 by name instead - it sends it from the disk in
+          pieces, http.sys from the kernel - and this process never holds it.
           Only from the size mORMot2 streams on, HttpContentFromFileSizeInMemory:
           below it mORMot2 reads the file whole into memory as well, so the
           name only cost it a second look and a second open of a file that is
           open here already. Not with a Range, which mORMot2 and http.sys would
-          apply on their own }
-        vStream := vResponse.GetResponseEncStream;
+          apply on their own. A text answer with nothing to transform is the
+          handler's own string, not a copy }
+        vStream := vResponse.TakeWireStream;
         try
           if (vStream is TRALFileStream) and TRALFileStream(vStream).IsWholeFile and
              (vStream.Size >= HttpContentFromFileSizeInMemory) and
@@ -891,44 +1445,31 @@ begin
           end
           else
           begin
-            AContext.OutContent := StreamToString(vStream);
+            if vStream = nil then
+              AContext.OutContent := ''
+            else if vStream is TRALStringView then
+              AContext.OutContent := TRALStringView(vStream).Text
+            else
+              AContext.OutContent := StreamToString(vStream);
             AContext.OutContentType := vResponse.ContentType;
           end;
         finally
           FreeAndNil(vStream);
         end;
 
-        //if (vResponse.ContentDisposition <> EmptyStr) then
-          vResponse.Params.AddParam('Content-Disposition', vResponse.ContentDisposition, rpkHEADER);
+        { the answer is built: what a plugin took for the request - a slot of
+          the concurrency limit - goes back now, before the bytes go out }
+        vRequest.Finish;
 
-        //if vResponse.ContentEncoding <> EmptyStr then
-          vResponse.Params.AddParam('Content-Encoding', vResponse.ContentEncoding, rpkHEADER);
-
-        //if vResponse.AcceptEncoding <> EmptyStr then
-          vResponse.Params.AddParam('Accept-Encoding', vResponse.AcceptEncoding, rpkHEADER);
-
-        //if vResponse.ContentEncription <> EmptyStr then
-          vResponse.Params.AddParam('Content-Encription', vResponse.ContentEncription, rpkHEADER);
-
-        vHeaders := vResponse.Params.AssignParamsListText(rpkHEADER, ': ');
-        { Set-Cookie lines, like Indy, fpHTTP and Sagui send them: a cookie
-          param used to go out as a header NAMED after the cookie }
-        if vResponse.Params.Count(rpkCOOKIE) > 0 then
-          vHeaders := vHeaders + HTTPLineBreak +
-            vResponse.GetParamsCookiesText(IncMinute(Now, CookieLife));
-
-        AContext.OutCustomHeaders := Trim(vHeaders);
+        FillHeaders(vResponse, AContext);
 
         Result := vResponse.StatusCode;
       end;
     except
       on e: exception do
       begin
-        { straight to mORMot2, past the RAL response, whose encoding may be
-          what raised. This used to answer the RAL response and stop there:
-          nothing reached AContext, Result kept whatever it held - the status
-          that went out was garbage - and with OnServerError assigned not even
-          that much was done }
+        { straight to mORMot2, past the RAL response, whose encoding may be what
+          raised }
         AContext.OutContent := ErrorText(e);
         AContext.OutContentType := rctTEXTPLAIN;
         AContext.OutCustomHeaders := '';
@@ -942,6 +1483,9 @@ begin
   finally
     FreeAndNil(vResponse);
     FreeAndNil(vRequest);
+    {$IF DECLARED(THttpServerChunkedState)}
+    FreeAndNil(vContext);
+    {$IFEND}
   end;
 end;
 
@@ -950,18 +1494,19 @@ begin
   Active := False;
 end;
 
+{$IFNDEF RALMormotThreadEnds}
+procedure TRALSynopseServer.OnHttpThreadStart(ASender: TThread);
+begin
+  // see the declaration: only its presence matters
+end;
+{$ENDIF}
+
 constructor TRALSynopseServer.Create(AOwner: TComponent);
 begin
   inherited;
   FHttp := nil;
-  { smThreads: what the engine always did, and what every existing form was
-    saved with. Streaming skips a property whose value equals its default, so
-    a form saved under this default carries no Mode at all and would silently
-    switch to whatever the default became - and in smAsync
-    MaxKeepAliveConnections is not applied. smAsync scales better (an event
-    loop instead of a thread per kept-alive connection) and is one assignment
-    away; it is just not chosen for anyone. Written HERE and in the property's
-    default at the same time, for that same streaming reason. }
+  { smThreads: a saved form carries no Mode when it equals the default, so the
+    default stays what forms were saved with (here and in the property) }
   FMode := smThreads;
   FPoolCount := 32; // ou SystemInfo.dwNumberOfProcessors + 1
   FQueueSize := 1000; // Tamanho da fila de threads. Padrao do synopse: 1000
@@ -969,10 +1514,204 @@ begin
   SetEngine('mORMot2 ' + SYNOPSE_FRAMEWORK_FULLVERSION);
 end;
 
+{$IFDEF RALWindows}
+procedure TRALSynopseServer.PfxFromPEM(var ACert, AKey, APass: StringRAL);
+var
+  vKey: TRALRSAKey;
+  vCert: TRALX509Certificate;
+  vPem: TBytes;
+  vPassword: StringRAL;
+  vChars: StringRAL;
+  vBytes: TBytes;
+  vInt: IntegerRAL;
+  vGuid: TGUID;
+begin
+  if (AKey = '') or (APass <> '') then
+    Exit;
+  DropTLSPfx;
+  vKey := nil;
+  vCert := nil;
+  try
+    try
+      vPem := RALReadFileBytes(string(AKey));
+      vKey := TRALRSAKey.FromPEM(RALBytesToString(vPem));
+      vCert := TRALX509Certificate.FromFile(string(ACert));
+    except
+      { a protected key or one that is not RSA: left to the engine as it is }
+      Exit;
+    end;
+    vChars := 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    vBytes := RandomBytes(24);
+    SetLength(vPassword, Length(vBytes));
+    for vInt := 0 to High(vBytes) do
+      vPassword[vInt + POSINISTR] := vChars[(vBytes[vInt] mod Length(vChars)) + POSINISTR];
+    CreateGUID(vGuid);
+    FTLSPfxFile := IncludeTrailingPathDelimiter(RALSpoolPath) + 'ral-tls-' +
+      StringReplace(Copy(GUIDToString(vGuid), 2, 36), '-', '', [rfReplaceAll]) + '.pfx';
+    RALWriteFileBytes(FTLSPfxFile, RALCreatePKCS12(vCert.DER, vKey, vPassword,
+      'RAL TLS plugin'));
+    ACert := StringRAL(FTLSPfxFile);
+    AKey := '';
+    APass := vPassword;
+  finally
+    vCert.Free;
+    vKey.Free;
+  end;
+end;
+{$ENDIF}
+
+procedure TRALSynopseServer.DropTLSPfx;
+begin
+  if FTLSPfxFile <> '' then
+  begin
+    DeleteFile(FTLSPfxFile);
+    FTLSPfxFile := '';
+  end;
+end;
+
 destructor TRALSynopseServer.Destroy;
 begin
   Active := False;
+  DropTLSPfx;
+  ReleaseRetiredTls;
   inherited;
+end;
+
+procedure TRALSynopseServer.ReleaseRetiredTls;
+var
+  vInt: IntegerRAL;
+begin
+  { the interfaces first: an OpenSSL context may point at its record }
+  for vInt := 0 to High(FRetiredTls) do
+    FRetiredTls[vInt] := nil;
+  FRetiredTls := nil;
+  for vInt := 0 to High(FRetiredTlsContexts) do
+    Dispose(FRetiredTlsContexts[vInt]);
+  FRetiredTlsContexts := nil;
+end;
+
+procedure TRALSynopseServer.ReplaceSocketCertificate;
+var
+  vSock: TCrtSocket;
+  vCtx: PNetTlsContext;
+  vTls: INetTls;
+begin
+  if not (FHttp is THttpServerSocketGeneric) then
+    Exit;
+  vSock := THttpServerSocketGeneric(FHttp).Sock;
+  if (vSock = nil) or not Assigned(NewNetTls) then
+    Exit;
+
+  { on the heap: OpenSSL may keep the address of the record (the SNI
+    callback), so it has to outlive this call }
+  New(vCtx);
+  try
+    InitNetTlsContext(vCtx^, True, SSL.CertificateFile, SSL.PrivateKeyFile,
+      RawUtf8(SSL.PrivateKeyPassword), SSL.CACertificatesFile);
+    { the parentheses call the factory; without them ObjFPC reads the
+      procedural variable itself }
+    vTls := NewNetTls();
+    if vTls = nil then
+      raise ERALException.Create(ecSynopseNoTls);
+    vTls.AfterBind(vSock.Sock, vCtx^, '');
+  except
+    Dispose(vCtx);
+    raise;
+  end;
+
+  SetLength(FRetiredTls, Length(FRetiredTls) + 1);
+  FRetiredTls[High(FRetiredTls)] := vTls;
+  SetLength(FRetiredTlsContexts, Length(FRetiredTlsContexts) + 1);
+  FRetiredTlsContexts[High(FRetiredTlsContexts)] := vCtx;
+  { one pointer write: THttpServerSocket.Create and the async OnFirstReadDoTls
+    read it once per accepted connection }
+  vSock.TLS.AcceptCert := vCtx^.AcceptCert;
+end;
+
+function TRALSynopseServer.TLSProvisioning: TRALTLSProvisioning;
+begin
+  if FMode = smHttpSys then
+    Result := tpWindowsStore
+  else
+    Result := tpPFXFile;
+end;
+
+function TRALSynopseServer.GetTLSCertificate(out ACertificate: TRALTLSCertificate): boolean;
+begin
+  RALClearTLSCertificate(ACertificate);
+  {$IFDEF RALWindows}
+  if FMode = smHttpSys then
+  begin
+    ACertificate.CertificateDER := HttpSysBoundCertificate(Word(Port));
+    Result := Length(ACertificate.CertificateDER) > 0;
+    Exit;
+  end;
+  {$ENDIF}
+  { a key file means PEM (OpenSSL); without one CertificateFile is a PFX, or a
+    PEM holding the key too - the caller looks at the content }
+  if SSL.PrivateKeyFile <> '' then
+  begin
+    ACertificate.CertificateFile := StringRAL(SSL.CertificateFile);
+    ACertificate.PrivateKeyFile := StringRAL(SSL.PrivateKeyFile);
+    ACertificate.PrivateKeyPassword := SSL.PrivateKeyPassword;
+  end
+  else
+  begin
+    ACertificate.PfxFile := StringRAL(SSL.CertificateFile);
+    ACertificate.PfxPassword := SSL.PrivateKeyPassword;
+    {$IFDEF RALWindows}
+    { a PKCS#12 is Windows' to read: the certificate goes out as DER. A PEM
+      file here comes back empty and is read by the caller }
+    if FileExists(SSL.CertificateFile) then
+      ACertificate.CertificateDER := WinPfxCertificate(
+        RALReadFileBytes(SSL.CertificateFile), SSL.PrivateKeyPassword);
+    {$ENDIF}
+  end;
+  Result := SSL.CertificateFile <> '';
+end;
+
+function TRALSynopseServer.SetTLSCertificate(
+  const ACertificate: TRALTLSCertificate): TRALTLSApplyResult;
+var
+  vWasTLS: boolean;
+  {$IFDEF RALWindows}
+  vThumb, vOld: TBytes;
+  {$ENDIF}
+begin
+  vWasTLS := SSL.Enabled;
+  Result := tarApplied;
+
+  {$IFDEF RALWindows}
+  if FMode = smHttpSys then
+  begin
+    vThumb := RALSHA1Bytes(ACertificate.CertificateDER);
+    vOld := HttpSysBoundThumbprint(Word(Port));
+    HttpSysBindCertificate(Word(Port), RALReadFileBytes(string(ACertificate.PfxFile)),
+      ACertificate.PfxPassword, vThumb);
+    { the certificate it replaced leaves the store when RAL put it there }
+    if (Length(vOld) > 0) and not RALSameBytes(vOld, vThumb) then
+      HttpSysRemoveCertificate(vOld, RALSelfSignedFriendlyName);
+    SSL.Enabled := True;
+    { the URL was registered as http:// }
+    if (FHttp <> nil) and not vWasTLS then
+      Result := tarRestartNeeded;
+    Exit;
+  end;
+  {$ENDIF}
+
+  SSL.CertificateFile := TFileName(ACertificate.PfxFile);
+  SSL.PrivateKeyFile := '';
+  SSL.PrivateKeyPassword := ACertificate.PfxPassword;
+  SSL.Enabled := True;
+
+  if FHttp = nil then
+    Exit;
+  if not vWasTLS then
+  begin
+    Result := tarRestartNeeded;
+    Exit;
+  end;
+  ReplaceSocketCertificate;
 end;
 
 function TRALSynopseServer.GetSSL: TRALSynopseSSL;
