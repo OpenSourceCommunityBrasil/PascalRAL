@@ -2030,6 +2030,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **Redo the palette icons on the seven new bases and rebuild the IDE resources** (2026-12-13 – mobius1qwe)
+  74 icons that changed base with the palette reorganization were redone in
+  Penpot as instances of the Server/Client/Server Plugin/Client Plugin/Module/
+  Standalone/Storage bases (chat channels, client auth and DB helpers on Client
+  Plugin Base, hosting/MCP/mail stores on Standalone Base, server auth on Server
+  Plugin Base). TRALACMEModule gets its own icon on Module Base, with its
+  .rc, .dcr (all Delphi folders) and .lrs; TRALOAuth2Loopback joins the auth
+  resources. PNG/BMP exported, .dcr rebuilt with brcc32, .lrs with lazres,
+  pkgversions copies and -check clean.
+
+- **Reorganize the component palette into seven tabs** (2026-12-13 – mobius1qwe)
+  The tabs are now Server, Server Plugins, Client, Client Plugins, Modules,
+  Storage and Standalone (RAL - DAO stays for the FireDAC helpers). Plugins no
+  longer share one tab, the clients that need a TRALClient are client plugins,
+  and components that register no route leave the Modules tab. The tab names are
+  the cRALTab constants of RALConsts, and the new palettecheck tool compares
+  every RegisterComponents call with palette.txt.
+
 - **Add RALModuleACMEPackage: ACME module that gets and renews the TLS certificate inside RAL** (2026-12-12 – mobius1qwe)
   TRALACMEModule is a RALModule linked to the Server: it answers the HTTP-01
   challenge on /.well-known/acme-challenge/<token> itself, so no other web server
@@ -2893,6 +2911,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Changed
+- **Merge 'origin/dev' into dev** (2026-12-13 – mobius1qwe)
+
+- **Center the palette icon drawings on the real grey area of each base** (2026-12-13 – mobius1qwe)
+  The drawings of the icons on Server Plugin, Client Plugin, Module and
+  Standalone bases were placed with a wrong model of the base geometry (the
+  Module and Standalone bases are rotated, so their grey body is 22x18 centred at
+  12,14 and 12,10; Server Plugin 14,12; Client Plugin 10,12). 82 drawings were
+  moved by 0.5 to 2.75 px, measured on the leaf bounding boxes including strokes,
+  and the symbols of the Client Base icons (WebSocket, Hub, Redis, mail, DNS,
+  MQTT) were centred on the white ellipse. All affected PNG/BMP were exported
+  again, the .dcr rebuilt with brcc32 and the .lrs with lazres; pkgversions
+  -check is clean.
+
+- **Document the seven palette tabs in CLAUDE.md, AGENTS.md and the skills** (2026-12-13 – mobius1qwe)
+
 - **Merge branch '2.0' into dev: RAL 2.0** (2026-12-12 – mobius1qwe)
 
 - **Redraw the component icons on the Penpot base components** (2026-12-07 – mobius1qwe)
