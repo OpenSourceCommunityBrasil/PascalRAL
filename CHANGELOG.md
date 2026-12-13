@@ -8,6 +8,1035 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Security: the Pascal AES runs in constant time, on AES-NI where the processor has it and bitsliced elsewhere** (2026-11-29 – tempraturbo)
+  The body cipher (TRALCriptoAES), AES-GCM (RALAESGCM) and the PKCS#12 writer
+  looked up tables by bytes of the key and the data, which another process on
+  the same CPU cache can time. Every AES block of RAL now goes through the new
+  unit RALAESCore: AES-NI where CPUID says so and the compiler takes x86
+  assembler (Delphi Win32 and Win64, FPC i386 and x86_64; RALAsmX86 and
+  RALAsmX64 in PascalRAL.inc), else a bitsliced AES in Pascal that indexes no
+  table and branches on nothing secret (Delphi Linux64, Android, ARM). Every
+  path gives the bytes of standard AES on every platform and bitness, the same
+  as OpenSSL, Java, Go or Python, checked against FIPS-197, SP 800-38A and
+  SP 800-38D and against OpenSSL; the wire format and the API of TRALCriptoAES
+  and TRALCriptoAESCipher stay, and a body ciphered before reads after.
+  It is faster too: AES-NI ciphers 400-900 MB/s in CBC (2-3.8 GB/s
+  deciphering) where the tables gave 6-25 MB/s, and the body cipher went from
+  6-14 MB/s to 42-77 MB/s, now bounded by its HMAC. RALAESAllowHardware := False
+  sends the blocks through the Pascal path (tests); TRALAESKey, RALAESExpandKey
+  and the ECB, CBC and CTR routines are the block cipher for other units.
+
+- **Security: TRALDBPoolOptions.ResetFullSession undoes the whole session of a pooled connection between requests** (2026-11-28 – tempraturbo)
+  ResetSession only undid a pending transaction, so what a request set in its session (settings, a role, temporary tables, session variables) reached the next request on the same connection, which may be another user's. With ResetFullSession on (off by default, DEFAULTDBRESETFULLSESSION), a connection that goes back to the pool is reset whole: PostgreSQL runs DISCARD ALL and puts back the settings the session held right after connecting (those SET by the driver or OnAfterConnect, read once from pg_settings), Firebird 4.0 or later runs ALTER SESSION RESET, and both fire OnAfterConnect again; MySQL disconnects, so the next use connects anew, since no driver offers COM_RESET_CONNECTION. A reset the database refuses closes the connection.
+
+- **Security: the XSocket engine leaves body coding to RAL, so RALMaxDecompressedSize holds there too** (2026-11-28 – tempraturbo)
+  Delphi-Cross-Socket inflated a gzip or deflate request body, and a response body on the client, before RAL saw it: a small body that inflates to gigabytes went past RALMaxDecompressedSize, and the server pre-parsed forms and multipart. With a library that has the body policy (October 2026 on), the server asks for the body as it came (ICrossHttpServerBodyPolicy) and the client for the answer as it came (ICrossHttpClientEntity.PreserveResponseEntity): RAL decodes them as on every other engine. An older library keeps its own decoding. Measured against the library: a gzip body that inflates to 10 MB under a 1 MB limit is now answered as Indy answers it, and a gzip answer past the limit is refused by the client.
+
+- **Security: the balancer sees an https answer cut without close_notify on OpenSSL 3 too** (2026-11-28 – tempraturbo)
+  RAL sets SSL_OP_IGNORE_UNEXPECTED_EOF on OpenSSL 3, which takes a FIN without close_notify for close_notify: with OpenSSL 3.2.1, TRALTLSChannel.PeerClosedCleanly answered True for such an end, so an answer of a server behind the balancer framed by the end of the connection and cut on the way (a forged FIN) went on as whole. TRALTLSContext.IgnoreUnexpectedEOF (default True, as before) turns the option off for one context: the end still reads as a close, and PeerClosedCleanly answers False for it. The balancer's context for its servers turns it off.
+
+- **Fix a security issue: an MCP task needs the Roles of its tool on every path, and TaskStore is read outside the server's lock** (2026-11-28 – tempraturbo)
+  tasks/get for a task its caller made but whose tool's Roles the request no
+  longer had (the same user with a narrower token) fell through to TaskStore and
+  answered the stored snapshot with its result, and subscriptions/listen checked
+  only the owner. One rule (TaskAllowed: the same caller, with the Roles of the
+  tool, which the server must know) now judges tasks/get, tasks/update,
+  tasks/cancel, the listen and the snapshot read back from TaskStore, which keeps
+  the tool's name next to the snapshot; a refused task is answered as one that
+  does not exist, and a task refused in memory never reaches the store. A server
+  that shares the store but lacks the tool answers not found.
+  tasks/get for an id not in memory read TaskStore (Redis, a file) while holding
+  the server's lock, which every MCP call takes: a slow or unreachable store
+  stalled the whole process. The lookup in memory stays under the lock; the store
+  is read after it is released.
+
+- **security: the health plugin's readiness answer shows the message of a check that raises only where the server shows error details** (2026-11-28 – tempraturbo)
+  ReadyPath is public, and an exception text carries hosts, users and paths. A
+  check that raises still fails; its output is now the server's ErrorText, the
+  generic text under HideErrorDetails (default), as the scheduler's check does.
+
+- **Security: the Teams webhook checks Bot Framework tokens by Microsoft's rules and no longer lets unverified tokens refetch the signing keys** (2026-11-28 – tempraturbo)
+  A token without the serviceurl claim was taken with whatever serviceUrl the
+  unsigned body named, and the key's endorsements were skipped for the channel id
+  "emulator", which the body also chooses. The serviceurl claim is now required and
+  must equal the activity's serviceUrl, and the key must be endorsed for the
+  activity's channel, whatever it is.
+  The key id of a token is read before its signature is checked: stale keys, or
+  none loaded, made every such request fetch the keys twice over the network, and
+  each fetch kept the previous key list until the channel was freed. The keys are
+  now asked for at most once every 5 minutes (30 seconds while none is loaded), one
+  fetch at a time that the requests arriving meanwhile wait for, stale keys stay in
+  use until the next fetch succeeds, and a replaced list is freed at once.
+
+- **Security: chat downloads stop at the size limit as the file arrives, judge every redirect against the channel's hosts and no longer wait for the channel's other calls** (2026-11-28 – tempraturbo)
+  A received file was read whole into memory before MaxDownloadSize was compared,
+  the host list was checked only on the first address while the client followed
+  redirects anywhere with the token, and every call of a channel waited for the one
+  before it, a 100 MB download included. A download now runs on a client of its own
+  whose MaxResponseSize is the channel's limit, follows redirects itself (up to
+  MaxRedirects, keeping the scheme or going from http up to https), asks the
+  channel's host check of each one and sends the credentials only to the first
+  origin; this covers the Teams, Slack, Discord, Meta, gateway and Telegram channels.
+  The other calls of a channel share its client from any thread at once.
+
+- **Fix a security issue in controllers and RALReadParams: a query, header or cookie of the same name no longer stands in for a path param** (2026-11-28 – tempraturbo)
+  A [FromPath] parameter reads only what the route took from the path, so a
+  '?outro=99' or a header of the name no longer fills a [FromPath('outro')] the
+  path does not have; a [FromQuery] parameter reads only the query, and one with
+  no attribute the path or the query and then a form field, never a header or a
+  cookie (use [FromHeader]). RALReadParams fills an object from the route's
+  params first, so what the route's constraints checked wins over a header or
+  cookie that came before it.
+
+- **Fix a security issue in object routes, controllers, MCP tasks and gRPC: the text of an exception no longer reaches the client past the server's ErrorText rule** (2026-11-28 – tempraturbo)
+  What a setter raised while a body was read, a controller parameter that failed
+  for any reason other than its value, a tool that raised inside an MCP task and
+  code of a protobuf message class that raised while decoding all answered the
+  exception's own text (driver messages, table names, paths), even with
+  HideErrorDetails on. Now RALReadBody, TRALControllerRoute and
+  TRALGrpcServerCall show only what RAL itself says about the value that came
+  (ERALObjectJSON, the protobuf reader) and pass anything else through the
+  server's ErrorText (RALClientErrorText, generic with HideErrorDetails, the
+  default); a failed MCP task says "Internal error", as the same call answered at
+  once does, and keeps the code and text of an ERALJSONRPCError.
+
+- **Security: the WhatsApp Web channel resends a message only to its own conversation and keeps the connection through malformed nodes** (2026-11-28 – tempraturbo)
+  - A retry receipt named the conversation of the message it asks for by its
+  recipient attribute whoever sent it, so a contact who knew the id of a message
+  sent to someone else could have it encrypted to itself. The attribute counts
+  now only when the receipt comes from a device of this account, as whatsmeow
+  judges it; elsewhere the conversation is the sender's.
+  - The retry counters were one sorted list pruned in alphabetical order, so the
+  entry just added could be the one dropped and the cap of retries never held;
+  answered retries were counted even for messages not kept. Sent and answered
+  retries now live in two bounded stores (4096 keys each, an hour each, the
+  oldest going first), only kept messages are counted, and a device gets the
+  same one-time prekey in its retries while that prekey is unused.
+  - A sender key distribution whose protobuf did not parse, or any node that
+  failed, dropped the connection: one reconnection per message from any group
+  member. A node is now refused alone (ReceiveFrame) and the message goes on, as
+  in whatsmeow; a socket write that fails still drops the connection.
+  - Sending held the channel's general lock while writing to the socket, which
+  stalled the receive thread for up to SendTimeout; frames now go out under a
+  lock of their own (WriteNode).
+
+- **Security: a WhatsApp Web contact can no longer leak a Signal session copy with each malformed message** (2026-11-28 – tempraturbo)
+  TRALSignalProtocol decoded the SignalMessage before checking its MAC, and the
+  protobuf decoder raises ERALException: the copy of the session tried for an
+  'msg' was freed only for ERALWhatsAppError, so 0x33 + a truncated protobuf + 8
+  bytes leaked one copy per message (up to the 2000 skipped keys of a chain). Each
+  try now frees its copy in a finally, and a protobuf that does not parse in a
+  message, a group message or a sender key distribution raises ERALWhatsAppError,
+  as Decrypt, GroupDecrypt and GroupProcess say they do.
+
+- **security: MCP tasks and request states serve only the caller that made them** (2026-11-28 – tempraturbo)
+  - tasks/get, tasks/update, tasks/cancel and subscriptions/listen found a task
+  by its id alone, so whoever learned an id read another user's result,
+  answered its input or cancelled it. A task belongs now to the identity of
+  the request that made it (scheme and name; on stdio, the one client) and
+  still needs the Roles of its tool; any other caller is told it does not
+  exist, and its TaskStore key carries a digest of the owner.
+  - requestState was only signed: the client could read what the tool kept in
+  it and hand it to another call or user within StateLife. It is ciphered and
+  signed now (AES-256 with an HMAC, as the body cipher) and serves only the
+  call it was made for: the same method, name or URI, arguments and caller.
+  It stays in the client because the protocol is stateless; a retry of the
+  same call may bring it again.
+
+- **security: the MCP Origin check no longer trusts the Host the request names** (2026-11-28 – tempraturbo)
+  Without AllowedOrigins, TRALMCPModule accepted an Origin that named the Host of
+  the request. Under DNS rebinding the attacker's page carries its own name in
+  both, so it could call the tools of an MCP server on localhost. Without a list,
+  only pages of this machine (http or https on localhost, 127.x.x.x or [::1], any
+  port) and the origin of ResourceURL pass now, as the Streamable HTTP transport
+  asks; a browser page served from another origin needs it in AllowedOrigins. A
+  request without Origin (not a browser) passes as before.
+
+- **Fix a security issue in google.protobuf.Any: an Any packed inside another read its value with a nesting count starting again at 0, so a chain of nested Any values ran ToJSON and the JSON reader into unbounded recursion; every level of nested Any values now shares one limit (TRALProtoReader.MaxDepth, 100 by default, through the new Depth and Deepest properties), and a type URL without a slash before the type name is no type, as protobuf reads it** (2026-11-28 – tempraturbo)
+
+- **Fix a security issue in gRPC-Web trailers: CR, LF and NUL in a trailer value become a space, and TRALGrpcServerCall.AddTrailer refuses a name that is not an HTTP token or is grpc-status or grpc-message, so a value taken from a request can no longer write a forged grpc-status line into the trailer frame** (2026-11-28 – tempraturbo)
+
+- **security: the ClamAV scanner sends clamd the whole stream, not only up to its first short read** (2026-11-28 – tempraturbo)
+  The INSTREAM loop stopped at the first Read that gave less than ChunkSize, which a
+  pipe or a socket stream does before its end: the rest of the file reached no
+  scanner and the answer was clean. It now reads until Read gives nothing.
+
+- **security: the 503 of the upload scan names the scanner's failure only with HideErrorDetails off** (2026-11-28 – tempraturbo)
+  A scanner that could not check a file put its reason - for clamd, its address,
+  its port and the system's error - in the problem the client read. It is the
+  client's now only where the server shows error details; OnScanUpload still has it.
+
+- **security: a precompressed copy (.br, .gz) goes through FollowLinks and MaxFileSize like the file it stands for** (2026-11-28 – tempraturbo)
+  With ServePrecompressed, 'x.js.br' was served after asking only whether it
+  existed: a link there led out of DocumentRoot with FollowLinks off, and its size
+  was never compared with MaxFileSize.
+
+- **security: the WebModule refuses every Windows device name, with any extension and in any folder of the path** (2026-11-28 – tempraturbo)
+  Only the last extension was dropped before comparing with a list of 22 names, so
+  'NUL.tar.gz', 'COM1.a.b', COM0, LPT0, the superscript COM/LPT digits, CONIN$,
+  CONOUT$ and CLOCK$ reached the disk as files. The name before the first dot of
+  every segment is now compared with the whole reserved list.
+
+- **security: a TRALWebModule with a Domain serves nothing outside the Domain's folder** (2026-11-28 – tempraturbo)
+  The Domain was checked on the request's path before Windows resolved it: '\' is
+  a separator to Windows and not to FixRoute, so '/static/..\config.ini' passed the
+  prefix and ExpandFileName climbed to DocumentRoot\config.ini. The path after the
+  Domain is now joined to the Domain's own folder, and the file must stay under
+  that folder once resolved.
+
+- **security: postman.json no longer carries the address of the server object, which its _exporter_id gave anyone who could read the collection** (2026-11-28 – tempraturbo)
+
+- **security: WS-Security replay protection keys a nonce by its decoded bytes, and only a wsse:Security block the authenticator checked whole is marked understood** (2026-11-28 – tempraturbo)
+  The replay key was the Nonce as written, while the digest is computed over
+  its decoded bytes, which the decoder reads through blanks and any padding: a
+  captured envelope was accepted again with its nonce spelled another way
+  (a space inside, the padding dropped) within MaxAge + ClockSkew. The key is
+  now the nonce's bytes in canonical base64, without the user name the digest
+  does not cover; a nonce that decodes to nothing counts as missing.
+  The authenticator marked every {wsse}Security block understood, so a block
+  that also carried a ds:Signature or an xenc:EncryptedKey nobody verified,
+  sent with mustUnderstand, was accepted without a fault. It now marks the
+  block it read (TRALSOAPEnvelopeInfo.MarkUnderstood(ABlock)) and only when it
+  holds one UsernameToken and at most a wsu:Timestamp.
+
+- **security: the RAW format of RALStorageXML keeps for each record only the values it wrote, so a first record of many columns followed by empty ones no longer asks gigabytes of memory before the dataset is built** (2026-11-28 – tempraturbo)
+  Every record was sized for every column seen so far: a first record of
+  20000 columns and 100000 empty ones (650 KB of XML) asked 2*10^9 values,
+  reachable through a SOAP answer or any XML a server loads. Records now keep
+  column and text of the fields present, one list for the whole document, and a
+  column is found through the index of names instead of a scan (quadratic in
+  the number of columns). A field a record writes twice keeps its last value.
+
+- **security: the XML reader bounds parameter entity bombs, DTD attribute defaults and DTD and namespace lookups, and SOAP refuses a DOCTYPE before reading it** (2026-11-28 – tempraturbo)
+  A parameter entity referenced between declarations opened its value with no
+  cost in MaxEntityExpansion, and a value may name another one through &#37;:
+  k references over n levels opened k^n frames, so a 2 KB envelope held a
+  thread for hours before SOAP looked at its DOCTYPE. Every expansion now counts
+  each time it is read (parameter entities among declarations, their copies
+  into a value in an external subset, external parameter entities), so no chain
+  of references gets past the limit.
+  The defaults an ATTLIST declares count in MaxAttributes like written
+  attributes, and both they and the attributes written are matched through an
+  index, as are entities and the namespace prefixes in scope (TRALXMLNameIndex,
+  keyed by RALKeyedHash). The name table hashes with the same per-process key
+  instead of a fixed FNV-1a, and an end tag is compared with the open element in
+  place. Win32: 20000 entities 1078 -> 31 ms, 20000 attribute declarations over
+  2000 elements 1234 -> 31 ms, 51000 bindings in scope 1469 -> 78 ms, a typical
+  2 MB document unchanged (797 -> 780 ms).
+  TRALXMLReaderOptions.AllowDocType (default True) refuses <!DOCTYPE before
+  reading it. The SOAP module's ReaderOptions (TRALSOAPReaderOptions) and the
+  answers the SOAP client reads have it off, as SOAP 1.1 and 1.2 allow no
+  document type declaration.
+
+- **security: the SMTP client holds a reply of many lines to MaxLineLength, not only each of its lines** (2026-11-28 – tempraturbo)
+  A server sending 250- lines without end made the client keep them all, and
+  the reply text grew one concatenation at a time. The lines of one reply
+  together are now held to MaxLineLength (16 MB by default; over it the
+  connection closes with ecMailLineTooLong, as the IMAP client does for an
+  answer), in a buffer that doubles.
+
+- **security: a received attachment's FileName drops the dots and blanks at its end and puts '_' before a Windows device name** (2026-11-28 – tempraturbo)
+  Windows opens 'x.exe.' as x.exe, so a filter of extensions saw '.' and let
+  it through, and CON, NUL, COM1 or con.txt are devices in every folder, not
+  files. RALMailSafeFileName now trims the end and turns a device name (CON,
+  PRN, AUX, NUL, CONIN$, CONOUT$, COM and LPT with a digit or a superscript
+  one to three, with any extension) into _CON, _con.txt.
+
+- **security: S/MIME compares the signing certificate with every From and Sender of the opened message, a From inside the signed entity included** (2026-11-28 – tempraturbo)
+  Open and OpenStream judged only the headers outside the signature, but the
+  opened message also takes the header fields of the signed entity, so a
+  signer could add a From the certificate does not name and the message still
+  came out Valid with that From among its authors. FromMatches is now judged
+  on the headers the opened message shows.
+
+- **security: the mail reader opens and closes nested multiparts and reads a header's parameters in linear time, so a message built to nest deep or carry many parameters no longer holds the reader or an IMAP poll thread for seconds to minutes** (2026-11-28 – tempraturbo)
+  The open boundaries were a sorted array: each level opened or closed moved
+  the slots after it, d levels cost d squared. They are now a hash by
+  RALKeyedHash with a count per name and a stack of entries: one lookup per
+  boundary line, the same cost at any depth.
+  RALMailHeaderParam copied the rest of the value after each parameter and
+  joined the RFC 2231 pieces one concatenation at a time. It now walks the
+  value with an index and appends the pieces into one buffer, as bytes of
+  their charset: on Delphi they went through UTF-16, and a piece that was not
+  UTF-8 (iso-8859-1''caf%E9) came out broken. The IMAP server's BODYSTRUCTURE
+  reads boundaries through the same function, on its poll thread, and no
+  longer converts the header through the ANSI code page first.
+  Measured on this machine (FPC 3.2.2 Win64 -O2 / Delphi 12 Win32 -O+), before
+  and after:
+  - 160 000 nested multiparts, boundaries in decreasing order (10 MB):
+  13.4 s / 4.7 s before, 0.55 s / 0.28 s after.
+  - RALMailHeaderParam of an 850 KB value: 37.4 s / 50.0 s before,
+  0.08 s / 0.02 s after.
+  - A message whose 1 MB Content-Type holds 200 000 parameters (inside the
+  default MaxHeaderSize): 15.1 s / 68.0 s before, 0.09 s / 0.05 s after.
+
+- **security: the IMAP server answers a command line of more than 256 KB without its end with BYE at once, and the IMAP and POP3 servers' last reply reaches the client before the connection closes** (2026-11-28 – tempraturbo)
+  The connection stops reading at 256 KB of unprocessed input, but the IMAP
+  server only gave up on a line past 1 MB: a line between the two (a long UID
+  STORE or SEARCH, or junk before the login) was neither read nor answered, and
+  the client waited until CommandTimeout, 30 minutes by default. The line limit
+  is now the read-ahead itself (InputFull), one limit for both.
+  Closing with the client's bytes still unread made the system reset the
+  connection, and on Windows the client lost the BYE or the -ERR line too long
+  on the way. These closes now shut down the sending side after the reply and
+  read and drop what the client still sends, for 2 s or 1 MB at most
+  (CloseLingering).
+
+- **security: an MQTT-SN session a TCP client takes over is freed, and one another gateway holds is taken over instead of freed under it** (2026-11-28 – tempraturbo)
+  A session of an MQTT-SN client that was away (kept for its expiry) left the broker's
+  tables when a TCP client took its identifier over, and nobody held it any more: it
+  stayed in memory with its queue, out of MaxSessions and MaxSessionsPerUser, so an
+  anonymous client could grow the broker without end. It is freed now. A session the
+  gateway still holds (FAttached, from AttachSession to DetachSession) leaves the tables
+  as before but counts in MaxSessions until DetachSession frees it. And a client of a
+  second gateway with Clean Start freed a session the first gateway's client still held
+  (a use after free); AttachSession takes such a session over, so its client is told and
+  lets it go.
+
+- **security: the MQTT REST bridge treats an HTTP client no authenticator accepted as an anonymous MQTT client, refused where the broker takes no anonymous clients** (2026-11-28 – tempraturbo)
+  Without an authenticator on the HTTP server, publish and retained judged the topic as
+  the user '' by the Permissions alone, so a broker with AllowAnonymous off (the default)
+  or with an authenticator still let anyone who reached the HTTP port publish and read
+  where no rule said otherwise. Both routes now ask AllowedWithoutSession, the rule QoS -1
+  of the MQTT-SN gateway already followed: an anonymous client only where AllowAnonymous
+  is on and the broker has no authenticator, else 403.
+
+- **security: forged UDP datagrams to the MQTT-SN gateway no longer make brute force or flood block the address they name, nor fill the room of new clients** (2026-11-28 – tempraturbo)
+  A datagram without a handshake proves no source. A PLAIN login refused on the plain UDP
+  port was reported to brute force as a failed login of the source address, so anyone
+  could block any address from the whole broker (its TCP connections too) with forged
+  CONNECTs; it is not reported any more (LoginClient's ASourceProven, False for plain
+  UDP). DTLS, whose cookie proves the source, and SCRAM keep counting. QoS -1 is judged by
+  the server's address lists only (ValidateListedAddress): flood and rate limit no longer
+  count it. A refused CONNECT keeps no record past the gateway's next pass, so forged
+  ones no longer hold the 2 x MaxClients records new clients need.
+  Brute force does not protect PLAIN on the plain port: serve password logins on
+  DTLSPort or by SCRAM, and set Port to 0 where only DTLS should be served.
+
+- **security: the SMTP client and the mail queue refuse an envelope address that could end its command, and a message writes no line break of a header value** (2026-11-28 – tempraturbo)
+  SendRaw wrote MAIL FROM and RCPT TO with the addresses as they came, so a
+  recipient typed as "a@b.com>" CR LF "RCPT TO:<victim@x.com" added a recipient of
+  the attacker's choice to the pipeline, and the queue's envelope lines took a CR
+  LF the same way. Both now check each path against RFC 5321 (with the UTF-8 of
+  RFC 6531) through RALMailValidAddress and raise ERALException 6454
+  (ecMailBadAddress) before any command or envelope line is written. The message
+  writer turns a CR, LF or NUL of a header value, an attachment name, its content
+  type or its Content-ID into a space, so a Subject cannot start a field of its own.
+
+- **security: the SMTP, IMAP and POP3 clients refuse a SCRAM login that the server ends without proving it knows the password** (2026-11-28 – tempraturbo)
+  The server's signature (v=) was checked only when the server sent it; a 235, a
+  tagged OK or a +OK right after the client's proof logged the client in, so anyone
+  who answered as the server took the message or the mailbox commands (RFC 5802
+  section 5). The login now fails with the server-proof error and the connection
+  closes.
+
+- **security: the SMTP client drops what arrived in clear behind the STARTTLS go-ahead, so a reply injected there is not read as the first reply inside TLS** (2026-11-28 – tempraturbo)
+  The bytes that came in the same read as the 220 of STARTTLS stayed in the
+  client's buffer and answered the EHLO sent over TLS (the client side of
+  CVE-2011-0411). The IMAP and POP3 clients already dropped them.
+
+- **security: the SMTP server writes only what RFC 5321 allows of the EHLO name into Received and its reply, and tells a client the text of an exception only with HideErrorDetails off** (2026-11-28 – tempraturbo)
+  A bare CR or a NUL in the EHLO argument reached Session.Helo, the 250 reply and
+  the Received header the server adds, where some readers take a CR for a line
+  break and see a forged header at the server's own trace position. The name is
+  now its first word with only letters, digits, '-', '.', '[', ']' and ':'. The
+  421 of a failing event, the 451 of a failing OnMessage and the IMAP SERVERBUG
+  reply of a store failure follow the server's ErrorText rule (a generic text
+  unless HideErrorDetails is off), on one line, instead of the exception message
+  with its paths.
+
+- **security: the SMTP server answers 503 to a BDAT outside a mail transaction and keeps no byte of a chunk it refuses** (2026-11-28 – tempraturbo)
+  Before EHLO, AUTH or MAIL a BDAT chunk was written to memory and then to a
+  temporary file up to MaxMessageSize, and only then refused with 554. A chunk
+  with no MAIL or no recipients is now read in step with the client and
+  dropped (RFC 3030).
+
+- **security: the SMTP, IMAP and POP3 servers search a command line that arrives in pieces from where the last piece ended, not from its start** (2026-11-28 – tempraturbo)
+  Every read searched the whole partial line again for its end: a line of up to
+  1 MB sent a few bytes at a time before login cost the IMAP server about 10^11
+  comparisons. TRALMailConnection.TakeLine keeps how far the line was searched,
+  and the SMTP connection does the same.
+
+- **security: the IMAP server unfolds a header field in linear time, so a received message folded at every few bytes no longer stalls FETCH ENVELOPE, BODYSTRUCTURE and SEARCH** (2026-11-28 – tempraturbo)
+  The value was unfolded with a Delete per line break (O(n^2)), after lowering
+  the whole header and copying it for each field asked. A field name is now
+  compared in place, the value is unfolded in one pass, and SEARCH reads the
+  header inside the message without copying it.
+
+- **security: the IMAP server matches a LIST or LSUB pattern without backtracking, so a pattern of many wildcards no longer holds its poll thread** (2026-11-28 – tempraturbo)
+  A pattern of a thousand '*' followed by a letter cost about 10^12 steps for
+  each mailbox and stopped every connection of the poll thread. Runs of
+  wildcards now count as one and the pattern is matched one row of the name at a
+  time, which ends as soon as nothing can match.
+
+- **security: the user names of the mail servers' Users are case-sensitive, as the mailboxes are** (2026-11-28 – tempraturbo)
+  'Alice' logged in with the password of 'alice' and opened the mailbox of
+  'Alice'. SASL names are not case-folded (RFC 4013) and the store keeps each
+  spelling apart, so Users of TRALSMTPServer, TRALIMAPServer and TRALPOP3Server
+  compare names exactly, also when the list is assigned from another one.
+
+- **security: a login to the SMTP, IMAP and POP3 servers opens only the mailbox of the user the authenticator proved** (2026-11-28 – tempraturbo)
+  With PasswordIsToken, XOAUTH2 or OAUTHBEARER a valid token of one user logged in
+  as whatever user name the client typed. The user the authenticator fills in
+  (Identity.Name: the token's subject, the Basic user) must now be the user who
+  logs in; a token that names nobody logs in no one, and XOAUTH2/OAUTHBEARER take
+  the token's user as the session's.
+
+- **security: the MQTT broker's journal keeps the user of each session and its QoS 2 identifiers, compacts on a thread of its own and swaps the file in one step** (2026-11-28 – tempraturbo)
+  - The user of a persistent session is written with it: after a restart the session is still its user's, so nobody else resumes, takes over or cleans it, and the permissions judge what is queued for it as that user. A journal written before keeps no user and still loads: its sessions belong to the first user who resumes them, as before.
+  - The QoS 2 packet identifiers a session received and did not release are part of its state and go to the journal: a PUBLISH sent again with DUP after a restart is acknowledged and not routed a second time. Their release reaches the disk before PUBCOMP.
+  - A compaction writes a second file, flushes it and puts it in the place of the journal in one step (MoveFileEx with MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH, rename elsewhere): a crash or a failure anywhere leaves a whole journal, and the state in memory is never touched. A journal found only as its '.new' (a swap the old way stopped between delete and rename) is read. The client's session file gets the same swap.
+  - The journal keeps no copy of the state: Flush costs what it writes, a compaction starts when the file is four times what the last one left and runs on a thread of its own that replays the file, with only the last bytes written meanwhile copied under the lock. A message for many sessions is written once and each session refers to it.
+  1000 persistent sessions away and 400 QoS 1 messages of 100 bytes for all of them: 5247 ms (13.1 ms per message) and a journal of 54 MB before, 206 ms (0.5 ms per message) and 13 MB after. Journals are now 'RALMQB02' files; this version reads the '01' ones and writes them again in the new format, which an older RAL refuses instead of misreading.
+
+- **security: OpenPGP certificates take a user ID, a subkey or a revocation only from a self-signature that verifies** (2026-11-28 – tempraturbo)
+  TRALPGPCert.Load took any signature whose issuer subpacket named the
+  primary key as a self-signature and applied its flags, expiry or revocation
+  unchecked, and added every subkey with or without a binding: anyone could
+  append a subkey of their own to Alice's certificate, get messages for
+  Alice encrypted to it, and sign as Alice with it; a forged 0x20 revoked the
+  key. Following RFC 4880 5.2.4 and 11.1, every certification of a user ID or
+  attribute, direct-key signature, subkey binding and revocation made by the
+  primary key is now verified over the data it covers; a user ID without a
+  valid certification and a subkey without a valid binding are left out with
+  their signatures, a certificate with no valid self-signature is not
+  imported, and a subkey signs only when its binding carries a primary key
+  binding signature (0x19) the subkey made. CheckSignature refuses a
+  signature by a key the certificate does not let sign.
+
+- **security: an OpenPGP packet or subpacket length near 2 GB is refused as truncated instead of allocating and reading past the data** (2026-11-28 – tempraturbo)
+  RALPGPReadPackets, the signature subpackets and the multiprecision integers
+  added the length to the position before comparing it with the data size; a
+  4-byte length near 2^31 wrapped the sum below zero, passed the check and led
+  to a 2 GB allocation and a read past the end of the buffer in Import or Open.
+  The length is now compared with what is left.
+
+- **security: S/MIME reads a constructed OCTET STRING in one pass, at any nesting, without recursion** (2026-11-28 – tempraturbo)
+  TRALSMIME.Open and RALCMSVerify/RALCMSDecrypt (the eContent, and the
+  encryptedContent before knowing whether the message is for this key)
+  recursed once per level of a BER constructed OCTET STRING, copying the rest
+  of it at every level, and joined the pieces one by one: a 100 KB message
+  with 20000 levels needed about 1 GB and 20000 stack frames, and 100000 small
+  pieces copied gigabytes. The pieces are now walked over their offsets, sized
+  first and copied once; a piece that is not an OCTET STRING is refused
+  (X.690 8.7.3).
+
+- **security: mail boundaries and Message-IDs come from a cryptographic random source, and a text that holds the boundaries' mark goes quoted-printable** (2026-11-28 – tempraturbo)
+  They came from Random, a seeded LCG: a reader of one message the server
+  wrote (a contact form, POST <Domain>/send) could tell the next boundary and
+  send a text whose lines open parts of its own in a message signed with the
+  domain's DKIM key. Every boundary now starts with "=_ral", which neither
+  quoted-printable nor base64 can hold, and a text holding it is written
+  quoted-printable, so no line of a part can be one of its boundaries.
+
+- **security: the mail reader walks nested multiparts without recursion and reads folded headers and encoded words in linear time** (2026-11-28 – tempraturbo)
+  A message of a few hundred KB with thousands of nested multipart/mixed
+  parts overflowed the stack of whoever read it (the POP3 and IMAP clients,
+  TRALSMIME.Open, TRALOpenPGP.Open, an OnMessage), and each line was compared
+  with every open boundary. The parts are now walked with a stack of the open
+  multiparts, and a line is looked up among them by a binary search.
+  A header folded in many short lines copied the whole field at every line,
+  RALMailDecodeWords scanned to the end of the text for every "=?" that did not
+  close, and the DKIM verifier searched the whole header text again at every
+  block it read. Each is one pass now.
+
+- **security: a received mail attachment's FileName is only the last component of the name the sender gave, without control bytes** (2026-11-28 – tempraturbo)
+  RawFileName keeps the name as it was sent, as TRALMultipartFormData does for
+  a multipart file: an application that saves to Folder + FileName can no
+  longer be made to write outside the folder ("..\..\x.bat", "C:x", a NUL).
+  RALMailSafeFileName gives the same rule for other names.
+
+- **security: the MQTT client never follows a redirect from TLS to a plain connection** (2026-11-27 – tempraturbo)
+  With FollowRedirect, a Server Reference that named a scheme (mqtt://host)
+  was followed as it came: from an mqtts:// connection the client went to
+  plain TCP and sent its user name and password, or its token, in clear to
+  the host the broker named. A redirect from a TLS connection now keeps TLS:
+  a Server Reference of mqtt:// or ws:// is not followed and the broker list
+  is used instead, and a bare host:port keeps TLS whatever SSL.Enabled says,
+  as TRALClient never leaves TLS on a redirect.
+
+- **security: the MQTT-SN gateway judges a DTLS address by the server's lists, bounds its records and lets its sessions go when it stops** (2026-11-27 – tempraturbo)
+  - A DTLS address whose ClientHello came back with the cookie is judged by
+  the server's address plugins (lists, flood) before the gateway keeps a
+  record of it; the plain port already did so at the CONNECT. A blacklisted
+  address connected over DTLS before.
+  - Records of addresses still connecting, or lost and about to go, are kept
+  up to MaxClients again; past that a new address is ignored until some go.
+  - When the gateway stops (the broker stops, or the gateway leaves it) every
+  session of its clients is detached as when the client is lost, and
+  DetachSession drops the wake callback: a will or any message routed to an
+  MQTT-SN session while the broker stopped, or after it started again with
+  the sessions kept in memory, called a method of the freed gateway thread.
+
+- **security: the MQTT-SN gateway authenticates its clients as the broker authenticates a CONNECT and judges QoS -1 as a configured user** (2026-11-27 – tempraturbo)
+  An MQTT-SN CONNECT opened a broker session with no authentication at all,
+  under the empty user, and could take any session by its client identifier;
+  a QoS -1 publication from any forged UDP source was published as the broker
+  itself, $SYS and retained included.
+  - TRALMQTTBroker.LoginClient judges a CONNECT of an extension's client as
+  HandleConnect judges its own: the server's plugins and authenticators on
+  the internal route, Users, AllowAnonymous, then OnConnect (Listener 'udp'
+  or 'dtls'). MQTT-SN 1.2 carries no credentials, so its clients are
+  anonymous; 2.0 authenticates by PLAIN (RFC 4616, a user name and password
+  or a token) or by a SCRAM method of AuthMethods, whose result brute force
+  hears (ReportLogin, now public).
+  - The session is attached as the user proved; the identifier on a client of
+  another address is taken over only by its user, and the one taken over,
+  also by a TCP client, gets a DISCONNECT (2.0: Session taken over).
+  - A CONNECT on an address ends what its former connection held: the old
+  session is detached and no record of an old client identifier is left
+  pointing at a client that is freed later (use after free).
+  - QoS -1 goes through the address lists and is published by
+  TRALMQTTBroker.PublishAs as TRALMQTTSNGateway.QoSMinusOneUser: Permissions
+  judge that user; empty is an anonymous client, taken only where the broker
+  takes anonymous clients. Never $ topics.
+  - TRALMQTTSNClient sends a user name and password of its Authentication
+  (TRALMQTTBasicAuth, a token) by PLAIN on 2.0.
+
+- **security: the user names of the MQTT broker's Users stay case-sensitive when the list is assigned from another one** (2026-11-27 – tempraturbo)
+
+- **security: the MQTT REST bridge serves retained messages under a safe type and refuses $ topics** (2026-11-27 – tempraturbo)
+  GET retained/<topic> answered with the Content Type the publisher chose, so any MQTT
+  client allowed to write a topic could store a text/html page served from the origin of
+  the HTTP server (stored XSS). It keeps that type now only for JSON, plain text,
+  octet-stream, PNG and JPEG, answers application/octet-stream otherwise, always with
+  X-Content-Type-Options: nosniff, and puts the publisher's type in X-MQTT-Content-Type.
+  POST publish/<topic> answers 403 for a $ topic, which the broker keeps from its MQTT
+  clients too.
+
+- **security: brute force protection of the MQTT broker counts wrong passwords of its Users list and of SCRAM** (2026-11-27 – tempraturbo)
+  With no authenticator linked, a password judged against Users never reached the
+  ppAuthResult plugins, so TRALBruteForcePlugin linked to the broker blocked nobody.
+  The verdict now goes to them, as an authenticator's does, and so does the end of a
+  SCRAM exchange; an address the white list trusts is not counted.
+
+- **security: the MQTT broker refuses a will topic with a wildcard or in $ topics, or one its user may not write, and caps the session expiry of a DISCONNECT** (2026-11-27 – tempraturbo)
+  A will topic is now checked as a Topic Name at the CONNECT: a wildcard or a $ topic is
+  answered 0x90 in 5.0 and closes a 3.1.1 connection, so no will retained under 'a/#'
+  makes every subscriber's decoder drop the connection in a loop, and no will forges a
+  $SYS value. A will its user may not write is refused with 0x87 at the CONNECT.
+  MaxSessionExpiry now holds for the Session Expiry a DISCONNECT asks and for an MQTT-SN
+  client, as it did for the CONNECT.
+
+- **security: the MQTT broker judges permissions by the user the authentication proved, binds a client identifier to it and serves a connection taken over no more** (2026-11-27 – tempraturbo)
+  Permissions and %u now see TRALMQTTBrokerClient.User: the authenticator's identity (a
+  token's subject), the Users entry (now case-sensitive) or the SCRAM user, never the
+  user name the CONNECT declares; a declared name that differs is refused with 0x86.
+  A client identifier belongs to the user whose session holds it: another user cannot
+  resume, take over or clean it (0x85), so its queue never reaches someone else. %u and
+  %c stand for one literal level: a value that is empty or holds '+', '#' or '/' leaves
+  the rule out (CVE-2017-7650). A connection taken over gets 0x8E and nothing it still
+  sends is served; the handlers read the session under the broker's lock and keep copies
+  across the SUBACK, so a takeover with Clean Start cannot free what they use. A TCP
+  client taking over an MQTT-SN session leaves that one to the gateway, which frees it.
+  The REST bridge judges the identity an authenticator accepted, not the Authorization
+  header.
+
+- **security: the scheduler's health check shows a job's error text only where the server shows error details** (2026-11-27 – tempraturbo)
+  By default (HideErrorDetails) the output says when a job failed, not why: job
+  errors carry hosts, users and paths, and health routes are public. The server
+  that judges is the health plugin's, else the scheduler's own.
+
+- **security: job stores answer Read and Requeue only for job identifiers** (2026-11-27 – tempraturbo)
+  The file store put the id into a file mask and a path, so an id taken from a
+  request ('*', part of an id, '..\') could reach another job or a file outside
+  the spool folder. RALIsJobId says whether a text is 32 hexadecimal digits; the
+  file and database stores answer False for anything else, and the file store
+  matches the id field of a marker exactly.
+
+- **Security: the UniGUI engine answers a failure outside the handler with the server's 500, not with the exception's text** (2026-11-27 – tempraturbo)
+  An exception in a plugin, in the encoding of the answer or in its write went
+  up to UniGUI's Indy server, which answered 500 with the message whatever
+  HideErrorDetails said. It is answered as on the Indy engine now: ErrorText,
+  then OnServerError, or the exception goes on with RaiseError.
+
+- **Security: the mORMot2 server no longer reports a client of unknown address as 127.0.0.1, nor changes mORMot2's RemoteIPLocalHostAsVoidInServers for the whole process** (2026-11-27 – tempraturbo)
+  An empty RemoteIP became 127.0.0.1, so a client whose address mORMot2 did not
+  give passed for the local machine to the address lists (a white list with the
+  loopback trusted it). The engine set mORMot2's process-wide
+  RemoteIPLocalHostAsVoidInServers to False to read the loopback, which changed
+  every other mORMot2 server of the process. Each mode now asks the peer's
+  address itself where mORMot2 leaves a loopback peer as '': the socket in the
+  threads mode, the accepted address in the async mode, the http.sys request.
+  An address still unknown stays empty.
+
+- **Security: a tmSchema connection whose reset search_path fails no longer goes back to the pool** (2026-11-27 – tempraturbo)
+  The Data API set the tenant's schema on a pooled connection and swallowed a failure
+  to undo it, so the next request on that connection - a route of TRALDBModule, the
+  GraphQL binding, the job store - read the tables of that tenant. Such a connection is
+  now closed instead (TRALDBModule.ReleaseDatabase and TRALDBConnectionPool.Release take
+  ABroken), and so is a MySQL one when the DBModule names no database to go back to.
+
+- **Security: the schema of gettables and getfields reaches PostgreSQL as a param** (2026-11-27 – tempraturbo)
+  The schema of the query string went into the catalog query between QuotedStr
+  quotes, which only doubles a quote: on a PostgreSQL with
+  standard_conforming_strings off a backslash escaped it and the text left the
+  string (gettables?schema=\' union select ... from pg_shadow--). It is now the
+  param :pschema of the query, compared with lower() on the server.
+
+- **Security: the stored procedure route keeps out of the system schemas when ProcOptions.Schemas is empty** (2026-11-27 – tempraturbo)
+  With Schemas empty every schema was taken, pg_catalog among them, so POST
+  proc/pg_catalog.query_to_xml ran any SQL past OnValidateSQL, and pg_sleep held
+  pool connections; MySQL's mysql and sys schemas the same. A call may now name
+  its schema (schema.name) only when Schemas lists it, and with Schemas empty a
+  procedure the catalog finds in a system schema (pg_*, information_schema,
+  mysql, sys, performance_schema) is answered 404; listing the schema reaches it.
+  TRALDBProcOptions.ListsSchema tells whether Schemas lists a schema. The rule
+  holds for the route and for the RAL datasets (etProc).
+
+- **Security: the Data API refuses filters and sorting on columns a resource does not let read** (2026-11-27 – tempraturbo)
+  TRALDBCrudModule checked the names of a filter (name_sw=, rql=starts(...)) and
+  of _sort only against the table, so a column of HiddenFields, or one outside
+  Fields, could be searched a character at a time: the rows that came back told
+  its value. WhereSQL and OrderSQL of TRALDBQuery take a TRALDBColumnAllowed, and
+  the module passes TRALDBCrudResource.CanFilter (a column the resource can read,
+  never TenantField); a refused column is answered 400 "Unknown field", as one
+  the table does not have. DefaultSort, written by the developer, may still name
+  any column.
+
+- **Security: the Kwik client's Trusted checks the host name, not only the chain** (2026-11-27 – tempraturbo)
+  With a pin or OnValidateServerCert the engine turns agent15's own checks off
+  and judges after the handshake; Trusted was the platform's chain verdict
+  alone, so a handler answering ACert.Trusted took a valid certificate issued
+  for another name. RalKwik now matches the certificate's DNS and IP names
+  (RFC 6125); ralkwik.jar is rebuilt. SSL.md and CLAUDE.md describe the host
+  name check of every engine.
+
+- **Security: Indy, fpHTTP and netHTTP clients send no token or application cookie to another origin on a redirect, and svAlways checks the host name** (2026-11-27 – tempraturbo)
+  A redirect to another scheme, host or port kept the Authorization header and
+  the application's cookies; only the jar's cookies for the new origin go now
+  (TRALClientHTTP.SameOrigin, DropCredentials). Under svAlways, Indy and fpHTTP
+  accepted any certificate a trusted CA issued, for any name; Trusted now
+  covers the host name too.
+
+- **Security: Indy and fpHTTP servers close a connection silent for SessionTimeout, and fpHTTP reads the body as it arrives** (2026-11-27 – tempraturbo)
+  A client that sent nothing, or a byte now and then, held a thread for ever
+  (slowloris): SessionTimeout (30 s) is now the read timeout of every connection
+  on both engines. fpHTTP reserved the declared Content-Length before the
+  request was judged; it now grows the body as bytes arrive, reads nothing past
+  TRALLimitsPlugin.MaxRequestSize (ValidateRequest answers 413), and no longer
+  lets fcl-web 3.2 copy more than the declared length into the body. On fcl-web
+  3.3 the head keeps generous limits (1000 headers, 64 KB per line) instead of
+  none.
+
+- **Security: FastCGI, SCGI and uwsgi listen on 127.0.0.1 and serve only the web servers in AllowedPeers** (2026-11-27 – tempraturbo)
+  The web server in front vouches for REMOTE_ADDR and HTTPS, and the port was
+  open on every interface, so anyone reaching it could pose as any client. The
+  listener now binds 127.0.0.1 unless IPConfig.IPv4Bind says otherwise, and
+  AllowedPeers (empty: this machine only; '*' any) is checked on accept.
+  Also on these engines:
+  - the CGI variables are kept as the bytes that came (TRALCGIVariables), so a
+  UTF-8 path or header no longer turns into mojibake on Delphi;
+  - a FastCGI PARAMS record with two huge lengths no longer overflows their sum
+  and reads outside the buffer;
+  - Active := False waits for every connection thread instead of giving up after
+  5 s and freeing the server under a running handler;
+  - FastCGI writes a whole answer (head, body and the end records) in one send
+  instead of three sends per record.
+
+- **Security: header names and Content-Disposition file names lose CR, LF and control characters on every engine** (2026-11-27 – tempraturbo)
+  A file name taken from a client (multipart or filename*) went raw into the
+  Content-Disposition of the answer, and the FastCGI, SCGI, uwsgi, XSocket and
+  in-process engines wrote header names unfiltered, so a CR/LF could split the
+  answer.
+
+- **Security: TRALGraphQLDBBinding exposes only the columns Fields and HiddenFields allow, to the Roles it names** (2026-11-27 – tempraturbo)
+  Every column of a bound table was a field and a filter, and the query was
+  "select *", so a password hash or a token column could be read and searched by
+  anyone who reached the endpoint. HiddenFields ("table.column" or "column" for
+  every table) leaves a column out of the type, the filters, orderBy and the
+  select itself; Fields, when it names columns of a table, exposes only those; a
+  hidden key has no field by key; Roles (any of them, comma separated) is asked
+  of the request's identity before a list or a row is read, as
+  TRALDBCrudModule does for its resources.
+
+- **Security: the text of an exception in a GraphQL resolver follows HideErrorDetails** (2026-11-27 – tempraturbo)
+  An exception raised by a resolver (a database error of TRALGraphQLDBBinding,
+  with its table, SQL and host) went to the client in "errors" whatever the
+  server said. TRALGraphQLModule now gives the execution its ErrorText
+  (TRALGraphQLExecution.OnErrorText), so HideErrorDetails answers the generic
+  text; TRALGraphQLResolve.Fail still answers its message as it is, and the 500
+  of a wrong schema follows the same rule. Variables that are not JSON are a
+  request error ("Variables are invalid JSON.") instead of a 500.
+
+- **Security: GraphQL introspection gets limits of its own, and TRALGraphQLModule.Introspection turns it off** (2026-11-27 – tempraturbo)
+  Introspection was outside every limit: aliases of __schema repeated the whole
+  schema, and fields { type { fields ... } } multiplied it by itself, so one
+  request could build gigabytes of JSON. Introspection still stays out of
+  MaxDepth and MaxComplexity, so GraphiQL keeps working with tight limits, but
+  an operation may now select at most RALGraphQLIntrospectionMaxFields (500)
+  introspection fields, RALGraphQLIntrospectionMaxDepth (20) levels of them, and
+  __schema, __Type.fields, __Type.inputFields, __Type.interfaces and
+  __Type.possibleTypes once each, every spread of a fragment counting (the rules
+  of graphql-java's good faith introspection). The GraphiQL introspection
+  selects 190 fields 13 levels deep. Introspection (default True) on the module
+  and on TRALGraphQLExecution refuses __schema and __type where the schema is not
+  public; __typename always answers.
+
+- **Security: GraphQL validates and measures each fragment once, so spreading fragments no longer costs exponential time** (2026-11-27 – tempraturbo)
+  The validation walked every spread of a fragment again, and so did the measure
+  of MaxDepth and MaxComplexity: a 1.5 KB document whose fragments each spread
+  the previous one twice held a thread for hours. Each fragment is now validated
+  once and its cost kept (fields, depth and nesting), the cost is summed in Int64
+  and saturates instead of wrapping below MaxComplexity, and selection sets
+  nested deeper than RALGraphQLMaxNesting once fragments are spread are refused,
+  whatever MaxDepth says. Fragments are found by a sorted index, and the
+  execution groups fields by response name through one too, so neither grows
+  with the square of the document. Response names and fragment names are now
+  compared case-sensitively, as the specification says.
+
+- **Security: the GraphQL and RQL parsers refuse documents nested too deep instead of running out of stack** (2026-11-27 – tempraturbo)
+  A GraphQL document nested deeper than RALGraphQLMaxNesting (256) levels of
+  selection sets, list or object values or list types is a syntax error, and an
+  RQL filter nested deeper than RALDBFilterMaxNesting (64) and/or/not groups
+  answers ERALDBFilterError. Before, one byte per level ('[' or '{') was enough
+  to overflow the thread's stack, which kills the process on FPC.
+
+- **Security: a WebSocket route behind authentication takes only its own origin unless told otherwise** (2026-11-27 – tempraturbo)
+  With AllowedOrigins empty any page could open such a route from the browser with the user's cookies (cross-site WebSocket hijacking). Empty now means the route's own origin when the server has authentication and the route does not skip it, any origin on a public route as before, and '*' any origin everywhere. A connection ending (Detached) while its hub is freed no longer uses the freed hub or route: the hub waits for it.
+
+- **Security: the sticky cookie of an upstream no longer reveals the address of its server** (2026-11-27 – tempraturbo)
+  Its value was the FNV hash of the server URL, which trying the likely addresses undoes. It is now an HMAC-SHA256 of the URL under Sticky.Secret (empty: a random key of the process), kept in the server once made.
+
+- **Security: access log fields are escaped and /metrics sits behind the server's authentication** (2026-11-27 – tempraturbo)
+  TRALLogPlugin wrote the user, the path, Referer and User-Agent raw into common and combined lines, so a value with quotes or a line break forged log lines; quotes, backslashes, control bytes (and blanks in the user) are now written as \xHH, as the balancer and NGINX do. OnLog runs outside the log's lock, so a slow handler stalls only its own request, and FlushInterval (0, as before, writes each line at once) lets lines wait in memory and go to the file in one write. TRALMetricsPlugin answered every client with the routes and their error counts: PublicPath (default False) now decides whether Path skips authentication.
+
+- **Security: SignalR negotiate tokens are bounded and found without a scan** (2026-11-27 – tempraturbo)
+  Every negotiate walked all live tokens under one lock, converting each one, and the list had no ceiling: a flood of negotiates made every handshake wait. The tokens now sit in a queue in the order handed out, leaving from its front when used, expired or past MaxPendingTokens (10000, 0 for no limit), and a handshake finds its token by binary search.
+
+- **Security: hub methods no longer send exception texts to clients, and client groups can be refused** (2026-11-27 – tempraturbo)
+  An exception in a TRALHubModule method reached the caller as its raw message (SQL, paths, database hosts). DetailedErrors (default False) now decides, as on the SignalR module; a generic text names the method otherwise, and ACall.Fail still goes as written. With ClientGroups, hub.join passes through OnJoin, which may refuse a group, and MaxClientGroups (32, 0 for no limit) bounds how many groups a client joins itself.
+
+- **Security: MQTT over WebSocket answers one ping at a time** (2026-11-27 – tempraturbo)
+  TRALWebSocketChannel queued a pong for every ping, so a client that sent pings and read nothing grew the broker's memory as fast as it could upload. While a pong is still unsent the next pings get none, which RFC 6455 5.5.3 allows.
+
+- **Security: the Redis client no longer trusts the lengths and nesting a server replies with** (2026-11-27 – tempraturbo)
+  A reply such as '$2147483647' overflowed the length check and copied 2 GB
+  from a 16 KB buffer (an access violation), and '*1' repeated a few thousand
+  times overflowed the stack: a hostile server, or anyone on a connection
+  without TLS, could bring the process down. Lengths and counts are parsed
+  strictly, a string above RALRedisMaxBulkSize (512 MB, the server's own
+  default) and replies nested deeper than RALRedisMaxDepth (64) are refused with
+  ERALRedisError, and a large string is read straight into its result instead of
+  growing the read buffer to its size.
+
+- **Security: TRALMethodOverridePlugin no longer takes the method from the query by default** (2026-11-27 – tempraturbo)
+  A POST with ?_method=DELETE needs no CORS preflight, so a page of another
+  site could post a form that became a DELETE with the user's cookies.
+  QueryParam is now empty by default (only X-HTTP-Method-Override, which forces
+  a preflight); set it to '_method' with CSRF protection on those routes.
+  The rate limit's rkUser counted the Basic user name before anyone checked
+  its password, so requests with a victim's name and a wrong password spent
+  the victim's quota: the name is now counted with the address it came from.
+  Its token bucket no longer holds one lock for every client around the trips
+  to the store (Redis): each key takes one of 16 locks.
+
+- **Security: TRALForwardedPlugin takes the host a client names only when told to** (2026-11-27 – tempraturbo)
+  X-Forwarded-Host (and host= of Forwarded) became ARequest.Host whenever the
+  peer was a trusted proxy, though many proxies pass the client's own value on,
+  so a client could choose the host of password-reset links, redirects and
+  Swagger. It is now read only with TrustForwardedHost (default False) and only
+  when it is a valid host[:port]; TrustForwardedProto (default True) does the
+  same for the scheme. When the lists of X-Forwarded-Proto or -Host do not line
+  up with X-Forwarded-For, the rightmost value (the nearest proxy's) is taken,
+  not the client's leftmost one, and TRALHttpsRedirectPlugin reads the last
+  X-Forwarded-Proto too.
+
+- **chore: the address parser of RALSecurity stays private, so it never clashes with RALForwarded's RALParseIP** (2026-11-27 – tempraturbo)
+
+- **Security: a Location from a server behind the proxy can no longer become an open redirect** (2026-11-27 – tempraturbo)
+  TRALProxyModule and TRALBalancer made a backend Location relative by cutting
+  its origin, so 'http://backend//evil.example/' reached the client as
+  '//evil.example/', another host to a browser, and the origin matched without
+  a boundary ('http://b:8080' cut 'http://b:80801/x'). RALRelativeLocation
+  (RALProxyCore) cuts only at '/', '?', '#' or the end and leaves one leading
+  slash. In the same balancer pass: 'Transfer-Encoding: gzip, chunked' is
+  answered 501 instead of going on as plain chunked (the backend read gzip as
+  the body); the servers of the routes are resolved when the balancer starts or
+  reloads and refreshed by a thread of its own, so a slow DNS no longer stalls a
+  poll thread every 30 s; and a connection copies the address under the lock
+  the refresh writes it with.
+
+- **Security: encoded '..' segments are refused by the balancer and the path traversal plugin** (2026-11-27 – tempraturbo)
+  TRALBalancer answers 400 to a target whose path holds a '.' or '..' segment,
+  plain, percent-encoded ('%2e%2e', '.%2E') or split by '\' or an encoded slash:
+  its plugins judged the path with the segments resolved while a server behind
+  could read it otherwise. TRALPathTraversalPlugin looked for '../' in a path
+  FixRoute had already resolved, so it almost never fired; it now refuses the
+  encoded and backslash forms FixRoute leaves for a module to decode, and counts
+  the try toward brute force as before. Both use RALHasDotSegment (RALTools).
+
+- **Security: brute force, flood and rate limit can count a whole IPv6 prefix as one client** (2026-11-27 – tempraturbo)
+  A host is given a whole IPv6 /64, and counting each of its addresses let it
+  guess passwords or flood without limit by changing address. The brute force
+  and flood protections and the rate limit (rkIP) take IPv4Prefix and
+  IPv6Prefix: the leading bits of an address that make one client
+  (RALClientPrefix). The brute force and flood tables are spread over 16 locked
+  lists and bounded by MaxEntries: a new client in a full list takes the place
+  of the one seen longest ago, so rotating addresses no longer grows memory or
+  makes every insertion slower under one lock.
+
+- **Security: the response cache key is canonical and the cache can be bounded** (2026-11-27 – tempraturbo)
+  The key of a cached answer carries the scheme and the host, and every query
+  name and value and every Vary header percent-encoded, with the params sorted by
+  name: a value holding '&', '=' or '|' no longer stands for other params, and two
+  hosts of one server no longer share answers (cache poisoning). A cached route
+  may list its KeyParams, so params outside the list do not make new entries.
+  TRALResponseCachePlugin.MaxEntries and MaxCacheSize bound what one process
+  keeps; past them the oldest answers leave the store.
+
+- **Security: DTLS servers check the client's address with a cookie before the handshake** (2026-11-27 – tempraturbo)
+  A DTLS server context now answers a ClientHello with a HelloVerifyRequest
+  (RFC 6347 4.2.1) until it comes back with the cookie of its address, an
+  HMAC under a secret of the context that lives a minute or two. A forged
+  source gets a few bytes instead of the certificate chain, so the MQTT-SN
+  gateway is no longer a UDP amplifier. TRALTLSContext.DTLSListen is the
+  stateless door: the gateway keeps nothing for an address until its
+  ClientHello carries a valid cookie, so forged sources no longer cost a peer
+  and an SSL object each.
+
+- **Security: the balancer gives a request head HeaderTimeout from its first byte** (2026-11-27 – tempraturbo)
+  A byte now and then no longer keeps a connection open for days (slowloris):
+  the deadline of a head starts with its first byte and no read renews it. A
+  head that arrives in pieces is searched once, from where the last search
+  stopped, on the client and the backend side, and so are the WebSocket
+  handshake heads of the MQTT channel and of TRALWebSocketClient.
+
+- **Security: create the self-signed private key readable by its owner only from the first byte** (2026-11-27 – tempraturbo)
+  TRALSelfSignedPlugin wrote the .key and the .pfx with the default
+  permissions and only then restricted them (POSIX), leaving a moment when
+  another local user could open the file and keep it open; on Windows it
+  restricted nothing, so a key in the executable's folder or a shared
+  Folder took the folder's ACL. Both are now created with O_CREAT|O_EXCL
+  and mode 0600 on POSIX (a folder made for them gets 0700), and on Windows
+  with a protected DACL of the owner and SYSTEM only. The .crt and the
+  fingerprint file are public and keep the folder's rights.
+
+- **Security: give TRALCriptoOpenSSL a random IV and an HMAC, drop its ECB, and document the cache timing of the Pascal AES** (2026-11-27 – tempraturbo)
+  TRALCriptoOpenSSL offered AES-ECB and CBC with a fixed IV (16 zero bytes
+  unless the IV property was set) and no authentication: equal messages
+  ciphered alike and a changed byte went unnoticed. It now writes the format
+  of TRALCriptoAES - a random IV per message, the CBC ciphertext and an
+  HMAC-SHA256 checked in constant time before anything is decrypted - and a
+  TRALCriptoAES under rkdNone without AuthData reads it, and the other way
+  round. The ECB values of AESType and the IV property are gone: raw AES
+  with an IV of your own is TRALOpenSSL.EncryptAESStream.
+  The Pascal AES of RALCriptoAES and RALAESGCM looks up tables by secret
+  bytes, which a process sharing the CPU cache can time; the units and the
+  guides now say so, and point to TLS or TRALCriptoOpenSSL where neighbours
+  are not trusted.
+
+- **Security: refuse a SCRAM server that asks too few or too many iterations, and stop the salt telling which users exist** (2026-11-27 – tempraturbo)
+  TRALSCRAMClient took any iteration count the server sent: a fake server
+  or a man in the middle asking i=1 got a proof that tests passwords offline
+  almost for free, and one asking two billion held the client in PBKDF2. It
+  now refuses a count outside MinIterations (4096, RFC 7677) and
+  MaxIterations (1 000 000; 0 = no limit). TRALSCRAMServer answered an
+  unknown user with a new random salt on every try, while a real user's salt
+  stays the same: two tries told whether an account exists. The salt of an
+  unknown user is now an HMAC of the name under a key of the process
+  (RFC 5802 9).
+
+- **Security: count every guess at an OAuth2 client secret, keep public clients to the code flow, and check JWT iss and aud** (2026-11-27 – tempraturbo)
+  TRALServerOAuth2 told the brute force plugin about wrong client secrets
+  only on the token endpoint: introspection and revocation take the secret
+  too, and now count. A client without a secret (a public one, which
+  OnValidateClient was told to accept for authorization_code) was also
+  granted client_credentials, introspection and revocation: it now reaches
+  OnValidateClient only with a code or a refresh token (RFC 6749 4.4). A
+  RouteScopes line that names no route of the server or its modules left
+  that route open; the server now refuses to start (ecOAuth2RouteScope).
+  TRALServerJWTAuth gets Issuer and Audience: written into the tokens it
+  issues and required of every token it checks, so a token of another
+  service sharing the key is refused.
+
+- **Security: check the Digest uri against the whole request-target** (2026-11-27 – tempraturbo)
+  TRALServerDigest compared only the path of the uri the client signed with
+  the path of the request: a man in the middle could change the query string
+  (?valor=10 to ?valor=10000) and keep the Authorization header, and with a
+  PathBase every Digest login was refused. The uri's query must now hold
+  exactly the query params the handler reads, and its path is compared with
+  the path as it arrived (TRALRequest.OriginalPath, kept by ValidateRequest
+  before PathBase and ApiVersioning rewrite Query).
+
+- **Security: stop a stray quote in WWW-Authenticate looping the client, and a 4-byte DER length passing the bounds check** (2026-11-27 – tempraturbo)
+  A '"' or ';' that starts no token made the auth-params reader return the
+  same piece forever: a server (or anyone on plain http) answering 401 with
+  it froze the Digest client at full CPU while it held the authenticator's
+  lock. The reader now skips the byte. In the DER reader a length near 2^31
+  made "APos + length" wrap around and pass the check, and the next reads
+  went far past the buffer (S/MIME, DKIM, JWKS keys): the length is now
+  checked against what is left.
+
+- **Security: tie an OpenID Connect login to the browser that started it** (2026-11-27 – tempraturbo)
+  TRALOIDCLogin took any answer that brought a known state, so a link with
+  the state of someone else's login logged the victim into that account
+  (login CSRF). The login now sets an HttpOnly, SameSite=Lax cookie
+  (raloidc_*) whose value the state keeps, and the callback refuses an
+  answer without it and clears it. The state is taken by the store's
+  Delete, so two answers at once do not both pass, and TRALTOTP spends a
+  code through the store's atomic counter for the same reason.
+  RALOIDCSafeRedirect refuses control bytes, blanks and a backslash
+  anywhere (a browser turns "/<TAB>/evil.com" into "//evil.com") and a
+  return longer than 2 KB.
+
+- **Security: require the AES body cipher, bind its MAC to the exchange and derive its key with PBKDF2** (2026-11-27 – tempraturbo)
+  The cipher was optional both ways: a man in the middle who stripped
+  Accept-Encription got the answer in clear, and one who stripped
+  Content-Encription from an answer could hand over a body of his own; a
+  captured encrypted body could be sent again days later, or pasted into
+  another exchange, and its MAC still matched.
+  TRALCriptoPlugin.Required (on with a Key) answers 415 to a body in clear
+  and 406 to a request that does not accept the cipher; CriptoOptions.Required
+  on the client refuses a success answered in clear (ecCryptAnswerPlain).
+  Every encrypted exchange carries Encription-Nonce; the MAC covers the
+  direction, the method, the nonce and the status of the answer
+  (RALCriptoContext, CriptoOptions.AuthData) and the AES size, so an answer
+  belongs to its request only. The plugin refuses a nonce outside
+  ReplayWindow (300 s) and an encrypted body it took before, keeping at most
+  ReplayCacheSize nonces (1 000 000).
+  The key text goes through PBKDF2 by default (RALCriptoKeyDerivation =
+  rkdPBKDF2) with a salt each installation can set (RALCriptoKeySalt);
+  rkdNone refuses a key shorter than the AES size (ecCryptWeakKey). Both
+  ends must be this version. The InProc engine now passes Accept-Encription
+  to the server, which answered in clear before.
+
+- **Security: verify the certificate of the OAuth2 and OpenID Connect fetches** (2026-11-27 – tempraturbo)
+  The JWK set, the introspection, the discovery document and the token
+  endpoint were fetched with a client that left the certificate to the
+  engine, and Indy and fpHTTP check none: whoever sat between the server
+  and the identity provider could hand over their own keys or an "active"
+  verdict. TRALServerOAuth2, TRALOIDCLogin and TRALClientOIDCAuth get
+  FetchSSL (https required and svAlways by default; Pins for a self-signed
+  issuer) and OnValidateFetchCert. RALOAuth2Fetch prefers the engines that
+  verify against the system store, follows no redirect while it carries a
+  client secret, and answers status 0 with the reason instead of raising.
+  An issuer on plain http now needs FetchSSL.Required := False.
+
+- **Security: a multipart delimiter after 64 KB of content with no line break no longer splits the body** (2026-11-27 – tempraturbo)
+  The decoder flushes its 64 KB line buffer when it fills with no line break,
+  and then read the bytes after the flush as the start of a line: a part whose
+  content ran 65536 bytes straight into "--boundary" CRLF opened a new part
+  there, while a strict parser (a proxy, a WAF) saw content. The rest of a line
+  a full buffer flushed is content until its CRLF, also while headers are read.
+
+- **Fix security holes in route params, the params name index, authentication by path, role claims and decoded paths** (2026-11-27 – tempraturbo)
+  - A header, cookie, field or query param sent with the name of a route param
+  no longer shadows it: the value the route checked replaces the query param
+  of that name and is found first by ParamByName, Get and GetKind
+  (TRALParam.FromRoute). The Data API takes its key from the path only.
+  - The params name index hashes names with a key drawn per process
+  (HalfSipHash-2-4, RALKeyedHash) and folds only A..Z, so names a client picks
+  to share one chain no longer make a form parse quadratic before
+  authentication.
+  - IncludePaths and ExcludePaths of an authenticator no longer switch
+  authentication off on the paths it skips.
+  - Roles of a JSON array claim are kept whole: the group "IT admin" no longer
+  grants the role admin.
+  - An engine that hands a decoded path (Indy, UniGUI, Sagui, the CGI variables
+  of FastCGI and SCGI) sets it with TRALRequest.SetDecodedPath: a %3F in the
+  path no longer turns into a query string decoded a second time.
+  - Request path segments are not trimmed: /admin%20 is not /admin.
+  - The client encodes the names of query params as well as their values.
+  - The status page and the error pages no longer name the version of RAL or of
+  the engine.
+
+- **Security: spooled request bodies are readable by their owner only** (2026-11-27 – tempraturbo)
+  TRALTempFileStream creates its file in mode 0600 off Windows. The spool
+  folder is the system's temporary one by default, shared by every user, and
+  the file was created 0644 there: another local user could read an upload,
+  a form with a password or personal data while the request lasted, and for
+  good if the process died in the middle.
+
+- **Security: FixRoute resolves dot segments, so '/x/..' and '....//' no longer pass as paths** (2026-11-27 – tempraturbo)
+  FixRoute, which every request path goes through, removed the literal text
+  '../' in a single pass: '/files/..' passed as it was, and '/a/....//b'
+  became '/a/../b'. It now resolves '.' and '..' segments as RFC 3986 5.2.4
+  does - '/a/../b' is '/b', nothing goes above '/' - which is also how the
+  servers behind a proxy read the path. Dots inside a segment ('a..b') stay.
+
+- **Security: a multipart filename comes without directories, and only a delimiter at the start of a line splits the body** (2026-11-27 – tempraturbo)
+  - TRALMultipartFormData.Filename of a received part is only the last
+  component of what the sender wrote, with no directory, drive, NTFS stream
+  or control byte (RFC 7578 4.2): SaveToFile(Folder + Param.FileName) with
+  "../../www/shell.aspx" wrote outside the folder. The text as sent is kept
+  in RawFilename.
+  - A delimiter is recognized only at the start of a line, followed by blanks
+  and its line break (RFC 2046 5.1.1), and nothing after the close
+  delimiter is parsed: a content line holding "x--boundary--" ended the body
+  there, so a strict proxy and RAL saw different parts.
+  - Names and filenames that are not ASCII arrive intact on Delphi, where
+  every byte above 127 went through the ANSI code page.
+
+- **Security: a stored dataset can no longer give a field a size that exhausts the client** (2026-11-27 – tempraturbo)
+  The BIN, JSON and BSON readers check the size of each field they read off the
+  wire, as they check its type: a text up to RALMaxStringFieldSize (1 MB), a
+  decimal scale up to 64, never negative (RALIsFieldSize). A memtable reserves a
+  text's size in every record, so a small answer from a hostile server, or from
+  someone in the middle, declaring a 2 GB text field took the client down.
+
+- **Security: a BSON document can no longer ask for more memory than its own bytes** (2026-11-27 – tempraturbo)
+  The reader bounds the root document by what the stream really holds, and with
+  it every string and binary length inside: a 20-byte answer declaring a 2 GB
+  document and a 2 GB string allocated 2 GB before reading anything. It is
+  refused at once now, as a document that lies about its size.
+
+- **Security: a JSON object with many members is no longer parsed in quadratic time** (2026-11-27 – tempraturbo)
+  TRALJSONObject keeps its names as UTF-8 in an array and, above eight members,
+  a hash index of them, so the duplicate check the parser makes for every key,
+  Find, Get and Add take constant time, and Delphi no longer converts every name
+  to UTF-16 to compare it. A body of 100,000 keys held a server thread for
+  minutes; it now parses in milliseconds.
+
+- **Security: deeply nested JSON no longer overflows the stack when it is freed or written** (2026-11-27 – tempraturbo)
+  TRALJSONObject and TRALJSONArray free their values from a list instead of
+  recursively, and ToJSON walks the tree with a stack of its own, writing every
+  value once into a single buffer. A document of nested brackets, freed after
+  a failed parse, brought a thread down; any JSON input reaches it (a Bearer
+  token, a request body, a hub message). Strings are escaped straight over
+  their UTF-8 bytes, with no trip through UTF-16.
+
+- **Fix security holes in the WhatsApp Web channel, its delivery to linked devices and the reconnect loops that get a number banned** (2026-11-26 – tempraturbo)
+  Security: the Noise handshake checks the server's certificate chain against
+  WhatsApp's root key; the session (identity, Signal keys and sessions) is sealed in
+  the bot's Store with AES-256-GCM under a key derived from the Token, and a logout
+  clears every key; media is fetched only over HTTPS from WhatsApp's hosts and up to
+  MaxDownloadSize; phone numbers are masked in the log.
+  The number: a reconnect waits 2 s doubled up to ReconnectMaxDelay, with jitter, and
+  goes back to 2 s only after 5 minutes online; ReconnectLimit connects per
+  ReconnectWindow are counted in the Store, across restarts; a ban or a session
+  replaced elsewhere is a pause kept in the Store (OnPaused, ClearPause); a logout, an
+  outdated client or an expired pairing stops the channel (OnStopped) instead of
+  logging in again.
+  Delivery: a message is encrypted for every device of the recipient (usync device
+  lists) and copied to our own other devices, a group's sender key is renewed when its
+  members change, receipts and retry receipts work both ways, a message that arrives
+  twice reaches the bot once, keepalive pings find a dead connection, prekeys are
+  counted and topped up after login, the QR refs rotate as the phone expects, and the
+  client version is read from web.whatsapp.com.
+  Threads: a connection thread owns connects and events, the socket's thread never
+  waits, the bot's handlers run on Workers (SyncEvents runs the events on the main
+  thread), and Stop no longer races the connection.
+  Also: replies, edit, revoke, ReactionMessage and OnReaction, MarkRead, media sent and
+  received in pieces, calls rejected (RejectCalls), LoginTimeout, and OnTrace, which
+  shows every protocol node in and out with the numbers masked. The folder's README.md
+  records the whatsmeow and Baileys commits the protocol follows and what to do when
+  WhatsApp changes it. RALModuleChatWhatsAppWebDsgn builds on Delphi: its .dcr was
+  missing.
+
+- **Add WS-Security UsernameToken to the SOAP server and client, and canonical XML (C14N 1.0 and exclusive)** (2026-11-08 – mobius1qwe)
+  Add TRALServerWSSecurityAuth (RALWSSecurityAuth): an authenticator that checks the
+  UsernameToken of SOAP envelopes, with the password as text or digest, nonce and creation
+  time against replays (ReplayStore for several servers), OnGetPassword, OnValidate and
+  OnGetRoles; a refusal is answered as the fault wsse:FailedAuthentication in the version
+  of the envelope. TRALSOAPClient gains Security (the UsernameToken of every envelope) and
+  OnBuildHeader. The envelope is parsed once for the authenticator and the operation, and
+  the wsse:Security block it processed no longer faults on mustUnderstand.
+  Add RALXMLC14N: Canonical XML 1.0 and Exclusive XML Canonicalization, with or without
+  comments, of a document or a subtree, with the InclusiveNamespaces PrefixList.
+  Add TRALAuthServer.AnswerRefusal, so an authentication scheme can answer a refusal in its
+  own form; ratWSSecurity in TRALAuthTypes; TRALXMLNode.AttributeValue.
+
 - **Fix a security hole: brotli compression pinned a core on an empty body and leaked 1 KB per body** (2026-10-04 – tempraturbo)
   Both come from pascal_brotli's TBrotliCompressionStream, the same in the
   commit the submodule pins and in its upstream main (54dd744, 04/10/2026).
@@ -276,6 +1305,622 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Breaking Changes
+- **Breaking change: the Delphi packages move to one folder per Delphi version, pkg/Delphi/D<version>, and each .bpl carries its IDE's suffix (PascalRAL370.bpl in Delphi 13, PascalRAL290.bpl in 12); open the group file of your Delphi's folder** (2026-12-01 – mobius1qwe)
+  - pkg/Delphi/D130 is the master, edited by hand or by the Delphi 13 IDE. DXE, DXE2 ... DXE8,
+  D100 ... D104, D110 and D120 are generated from it by the Pascal tool .agents/tools/pkgversions,
+  whose -check fails when a copy differs from what the master and the version table make.
+  - Each .dpk has {$LIBSUFFIX '<n>'} with the Embarcadero suffix written out (160 in XE2 ... 370 in
+  13). The package names and the .dcp files keep their plain names, so every requires clause
+  and runtime package list of an application stays as it is.
+  - Each .dproj has its Delphi's ProjectVersion (20.4 in the master, which the DPM reads as
+  Delphi 13) and platforms, and puts the .dcu in compiled\D<version>, so two IDEs on one
+  machine never share them.
+  - A folder leaves out the packages its Delphi lacks: FireDAC before XE6, LiveBindings before
+  XE3, NetHttp before XE8, XSocket before 11, Kwik and OkHttp without Android.
+  - IndyRAL requires IndySystem, IndyCore and IndyProtocols: built from the .dproj without its
+  DCC_UsePackage (as the DPM builds it), Indy was linked into the .bpl.
+  - The deploy entries that pointed at one machine's BPL folder are gone from the .dproj files.
+
+- **Breaking change: SignalR Send and SendOthers only queue, so a client that reads nothing holds up no broadcast and is closed with 1008** (2026-11-29 – tempraturbo)
+  TRALSignalRModule.Send and SendOthers wrote to one connection at a time
+  with TRALWebSocketConnection.Send, which waits up to the route's
+  SendTimeout for room once MaxQueued bytes wait: a client that stopped
+  reading held every broadcast, and the clients after it, for that long.
+  They now queue through TRALWebSocketHub.SendToList, as the hub's
+  Broadcast does: the record with its separator and its WebSocket frame are
+  built once and shared, nothing waits, and a client past MaxQueued is
+  closed with 1008 (it may reconnect). The keep-alive pings and the close
+  record of a stopping server go the same way.
+  Replies to the calling connection (completions, stream items) keep
+  waiting for room: that is the back-pressure of one connection on its own
+  call. TRALWebSocketHub.SendToList is public.
+
+- **Breaking change: WebSocket sends only queue, and writer threads drain each connection's outbox, so a client that reads nothing holds up no broadcast** (2026-11-29 – tempraturbo)
+  The hub sent a broadcast to each connection in turn on the caller's thread,
+  and a client that read nothing held the call - and every client after it,
+  and the keep-alive clock - until SendTimeout. Each connection now has an
+  outbox bounded by MaxQueued, written by a pool of writer threads of the
+  process (RALWSMaxWriters, 64), one writer per connection at a time; no
+  connection or hub lock is held while a frame goes out. Broadcast,
+  SendToGroup, SendToUser, SendTo and the hub module's Emit only queue the
+  frames (coded once per kind, shared by every connection) and never wait: a
+  connection past MaxQueued is closed with 1008, on every engine. Send,
+  SendBinary and SendFrames still wait for room, up to SendTimeout, before that.
+  Pings, pongs and close frames are queued too, so the clock never writes.
+  What changes for applications: the counts and the True of a send mean the
+  message was queued, not written; MaxQueued now applies to the engines whose
+  writes block (Indy, fpHTTP, mORMot2 smThreads) as it did to smAsync; and a
+  hub send to a client past its bound closes it at once instead of waiting
+  SendTimeout. Route events still run on the engine's thread. A broadcast of
+  128 x 64 KB with a client that reads nothing ahead of four that read: each
+  call took up to 3015 ms and the fast clients waited 3015 ms (SendTimeout
+  3000) before; now 16 ms and 32 ms (Indy; fpHTTP 3031 ms against 16 ms).
+
+- **Breaking change: a running server's routes only grow: changing or taking out a route in use raises ecRouteInUse** (2026-11-29 – tempraturbo)
+  Requests read the routes of a collection with no lock while the server could change
+  them: an addition that moved the collection's list, a route freed under a request
+  that had matched it, or a path changed while a request was splitting it read freed
+  memory. Lookups now read TRALRoutes.Live, a published snapshot of the routes and their
+  tree that is never changed once published and is kept until the collection goes.
+  While a server runs its routes, and those of each module started on it, are in use
+  (TRALRoutes.InUse): a route added reaches the requests whole, as a new snapshot, when
+  its constructor ends or at Routes.EndUpdate; changing a route there (path, methods,
+  handlers, params, rules, description, its place in the list), freeing it, adding or
+  changing a group, or changing a module's Domain raises ERALException ecRouteInUse
+  (1078) and leaves everything as it was. A module linked to a running server is started
+  before requests can reach it.
+  Upgrading: change or take out routes with the server stopped (or restart it). A route
+  created with CreateRoute on a running server is live when CreateRoute returns: to chain
+  Allow, SkipAuth or InGroup, call it between Routes.BeginUpdate and Routes.EndUpdate.
+  Code that walks the routes at request time walks Live, not Items; a route class with
+  properties of its own calls CheckChange in their setters.
+
+- **Breaking change: the log plugin holds at most MaxQueuedSize (8 MB) of lines waiting for its thread** (2026-11-28 – tempraturbo)
+  With the console paused or the disk stalled, the lines of every request piled up in
+  memory without end. Past 8 MB of lines waiting, a line is now counted in DroppedLines
+  and not kept; set MaxQueuedSize to 0 for the old unbounded queue.
+
+- **Breaking change: TRALStringListSafe is a hash map in touch order, and Lock no longer hands out a TStringList** (2026-11-28 – tempraturbo)
+  The address lists of the protection plugins and the web sessions looked keys up in
+  a sorted TStringList:
+  every insert shifted half the list and, on Delphi, every lookup converted the key
+  to UTF-16, all under the list's lock; a full address table also scanned a whole
+  stripe for the oldest entry on each new client. TRALStringListSafe is now a map
+  by RALKeyedHash (keys compared as RALSameName), whose entries keep the order they
+  were added or touched: finding, adding, removing and evicting the oldest cost the
+  same with 200 thousand keys as with ten.
+  Upgrading: Lock takes the lock and returns nothing. Code that used the list Lock
+  returned calls the entry methods between Lock and Unlock (Find, Insert, Touch,
+  Delete, First, Next, Keys, Objects); Get, GetName, GetObject, Remove by index and
+  Values are gone, and walking the entries gives the order above, not sorted.
+  TRALAddressTable.MakeRoom takes the TRALStringListSafe.
+
+- **Breaking change: the balancer sends an answer its server framed by the end of the connection to an HTTP/1.1 client chunked** (2026-11-28 – tempraturbo)
+  Such an answer has no end a client can check, so one cut on the way between the balancer and its server reached the client as a complete answer. An HTTP/1.1 client now gets it with Transfer-Encoding: chunked (the server's Content-Length beside another transfer coding is left out), and a cut reaches it as a missing last chunk; the connection still closes after it. An HTTP/1.0 client reads it until the close, as before.
+
+- **Breaking change: the fpHTTP server answers 431 past MaxHeaderSize (64 KB) or MaxHeaderCount (1000 header lines), on fcl-web 3.2 too** (2026-11-28 – tempraturbo)
+  fcl-web 3.2 read a header line until it ended, however long, and any number of them: only the read timeout stopped a line that never ended. The engine now reads the head itself on 3.2 and refuses an oversized head or too many lines with 431, as fcl-web 3.3 does with the same two limits (MaxLineLength, MaxHeaderCount), and lingers so the client reads the answer. Both are published on TRALfpHttpServer and read when it starts; 0 turns a limit off.
+
+- **Breaking change: turning a protobuf Any into JSON stops at RALProtoMaxNestedAnyBytes (64 MB) of nested values held at once** (2026-11-28 – tempraturbo)
+  Each Any nested in another keeps its own copy of the bytes inside it, and
+  while an Any becomes JSON every level is alive at once: 100 levels of a 4 MB
+  message held about 400 MB. The process-wide RALProtoMaxNestedAnyBytes bounds
+  the bytes of the nested values one thread holds while it converts an Any;
+  past it the conversion raises. Upgrade: an application that converts larger
+  nested values raises the limit, or sets it to 0 for no limit.
+
+- **Breaking change: a controller parameter without an attribute no longer reads a header or a cookie of its name, and [FromQuery] no longer reads a form field; [FromCookie] reads a cookie** (2026-11-28 – tempraturbo)
+  Since 77649531 a parameter with no source attribute takes the route param or
+  the query, then a form field, and never a header or a cookie of the same name
+  (which let them stand in for the path); [FromQuery] takes only the query. An
+  action such as Get(Token: string) that read a Token header or cookie now gets
+  an empty value, and until now no attribute could bring a cookie to a
+  parameter. FromCookieAttribute reads a cookie the request carried
+  (TRALControllerSource csCookie), and TRALRestProxy sends a [FromCookie]
+  argument as a cookie. Upgrade: mark a parameter read from a header with
+  [FromHeader], from a cookie with [FromCookie], and drop [FromQuery] from one
+  that comes from a form field. The doc comments of the attributes say so.
+
+- **Breaking change: a browser page an MCP server serves under a public name needs its origin in AllowedOrigins or ResourceURL, since the Host of the request no longer lets it in** (2026-11-28 – tempraturbo)
+  With AllowedOrigins empty, TRALMCPModule used to let in a page whose Origin
+  matched the Host of its own request. Under DNS rebinding the attacker's name is
+  both, so that rule was dropped (afd4e149): only pages of this machine and the
+  origin of ResourceURL pass. A client page served by the same server on a public
+  host (https://app.example.com calling /mcp) now gets 403. Upgrade: list that
+  origin in AllowedOrigins, or set ResourceURL to a URL of it. The doc comments
+  of AllowedOrigins and ResourceURL and the ral-mcp skill say so, and the skill
+  also notes that a task needs the Roles of its tool on every path.
+
+- **Breaking change: an MCP caller runs at most MaxTasksPerCaller tasks at once (32 by default), so that one user cannot take every place of MaxTasks** (2026-11-28 – tempraturbo)
+  MaxTasks (256) bounds the tasks of the whole server, each a thread that may
+  wait up to TaskInputTimeout for input: one authenticated user could hold all
+  of them and deny tasks to everyone else. TRALMCPServer.MaxTasksPerCaller
+  bounds the tasks one identified caller (CallerOf: the request's identity) runs
+  at once; past it its tools/call that would start one answers -32603 Too many
+  tasks with HTTP 429. Anonymous callers cannot be told apart and still meet
+  MaxTasks only. Upgrade: a client that runs more than 32 tasks at once under
+  one identity raises MaxTasksPerCaller, or sets it to 0 for no limit.
+
+- **Breaking change: TRALChatStore compares keys exactly, case included, as the platforms' ids differ by case: two events or conversations whose ids differ only in case no longer share an entry, and a key looked up in another case than it was stored with is not found** (2026-11-28 – tempraturbo)
+
+- **Breaking change: the outbox of a chat channel holds at most 100000 messages waiting by default (TRALChatBot.MaxQueued, TRALChatOutbox.MaxPending; 0 = no limit), and past it Send, Reply and SendWait raise ERALChatError, so a platform that stops answering cannot fill the memory** (2026-11-28 – tempraturbo)
+
+- **Breaking change: the gateway channel's address list judges the caller the server sees, and its IPHeader property is gone** (2026-11-28 – tempraturbo)
+  With IPHeader set, gvIPList took the first address of a header such as
+  X-Forwarded-For, which the caller writes itself: behind nginx's default
+  proxy_add_x_forwarded_for any client passed the list by sending an allowed address
+  first. The list now judges TRALRequest.ClientInfo.IP only: the connection's
+  address, or behind a proxy the client's address that a TRALForwardedPlugin linked
+  to the server takes from a peer of its TrustedProxies. A form that still streams
+  IPHeader fails to load: link a TRALForwardedPlugin to the server instead.
+
+- **Breaking change: the Teams channel sends the bot's token only to the connector hosts of the new ServiceHosts property** (2026-11-28 – tempraturbo)
+  The token went with any attachment whose address merely contained
+  ".trafficmanager.net" (in the path or the query too), and MediaHosts took every
+  *.trafficmanager.net name, which any Azure subscriber can create. ServiceHosts
+  (default smba.trafficmanager.net, .botframework.com, .teams.microsoft.com and
+  .teams.microsoft.us) names the connectors, matched by whole host or on a label
+  boundary: a reply to a serviceUrl elsewhere fails without being sent, and an
+  attachment elsewhere is fetched without the token. MediaHosts no longer holds
+  .trafficmanager.net and is matched the same way. An application talking to the
+  Bot Framework Emulator or a test connector must put its host in ServiceHosts.
+
+- **Breaking change: the WhatsApp Web binary decoder refuses frames nesting past 256 levels or inflating past 64 MB** (2026-11-28 – tempraturbo)
+  The node reader was recursive with no bound (three bytes per level in a frame of
+  up to 16 MB) and a compressed frame was inflated whole. RALWhatsAppMaxNodeDepth
+  (256) and RALWhatsAppMaxInflatedSize (64 MB, checked while inflating) now bound
+  them; 0 turns either off (RALMaxDecompressedSize still holds). Real frames nest a
+  few levels and stay far below the size.
+
+- **Breaking change: MCP tasks are limited by default** (2026-11-28 – tempraturbo)
+  Each task runs on a thread of its own, and a task that waited for input waited
+  forever, so a client could start any number of threads and park them.
+  TRALMCPServer has three limits now, born on:
+  - MaxTasks (256): tasks running at once, the ones waiting for input counted;
+  past it, a tools/call that would start one answers -32603 Too many tasks
+  with HTTP 503.
+  - TaskInputTimeout (600000 ms, 10 minutes): how long a task waits for the
+  tasks/update that answers its input requests; then it fails with Input timed
+  out.
+  - MaxKeptTasks (10000): finished tasks kept for tasks/get, each until TaskTTL
+  after it finished; past it the oldest finished task goes first.
+  0 turns each one off.
+
+- **Breaking change: the string fields of proto3 and editions messages are refused when they are not well-formed UTF-8, as the protobuf specification asks (bytes is the type for binary); ralprotoc writes ReadVerifiedString for them, google.protobuf types check theirs too, proto2 and fields with features.utf8_validation = NONE take the bytes as they are. Run ralprotoc again so older units check their strings** (2026-11-28 – tempraturbo)
+
+- **Breaking change: gRPC messages compressed with gzip are bounded by MaxMessageSize (4 MB by default) once inflated, in TRALGrpcModule and TRALGrpcClient, and refused with RESOURCE_EXHAUSTED as soon as they pass it; before, only the compressed frame was measured and a few KB could inflate up to RALMaxDecompressedSize. RALGrpcGunzip takes the limit (4 MB by default, 0 for only the process-wide one), and the client reports a message past MaxMessageSize as RESOURCE_EXHAUSTED instead of UNAVAILABLE** (2026-11-28 – tempraturbo)
+
+- **Breaking change: RALJSONRPCRegisterObject exposes only the methods the object's own class declares, so the public methods of framework ancestors (TStringList, TThread, TCustomForm, TControl...) and overrides of them such as AfterConstruction are no longer callable over the network; pass the new AUpTo parameter to expose the methods of your own ancestor classes too** (2026-11-28 – tempraturbo)
+
+- **Breaking change: TRALJSONRPCModule.MaxBatch and TRALJSONRPCDispatcher.MaxBatch are 1000 by default (they were 0, no limit), so one HTTP request can no longer run an unbounded number of calls past the per-request plugins; set MaxBatch to 0 for the old behaviour** (2026-11-28 – tempraturbo)
+
+- **Breaking change: a TRALStatefulModule session starts only when the resource calls StartSession, and MaxSessions never pushes a live one out** (2026-11-28 – tempraturbo)
+  Every request without a known cookie got an instance kept as a session, and at
+  MaxSessions the session idle the longest was freed: ten thousand anonymous GETs
+  replaced every user's state. A request without a session now runs on an instance
+  of its own, freed when it ends; a handler that keeps state calls StartSession,
+  which keeps the instance, gives it a SessionId and sends the cookie. At
+  MaxSessions StartSession answers False and nobody loses a session. Expired
+  sessions are freed after the module's lock is left, as constructors are.
+
+- **Breaking change: TRALWebModule keeps at most MaxSessions memory sessions (100000 by default)** (2026-11-28 – tempraturbo)
+  Every browser without a cookie whose request reached OpenSession got a session
+  kept for SessionTimeout, with no count: a script without cookies filled the
+  memory. Past MaxSessions, OpenSession raises ecWebSessionLimit (6438), which a
+  route of the module answers 503 with Retry-After; no session alive is given up
+  to make room, so the users who have one keep it. 0 turns the limit off.
+
+- **Breaking change: the routes of TRALSwaggerModule go through the server's authentication by default (RequireAuth True), so the route map and the table schemas of DBWare routes reach only a client that logs in; set RequireAuth to False for the public document of 1.x** (2026-11-28 – tempraturbo)
+  The document lists every route of every module, those that ask for a login
+  included, and the columns ResourceSchema reads from the database catalog
+  for the routes of a TRALDBCrudModule. A server with no authentication plugin
+  asks nobody, so its document stays open. Forms saved with RequireAuth True
+  are unchanged; forms that left it at False (the old default, not stored)
+  now load True.
+
+- **Breaking change: the Headers of a SOAP operation name a header block by its namespace and local name, case sensitive, so a mustUnderstand block of another namespace with the same local name faults instead of passing unread** (2026-11-28 – tempraturbo)
+  A line of Headers matched any block with that local name, in any namespace
+  and in any case (TStrings.IndexOf), while SOAP 1.1 and 1.2 ask a fault for
+  a mandatory block nobody processes. A line is now "{namespace}name" (Clark
+  notation), or a bare name for a block in the operation's namespace
+  (EffectiveNamespace). An application whose operation lists a bare name for
+  a block of another namespace writes it as {urn:that-namespace}Name.
+
+- **Breaking change: TRALMailVerifier judges by DMARC a From of at most MaxAuthorDomains author domains, 4 by default, and a From with more is a permerror with a reject disposition decided without a DNS query** (2026-11-28 – tempraturbo)
+  Each author domain costs up to two TXT queries (its _dmarc record and its
+  organizational domain's), and a single From field of 1 MB holds some 80 000
+  domains: a message could make one Verify ask the DNS for every one of them,
+  4 s each against a name server that stays silent, on the SMTP server's poll
+  thread when Verify runs in OnMessage. RFC 7489 6.6.1 leaves a message of
+  several authors to the receiver; past MaxAuthorDomains (1 refuses every From
+  of two domains, below 1 counts as 1) the verifier refuses it at once, and the
+  domains are collected only up to that number, so their count no longer costs
+  a quadratic search either. The judging also stops at the first fail with a
+  reject disposition, since no other domain can make the verdict worse.
+
+- **Breaking change: a token login to the SMTP, IMAP and POP3 servers is the user its TokenUserClaim names, the e-mail address by default, and the servers' Users names are case-sensitive** (2026-11-28 – tempraturbo)
+  TokenUserClaim (new on TRALSMTPServer and on TRALIMAPServer/TRALPOP3Server
+  through TRALMailServer) is the claim of the token's proved identity that
+  holds the user of XOAUTH2, OAUTHBEARER and, with PasswordIsToken, PLAIN,
+  LOGIN and USER/PASS. The user the client names must be its value byte for
+  byte, and the session and mailbox are that user's; a token without the
+  claim, or whose email_verified is false, is its subject. The default is
+  'email' (RALMailTokenUserClaim): RFC 7628 clients such as Thunderbird and
+  Outlook send the account's e-mail address as user= or a=, and identity
+  providers (Google, Microsoft, Keycloak, Okta) put that address in the email
+  claim while their sub is an opaque id, so such clients were refused with a
+  valid token. A login is never any user with any valid token.
+  Upgrading from earlier 2.0 builds:
+  - Tokens that carry an email whose mailboxes are named after the sub: set
+  TokenUserClaim := 'sub' (or empty, which always takes the sub).
+  - Users entries match the user name byte for byte, as the mailboxes do:
+  alice=secret no longer accepts Alice. Write each user as its mailbox is
+  named.
+  The notes are in the doc comments of TokenUserClaim and Users and in the
+  mail README.
+
+- **Breaking change: an MQTT broker of 2.0 judges clients by the user their authentication proved, so applications that relied on the declared user name, MQTT-SN 1.2, QoS -1 or an open REST bridge must be set up for it** (2026-11-28 – tempraturbo)
+  What an application of 1.x must change (the module guide's "Upgrading a broker from
+  1.x" and the doc comments of AllowAnonymous, Users, AttachSession and
+  QoSMinusOneUser):
+  - an unauthenticated client is the user '': rules by the declared name, %u and the
+  ownership of client identifiers need an authenticator, Users or an OnConnect that
+  accepts the client (its declared name then is its user);
+  - MQTT-SN 1.2 clients carry no credentials and are refused unless AllowAnonymous is
+  on; QoS -1 needs a QoSMinusOneUser the Permissions allow, or AllowAnonymous;
+  - the REST bridge without an HTTP authenticator is an anonymous client (403 unless the
+  broker takes those);
+  - Users names are case-sensitive;
+  - AttachSession takes the user the extension proved, and its overload gives the reason
+  of a refusal.
+
+- **Breaking change: the SMTP, IMAP and POP3 clients send no password or token over a connection without TLS unless AllowPlainAuthWithoutTLS is on** (2026-11-28 – tempraturbo)
+  With the default msStartTLSIfOffered, anyone on the path who took STARTTLS (STLS)
+  out of the server's answer got AUTH PLAIN, LOGIN, USER/PASS or the OAuth2 token in
+  clear. Now such a login raises ERALException 6453 (ecMailAuthNeedsTLS) before
+  anything is sent, unless the connection runs over TLS or the application turns
+  AllowPlainAuthWithoutTLS on (RFC 8314). SCRAM, which sends no secret, still logs
+  in without TLS, and a client with no credentials still sends in clear.
+
+- **Breaking change: the SMTP, IMAP and POP3 clients take a line of at most MaxLineLength bytes, 16 MB by default, and read each line from where the last one ended** (2026-11-28 – tempraturbo)
+  Every line read moved the rest of the buffer to its start, so after one long line
+  each short line cost the whole buffer (a POP3 RETR of 150 thousand lines after a
+  2 MB line never ended), and a server sending bytes without a line end made the
+  client allocate without bound. The three clients now share TRALMailLink, whose
+  buffer keeps an offset, moves bytes only when that frees as much as it moves and
+  shrinks back after a long line. A longer line, or an IMAP answer whose line and
+  literals kept in memory pass the limit, closes the connection and raises
+  ERALException 6452 (ecMailLineTooLong); 0 turns the limit off.
+
+- **Breaking change: an IMAP SEARCH nests at most 256 levels and holds at most 1000 keys, and answers BAD past them, so NOT, OR and parentheses no longer overflow the poll thread's stack** (2026-11-28 – tempraturbo)
+  The search keys were parsed, matched and freed by recursion with no bound: a
+  line of 250 thousand NOT took down the process. A parenthesized list is also
+  read in place now, instead of copying the rest of the line at every level.
+
+- **Breaking change: the SMTP server closes a connection after MaxAuthFailures refused AUTH exchanges, 10 by default** (2026-11-28 – tempraturbo)
+  A client could guess passwords on one connection at the speed of the network:
+  a refused AUTH only answered 535. TRALSMTPServer.MaxAuthFailures (0 = no limit)
+  answers 421 and closes at the limit; IMAP and POP3 closed after 10 failed logins
+  already, and the same property, MaxAuthFailures of TRALIMAPServer and
+  TRALPOP3Server, now sets their count.
+
+- **Breaking change: the mail servers close a connection whose replies do not move for SendTimeout, 5 minutes by default, and an IMAP IDLE ends after CommandTimeout of silence** (2026-11-28 – tempraturbo)
+  A client that sent commands and never read the replies made the SMTP
+  server's memory grow without bound, and an IMAP connection with replies
+  waiting or in IDLE, or an SMTP one after its timeout reply, never went away.
+  The SMTP server now stops reading past 1 MB of replies waiting, as IMAP and
+  POP3 did; TRALSMTPServer, TRALIMAPServer and TRALPOP3Server get SendTimeout
+  (0 = no limit); bytes sent count as activity for CommandTimeout, so a slow
+  download goes on; replies go out one TLS record at a time so that progress
+  shows. IDLE follows CommandTimeout (30 minutes by default: RFC 2177 lets the
+  server end it then, and clients renew it every 29 minutes).
+
+- **Breaking change: the MQTT broker keeps at most MaxSessions, MaxSessionsPerUser, MaxSubscriptions, MaxRetainedMessages and MaxRetainedSize, and ends a session after MaxSessionExpiry, 7 days by default** (2026-11-28 – tempraturbo)
+  Nothing bounded the sessions, the subscriptions of a session or the retained messages, and a session of 3.1.1 without Clean Session or of MQTT-SN 1.2 never expired, so CONNECT and DISCONNECT with new client identifiers, a SUBSCRIBE of millions of filters or retained messages on endless topics filled the memory and the journal.
+  - MaxSessions (100 000) and MaxSessionsPerUser (10 000; anonymous clients are one user): a CONNECT that needs one more session is refused with Quota exceeded (0x97; 3.1.1: Server unavailable; MQTT-SN 1.2: Congestion). Raise MaxSessionsPerUser for a fleet that shares one credential.
+  - MaxSubscriptions (10 000 per session): a filter past it gets Quota exceeded in the SUBACK (3.1.1: Failure).
+  - MaxRetainedMessages (100 000) and MaxRetainedSize (1 GB of topics and contents): a PUBLISH that would keep one more is refused with Quota exceeded (3.1.1 closes, as for any refused PUBLISH); a will past them is delivered and not kept; the application's Publish raises.
+  - MaxSessionExpiry is 7 days by default instead of none: it ends the sessions of 3.1.1 and MQTT-SN 1.2 too, and a 5.0 client asking for more is told in the CONNACK.
+  Every limit takes 0 for none. AttachSession has an overload that says why it gave no session.
+
+- **Breaking change: the MQTT broker keeps at most MaxOutboxSize bytes encoded for a client that does not read, 16 MB by default** (2026-11-28 – tempraturbo)
+  The outbox of a connection grew without end for a client that subscribed and stopped reading (QoS 0 copies, the retained messages of every SUBSCRIBE, the answers). Past MaxOutboxSize a QoS 0 copy is dropped and counted in the Dropped statistic (QoS 0 is at most once); QoS 1 and 2 messages wait in the session's queue, under MaxQueuedMessages, and go on once the client read half of the outbox; a client that keeps sending packets whose answers do not fit gets DISCONNECT Quota exceeded (0x97; on 3.1.1 the connection just closes). Any packet fits in an empty outbox, and 0 turns the limit off. A connection told to close after its last words now closes anyway when the client has not read them in 10 seconds.
+
+- **Breaking change: the MQTT broker takes at most MaxTopicLevels levels in a Topic Name or Filter, 256 by default** (2026-11-28 – tempraturbo)
+  A PUBLISH, a will, a SUBSCRIBE (the filter after any $share prefix), the application's Publish and the MQTT-SN gateway's topics with more levels are refused as invalid (Topic Name invalid, Topic Filter invalid), so nobody files chains of thousands of levels in the subscription and retained trees. 0 is the protocol's own limit.
+
+- **Breaking change: ShouldReject refuses a message without exactly one From field DMARC can judge, and DMARC reads the From the message reader shows** (2026-11-28 – tempraturbo)
+  DMARC answered none, so the message was delivered, when the From was
+  missing, repeated or held several domains, when it was written in a form
+  the reader accepts and the verifier did not ("From :", a name folded before
+  the colon, a quoted "<ceo@bank>" before the real address), or when it came
+  after the first 256 KB of headers - while TRALMailMessage.From showed the
+  spoofed author. The verifier now reads the header block as the reader does
+  (lines, unfolding, the field name trimmed, the addresses parsed by
+  TRALMailAddresses), up to RALMailDefaultMaxHeaderSize; each author domain
+  of the single From field is judged and the worst verdict kept (RFC 7489
+  6.6.1). No From field, more than one, an address without a domain or a
+  header block past the limit is a permerror with a reject disposition, which
+  ShouldReject now refuses.
+
+- **Breaking change: TRALOpenPGP inflates at most MaxDecompressedSize bytes, 256 MB by default, and one compressed packet per message** (2026-11-28 – tempraturbo)
+  A message of a few KB with deflate inside deflate (a compressed packet
+  needs no key of the recipient, even in a message that is only signed)
+  inflated to gigabytes in Open, OpenStream, DecryptData or the Verify
+  methods. The compressed packet now inflates into a stream that raises
+  ERALOpenPGP with ecPGPDecompressLimit (6451) past MaxDecompressedSize, before
+  holding the rest; 0 leaves only the process-wide RALMaxDecompressedSize,
+  which holds either way. A second compressed packet in a message, nested or
+  not, is refused as an invalid packet.
+
+- **Breaking change: S/MIME Valid needs a trusted signer and a From the signing certificate names, and certificates are judged now** (2026-11-28 – tempraturbo)
+  TRALSMIMEInfo.Valid was True without TrustedCertificates, so any
+  self-signed certificate carried in a message gave a valid signature; it now
+  needs ChainTrusted, which needs trusted certificates. The headers outside
+  the signature are not signed: Open and OpenStream compare the Sender, or
+  every From address, with the certificate's addresses (RFC 8550 3) and say
+  so in FromMatches (True when the certificate names none); a mismatch makes
+  Valid False with an error, so a good signature resent with another From is
+  no longer valid. The certificates were judged at the signingTime the signer
+  wrote, which let a key whose certificate had expired keep signing with an
+  old date; they are judged now.
+
+- **Breaking change: an S/MIME signer's chain is trusted only through certificates that may issue, and a signer reached through one must be allowed to sign mail** (2026-11-28 – tempraturbo)
+  ChainTrusted took any certificate whose subject named the issuer, that was
+  in its validity period and whose signature checked - the ones carried in
+  the message too - so a holder of an ordinary certificate from a trusted CA
+  could issue "ceo@bank.example" with its own key and sign as them: Valid and
+  ChainTrusted. Following RFC 5280 6.1 and RFC 8550 4.4, every certificate
+  above the signer now needs basicConstraints cA TRUE (a trusted version 1
+  root excepted), keyCertSign when it has a keyUsage, and a pathLenConstraint
+  that the intermediate certificates below it fit in; the signer needs
+  digitalSignature or nonRepudiation when it has a keyUsage and
+  emailProtection (or anyExtendedKeyUsage) when it has an extKeyUsage. A
+  signer certificate that is itself in TrustedCertificates is trusted as
+  before; a certificate made by RALCreateCertificate (extKeyUsage serverAuth)
+  can be trusted that way, no longer through a CA.
+
+- **Breaking change: TRALMailMessage reads a header block of at most MaxHeaderSize bytes, 1 MB by default** (2026-11-28 – tempraturbo)
+  The message's header block and that of each part are each held to
+  MaxHeaderSize when a message is read (each line counted with its line
+  break); past it LoadFromStream raises ERALException with ecMailHeaderTooLarge
+  (6450, the first code of the mail range 6450-6499) before holding the rest,
+  even for one line without a break. 0 turns the limit off. A sender could
+  otherwise make every reader of the message (the POP3 and IMAP clients,
+  S/MIME, OpenPGP, an OnMessage) hold a header of any size.
+
+- **Breaking change: an MQTT client keeps at most MaxPendingMessages waiting for the main thread, 10000 by default** (2026-11-27 – tempraturbo)
+  With SynchronizeEvents, each message became an item queued for the main
+  thread with no limit: a main thread held up in a long handler while a busy
+  topic arrived made memory grow until it ran out, and each item left the
+  pending list by a search and a shift.
+  - TRALMQTTClient and TRALMQTTSNClient have MaxPendingMessages (default
+  RALMQTTDefaultMaxPendingMessages, 10000; 0 for no limit). While that many
+  events and messages wait, a new QoS 0 message is dropped and counted in
+  DroppedMessages; a QoS 1 or 2 message is never dropped: its
+  acknowledgement waits for the handler (with AckMode amOnReceipt too), so
+  the broker's in-flight window holds the rest back.
+  - The waiting items are a linked list: one leaves it at once.
+  An application whose main thread falls more than 10000 messages behind now
+  loses QoS 0 messages instead of memory; raise MaxPendingMessages, or set it
+  to 0, for the old behaviour.
+
+- **Breaking change: the MQTT-SN gateway gives a client at most MaxTopics topic ids, 1000 by default, and never two names one id** (2026-11-27 – tempraturbo)
+  Each REGISTER of a client and each new topic delivered to it added an entry
+  to its table with no limit, and past id 0xFFFE the ids started again at 1
+  while still in use, so a PUBLISH by a reused id went to the older topic.
+  - TRALMQTTSNGateway.MaxTopics (default RALMQTTSNDefaultMaxTopics, 1000; 0
+  for the 65534 an id can be) caps the ids of a client in a session. Past it
+  a REGISTER, and a 1.2 SUBSCRIBE to a name, is answered with congestion, a
+  2.0 client is sent topic names, and a message a 1.2 client could only get
+  by a new id is dropped.
+  - Ids are given once per session and never reused; a new session starts the
+  table again.
+  - The table is indexed both ways (by id, and by a keyed hash of the name
+  compared as bytes) instead of two linear searches per message.
+  A 1.2 client that uses more than 1000 distinct topic names in one session
+  now gets congestion for the next ones; raise MaxTopics for it.
+
+- **Breaking change: MaxQueuedMessages of the MQTT broker holds for MQTT-SN clients too** (2026-11-27 – tempraturbo)
+  The MQTT-SN gateway moved every message its broker session kept into the
+  client's own queue at each pass, up to ten times a second, so the broker's
+  limit (MaxQueuedMessages, 1000 by default) never applied: a client that
+  subscribed to '#' and did not answer gathered all the broker's traffic in
+  memory, and giving it back when the client was lost took a quadratic time
+  under the broker's lock.
+  - The gateway takes 32 deliveries at a time (TRALMQTTBroker.TakeQueued has an
+  AMax), only when it can send them; the rest waits in the session, where
+  MaxQueuedMessages drops the oldest past the limit, as for a TCP client.
+  - TakeQueued and ReturnQueued move the queue in one pass.
+  An MQTT-SN client that falls more than MaxQueuedMessages behind now loses
+  the oldest messages, as a TCP client always did.
+
+- **Breaking change: a stored procedure call that names its schema needs ProcOptions.Schemas to list it** (2026-11-27 – tempraturbo)
+  With Schemas empty, 1.x took any schema in the name: POST proc/public.total and a
+  RAL dataset calling mydb.total ran. Since the stored procedure route keeps out of
+  the system schemas, a qualified name is 404 until Schemas lists its schema, and
+  an unqualified one is found by the connection's search path. The rule was put in
+  under another heading; this states it in the Schemas doc comment and in the
+  migration guide.
+
+- **Breaking change: the MQTT broker judges a connection's address when it accepts it and limits what may wait for a CONNECT** (2026-11-27 – tempraturbo)
+  Before its CONNECT a connection ran no plugin: an address on the black list, or blocked
+  by brute force, held a slot for 30 s, and a CONNECT of up to MaxPacketSize (16 MB) was
+  buffered before any authentication. Now the address plugins (lists, brute force, flood)
+  judge each accepted connection, so a flood or rate limit counts a connection at its
+  accept and at its CONNECT; MaxConnectSize (256 KB) caps every packet read until the
+  CONNECT is accepted, MaxPendingPerAddress (256 per IPv4 address or IPv6 /64) caps the
+  connections of one address still waiting for it, and ConnectTimeout (30000 ms, the old
+  fixed value) is now a property. 0 turns each limit off.
+
+- **Breaking change: the NgHttp2 server takes at most 64 KB of request headers by default (MaxHeaderListSize)** (2026-11-27 – tempraturbo)
+  Every header of a request was kept, with no count and no size: through HPACK
+  one byte on the wire can stand for a whole entry of the table, so a few
+  streams could make hundreds of MB of header strings. TRALNgHttp2Server.MaxHeaderListSize
+  (64 KB as RFC 9113 counts it, name and value and 32 per field; 0 for no limit)
+  is announced as SETTINGS_MAX_HEADER_LIST_SIZE and enforced on what HPACK
+  decoded: past it nothing more is kept and the request answers 431 at once,
+  without its plugins, which would judge it by half of its headers.
+
+- **Breaking change: TRALClient keeps at most 1 GB of an answer by default (MaxResponseSize)** (2026-11-27 – tempraturbo)
+  A server that answered a body without end made the client allocate until the
+  process died, on every engine. TRALClient.MaxResponseSize (1 GB, 0 for no
+  limit) is the largest answer body kept, as it came. The engines that receive
+  into TRALClientHTTP.NewResponseBody stop reading there (Indy, fpHTTP, netHTTP,
+  mORMot2 in pieces, NgHttp2); MsQuic aborts the stream; for the engines whose
+  library hands the body over whole (OkHttp, Kwik, XSocket, InProc, mORMot2's
+  Content) TRALClientResponse drops it before decoding. Every one fails the call
+  with rteOther and emResponseTooLarge (6408). Pieces handed to OnReceiveData
+  without KeepStreamBody are not kept and do not count.
+
+- **Breaking change: the engines that hold a request body before RAL sees it keep at most 1 GB of it by default** (2026-11-27 – tempraturbo)
+  RALRequestBodyLimit (RALContent) is the one rule: the MaxRequestSize of the
+  server's TRALLimitsPlugin when it sets one, else RALMaxRequestBody, 1 GB by
+  default and 0 for no limit. Sagui hands it to libsagui as its body and upload
+  limits, in place of the half of the range RAL opened them to; FastCGI counts
+  the STDIN records and keeps nothing past it (a body without CONTENT_LENGTH
+  included); SCGI and uwsgi refuse a CONTENT_LENGTH above it before reading;
+  fpHTTP, NgHttp2 and MsQuic use it where they already read MaxRequestSize, so
+  the limit holds with no limits plugin too; XSocket hands it to the library's
+  MaxPostDataSize. Past it the answer is 413, except on Sagui, where libsagui
+  closes the connection without an answer (a body above MaxRequestSize got a
+  413 there before, once the library held all of it).
+
+- **Breaking change: DBWare refuses the client's SQL until OnValidateSQL or AllowAnySQL says which runs** (2026-11-27 – tempraturbo)
+  A TRALDBModule dropped on a form ran whatever a client sent to opensql,
+  execsql, applyupdates and getsqlfields, with every privilege of the database
+  user, and the server has no authentication unless a plugin is linked; gettables
+  and getfields gave the whole schema past OnValidateSQL. The default now fails
+  closed: with OnValidateSQL not assigned and the new published property
+  AllowAnySQL False (the default), those routes answer 403 "SQL from the client
+  refused" (ecDBSQLNotAllowed) and nothing reaches the database. AllowAnySQL True,
+  one property in the Object Inspector, runs everything as RAL 1.x did.
+  OnValidateSQL also sees the catalog query of gettables and getfields.
+  A refusal, by the event or by the default, is now a 403 whose reason the
+  client reads (it was a 500, hidden by HideErrorDetails), also in the answer of
+  each statement of an applyupdates. TRALFDConnection, the FireDAC DAO, gets the
+  same AllowAnySQL and answers its refusals 403 too. RALDBCheckClientSQL and
+  RALDBSQLRefused (RALDBBase) hold the rule for both.
+
+- **Breaking change: Indy and fpHTTP servers take at most 1000 connections at once by default** (2026-11-27 – tempraturbo)
+  Each open connection holds a thread on these two engines, and with no ceiling
+  a flood of idle connections exhausted the process. MaxConnections is now
+  RALDefaultMaxConnections (1000); 0 still means no limit.
+
+- **Breaking change: GraphQL documents above 50000 tokens are refused and the validation stops after 100 errors** (2026-11-27 – tempraturbo)
+  TRALGraphQLModule.MaxTokens and TRALGraphQLExecution.MaxTokens
+  (RALGraphQLDefaultMaxTokens, 50000) stop the parser with a syntax error before
+  a large document takes memory, and MaxErrors (RALGraphQLDefaultMaxErrors, 100)
+  ends the validation with one error more that says so, as graphql-js does.
+  Before, 10 MB of "a a a" built millions of selections and as many errors in
+  the answer. Both are on by default, as every limit in 2.0; 0 turns either off.
+  RALGraphQLParse takes the token limit as an optional parameter (0 for the SDL).
+
+- **Breaking change: TRALBalancer takes at most 10000 client connections at once** (2026-11-27 – tempraturbo)
+  MaxConnections is born 10000 (it was no limit), so slow clients can no
+  longer exhaust the descriptors of the process. Set it to 0 for no limit.
+
+- **Breaking change: brute force, flood and rate limit count an IPv6 /64 as one client, and keep at most 100000 clients** (2026-11-27 – tempraturbo)
+  IPv6Prefix is born 64 on TRALBruteForcePlugin, TRALFloodPlugin and
+  TRALRateLimitPlugin (128 counts each address, as before), and MaxEntries is
+  born 100000 on the brute force and flood protections (0 for no limit). IPv4
+  addresses are still counted one by one (IPv4Prefix 32).
+
+- **Breaking change: the response cache keeps at most 10000 answers and 64 MB per process** (2026-11-27 – tempraturbo)
+  TRALResponseCachePlugin.MaxEntries is born 10000 and MaxCacheSize 64 MB, so a
+  client sending a fresh query string on every request can no longer grow the
+  cache until the process runs out of memory. Set either to 0 for no limit.
+
+- **Breaking change: bound the token introspection and the password hashing a request can cost** (2026-11-27 – tempraturbo)
+  With Validation = ovIntrospection every unknown Bearer was a synchronous
+  call to the issuer, and 1001 tokens emptied the whole cache. A Bearer
+  that is not shaped like one (RFC 6750) is now refused without the call,
+  the cache keeps IntrospectionCacheSize answers (10 000; the closest to
+  expiring goes) and MaxIntrospections calls (16) wait on the issuer at
+  once, the rest refused with wmOAuth2Busy.
+  TRALPasswordList hashed (Argon2id, 19 MiB) every Basic request, unknown
+  users included: a login accepted is taken again for CacheSeconds (60)
+  from an HMAC of it under a key of the list (CacheSize 10 000), and
+  MaxConcurrent hashes (16) run at once, the others waiting their turn.
+  0 turns each limit off.
+
+- **Breaking change: refuse RSA keys below 1024 or above 16384 bits, and public exponents outside 3 to 2^32-1** (2026-11-27 – tempraturbo)
+  A key from outside (a DKIM record, a certificate in a message) sets the
+  cost of every check made with it: a 12 000-bit modulus with an exponent
+  as long took minutes of CPU per message. TRALRSAKey refuses a modulus
+  outside 1024..RALRSAMaxBits (16384 by default, 0 = no ceiling) and an
+  exponent that is even, below 3 or above 32 bits (ecRSAKeyBits,
+  ecRSAExponentRange).
+
+- **Breaking change: cap the OpenID Connect logins in progress** (2026-11-27 – tempraturbo)
+  Anyone can open the login route, and each login waits ten minutes in the
+  store with its return path: a client looping on it filled the memory
+  store. TRALOIDCLogin.MaxLoginsPerIP (1000 per client address) and
+  MaxPendingLogins (100 000 in all) answer 429 past ten minutes' worth;
+  0 turns either off.
+
+- **Breaking change: TRALMemoryStore keeps at most MaxKeys keys, a million by default** (2026-11-27 – tempraturbo)
+  Past MaxKeys a key written for the first time pushes out the oldest one, so the
+  keys a client makes up for rate limits, flood and brute force counters can no
+  longer exhaust the memory; a million keys take about 140 MB. MaxKeys = 0 keeps
+  every key, as before.
+
+- **Breaking change: TRALServer.HideErrorDetails is True by default** (2026-11-27 – tempraturbo)
+  A 500 answers 'Internal Server Error' unless HideErrorDetails is set to False:
+  the message of an exception carries table names, file paths and hosts, and it
+  went to any client, before authentication too. OnServerError still gets the
+  exception, and DeveloperMode still shows it to DeveloperIPs.
+
+- **Breaking change: decompressed data is capped at 1 GB by default** (2026-11-27 – tempraturbo)
+  RALMaxDecompressedSize starts at RALDefaultMaxDecompressedSize (1 GB) instead
+  of no limit. Every server inflates a request body by its Content-Encoding
+  before any authentication, with or without a compression plugin, so a 10 MB
+  gzip of zeros grew to 10 GB in memory and took the process down. The ceiling
+  covers every decompression of the process (bodies, answers read in pieces,
+  gRPC, OpenPGP); 0 still means no limit.
+
+- **Breaking change: JSON and BSON nested deeper than 512 levels are refused by default** (2026-11-27 – tempraturbo)
+  TRALJSON.ParseJSON, LoadFromStream and TRALJSONParser now take MaxDepth from
+  RALJSONDefaultMaxDepth (512) when the caller gives none, and TRALBSON.Parse,
+  Encode and SaveToStream from RALBSONDefaultMaxDepth (the same); the BSON
+  storage passes it too. Every JSON input of a server - a Bearer token, a body,
+  a hub, JSON-RPC or MCP message - had no ceiling at all. A MaxDepth of 0 still
+  means no limit.
+
+- **breaking: authentication, certificates, storage, Web and Swagger are packages of their own** (2026-10-12 – mobius1qwe)
+  PascalRAL keeps the server, the client, the core plugins, compression (zlib)
+  and the cryptography; it no longer requires dbrtl. Every optional package sits
+  in the folder of its category under pkg/<IDE>: Engine, Plugins, Storage,
+  Database, Modules, Compression and Wizard.
+  - RALPluginAuthPackage: Basic, JWT, Digest and OAuth2. The base classes stay in
+  the core, in RALAuthBase; RALAuthentication keeps Basic and JWT and the old
+  names of the base types.
+  - RALPluginTLSPackage: RALSelfSigned.
+  - RALStoragePackage: BIN, JSON and CSV; each format registers its link class
+  with RegisterStorageLink.
+  - RALModuleWebPackage and RALModuleSwaggerPackage.
+  - Runtime and design time are apart: PascalRALDsgn and every ...Dsgn package
+  are design-only, and the engines, storages and compressors require PascalRAL,
+  not PascalRALDsgn.
+  - Package names follow RAL<Category><Item>Package / RAL<Category><Item>Dsgn
+  (RALDBFireDACLink is RALDBFireDACPackage + RALDBFireDACDsgn, RALBSONStorage is
+  RALStorageBSONPackage, RALZStdCompress is RALCompressZStdPackage, RALWizard is
+  RALWizardDsgn); the engines keep <Engine>RAL, PascalRAL and PascalRALDsgn
+  keep theirs.
+
+- **breaking: RALDBTypes is RALStorageTypes, and the registration units are RAL<item>Reg** (2026-10-12 – mobius1qwe)
+  RALDBTypes still compiles, as a deprecated unit that hands over the types,
+  constants and routines of RALStorageTypes. The units that only register
+  components follow the package names: RALIndyRegister is RALIndyReg,
+  raldbregister is RALDBReg, RALDBFireDACLinkReg is RALDBFireDACReg,
+  RALXMLReg is RALModuleXMLReg, RALSOAPReg is RALModuleSOAPReg, and so on.
+
+- **breaking: the sources moved to the 2.0 folders** (2026-10-12 – mobius1qwe)
+  src/base and src/utils became src/core, src/common, src/crypto, src/compress,
+  src/plugins, src/storage, src/modules, src/bindings and src/design; src/others now
+  holds only the submodules. Unit names did not change. A library path set by hand
+  must point to the new folders; the installer reads them from the packages.
+
 - **Breaking change: the memtables' ApplyUpdates and ExecSQL raise their failures, as the DAO does** (2026-10-04 – tempraturbo)
   ApplyUpdates sends one UPDATE or DELETE per record, with the old value of
   every column in the WHERE (upWhereAll), and TRALDBModule answers each
@@ -369,6 +2014,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Deprecated
+- **chore: escape the @ of GraphQL directives in the RALGraphQLAST doc comments (pasdoc read @deprecated as its own tag)** (2026-11-17 – mobius1qwe)
+
 - **Deprecate reading TRALParams.Body and TRALParam.AsStream** (2026-10-04 – tempraturbo)
   Both build an object on every read that the caller has to free:
   TRALParams.Body a list of the body params, TRALParam.AsStream a copy of the
@@ -383,7 +2030,521 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **Add RALModuleACMEPackage: ACME module that gets and renews the TLS certificate inside RAL** (2026-12-12 – mobius1qwe)
+  TRALACMEModule is a RALModule linked to the Server: it answers the HTTP-01
+  challenge on /.well-known/acme-challenge/<token> itself, so no other web server
+  is needed. The calls to the CA go through a TRALClient (the engine is the
+  user's, EngineType or a linked Client) instead of libcurl, and the keys, the
+  JWS signature and the certificate request use the pure Pascal RSA/ASN.1 units
+  instead of OpenSSL. A linked TLSPlugin gets the new files and reloads its
+  context when a certificate is issued or renewed.
+
+- **Merge origin/dev into dev: RAL 2.0 on dev, native JSON/BSON kept, ACME units brought in** (2026-12-12 – mobius1qwe)
+  The 2.0 branch (plugin core, authentication plugins, MQTT, SOAP, WebSocket, new engines, routing modules, the 2.0 folder and package layout) is now on dev.
+  Closes #125
+  Closes #124
+  Closes #122
+  Closes #120
+  Closes #110
+  Closes #109
+  Closes #97
+  Closes #91
+  Closes #90
+  Closes #77
+  Closes #61
+  Closes #23
+  Closes #13
+
+- **Swap the TLS certificate in a running listener again and fix the late TLS plugin** (2026-12-10 – mobius1qwe)
+  The TLS plugin made every renewal a restart of the listener, so connections being
+  made during a renewal were reset. A renewal on a listener that already serves the
+  layer now goes through the engine's own swap (Indy, fpHTTP, MsQuic, mORMot2); the
+  terminator of Sagui and AdvancedHTTP takes a new TLS context for the connections to
+  come (IRALTLSLayer.TLSLayerReload) and keeps the old one for the open ones.
+  - TRALServer.SSLEnabled reports the TLS plugin, not the engine's SSL.Enabled that
+  is no longer read (cookies, Indy and fpHTTP scheme).
+  - TRALServer.Starting tells a plugin added while the server starts from one added
+  to a running server: RALSelfSigned restarted nothing in the latter and the
+  server kept serving plain http.
+  - Indy and fpHTTP ask the handler/core, not SSL.Enabled, whether the listener
+  serves TLS.
+  - mORMot2 on Windows turns the plugin's PEM files into a PKCS#12 for SChannel.
+
+- **Add own icons for the SSL plugin and the SSL client plugin** (2026-12-07 – mobius1qwe)
+  TRALSSLPlugin and TRALSSLClientPlugin had the self-signed icon as a placeholder. Each now has its own bitmap and PNG, a RALPluginSSL.rc for the Delphi .dcr (all Delphi folders) and a rebuilt Lazarus .lrs.
+
+- **Add automatic TLS termination for Sagui and AdvancedHTTP and the client TLS plugin for MQTT, WebSocket, Redis and mail clients** (2026-12-07 – mobius1qwe)
+
+- **Add TRALSSLClientPlugin: the client's own CAs and certificate on Indy, fpHTTP, mORMot2 and NgHttp2, and fix the terminator bind address** (2026-12-07 – mobius1qwe)
+
+- **Add the TLS plugin to the package groups and describe it in the SSL guide** (2026-12-07 – mobius1qwe)
+
+- **Add a TLS terminator that ends TLS with the plugin's profile and forwards plain TCP** (2026-12-07 – mobius1qwe)
+  For engines with no TLS of their own and for any TCP protocol: HTTP/1.1, WebSocket and the rest pass untouched.
+
+- **Add the TLS plugin and the server's TLS layer interface** (2026-12-07 – mobius1qwe)
+  TRALSSLPlugin (package RALPluginSSLPackage) is one TLS profile for a server: certificate from files or PEM, lowest version and key exchange groups. Linked to a server it is that server's TLS and the engine's own SSL properties are ignored; switched off, the engine serves no HTTPS. NgHttp2 is the first engine to ask it for its context.
+
+- **Add a TLS session over memory buffers, TRALTLSSession, to the network package** (2026-12-07 – mobius1qwe)
+
+- **Add KeyKind, KeyVersion and GenerateKey to TRALOpenPGP to make version 6 and post-quantum keys** (2026-12-06 – mobius1qwe)
+
+- **Add post-quantum keys, signatures and encryption to OpenPGP (RFC 9980: ML-DSA+EdDSA, SLH-DSA, ML-KEM+X25519/X448) and SHA3 hashes** (2026-12-06 – mobius1qwe)
+
+- **Add version 6 key generation to TRALPGPKeyRing (Ed25519 with X25519, Ed448 with X448), the version 6 one-pass signature, and key armor without CRC-24 for version 6** (2026-12-06 – mobius1qwe)
+
+- **Add OpenPGP version 2 encrypted data (AEAD EAX, OCB, GCM), version 6 PKESK and SKESK, native X25519 and X448 session keys, and password encryption with Argon2 to TRALOpenPGP** (2026-12-06 – mobius1qwe)
+
+- **Add OpenPGP v6 keys and signatures (RFC 9580): v6 key parsing and fingerprints, native X25519/X448/Ed25519/Ed448 key material, v6 signatures with salt, AEAD-protected secret keys with Argon2, and the AEAD helpers (EAX, OCB, GCM, SEIPDv2)** (2026-12-06 – mobius1qwe)
+
+- **Add X448 and Ed448 to the curves crypto package** (2026-12-06 – mobius1qwe)
+
+- **Add AES-OCB and AES-EAX AEAD modes to the curves crypto package** (2026-12-06 – mobius1qwe)
+
+- **Add OpenPGP RFC 9980 ML-KEM-768+X25519 encryption subkeys in v4 keys and native Ed25519 keys and signatures** (2026-12-06 – mobius1qwe)
+
+- **Add S/MIME with ML-DSA, SLH-DSA and ML-KEM: CMS signatures by post-quantum keys, KEMRecipientInfo envelopes, RALSMIMEPQC in the mail package** (2026-12-06 – mobius1qwe)
+
+- **Add TLS key exchange Groups and NegotiatedGroup to RALTLS and to the SSL options of its users** (2026-12-06 – mobius1qwe)
+
+- **Add ML-DSA to JOSE and JWT: AKP keys, ML-DSA-44/65/87 tokens and a safe read of a bad signature** (2026-12-06 – mobius1qwe)
+
+- **Add X.509 signature algorithm registry and certificates signed by ML-DSA and SLH-DSA** (2026-12-06 – mobius1qwe)
+
+- **Add post-quantum keys as SubjectPublicKeyInfo and PKCS#8 and register the RALCryptoPQCPackage in the groups, DPM and docs** (2026-12-06 – mobius1qwe)
+
+- **Add SLH-DSA (FIPS 205, all twelve parameter sets, SHA2 and SHAKE) with HashSLH-DSA to RALCryptoPQCPackage** (2026-12-04 – mobius1qwe)
+
+- **Add ML-DSA-44, ML-DSA-65 and ML-DSA-87 (FIPS 204) with HashML-DSA to RALCryptoPQCPackage** (2026-12-04 – mobius1qwe)
+
+- **Add RALCryptoPQCPackage with ML-KEM-512, ML-KEM-768 and ML-KEM-1024 (FIPS 203) in pure Pascal** (2026-12-04 – mobius1qwe)
+
+- **Add SHA-3 (SHA3-224/256/384/512), SHAKE128/256, cSHAKE and KMAC on a Keccak-f[1600] sponge, and the SHA-3 variants in THashType and TRALHashes.GetHash** (2026-12-04 – mobius1qwe)
+
+- **Add Android and Android64 to the DPM specs for Delphi 10.4 to 13 (every package that targets Linux64 except FireDAC, whose mobile FireDAC lacks the MySQL and PostgreSQL drivers)** (2026-12-04 – mobius1qwe)
+
+- **Add the Delphi Package Manager install line to the READMEs (dpm install OpenSourceCommunityBrasil.PascalRAL.Engine.Indy), pointing to the wiki page instalacao-dpm** (2026-12-04 – mobius1qwe)
+
+- **Add the Delphi Package Manager specs: one .dspec per package in pkg/DPM (ids OpenSourceCommunityBrasil.PascalRAL.*), and the dpmcheck tool that checks them against the master packages and packs them** (2026-12-04 – mobius1qwe)
+  The Synopse, Zeos, XSocket, uniGUI, Kwik and OkHttp packages stay out of the DPM (their libraries have no DPM package, or no Android build was proven); the Indy engine depends on the IDE's Indy (bundled), from 10 Seattle.
+
+- **Add AccessTokenFromQuery to TRALSignalRModule: the access_token of the query of the hub's WebSocket route becomes an Authorization Bearer header before the authentication** (2026-12-01 – mobius1qwe)
+
+- **Add a cookie jar of RAL's own to the client (TRALCookieJar, TRALClient.Cookies) for the engines whose library keeps none: fpHTTP, InProc, mORMot2 and NgHttp2 now keep the cookies a server sets and send them back, by the rules of RFC 6265** (2026-11-30 – mobius1qwe)
+
+- **Fix the Postman collection of a server created in code: the collection takes the program's name instead of an empty one, and each request its route's description or path instead of the automatic ralroute0** (2026-11-30 – mobius1qwe)
+
+- **Fix the storages failing to load into a plain FPC TBufDataset ("Missing (compatible) underlying dataset"): RALStorageOpen creates it after the field definitions, and opens any other dataset as before** (2026-11-30 – mobius1qwe)
+
+- **Fix the Basic client sending the same refused credentials again after a 401: each wrong password counted twice for TRALBruteForcePlugin, so an address was blocked at half its MaxTry** (2026-11-30 – mobius1qwe)
+
+- **Fix DBWare against real Firebird 3 and MySQL 8 servers** (2026-11-30 – mobius1qwe)
+  - the Data API quotes VersionField and TenantField as the catalog spells them, so Firebird (whose quoted names are case sensitive) no longer answers 500 to an insert, an update or a tenant by column;
+  - a Firebird column default is its value, not the clause "default 1";
+  - MySQL BOOLEAN columns (TINYINT(1)) are read as booleans, as the drivers do;
+  - Firebird selectable procedures answer their rows, and Firebird 3 stored functions are found instead of 404;
+  - a MySQL procedure that ends in a SELECT answers its rows through FireDAC instead of 204 (OpenOrExecSQL);
+  - sqldb no longer turns ':name' into '?' in SQL sent without params (a Firebird CREATE PROCEDURE broke);
+  - sqldb talks to MySQL through its 8.0 connector (5.7 before FPC 3.2): the fixed 5.1 one refused the libmysql 8 client;
+  - the database job store treats a Firebird deadlock between two workers claiming the same row as a lost race, not an error for OnError.
+
+- **Add every value of a name repeated in a query or a urlencoded form: TRALParam.Values and TRALParams.ValuesOf** (2026-11-29 – tempraturbo)
+  a=1&a=2 was one param holding only its last value. It is still one param, and
+  ParamByName and AsString still give the last non-empty value, but Values keeps
+  them all in order (nothing is allocated for a name that comes once, and the
+  list grows by doubling), ValuesOf joins them with the parts of a multipart
+  body, AssignParamsText writes them all back and Clone copies them. Every engine
+  goes through the same decoder; Sagui, which hands decoded pairs, files them by
+  AddReceivedParam. The form formatter fills a list or set property with every
+  value, and a controller's [FromQuery] dynamic array receives every value of the
+  query.
+
+- **Add TRALJSONArray.Insert, and taking a value out of a TRALJSONArray by its index, without building the array again** (2026-11-28 – tempraturbo)
+
+- **Add RALQRCode, a QR code generator in pure Pascal** (2026-11-26 – tempraturbo)
+  TRALQRCode encodes a text in byte mode, versions 1 to 40, at the four error
+  correction levels, with the mask the penalty rules choose, and draws it as a 1-bit
+  BMP (read by TBitmap on VCL, FMX and LCL), as SVG or as text for a console. It is in
+  RALModuleChatWhatsAppWebPackage, so an application can show the WhatsApp Web
+  channel's pairing QR without another library.
+
+- **Fix the fpHTTP server starting threads without bound under one-request connections** (2026-11-25 – mobius1qwe)
+  The worker pool started a new thread whenever more connections were queued than
+  workers waiting, and a worker created but not yet running did not count as
+  waiting. With the CPU busy a new thread takes a while to start, so every
+  connection accepted meanwhile started one more: on a two-core Windows machine
+  one second of one-request connections reached 4454 threads and 7 GB, and the
+  process died when the heap failed. The workers still starting now count as
+  waiting; the same load peaks at 72 threads and about 100 MB, and serves 25%
+  more requests a second.
+
+- **Add the WhatsApp Web channel, WhatsApp without the official API** (2026-11-25 – mobius1qwe)
+  A new package RALModuleChatWhatsAppWebPackage (and RALModuleChatWhatsAppWebDsgn):
+  the TRALChatWhatsAppWeb channel joins as a linked device of an ordinary WhatsApp
+  number, as Baileys and whatsmeow do. It connects to web.whatsapp.com over a
+  WebSocket, runs the Noise XX handshake, pairs by QR code or by a phone pairing
+  code, encrypts end to end with the Signal protocol, and delivers in the bot's one
+  message model. It handles text, media (send and receive), groups (sender keys),
+  one-time prekeys, location, contact, reaction, typing and read receipts; the
+  session is kept in the bot's Store so a restart does not pair again. The primitives
+  are pure Pascal (Curve25519, XEdDSA, AES-GCM/CBC/CTR, HKDF, HMAC, PBKDF2).
+  It does not use the official API: it violates WhatsApp's terms and the number can
+  be banned, so the sending limits are conservative by default.
+
+- **Add Redis and Valkey: RALStoreRedisPackage with TRALRedisClient (RESP2 and RESP3, ACL login, TLS, a pool any thread shares, pipelines and MULTI/EXEC), TRALRedisSubscriber (pub/sub on a connection of its own, kept across reconnections) and TRALRedisStore, so several servers share sessions, rate limits and revoked tokens; and RALModuleWebSocketRedisPackage with TRALHubRedisBackplane, which carries the events of the hubs between servers over Redis** (2026-11-17 – mobius1qwe)
+
+- **Add Capabilities.MaxListItems to the chat channels: a list longer than the platform takes (WhatsApp 10 rows, Messenger and Instagram 13 quick replies, Discord 25 options, Slack and Telegram 100) now reaches the user as numbered text answered by number, as buttons past MaxButtons already did, instead of failing at the platform** (2026-11-17 – mobius1qwe)
+
+- **Fix the media download check of the Slack, Discord, Teams and gateway chat channels: an address with credentials, such as https://files.slack.com:x@other.host/, passed as a platform host while the download went to the other host** (2026-11-17 – mobius1qwe)
+  Every channel now reads the host with RALChatUrlHost, which refuses an address
+  carrying user:password@ or a backslash.
+
+- **Add RALModuleChatMetaPackage: TRALChatWhatsApp talks to the official WhatsApp Business Cloud API (text, media, reply buttons and lists, templates, reactions, read marks, delivery statuses) and TRALChatMeta to Messenger and Instagram, both on one Graph API core that checks the X-Hub-Signature-256 of every webhook and answers Meta's verify token** (2026-11-17 – mobius1qwe)
+  Graph errors become the outbox's retries: the per-pair limit 131056 waits 4^X
+  seconds, throttling waits, the 24-hour window (131047) and an invalid token (190)
+  fail at once with the reason. Media is downloaded only from Meta's hosts over
+  https. The design package adds the verbs "Test token" and "Webhook settings".
+
+- **Add the list of the client's topic filters to TRALMQTTDataSetLink.Subscription in the Object Inspector; the registration of the component moves to the new design package RALModuleMQTTDBDsgn, so install it next to RALModuleMQTTDBPackage** (2026-11-17 – mobius1qwe)
+
+- **Add the schemas of the TRALDBCrudModule resources to Swagger and the IDE verb "Read columns": each resource shows its record, the columns a request may write and the required ones, read from the database catalog, and the verb fills Fields and KeyFields of every resource from its table** (2026-11-17 – mobius1qwe)
+  Swagger asks any route for its schemas through TRALBaseRoute.OpenAPISchemas (a new
+  virtual, False by default), so a module's own route class can describe its body
+  and answer. The SQLite catalog now reads the size and scale of the declared type.
+
+- **Add TRALMailRestModule and the TRALSendMail action: any RAL server sends e-mail on POST <Domain>/send (JSON or form, with attachments, straight through a TRALSMTPClient or into a TRALMailQueue), and a button, a menu or a route sends the message set in the Object Inspector** (2026-11-17 – mobius1qwe)
+  The module answers 200 with the result of each recipient, 202 with the job id
+  when a queue is linked, 502 with the SMTP code when the server refuses. Only
+  DefaultFrom and the AllowedFrom entries may be the author, request headers are
+  limited to X-* and List-*, and a line break in any field that becomes a header
+  is refused. OnBeforeSend changes or refuses the message.
+
+- **Add RALClientLiveBindingsPackage (Delphi XE3 and later): TRALJSONBindSourceAdapter shows the JSON a TRALClient gets in VCL and FMX controls through a TAdapterBindSource and the LiveBindings designer, and every change made in the controls goes back to the JSON (ToJSON)** (2026-11-16 – mobius1qwe)
+  The fields come from FieldDefs (seen at design time) or from the data, typed as text, integer, float or boolean; RootPath reaches a list inside an object. Lazarus has no LiveBindings: there the DBWare dataset does this.
+
+- **Add RALModuleGraphQLPackage and RALModuleGraphQLDBPackage: TRALGraphQLModule serves GraphQL (schema in SDL, resolvers by type and field, variables, fragments, directives, errors with path, introspection for GraphiQL, depth and cost limits, GET and POST), and TRALGraphQLDBBinding turns DBWare tables into types with list and key fields** (2026-11-16 – mobius1qwe)
+  The parser follows the October 2021 specification, extend type included. A field without a resolver reads its name in the JSON its parent resolved. A browser that opens the endpoint gets GraphiQL. Subscriptions are not served yet.
+
+- **Add RALModuleSignalRPackage: TRALSignalRModule lets the official SignalR clients (JavaScript, .NET) connect to a RAL server, call its methods (results, errors, server streams) and receive its calls to everyone, a connection, a user, a group or the others** (2026-11-16 – mobius1qwe)
+  It answers negotiate (versions 0 and 1, a token used once) and the JSON hub protocol over WebSockets, sends keep-alive pings, and tells the clients when the server stops so they reconnect. MessagePack, the other transports and client-to-server streams are not served.
+
+- **Add the SCGIRAL and UwsgiRAL engines: TRALSCGIServer and TRALUwsgiServer serve requests nginx (scgi_pass, uwsgi_pass) or Apache hands over, one per connection, with live streams, on TRALGatewayServer, a base for one-request-per-connection gateway protocols** (2026-11-16 – mobius1qwe)
+  The CGI variables give path, headers, cookies and client address as on the FastCGI engine; the request is judged before its body is read; a whole answer carries Content-Length. SCGI answers as CGI (Status: 200 OK), uwsgi as HTTP (HTTP/1.1 200 OK). UwsgiRAL requires SCGIRAL. Tested through nginx 1.24 on Linux with both protocols.
+
+- **Add TRALMetricsPlugin.PhaseTimes (the time before the handler, in the handler and after it, per route, in ral_http_request_phase_seconds) and CPUAffinity on TRALBalancer and TRALSocketLoop (each poll thread pinned to one processor, about 5% more requests per second with kept-alive connections), and size the work buffer of a streamed answer by the stream** (2026-11-16 – mobius1qwe)
+  Each tuning was measured on the same bench before it stayed. PhaseTimes asks the module, through TRALRequest.TimePhases, to note HandlerStartTick and HandlerEndTick; off, nothing is read. CPUAffinity is off by default and does nothing where the system cannot pin a thread (macOS). TRALResponse.Send, TRALResponseStream.SendStream and the delivery of a body to OnReceiveData allocated 64 KB for every copy: RALWorkBufferSize gives what is left of the stream up to 64 KB (1 KB body: 2.8 us to 0.3 us per copy, 12 threads). TCP_DEFER_ACCEPT and a per-thread buffer pool measured no gain and were left out.
+
+- **Add RALModuleHypermediaPackage: TRALHypermediaPlugin sends the JSON a route answers as HAL, JSON:API or an HTML page (a Mustache template or a page made from the data) when the Accept header asks, with the links listed for each resource, leaving plain JSON and errors as the handler answered them** (2026-11-16 – mobius1qwe)
+
+- **Add RALModuleStatefulPackage: TRALStatefulModule answers the routes of a TRALStatefulResource class on an instance shared by every request, one per user session (a cookie, with expiry and a session limit) or one per request, running the calls to one instance one at a time so its fields keep state without locks** (2026-11-16 – mobius1qwe)
+
+- **Add RALHostingTaskPackage: TRALTask runs work in the background on a pool every task shares, reports OnComplete, OnError or OnCancel (on the main thread with SynchronizeEvents), hands its Output to the task in Next, can be cancelled, and is waited for alone or in groups (WaitFor, WaitAll, WaitAny); anonymous work through FromProc and ContinueWith where the compiler has it** (2026-11-16 – mobius1qwe)
+
+- **Add RALPluginFeatureFlagsPackage: TRALFeatureFlags turns features on or off without a new build, for everyone, for a share of the users that stays the same for each user, for listed users or roles, or between two dates, from the Object Inspector and from the external configuration read again when its file changes; routes listed in a flag answer 404 while it is off, and IsEnabled asks in code** (2026-11-16 – mobius1qwe)
+
+- **Add RALModuleEventBusPackage: TRALEventBus lets parts of an application publish events on topics and others subscribe with the MQTT wildcards, delivered in the publisher's thread or on a pool of threads that keeps each subscriber's order, with subscriptions in the Object Inspector and anonymous handlers where the compiler has them; RALModuleEventBusMQTTPackage bridges the bus and an MQTT client both ways without loops** (2026-11-14 – mobius1qwe)
+
+- **Add chat channels for REST gateways (TRALChatGateway: Evolution API, WPPConnect Server and Z-API profiles or any JSON gateway mapped in the Object Inspector, webhook checked by HMAC, secret header or address list), Discord (interactions signed with Ed25519, gateway, REST v10), Slack (Events API and Socket Mode with the v0 signature, Block Kit, files) and Microsoft Teams (Bot Framework protocol without an SDK, JWT checked against the published keys), conversations in steps built in the Object Inspector (TRALChatFlow) and the bot's sessions in a database table (RALModuleChatDBPackage)** (2026-11-13 – mobius1qwe)
+
+- **Add RALHostingContainerPackage: TRALServiceContainer lists in the Object Inspector which class gives each service, by name or by interface, and how long an instance lives (one for the program, one per request that goes away when the request ends, or one each time); TRALService is the base of a service, RALRegisterService makes a class known, and fields marked [Inject] are filled where the compiler has the RTTI for it** (2026-11-13 – mobius1qwe)
+
+- **Add the Telegram channel (RALModuleChatTelegramPackage): TRALChatTelegram connects TRALChatBot to a Telegram bot by webhook with the secret token checked or by long polling, sends text with formatting, photos, documents, audio, video, location, contacts, polls and inline or reply keyboards, edits and erases messages, answers button presses, downloads received files only from Telegram's servers, and respects Telegram's rate limits and retry_after; IDE verbs test the token and set up the webhook** (2026-11-13 – mobius1qwe)
+
+- **Add OpenPGP to RALModuleMailPackage: TRALOpenPGP signs, encrypts, verifies and decrypts PGP/MIME messages and data with RSA, Ed25519 and Curve25519 keys that GnuPG imports and makes, with a keyring that reads armored or binary keys, passphrase-protected secret keys and key generation** (2026-11-13 – mobius1qwe)
+
+- **Add RALModuleChatPackage, the base for chat bots: TRALChatBot answers messages and commands from any channel with one message model (text with formatting, media, buttons, lists, location) that degrades to what each channel supports, TRALChatWebhookModule receives the platforms' webhooks with signature checks, replay window and deduplication and answers at once while the bot works on a thread pool in order per conversation, and the outgoing queue respects each platform's rate limits and Retry-After; conversation state survives a restart through a journal file** (2026-11-13 – mobius1qwe)
+
+- **Add mailbox serving and S/MIME to RALModuleMailPackage: TRALMailStore keeps mailboxes per user on disk with UIDs and flags that survive a restart, TRALPOP3Server and TRALIMAPServer (IMAP4rev2 and rev1, IDLE, MOVE, UIDPLUS) serve them over TLS with logins checked by the server's authentication plugins, and TRALSMIME signs, encrypts, verifies and decrypts S/MIME 4.0 messages (RSA, AES-CBC and AES-GCM, certificates from PEM or PFX files)** (2026-11-13 – mobius1qwe)
+
+- **Add mailbox reading and the checking of received mail to RALModuleMailPackage: TRALIMAPClient (IMAP4rev2 and rev1, folders, search, flags, copy, move, append, IDLE for new messages) and TRALPOP3Client read a mailbox over TLS with SCRAM, XOAUTH2 or a password, TRALDNSResolver queries DNS over UDP and TCP with a cache, and TRALMailVerifier checks SPF, DKIM and DMARC and writes the Authentication-Results header for TRALSMTPServer** (2026-11-13 – mobius1qwe)
+
+- **Add e-mail (RALModuleMailPackage): TRALMailMessage writes and reads MIME messages as streams, TRALSMTPClient sends over SMTP with STARTTLS or implicit TLS, SCRAM, XOAUTH2 and OAUTHBEARER in two round trips (pipelining and BDAT), TRALMailQueue sends in the background from a spool folder with per-recipient retries, TRALDKIMSigner and TRALDKIMVerifier sign and check DKIM (RSA and Ed25519), and TRALSMTPServer receives mail on ports 25, 587 and 465 with logins checked by the server's authentication plugins** (2026-11-12 – mobius1qwe)
+
+- **Add two server engines on third-party event loops: XSocketRAL (Delphi 11 and later) serves and calls HTTP on Delphi-Cross-Socket with TLS, live streams and handlers on a worker pool or, with ExecuteInIOThread, on the IO threads; the Lazarus package advancedhttpral (FPC 3.3 and later, experimental) serves on AdvancedHTTPServer** (2026-11-12 – mobius1qwe)
+
+- **Add zero-copy file answers to the Sagui engine: a file TRALWebModule serves (or any TRALFileStream answer) now goes from the disk to the socket through libmicrohttpd's sendfile, with Range and ETag unchanged; a 2 GB file costs the server about 40 times less CPU** (2026-11-12 – mobius1qwe)
+
+- **Add the NgHttp2 engine (NgHttp2RAL): TRALNgHttp2Server serves HTTP/2 over TLS (ALPN h2) and h2c with live streams, trailers and the nghttp2 limits against rapid reset and CONTINUATION floods, and the NgHttp2 client engine speaks HTTP/2 sharing one connection between TRALClients** (2026-11-12 – mobius1qwe)
+
+- **Add Protocol Buffers and gRPC: RALModuleProtobufPackage reads proto2, proto3 and edition 2023 files and the new ralprotoc tool writes a Pascal unit per .proto (a class per message without RTTI, open enums, oneof, maps, unknown fields kept, the proto3 JSON mapping and the well-known types); RALModuleGrpcPackage answers gRPC-Web and gRPC-Web text on every engine and native gRPC over HTTP/2 (TRALGrpcModule, generated service bases and clients, TRALGrpcClient), and TRALResponse gains AddTrailer for HTTP/2 trailers** (2026-11-12 – mobius1qwe)
+
+- **Add RALHostingJobQueuePackage: TRALJobQueue runs background jobs that survive a restart, with worker threads, new attempts with a growing wait (RetryAfter for a server's own wait, GiveUp for a permanent error), dead jobs to read, requeue or purge, and leases renewed while a job runs, so a killed process loses no job (delivery at least once); jobs kept in memory or in a spool folder several processes can share (TRALJobFileStore), and RALHostingJobQueueDBPackage keeps them in a database table through a TRALDBModule (TRALJobDBStore) for several machines** (2026-11-12 – mobius1qwe)
+
+- **Fix the CSRF token of a TRALViewModule page whose handler opens or renews the session: Session[] now returns the session opened, renewed or ended in the same request, and the view's own data is built after OnGetContext** (2026-11-11 – mobius1qwe)
+
+- **Add server-side pages to RALModuleWebPackage: TRALViewModule (routes that render a template, HTMX fragments without the layout, TRALHtmx for the HX-* headers), web sessions kept in memory, in a shared TRALKeyValueStore or in a signed and ciphered cookie (RegenerateSession, EndSession), TRALCSRFPlugin, TRALHtmlSanitizer, User-Agent reading and TRALUploadScanPlugin with TRALClamAVScanner; the package now requires RALNetPackage** (2026-11-11 – mobius1qwe)
+
+- **Add RALModuleWebSocketPackage: WebSocket routes with a hub of connections, users and groups, TRALWebSocketClient, and TRALHubModule with its JSON calls and events, the ralhub.js browser client and an MQTT backplane (RALModuleWebSocketMQTTPackage)** (2026-11-11 – mobius1qwe)
+
+- **Add WebSocket upgrades to the server core and to the Indy, fpHTTP and mORMot2 (smThreads, smAsync) engines, with the RFC 6455 frames, fragments, UTF-8 checks and permessage-deflate of TRALWSCodec** (2026-11-11 – mobius1qwe)
+  A 101 answer hands the connection to a TRALUpgradeHandler after the whole pipeline ran (plugins, authentication); the request is finished at once, so an upgraded connection holds no concurrency slot. TRALServer.SupportsWebSocket says which engines can; a WebSocket route on any other keeps the server from starting. The fpHTTP engine also waits for the accept loop of fcl-web before it takes a new Port, which raised "Operation not allowed while server is active" right after a stop.
+
+- **Add RALModuleMCPDBPackage: TRALMCPDBTools publishes MCP tools that each run one fixed SQL statement with declared parameters over a TRALDBModule** (2026-11-10 – mobius1qwe)
+
+- **Add TRALDBCrudModule: REST resources over tables with SQL generated from the database catalog, URL filters (simple and RQL), paging, ETag/If-Match, roles and tenants by column, schema or database** (2026-11-10 – mobius1qwe)
+
+- **Add the stdio transport to TRALMCPClient: it starts the MCP server as a child process (Command, Arguments) on FPC and on Delphi for Windows** (2026-11-10 – mobius1qwe)
+
+- **Add the MCP package (Model Context Protocol, revision 2026-07-28): TRALMCPServer with tools, resources, prompts, input requests and tasks over Streamable HTTP or stdio, and TRALMCPClient** (2026-11-10 – mobius1qwe)
+  TRALServerOAuth2 gains ResourceMetadata, sent as resource_metadata in its Bearer challenges (RFC 9728). The package groups also list RALCryptoCurvesPackage.
+
+- **Add RALCryptoCurvesPackage: X25519, Ed25519, HKDF and AES-GCM in pure Pascal, checked against the RFC vectors** (2026-11-10 – mobius1qwe)
+
+- **Add the JSON-RPC 2.0 package: TRALJSONRPCModule, TRALJSONRPCClient and a dispatcher any transport can use** (2026-11-10 – mobius1qwe)
+  Batches, notifications, declared parameters checked before the handler, and the public methods of an object exposed by extended RTTI on Delphi 2010 and later.
+
+- **Add Mustache templates to the Web module: TRALMustacheEngine with layouts, partials, inheritance and filters, datasets rendered record by record, and HTML, attribute, JavaScript and URL escaping** (2026-11-10 – mobius1qwe)
+
+- **Add hosting: run a server as a Windows service or systemd daemon, FastCGI, ISAPI and Apache module engines, an in-memory engine for tests, layered configuration and a job scheduler** (2026-11-06 – mobius1qwe)
+  RALHostingPackage (src/hosting): TRALServiceHost installs, starts and stops the
+  same executable as a Windows service (the SCM API, no SvcMgr) or a systemd
+  Type=notify daemon (READY, STOPPING, WATCHDOG; SIGTERM stops through Shutdown,
+  SIGHUP fires OnReload), or runs it in a console. TRALSystemLog writes to syslog
+  (the journal under systemd) or the Event Log, and can take a TRALLogPlugin's
+  lines. TRALConfig layers defaults, a JSON, INI or .env file, RAL_ environment
+  variables and --Key=value arguments, binds them to published properties and
+  reloads only the keys marked reloadable. TRALScheduler runs jobs by cron
+  expression (5 or 6 fields, lists, ranges, steps, names, aliases) or interval,
+  without overlap, and stops with the server, waiting for running jobs.
+  New engines: FastCGIRAL, a FastCGI 1.0 responder of its own on RALSocket for
+  nginx and Apache (kept connections, live streams, ABORT_REQUEST, GET_VALUES);
+  WebBrokerRAL, an ISAPI extension or Apache 2.4 module on Delphi (WebBroker) and
+  an Apache 2.4 module on Lazarus (custapache24), active from load to unload;
+  InProcRAL, TRALInProcServer and the InProc client engine, which hand
+  inproc://name requests through the whole pipeline without a socket.
+  Errors of these units are ERALException with codes 6400-6407, in the three
+  languages.
+
+- **feat: Ajustes de CGI, correções de graceful shutdown e merge do último PR** (2026-11-06 – mobius1qwe)
+
+- **Merge pull request #132 from FernandoBanhos/2.0** (2026-11-06 – Mobius One)
+  novas implementacoes
+
+- **- implementado RALJSON nativo - implementado RALBSON nativo, com conversor pra RALJSON - reimplementado RALOpenSSL - novo RALExceptions com error code, implemetado em RALErrorCodes - exceptions convertidas para ERALExceptions** (2026-11-06 – Fernando Castelano Banhos)
+
+- **Add objects in the body: a serializer, formatters by Accept, routes that take a validated class, a typed client, controllers by attributes and OpenAPI import** (2026-11-05 – mobius1qwe)
+  - RALModuleObjectsPackage: TRALObjectJSON turns published properties into JSON and
+  back on every compiler (nested objects, collections, TStrings, streams, datasets,
+  registered lists, sets, dates, five naming conventions, converters); formatters
+  by Content-Type and Accept (JSON, forms, CSV, YAML, q values, 406, 415).
+  - Routes with BodyClass and OnReplyObject (Server.CreateObjectRoute) get the body
+  read into the class and checked by ValidationRules: 422 problem+json with the
+  errors of each field, 400 for a body that cannot be read. RALAnswerObject answers
+  in the format Accept asks; TRALObjectClient calls APIs with objects.
+  - Swagger documents BodyClass and ResponseClass in components/schemas with the
+  rules as constraints, and serves swagger.yaml.
+  - Delphi 2010 and later: attributes ([JSONName], [JSONIgnore], [Required],
+  [MaxLength], [Range], [Pattern], [Email]), records, nullables and generic lists
+  (RALObjectRTTI); RALModuleControllersPackage turns classes with [Path], [GET],
+  [POST]... into routes, and TRALRestProxy makes a client from an interface.
+  - tools/ralopenapi writes TRALObject classes and a client from an OpenAPI 3 document.
+
 - **- implementacao de uma classe propria para JSON e BSON - novas funcoes implentadas para RALOpenSSL (nova funcionalidade em breve)** (2026-11-05 – Fernando Castelano Banhos)
+
+- **Add roles and policies per route, OpenID Connect login, JWT revocation and key rotation, password hashing and TOTP** (2026-11-05 – mobius1qwe)
+  - Every authenticator fills ARequest.Identity (name, roles, claims): Basic and
+  Digest through OnGetRoles, JWT and OAuth2 from RolesClaim. Routes and groups
+  ask Roles (any, or all with RequireAllRoles) or a named Policy, judged by the
+  new TRALAuthorizationPlugin (roles, claim values, scopes, OnEvaluate); a
+  missing role or a failed policy answers 403.
+  - TRALServerJWTAuth: Keys (kid, HS secrets or RS/ES PEM keys, NotBefore,
+  Retired) to rotate keys without logging anybody out, PublishJWKS, and
+  RevocationStore with Revoke and RevokeAllFor, shared with TRALServerOAuth2.
+  - RALOIDC: TRALOIDCLogin logs users in through Google, Microsoft Entra ID,
+  Keycloak, Auth0, Okta or any OpenID Connect issuer (authorization code with
+  PKCE, nonce, id_token checked against the issuer's JWK set) and issues the
+  application's own token; TRALClientOIDCAuth runs the device flow and the
+  browser flow on desktop programs.
+  - RALCryptoPasswordPackage: Argon2id (default), bcrypt, scrypt and PBKDF2 in
+  pure Pascal, PHC strings, RALPasswordVerify and RALPasswordNeedsRehash,
+  TRALPasswordHasher and TRALPasswordList (TRALServerBasicAuth.Passwords).
+  - Core crypto: BLAKE2b, Blowfish, Salsa20 and HOTP/TOTP (RALOTP) with base32
+  secrets and the otpauth URI of authenticator apps.
+
+- **Add TRALBalancer, a load balancer with its own listener (HTTP and TCP modes), an NGINX-style configuration with reload, TLS session resumption and a certificate per SNI name, and SCRAM in the core crypto** (2026-11-04 – mobius1qwe)
+  - TRALBalancer (RALModuleProxyPackage, which now requires RALNetPackage): HTTP mode
+  reads only the request head (RFC 9112 strict: request smuggling refused with 400,
+  oversized heads 431), streams bodies both ways with back pressure (chunked passed
+  through), keeps backend connections, ends TLS with a certificate per SNI name,
+  tunnels WebSocket, runs the server's validate plugins, retries idempotent requests
+  without a body on the next server (502/503/504), access log in combined or JSON
+  format, statistics in JSON and Prometheus, Reload while running. TCP mode passes
+  bytes with half-close and routes TLS it never opens by the SNI name.
+  - RALProxyConfig: TRALProxyConfig reads a subset of the NGINX syntax (http, stream,
+  upstream, server, location, proxy_pass, TLS, timeouts, include), refusing unknown
+  directives with file, line and column; TRALProxyHost starts it and reloads another
+  one without closing open connections.
+  - RALModuleProxyDsgn: the registration moves to a design package, with the verbs
+  "Test servers" (TRALUpstream.TestServers) and "Test port" (TRALBalancer.TestPort).
+  - RALTLS: client session resumption (RALTLSSessions, TRALSocketSSL.ResumeSession, on by
+  default, used by the MQTT client), several certificates on one listener chosen by SNI
+  (AddCertificate, StrictServerName), RALTLSPeekClientHello/RALTLSPeekServerName, a
+  non-blocking client handshake; with OpenSSL 3 a peer that closes without close_notify
+  is a close again, as with 1.1.1.
+  - RALSocket: Peek, ConnectStart/PendingError, and on Windows no SYN retry to a loopback
+  address (a closed local port failed only after ~2 s). TRALSocketLoop: PollEvents,
+  Returned, Attach and a per-thread Context for the owner.
+  - RALSCRAM (PascalRAL): SCRAM-SHA-1/256/512 on both sides, HMAC and PBKDF2, checked
+  against the RFC 5802 and 7677 vectors; the MQTT authenticators use it.
+
+- **Add a reverse proxy with load balancing (TRALUpstream, TRALProxyModule) and TRALForwardedPlugin for servers behind a proxy** (2026-11-02 – mobius1qwe)
+  - RALPluginForwardedPackage: TRALForwardedPlugin puts the client's address,
+  scheme and host from Forwarded (RFC 7239) or X-Forwarded-For/-Proto/-Host in
+  the request when the peer is in TrustedProxies (addresses, IPv4/IPv6
+  networks, 'loopback', 'private'). The chain is read from the right, past the
+  trusted proxies, so a forged entry from the client is not believed; the
+  headers of an untrusted peer are taken out. It runs before every plugin, so
+  IP lists, brute force, rate limit and log see the real client.
+  - RALModuleProxyPackage: TRALUpstream picks a server by smooth weighted round
+  robin, least connections, IP hash, consistent hash (path, header or cookie;
+  a server that leaves moves only its own keys) or two random choices, with
+  backup servers, MaxConnections, sticky cookie, passive failure counting and
+  an active health check, and keeps per-server statistics (JSON and
+  Prometheus). TRALProxyModule passes the requests a rule matches (path, host,
+  StripPrefix) to it from any TRALServer, with the server's plugins in front:
+  hop-by-hop headers stay on their hop, X-Forwarded-* and Via are added, the
+  answer is relayed in pieces with constant memory, a redirect goes back as it
+  came, Set-Cookie lines pass whole, and an idempotent request that reached no
+  server goes to the next one.
+  - TRALClient: KeepCookies (off for a client that speaks for many users),
+  Execute for any method with OnReceiveData, MaxRedirects 0 now hands the 3xx
+  back on every engine instead of failing, the head of an answer read in pieces
+  carries its headers and cookies at the first piece, and
+  Params.SetCookieLines keeps each Set-Cookie line with its attributes.
+  - HTTP_GatewayTimeout (504) in RALConsts.
+
+- **Add TRALSocketLoop: the server event loop of RALNetPackage, now running the MQTT broker** (2026-11-01 – mobius1qwe)
+  RALSocketLoop holds what a server on RAL's own sockets needs besides its
+  protocol: a thread that accepts on the owner's listeners, N poll threads that
+  each own a slice of the connections (a new one goes to the least busy, a
+  datagram to itself wakes a thread), and a timer. The protocol descends from
+  TRALSocketLoopConnection and answers in Serve, HandleError, FlushOutput,
+  HasOutput and Stopping. The MQTT broker is its first owner, with the same
+  behaviour and the same throughput as with its own threads.
+
+- **Add RALNetPackage: RAL's own sockets, TLS and DTLS, WebSocket and proxy, now shared beyond MQTT** (2026-11-01 – mobius1qwe)
+  The socket, TLS, WebSocket and proxy units that came with MQTT moved to src/net
+  under general names, so e-mail, a balancer and WebSocket clients can use them:
+  RALSocket (TRALSocket, TRALChannel, TRALSocketChannel, TRALLayerChannel,
+  RALPoll, RALResolve, RALSocketNow), RALTLS (TRALSocketSSL, TRALTLSContext,
+  TRALTLSChannel, TRALDTLSSession), RALWebSocket (TRALWebSocketChannel, with a
+  Protocol property for the subprotocol) and RALSocketProxy (TRALSocketProxy).
+  They know nothing of MQTT and raise ERALSocketError, ERALTLSError and
+  ERALWebSocketError (with the close code the failure calls for).
+  RALModuleMQTTPackage requires RALNetPackage. TRALMQTTSSL and TRALMQTTProxy keep
+  their names as subclasses, and published values (mtv12, mpkHTTP) keep theirs,
+  so MQTT forms load as before; the broker still answers a broken WebSocket frame
+  with the matching DISCONNECT reason.
+
+- **Add operation plugins: access log, trace context, metrics, health checks, rate limit, HTTPS redirect, maintenance, method override, response cache, problem details and client retry** (2026-11-01 – mobius1qwe)
+  - RALPluginObservabilityPackage: TRALLogPlugin (common, combined and JSON lines,
+  file rotation, redacted headers), TRALTracePlugin (W3C traceparent, traceresponse,
+  OTLP/HTTP JSON export; a TRALClient called from a handler carries the trace on),
+  TRALMetricsPlugin (Prometheus text at /metrics, by method, route pattern and
+  status) and TRALHealthPlugin (/health/live and /health/ready with checks).
+  - RALPluginTrafficPackage: TRALRateLimitPlugin (fixed window, sliding window and
+  token bucket; per IP, user, header or route; per-path rules; 429 with
+  Retry-After and the RateLimit headers), TRALHttpsRedirectPlugin (301/308,
+  X-Forwarded-Proto, HSTS), TRALMaintenancePlugin (503 with allowed IPs and paths)
+  and TRALMethodOverridePlugin (X-HTTP-Method-Override or _method on POST).
+  - RALPluginCachePackage: TRALResponseCachePlugin keeps GET/HEAD answers of the
+  chosen routes for a TTL, never for requests with credentials unless asked, and
+  gives answers a strong ETag with 304 for If-None-Match.
+  - TRALMemoryStore and TRALFileStore: key/value stores with expiry and atomic
+  increments, shared by plugins; the file store serves several processes.
+  - TRALServer.ErrorFormat := efProblemJSON answers the errors RAL builds as RFC
+  9457 JSON with the trace id; ExceptionMap gives an exception class its status;
+  DeveloperMode shows the exception to DeveloperIPs only. AResponse.AnswerError
+  and AnswerProblem answer the same way from a handler.
+  - TRALClient.Retry (status list, transport errors, constant, linear or
+  exponential waits with jitter, Retry-After; idempotent methods unless told
+  otherwise) and TRALClient.CircuitBreaker (rteCircuitOpen per host and port).
+  - The request now knows StartTick, ResponseStatus, BytesSent and TraceId when it
+  finishes; TRALResponse.AddWireHandler runs once before the body goes out.
+  - The fpHTTP server filed the headers fcl-web knows by name (User-Agent, Referer,
+  Host) only after ValidateRequest, so validating plugins did not see them; they
+  come first now, as on every engine.
+
+- **Add typed and constrained route params, route groups, a route tree, QUERY, API versions, PathBase and RAL's own regular expressions** (2026-11-01 – mobius1qwe)
+  - A path param with a type or constraints (:id<int:range(1,9)>, MinValue,
+  MaxValue, MinLength, MaxLength, Values, Pattern) is checked when the route is
+  matched: a value it refuses makes the route not match. Optional params (:b?)
+  and a wildcard (*rest) are new in the route text.
+  - RALRegex: regular expressions with the RE2 syntax and linear time (lazy DFA,
+  Pike VM), the same on Delphi and FPC; no backreferences or lookaround.
+  - From 16 routes the lookup walks a tree of the segments, with the same choice as
+  before; the request path is split once per request.
+  - Route groups (RouteGroups) with a path prefix, SkipAuthMethods, Versions and
+  OnBeforeExecute/OnAfterExecute; routes get the same events. A plugin can be
+  limited to paths with IncludePaths/ExcludePaths.
+  - The QUERY method on the server and on the Indy, fpHTTP, mORMot2, netHTTP,
+  OkHttp, MsQuic and Kwik clients (TRALClient.Query, SupportsMethod).
+  - TRALServer.ApiVersioning (path, header, query or media type; ARequest.ApiVersion;
+  Sunset headers) and TRALServer.PathBase for a server behind a proxy subpath.
+  - RALRoutesAnon: Server.Get('/ping', procedure ...) where the compiler has
+  anonymous methods.
+  - A route that repeated a param name (/:id/:id) raised EListError when set, and
+  the Swagger tags list held an object never created without PostmanTag; both
+  are corrected. Swagger leaves QUERY out (OpenAPI 3.1) and tags routes by group.
+
+- **Add capability symbols for anonymous methods, attributes, extended RTTI, TVirtualInterface and generics** (2026-11-01 – mobius1qwe)
+  PascalRAL.inc now says what the language and RTL of each compiler offer
+  (RALHasAnonMethods, RALHasAttributes, RALHasExtRTTI, RALHasVirtualInterface,
+  RALHasGenerics), measured on Delphi XE2, 10, 10.4 and 13 and on FPC 3.2.2, 3.2.3 and
+  3.3.1. Optional sugar units sit under them and compile empty elsewhere. The tool
+  .agents/tools/capabilities prints the symbols and exercises each one.
+
+- **Add MQTT: client and broker for MQTT 3.1.1 and 5.0, MQTT-SN client and gateway, and a REST bridge** (2026-10-27 – mobius1qwe)
+  New packages RALModuleMQTTPackage, RALModuleMQTTDsgn and the optional
+  RALModuleMQTTDBPackage (src/modules/mqtt).
+  - TRALMQTTClient connects over TCP, TLS, WebSocket and HTTP or SOCKS5 proxies, keeps
+  its session across reconnections and program restarts, and signs in with a password,
+  SCRAM, a JWT or OAuth2 token, a self-signed JWT or an Azure SAS.
+  - TRALMQTTBroker is a TRALServer: the server's plugins and authenticators judge MQTT
+  logins. Retained messages, wills, shared subscriptions, permissions, $SYS topics and a
+  journal that keeps sessions and queues across restarts.
+  - TRALMQTTSNClient and TRALMQTTSNGateway speak MQTT-SN 1.2 and the 2.0 draft over UDP
+  and DTLS; MQTT-SN clients become sessions of the RAL broker.
+  - TRALMQTTRestModule publishes to the broker and reads it over HTTP.
+  - TRALMQTTDataSetLink shows the messages a client receives in any dataset.
+  - Actions to connect, disconnect and publish, and the IDE verbs "Test connection"
+  and "Test ports".
+
+- **Add response streaming: Send, Server-Sent Events, Detach and reading answers in pieces on the client** (2026-10-26 – mobius1qwe)
+  Server: the first Send (or SendEvent, BeginStream) sends status and headers and
+  the body goes out in pieces while the handler runs; Detach keeps the stream open
+  for other threads, with SSE pings every StreamKeepAlive. Live on fpHTTP, Indy,
+  Sagui, CGI (Lazarus) and Synopse smThreads with a mORMot2 that has
+  BeginChunkedResponse (.agents/MORMOT2_PR_STREAMING.md); other engines send the
+  pieces together at the end. Routes take Streaming, which Swagger and Postman
+  show as text/event-stream. TRALConcurrencyPlugin.MaxStreams caps open streams,
+  and TRALCompressPlugin.CompressStreams (off by default) compresses them with
+  gzip or deflate flushed per piece.
+  Client: OnReceiveData and OnServerEvent (and Get/Post overloads taking one)
+  receive a 2xx answer as it arrives on Indy, fpHTTP and mORMot2, decoded piece by
+  piece; KeepStreamBody keeps the body, ACancel ends the call with rteCancelled,
+  and a call that handed a piece over is never sent again. netHTTP, OkHttp and the
+  QUIC engines hand the body over at the end.
+  Also: TRALClient no longer builds an empty URL when BaseURL gets fewer lines
+  after a failover moved the index.
+
+- **Add stored procedures by name, AutoCommit and client-side transactions to DBWare** (2026-10-25 – mobius1qwe)
+  TRALDBModule.ProcOptions opens one route, proc/:name, that finds the procedure in
+  the database catalog (Firebird, PostgreSQL, MySQL) and calls it with the right
+  syntax; any HTTP client posts JSON and gets the rows in the storage its Accept
+  names, several datasets as multipart/mixed. Filter, Schemas and OnValidateProc
+  narrow it. TRALDBModule.AutoCommit off makes a request all or nothing, and
+  TRALDBConnection.StartTransaction/Commit sends queued operations as one request.
+  The memtables gain StoredProcName, ExecProc, NextRecordSet and ResultSets, and the
+  connection ExecProcRemote. The DBWare envelope is now version 2 (param directions,
+  outputs, several result sets); version 1 is still read and answered.
+  LibLocation keeps an absolute path as it is.
+
+- **feat: Reforma dos agentes, adição de skills para otimizar consumo de tokens feat: Ajuste dos ícones e arquivos de recurso para versão 2.0** (2026-10-13 – mobius1qwe)
+
+- **feat: Módulo SOAP e funções de XML** (2026-10-12 – mobius1qwe)
+
+- **feat: RALConcurrency para controlar consumo de CPU otimizando processamento de requisições feat: Ícones dos plugins fix: Ajustes diversos de performance no pacote** (2026-10-06 – mobius1qwe)
 
 - **feat: adição de métodos funcionais para facilitar AllowedMethods e SkipAuthMethods** (2026-10-04 – mobius1qwe)
 
@@ -467,7 +2628,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **feat: Função de detectar o IP em que o servidor RAL está rodando fix: Correção de MIMEtypes para Apple** (2026-09-29 – mobius1qwe)
 
+- **feat: plugin de certificado autoassinado para todos os motores com renovação automática** (2026-09-28 – mobius1qwe)
+
 - **feat: ajuste de ícone MsQuicServer para Delphi e Lazarus fix: correção de instalação de brotlicompress no Delphi** (2026-09-28 – mobius1qwe)
+
+- **feat: otimização interna de consumo de memória e fluxo de ciclo de vida do stream interno** (2026-09-27 – mobius1qwe)
+
+- **feat: melhoria de desacoplamento e independência de módulos** (2026-09-26 – mobius1qwe)
+
+- **primeira rodada de bugfix das implementações** (2026-09-26 – mobius1qwe)
+
+- **feat: Refactor do núcleo do server para usar nova estrutura de plugins e módulos feat: Autenticação Digest e OAuth2** (2026-09-26 – mobius1qwe)
 
 - **fix: padronização de código fix: padronização de units para UTF8 fix: correção de instalação XE2 e Seattle 10.0 fix: qualidade do gzip na compressão fix: padronização e correção de ISO8601 com timezone fix: correção de claim duplicado no AddClaim fix: correção de libbrotli static link feat: helper dbware para expor o objeto de conexão** (2026-09-25 – mobius1qwe)
 
@@ -722,7 +2893,159 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Changed
+- **Merge branch '2.0' into dev: RAL 2.0** (2026-12-12 – mobius1qwe)
+
+- **Redraw the component icons on the Penpot base components** (2026-12-07 – mobius1qwe)
+  The 125 icons of the plugins, modules, mail, chat, MQTT, storage and
+  database packages are now vector drawings over the shared base
+  components, exported again to the Delphi .dcr and Lazarus .lrs files.
+
+- **TLS plugin: SNICertificates, ClientCAFile and RequireClientCert; terminator MaxConnections** (2026-12-07 – mobius1qwe)
+
+- **TLS: server https comes from the TLS plugin only, the engine SSL is not read** (2026-12-07 – mobius1qwe)
+  TRALSelfSignedPlugin serves its certificate through an own TRALSSLPlugin;
+  Indy, fpHTTP, NgHttp2, mORMot2, XSocket, MsQuic, MQTT, mail and the balancer
+  ignore SSL.Enabled and the SSL certificate properties. smHttpSys keeps the
+  machine store. RALPluginTLSPackage requires RALPluginSSLPackage and RALNetPackage.
+
+- **AdvancedHTTP server takes its HTTPS from the TLS plugin when one is linked** (2026-12-07 – mobius1qwe)
+
+- **Mail servers and the balancer take their TLS from the TLS plugin when one is linked** (2026-12-07 – mobius1qwe)
+
+- **MQTT broker takes its TLS from the TLS plugin when one is linked** (2026-12-07 – mobius1qwe)
+
+- **mORMot2 server takes its HTTPS from the TLS plugin when one is linked** (2026-12-07 – mobius1qwe)
+
+- **Sagui and XSocket servers take their HTTPS from the TLS plugin when one is linked** (2026-12-07 – mobius1qwe)
+  The plugin can also hand its certificate as PEM text, read from its files when it holds files.
+
+- **fpHTTP server takes its HTTPS from the TLS plugin when one is linked** (2026-12-07 – mobius1qwe)
+
+- **Indy server takes its HTTPS from the TLS plugin when one is linked** (2026-12-07 – mobius1qwe)
+  The plugin's switch rules over the engine's own SSL.Enabled; Indy serves only certificate files, so a plugin holding PEM text is refused with the reason.
+
+- **Limit the Argon2 cost an OpenPGP message or key may ask for to 2 GiB and 16 passes** (2026-12-06 – mobius1qwe)
+
+- **Describe OpenPGP version 6 and post-quantum support in CLAUDE.md** (2026-12-06 – mobius1qwe)
+
+- **The BSON storage writes a dataset record by record, in the same memory whatever its size** (2026-11-28 – tempraturbo)
+  The storage built the whole dataset as a TRALJSON tree (an object per cell), encoded
+  it into a buffer and copied that: 20 thousand records held 30 MB before the first
+  byte went out. TRALBSONStreamWriter (RALBSON) writes BSON element by element straight
+  into the stream, filling the lengths in by seeking back (a stream that cannot seek
+  gets the document through a buffer), and the storage writes through it: a few KB
+  for any number of records, and the same bytes as before.
+  A double now goes as its exact bits. The tree wrote it through its 17-digit text,
+  which on Win64 and on FPC does not come back to the same double (a third of the
+  values on Win64, nearly all on FPC, and MaxDouble raised); -0 is still written as
+  +0 and any NaN as the one NaN, as the text form wrote them.
+
+- **Faster chat bot commands: a cmmRegex command compiles its expression once, when Pattern or Match is set, and Channels is read once when it is set, instead of both on every message (20000 messages against 10 regex commands: 2674 ms before, 87 ms now)** (2026-11-28 – tempraturbo)
+
+- **Faster chat bot store with a journal: a change is written under the lock and reaches the disk outside it, one flush for every thread waiting (group commit), so reads never wait for the disk; extending a session writes only its time to live, and a compaction waits for as many writes as there are keys (8 threads: 2181 puts/s and Get waiting up to 554 ms before, 2615 puts/s and no wait now)** (2026-11-28 – tempraturbo)
+  The journal carries E lines (key and time to live), which an older RAL skips.
+
+- **Faster chat outbox with many conversations waiting: each conversation keeps its own queue and the next delivery comes from two heaps, instead of every delivery walking the whole queue under the lock Send takes (10000 messages to 10000 chats: 114 s before, 0.3 s now)** (2026-11-28 – tempraturbo)
+  Conversations and the limiter's buckets tell chat ids apart by case, as the platforms do (TRALChatKeyList).
+
+- **Faster Discord interactions under load: the tokens waiting for an answer are kept in arrival order and pruned from the head, instead of the whole list being rebuilt one element at a time for each interaction (4000 interactions: 906 ms before, 65 ms now)** (2026-11-28 – tempraturbo)
+
+- **gRPC-Web text bodies are decoded straight into the frame buffer as they arrive, with no allocation per character and no copy of what was held: a 4 MB message in 16 KB pieces reads in 38 ms instead of 820 ms on Delphi, and in 59 ms instead of 1530 ms on FPC** (2026-11-28 – tempraturbo)
+
+- **Faster MQTT broker with a journal: the file is written and flushed to the disk outside the broker's lock, once for every connection waiting (group commit), before the acknowledgements that depend on it** (2026-11-28 – tempraturbo)
+  With SessionStore mskFile and SyncWrites, every PUBLISH that wrote for a session away
+  and every PUBREL of a persistent session cost an fsync while all connections waited for
+  the broker's lock. Under the lock the journal now only seals its records in memory
+  (Flush gives a ticket); outside it, Sync writes everything sealed in one write and one
+  fsync and returns once the ticket is on the disk, so the threads that waited behind it
+  find theirs written. The PUBACK, PUBREC and PUBCOMP still go only after that. The file
+  is never touched under the lock, because on NTFS a write waits for an fsync of the same
+  file. QoS 0 and the records no acknowledgement waits for reach the file within the
+  timer's second. Measured on this machine (4 cores, SyncWrites, QoS 1 to a session
+  away): 4 publishers from 1520-1560 to 1925-2070 messages per second, and a publisher
+  with no journal record next to them from 380-425 to 710-962.
+  A write starts at the end of the last whole record, so one that failed is written
+  over, never followed by records the next start would cut off; and a compaction whose
+  journal file cannot be opened again after the swap leaves the journal to open it at
+  the next Sync instead of raising an access violation.
+
+- **Faster MQTT-SN gateway on long queues: taking a batch of 32 messages from a session's queue, or giving one back, costs the batch, not the whole queue, under the broker's lock** (2026-11-28 – tempraturbo)
+
+- **Faster MQTT broker under load: routing, acknowledgements and retained messages no longer walk every subscriber, message in flight or retained message under the broker's lock** (2026-11-28 – tempraturbo)
+  - Route marks the sessions a message already targets, so overlapping subscriptions of one session merge in O(1) instead of a search of every target (O(N^2) per message). 5000 sessions with two overlapping subscriptions: 26.4 ms per message before, 0.75 ms after.
+  - Permissions split each rule's filter once, when it is set, and the topic of a message once for all its subscribers; '%u' and '%c' are compared in place, with no copy. With 20 rules: 29.6 ms per message before, 1.5 ms after.
+  - Retained messages live in a tree of their topics: a SUBSCRIBE walks only the branches its filter matches. With 100 000 retained messages: 46.5 ms per SUBSCRIBE before, 0.04 ms after.
+  - What a session has in flight is a list in order with an index by packet identifier, and the count on the wire is kept as messages come and go; the queue is a ring buffer. A client with Receive Maximum 65535: 20 000 QoS 1 messages it does not acknowledge took 2320 ms before and 177 ms after; their 20 000 PUBACKs in reverse order 2198 ms before and 46 ms after.
+  - The 8 KB bitmap of packet identifiers of a session is made at the first identifier.
+
+- **The job queue's keeper extends leases outside the queue's lock, so workers claim and start jobs while a slow store answers** (2026-11-27 – tempraturbo)
+  A worker that ends a job while the keeper extends a lease waits for that one
+  call, so it files the outcome with the lease the store holds.
+
+- **The memory job store claims, finds and files jobs in O(log n): emptying a queue of n jobs no longer costs n squared under its lock** (2026-11-27 – tempraturbo)
+  Ready and leased jobs sit in binary heaps ordered by time and arrival, with a
+  hash index by Id and the arrival order for List, so the claim order is the one
+  it was: the earliest time first, ties to the job that arrived first.
+
+- **NgHttp2 engine: headers go through as UTF-8 pairs, the worker queue takes in constant time, and the client's DATA frames stop allocating** (2026-11-27 – tempraturbo)
+  The server kept each header as a UTF-16 "name=value" line of a TStringList
+  and turned it back to UTF-8 with Names and ValueFromIndex, which search for
+  the '=' every time; the fields nghttp2 reads grew by one at a time and every
+  name went through LowerCase on a string. Headers are UTF-8 name and value
+  arrays now, the fields are sized once and the names an answer always carries
+  are given once. The worker queue moved its whole list on every take; it moves
+  a head now. The client made a stream per DATA frame (up to 16 KB): the poll
+  thread and the caller swap two buffers instead.
+
+- **Redis connections and WebSocket reconnections reuse one TLS context** (2026-11-27 – tempraturbo)
+  Each pooled Redis connection and each reconnection of TRALWebSocketClient built a TLS context of its own, which on Windows copies the whole ROOT store certificate by certificate. TRALRedisClient now keeps one context for its connections and TRALWebSocketClient keeps the last one, both made again only when the SSL settings change.
+
+- **TRALJSONBodyPlugin reads the body without taking it through UTF-16** (2026-11-27 – tempraturbo)
+  Trim and LowerCase of the RTL converted the whole body (megabytes) and the content type to UTF-16 and back on Delphi just to see whether it starts with '{'; RALTrim and RALPosText read the bytes where they are.
+
+- **IP lists and web sessions compare keys without the system locale** (2026-11-27 – tempraturbo)
+  TRALStringListSafe, which the white, black, brute force and flood lists and
+  the web sessions consult on every request under their lock, now compares as
+  RALSameName does - ASCII letters folded, every other character as it is -
+  instead of asking the operating system's locale comparison for each step of
+  the search. It still ignores the case of 'A' to 'Z'.
+
+- **Storages write and read JSON and CSV with far fewer allocations per value** (2026-11-27 – tempraturbo)
+  The JSON writers join each pair in UTF-8 instead of through Format, which on
+  Delphi turned every value of every record into UTF-16 and back, and escape a
+  text straight from its bytes. JSON, CSV and BIN write a value's bytes where
+  they are, with no copy into a TBytes. CSV writes each value straight into the
+  stream, doubles quotes in one pass, and reads in blocks with a value buffer
+  that doubles; TRALStorageCSV.ReadLine gives the values of a line as an array
+  of StringRAL (TRALCSVValues) instead of a TStringList.
+
+- **JSON text with accents is parsed without a round trip through UTF-16** (2026-11-27 – tempraturbo)
+  A string token that is not ASCII is checked as UTF-8 where it is and copied,
+  and TRALJSON.EncodeUTF8 and DecodeUTF8 check the bytes the same way, instead
+  of decoding the text to UTF-16 and encoding it back to learn it was valid.
+  The BSON reader and writer go through them for every string.
+
+- **Make the MQTT broker write each PUBLISH from parts the message builds once, with no packet object or copy of the properties per subscriber (0.4 allocations per delivery instead of 7), and keep clean sessions out of its journal** (2026-11-17 – mobius1qwe)
+
+- **Speed up the servers on RAL's socket loop with several I/O threads (MQTT broker, SMTP, POP3 and IMAP servers, balancer, NgHttp2): a thread now wakes each of the others once at the end of its pass instead of once per packet, so the MQTT broker on 12 threads went from 65 to 210 thousand messages per second and a fan-out to 100 subscribers from 135 thousand to 2 million deliveries per second** (2026-11-17 – mobius1qwe)
+
+- **Change the IDE splash and about text to Pascal Rapid API Library** (2026-11-17 – mobius1qwe)
+
+- **Document SCGI, uwsgi, SignalR, GraphQL and LiveBindings in the agent skills** (2026-11-16 – mobius1qwe)
+
+- **Improve TRALMailMessage writing: the text and HTML bodies are checked and copied in one pass over the bytes, so a 100 KB message is written about seven times faster (0.18 ms instead of 1.2 ms) and TRALSMTPClient sends more messages per second** (2026-11-13 – mobius1qwe)
+
+- **Merge branch '2.0' of github.com:OpenSourceCommunityBrasil/PascalRAL into 2.0** (2026-11-06 – mobius1qwe)
+
+- **Merge remote "origin/dev"** (2026-10-24 – mobius1qwe)
+
 - **Merge branch 'dev' of https://github.com/OpenSourceCommunityBrasil/PascalRAL into dev** (2026-10-13 – mobius1qwe)
+
+- **Merge remote-tracking branch 'remotes/origin/dev' into 1.3-plugin** (2026-10-08 – mobius1qwe)
+
+- **Merge remote-tracking branch 'remotes/origin/dev' into 1.3-plugin** (2026-10-05 – mobius1qwe)
+
+- **Merge remote-tracking branch 'origin/dev' into 1.3-plugin** (2026-10-05 – mobius1qwe)
 
 - **Stop counting a client's first request as a flood, and answer 400 to a multipart body with no part** (2026-10-04 – tempraturbo)
   Flood protection measures an interval from a client's second request on. The
@@ -784,6 +3107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OnlyNumbers build their result in one allocation, and DecodeHTML keeps a
   lone '&' and the text after it.
 
+- **Merge remote-tracking branch 'remotes/origin/dev' into 1.3-plugin** (2026-09-29 – mobius1qwe)
+
 - **Offer each engine package only the platforms it can serve** (2026-09-21 – tempraturbo)
   The three lists said whatever the template they were copied from said. MsQuic
   listed Android, where its library has no binary anybody publishes; OkHttp and
@@ -832,11 +3157,972 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Fixed
+- **Fix client TLS plugin: the connection key hashes the whole profile, not the PEM lengths** (2026-12-11 – mobius1qwe)
+
+- **Fix self-issued certificates: allow keyCertSign so OpenSSL 1.0.x accepts them as their own anchor** (2026-12-11 – mobius1qwe)
+
+- **Fix client TLS plugin forcing the certificate check when SSL.Verify is svNever (fpHTTP, Indy)** (2026-12-10 – mobius1qwe)
+
+- **Fix mORMot2 on Windows turning the TLS plugin's PEM files into a PKCS#12 when OpenSSL is the engine's TLS: OpenSSL reads them as they are** (2026-12-10 – mobius1qwe)
+
+- **Fix MCP subscriptions/listen losing a change made right after the acknowledgement: the subscription is registered before the acknowledgement is sent** (2026-12-10 – mobius1qwe)
+
+- **AdvancedHTTP: fix the empty var block in SetActive, the library TLS is never used** (2026-12-07 – mobius1qwe)
+
+- **Fix TLS plugin switched off while the server is stopped being ignored on the next start** (2026-12-07 – mobius1qwe)
+
+- **Fix the runtime packages not compiling for Android, iOS and macOS (Delphi 10.4 to 13) and for macOS 32 on XE2: RALTickMicro and the socket clock without clock_gettime on Apple, RALMIMETypes without Macapi.Helpers, MarshaledAString on XE2, the 1.x RALDBTypes.RALLegacyWire alias left out where the LLVM back ends refuse an absolute (set RALStorageTypes.RALLegacyWire there), and the Indy client's host check on a statically linked OpenSSL (iOS devices), which leaves the certificate to OnServerCertificate** (2026-12-04 – mobius1qwe)
+
+- **Fix RALCryptoPasswordPackage, RALPluginAuthPackage, RALHostingPackage and NgHttp2RAL not compiling on Delphi XE2 to 10 Seattle** (2026-12-01 – mobius1qwe)
+  RALPassword and RALNgHttp2Server assigned a Char to a UTF8String element, RALConfig used
+  CP_UTF8 (declared only in the Windows unit there), and RALOAuth2Fetch passed an untyped nil
+  for a method pointer, which those compilers match to no overload.
+
+- **Document the per-version Delphi package folders: the master pkg/Delphi/D130, the pkgversions tool and its -check, and every runtime package in requires** (2026-12-01 – mobius1qwe)
+  AGENTS.md, CLAUDE.md, PROJECT_MAP.md and the skills ral-packages, ral-build and ral-engine
+  point at pkg/Delphi/D<version>; ral-packages says how a change in the master reaches the other
+  folders. bplunits finds the .dpk of a .bpl named with a version suffix (IndyRAL370.bpl), in
+  the master folder first.
+
+- **Fix the Apache module (WebBrokerRAL) on FPC 3.0/3.2: fcl-web's TApacheRequest left method, path and query empty and every request killed the Apache child; TRALApacheHandler now fills them from request_rec** (2026-12-01 – mobius1qwe)
+
+- **Fix the Indy, Sagui and uniGUI engines filing the query params after ValidateRequest: a validation plugin (ApiVersioning by query, AccessTokenFromQuery) found none** (2026-12-01 – mobius1qwe)
+
+- **Fix the fpHTTP engine not compiling with the fcl-web of FPC Unleashed, which has the connection handler but not the 3.3 header limits: RAL reads the request head itself only on fcl-web 3.2, where HandleRequest is virtual** (2026-11-30 – mobius1qwe)
+
+- **Fix IndyRAL not compiling with the Indy of Delphi 10 Seattle to 10.4: the host name check reads the certificate through TIdX509's protected field and loads X509_check_host without LoadLibFunction, which that Indy lacks** (2026-11-30 – mobius1qwe)
+
+- **Fix PascalRAL not compiling on Delphi XE2 to 10 Seattle: the body cipher nonce assigned a Char to a UTF8String element** (2026-11-30 – mobius1qwe)
+
+- **Fix the fpHTTP server and client over TLS dying with SIGPIPE on Linux when the peer closes: OpenSSL's write raised it with its default action, ending the process; it is now ignored, as RALTLS does, unless the application installed a handler** (2026-11-30 – mobius1qwe)
+
+- **Fix the MQTT and MQTT-SN clients leaking an exception each time a connection or a subscription is refused: NotifyError takes a reason code and a message, so no throwaway exception is built** (2026-11-30 – mobius1qwe)
+
+- **Fix the double read from a number's text: it is the nearest one, with the same bits on Win32, Win64, FPC and any FPU mode** (2026-11-29 – tempraturbo)
+  JSON (AsNumber, and BSON through it), RALTryStrToFloat (params, filters,
+  protobuf, templates), the YAML and objects writers' read-back check, CSV,
+  TRALConfig, objects, controllers, XML, DB params, route constraints, the rate
+  limit state, Redis doubles and the chat channels read decimal text through
+  RALFloatText.RALParseDouble: Eisel-Lemire on a 128-bit table of powers of ten,
+  built exactly at start-up, and an exact decimal conversion for ties, for more
+  than 19 digits and for what the table cannot decide, on integer arithmetic
+  only. TryStrToFloat read about a third of 17-digit texts one bit off on Win64,
+  missed ties and the subnormal boundaries on FPC and Win32, refused texts past
+  255 characters on FPC, and the JSON path built a TFormatSettings per number.
+  Text RALParseDouble does not take (blanks, INF, NAN) and an overflow still go
+  to the RTL as before.
+
+- **Fix the UniGUIRAL package, which did not compile: its IDE registration moves to the design package UniGUIRALDsgn** (2026-11-29 – tempraturbo)
+  RALUniGUIReg uses DesignIntf to hide Port, SessionTimeout and IPConfig,
+  and UniGUIRAL required only PascalRAL, so dcc32 stopped at F2613; with
+  designide in its requires it would have dragged designide.bpl into the
+  applications. UniGUIRAL is now a runtime package with RALUniGUIServer
+  that requires uniGUI's uniGUI29Core and uIndy29 instead of linking their
+  units; UniGUIRALDsgn ({$DESIGNONLY}, designide + UniGUIRAL) holds
+  RALUniGUIReg, under src/engine/unigui/design, and the palette icon. The
+  Object Inspector still hides the three properties. Installing the UniGUI
+  engine in the IDE takes both packages.
+  uniGUI names its packages after the Delphi package version (29 is
+  Delphi 12): on another Delphi, rename the two in UniGUIRAL.dpk and .dproj.
+
+- **Fix the fpHTTP server and client over TLS on FPC 3.2 where only OpenSSL 3 is installed** (2026-11-29 – tempraturbo)
+  FPC 3.2's OpenSSL binding (fcl-net's unit openssl) knows only the OpenSSL
+  1.0 and 1.1 file names on Windows. With only OpenSSL 3 on the machine the
+  fpHTTP server came up, its accept loop died at the first TLS connection and
+  the port kept listening with nobody accepting, so every client waited for
+  the handshake until its timeout; Active := False then raised "Operation not
+  allowed while server is active". The fpHTTP client could not open https.
+  RALfpOpenSSLAvailable points the binding at the OpenSSL 3 libraries when
+  the 1.x ones do not load. The client asks it before each TLS connection,
+  and the server in SetActive, which raises ecOpenSSLNotLoaded and leaves the
+  server stopped when no OpenSSL loads. An accept loop that raises (a busy
+  port too) now frees fcl-web's server socket, so the server stops and starts
+  again.
+
+- **Fix every request waiting for the log plugin's console and file: a thread of the log writes them** (2026-11-28 – tempraturbo)
+  Each finished request took the log's lock and, inside it, wrote the console and the
+  file: every request of the server waited in line for that I/O, and on Windows a
+  console paused by a selection (QuickEdit) stopped them all. A request now appends its
+  line to a queue and a thread of the log writes the console and the file, as many lines
+  as came in one write; what is queued when the plugin goes is written then.
+  FlushInterval keeps its meaning (0, the default, writes the lines as soon as they come;
+  a value makes them wait at most that long, by a timer now, not until a later line).
+  With 8 threads finishing 160 thousand requests into a file, the time a request spends
+  in the log went from about 250 to about 55 microseconds, and the run from 6.3 to
+  1.9 seconds.
+  MaxQueuedSize bounds the bytes waiting (0, no limit, here), and a public counter of
+  the plugin says how many lines never reached the console or the file: past that
+  bound, or in a write that failed.
+
+- **Fix an editions message's utf8_validation option being ignored by ralprotoc** (2026-11-28 – tempraturbo)
+  Only the option of the file and the one of each field turned the UTF-8 check
+  of string fields off; the utf8_validation = NONE option written in a message
+  was read and then lost. A message now keeps the value
+  (TRALProtoMessageDef.UTF8Validation) wherever the option sits in its body, and
+  the generator resolves it the editions way: the field, then its message and
+  the messages around it, then the file. A field's VERIFY now also wins over a
+  NONE above it: TRALProtoFieldDef.UTF8Validation keeps the value the field
+  says and replaces UTF8Unchecked. Run ralprotoc again on the .proto files that
+  set the option on a message.
+
+- **Fix the value of a protobuf Any being read with the default MaxDepth instead of the one of the reader that brought it** (2026-11-28 – tempraturbo)
+  The value of an Any is kept as bytes and read later, apart (ToJSON, Unpack,
+  UnpackTo), by a reader of its own that always had MaxDepth 100, whatever the
+  application gave the reader of the message around it. TProtoAny now keeps
+  the MaxDepth of the reader that read its value and reads it with that one, so
+  nested Any values meet the depth the application asked for; an Any packed or
+  read from JSON keeps the default.
+
+- **Fix a JSON-RPC object method freeing a TRALJSON parameter twice when it puts the parameter inside the result it returns** (2026-11-28 – tempraturbo)
+  RALJSONRPCRegisterObject handed a TRALJSON parameter to the method as a node
+  of the request, and copied the returned value only when it was inside the
+  request. A method that built its result around a parameter (an object holding
+  AValue as a member), or put one parameter inside another, left that node with
+  two owners, freed once with the answer and once with the request. A TRALJSON
+  parameter is now the method's own copy: the answer keeps the copies its
+  result holds, a result inside a copy goes out as a copy of it, and the other
+  copies are freed after the call. The doc comment also says how to expose the
+  override of a method of one's own base class (AUpTo = that base class).
+
+- **Fix a null with NullAs = naClear freeing a component that another owner holds** (2026-11-28 – tempraturbo)
+  A null for an object property written straight to its field freed the object
+  the field held. When that object is a component with an owner (a reference to
+  something a form or a data module holds), the owner was left with a freed
+  component. Such a component is now only unlinked; the rule for any other
+  object stays (the field owned it).
+
+- **Fix an AnsiChar or WideChar property read from JSON being cut to its low byte or to half of a character** (2026-11-28 – tempraturbo)
+  The object reader gave a char property the first UTF-16 unit of the text it
+  got: a character above #255 in an AnsiChar kept only its low byte, a
+  character outside the BMP in a WideChar kept half of its surrogate pair, and
+  a text of several characters kept the first - the kind of cut value the
+  numbers no longer suffer. A char property now takes one character that fits
+  its type, or raises ERALObjectJSON with the member's name (emObjectNotChar,
+  emObjectOutOfRange); an empty text is still #0.
+
+- **Fix a dataset left in insert mode with a half row when TRALObjectJSON refuses a value of a row** (2026-11-28 – tempraturbo)
+  The dataset reader checks every value against its field (1.5 or 300 in an
+  integer field, a date that is not one) between Append and Post. A value it
+  refused raised with the dataset still in dsInsert and some fields of the row
+  already written, so the next Append, Post or CheckBrowseMode of a dataset that
+  lives on (a memtable on a form, a dataset shared by a server) stored that row.
+  A row that raises, or whose Post fails, is now cancelled before the error goes
+  on; the rows read before it stay.
+
+- **Fix freeing an MCP server while a listen still waits for a Publish to its client** (2026-11-28 – tempraturbo)
+  The destructor waited at most 2 seconds for the open listens to leave and then
+  freed the lock and the lists; a listen held by a Publish sending to a slow
+  client (its send has a timeout, often longer) then used freed memory. The
+  destructor now waits until every call still running, a listen included, has
+  left. The doc comment of TRALMCPChannel.Notify also says that it is called
+  from several threads at once, so a third-party channel keeps its writes apart.
+
+- **Fix an MCP task that ends at once being freed before its thread was linked to it** (2026-11-28 – tempraturbo)
+  A task's thread started inside its constructor, before DoToolCall linked it to
+  the task and read the task's first snapshot. A tool that finished in that gap,
+  with a short TaskTTL, let another request prune the task: DoToolCall then wrote
+  to a freed object and the thread was never freed. The thread now starts
+  suspended; it is linked to its task and started under the server's lock, and
+  the snapshot is read before the lock is released.
+
+- **Fix the SMTP server's reply to a line too long, a BDAT without a size or too many unknown commands getting lost as the connection closes** (2026-11-28 – tempraturbo)
+  Closing with the client's bytes still unread made the system reset the
+  connection, and on Windows the client lost the reply. These closes now shut
+  down the sending side after the reply and read and discard what the client
+  still sends, for 2 s or 1 MB at most, as the IMAP and POP3 servers do.
+
+- **Fix the LiveBindings adapter cutting integers above 2^31 (Unix times in milliseconds, 64-bit ids) and writing the cut value back: integer fields are Int64 now; inserting a record or taking one out moves it instead of copying every record through text (200 records taken out of 10000: 7.1 s before, under 1 ms now)** (2026-11-28 – tempraturbo)
+
+- **Fix the Discord and Slack channels hanging or crashing when the gateway says Hello again or asks for a reconnection: the heartbeat and reconnection threads belong to the channel, which stops and waits for them before it replaces or frees them** (2026-11-28 – tempraturbo)
+
+- **Fix the Delphi wizard leaking a registry key each time it looked up the projects folder, and GetCurrentProject never finding the active project** (2026-11-28 – tempraturbo)
+
+- **Fix Refresh of the chat webhook module freeing the routes that running requests still use** (2026-11-28 – tempraturbo)
+  Refresh, the documented way to take in a channel while the server runs, freed
+  every route and hook and made them again in the module's Routes, while other
+  threads were matching those routes or running a hook. The routes of the
+  channels are now a set built whole and put in place with one write
+  (TRALSnapshots): a request keeps the set it found, a replaced set stays until
+  the module goes, and the module's Routes stay the application's.
+
+- **Fix a chat channel freed while its outbox still delivers through it** (2026-11-28 – tempraturbo)
+  The bot heard of a freed channel only through its free notification, which fires
+  after the channel's destructors have freed its HTTP client, rates and
+  capabilities, so the outbox thread could still deliver with them, and the bot
+  changed its outbox list without its lock. A channel now tells the bots it is
+  linked to from BeforeDestruction, before anything is freed: the bot stops the
+  channel's outbox, waits for the delivery under way and lets it go, under its
+  lock, and makes no outbox for a channel being freed.
+
+- **Fix JSON-RPC methods registered by RALJSONRPCRegisterObject freeing twice a TRALJSON parameter they return: a value of the request (a parameter or what is inside one) is answered as a copy, any other value the method returns is still the answer's** (2026-11-28 – tempraturbo)
+
+- **Fix controller actions freeing twice the object they return when it is their body or a controller field, overloads all running the first one, and actions that answered through the response getting a 204** (2026-11-28 – tempraturbo)
+  TRALControllerRoute frees the object an action returns only when nobody else
+  owns it: not the request, the response, the controller, a body object it was
+  handed, what an object field of the controller holds, a component with an
+  owner, nor the result of an action marked [KeepResult]. A route keeps its own
+  method, so each overload of a controller method runs itself. A procedure
+  answers 204 only when it neither answered through its TRALResponse parameter
+  nor streamed. A query, path or header value that is not a value of its
+  parameter's type (an unknown enumeration name, 300 for a Byte) is a 400 that
+  names the parameter, never an ordinal the type does not have.
+
+- **Fix the object binding writing -1 or a cut value into a number that does not fit, freeing an object a setter kept, and reading CSV and forms wrong** (2026-11-28 – tempraturbo)
+  A JSON value is converted before its property's setter runs, and refused with
+  ERALObjectJSON naming the member when it does not fit: 1.5 or an object in an
+  Integer no longer becomes -1, 4294967297 no longer becomes 1, 300 in a Byte,
+  an ordinal outside an enumeration and a number past Int64 are refused, 1e3 is
+  1000, and a Cardinal above High(Integer) is read and written whole. The same
+  holds for records and arrays (TRALObjectRTTI) and for datasets.
+  A null with NullAs = naClear frees the object it replaced only when nil went
+  straight to a field; a setter decides what becomes of the object it replaces.
+  An object read for a nil property is filled before it is handed to the setter
+  and freed when the setter only copied it.
+  CSV fields keep their UTF-8 bytes on Delphi (they were appended a character at
+  a time through the ANSI code page), and a header that names a column twice is
+  refused. A form field that comes more than once is no longer an unreadable
+  body: a list or set property takes every value, any other the last one.
+  Names are worked out once per class (RALObjectProps) and the validation
+  patterns once each (RALPatternMatch, up to RALMaxCachedPatterns), so reading
+  1000 objects of 30 properties takes 18 ms instead of 796 ms on Delphi and
+  40 ms instead of 295 ms on FPC, and the threads no longer queue on one lock.
+
+- **Fix the WhatsApp Web channel losing the resend a retry receipt asked for** (2026-11-28 – tempraturbo)
+  A message was marked seen before it was decrypted, so when decryption failed
+  and the channel asked the sender for it again, the resend (same id) was taken
+  for a duplicate: it got only its receipt and was lost while the sender saw it
+  delivered. The mark is written now only once the message decrypted.
+
+- **Fix the WhatsApp Web binary decoder reading outside the frame for a 32-bit length near 2 GB** (2026-11-28 – tempraturbo)
+  GetBytes tested FPos + ACount, which overflows Integer for a binary32 length
+  close to MaxInt: the test passed, FPos went negative and the next byte was read
+  before the buffer. The length is now compared with what remains of the frame.
+
+- **Fix MCP tasks freed while their thread still used them, and listens that stall every call** (2026-11-28 – tempraturbo)
+  - A task is freed only once its thread is done with it, and freeing the server
+  waits for its task threads instead of one second. TaskTTL counts from when a
+  task finished, so a task that ran longer than it still hands over its result.
+  - Every way out of a task's thread files a final state: a TaskStore or a listen
+  that fails no longer kills the thread and leaves the task working or waiting
+  for input forever, a thread that cannot start leaves no task behind, and a
+  task cancelled while it waits for input no longer runs its tool once more.
+  - Notifications go out to the listens after the server's lock is released: a
+  client that stops reading its listen no longer makes every MCP call wait.
+
+- **Fix the MCP database tools leaking a row when a value fails to read** (2026-11-28 – tempraturbo)
+  A row went into the answer only after every value of it was read, so a value
+  that raised left the row behind. It goes in first now, and the names of the
+  columns are read once per query instead of once per row.
+
+- **Fix MCP stdio cutting messages that hold text outside ASCII** (2026-11-28 – tempraturbo)
+  The stdio transport and the stdio client of TRALMCPClient looked for the line
+  feed in a UTF-16 copy of the bytes and cut the UTF-8 text at that position, one
+  byte off for each character outside ASCII before it, so any accented text broke
+  the call on Delphi. The line feed is now looked for in the bytes, and only in
+  those not searched yet.
+
+- **Fix the EventBus hanging when a handler unsubscribes while another thread delivers to it** (2026-11-28 – tempraturbo)
+  A subscription kept only the last thread that entered its handler, so a handler
+  unsubscribing itself waited for its own call forever when another thread had
+  delivered meanwhile, and an Unsubscribe from outside could return while another
+  thread still ran the handler. Each thread now keeps the calls it is inside of on
+  its stack, and the wait counts only the calls of the other threads.
+
+- **Fix protobuf decoding taking quadratic time on map fields, unknown fields and repeated fields: map entries are settled once at the end of the message (the last entry of a key still wins), unknown fields and repeated values grow by doubling, and a packed run is counted and sized once** (2026-11-28 – tempraturbo)
+  50 000 map entries decode in milliseconds instead of 15 s on Delphi; on FPC, 4 million repeated int32 or unknown fields take 0.24 s and 0.19 s instead of 1.7 s and 1.1 s. Units written by an older ralprotoc keep working; run ralprotoc again for the gain on maps and repeated strings.
+
+- **Fix JSON-RPC methods registered by RALJSONRPCRegisterObject that take an enumeration other than Boolean: they always answered Invalid params, and now take the name of a value (in any case) or its ordinal** (2026-11-28 – tempraturbo)
+
+- **Fix the template engine taking one global lock and asking the disk for a file's date on every lookup** (2026-11-28 – tempraturbo)
+  Every render, and every partial of every item of a list, looked the template up
+  under one critical section and, with WatchFiles on, called FileAge there. A
+  compiled template is now found in a sorted table read with no lock (published
+  whole on each change, the old ones kept until the engine goes, as the compiled
+  trees always were), and a file's date is asked at most once per WatchInterval
+  (2000 ms by default; 0 asks every time). A list of 1000 items with a file
+  partial, 4 threads x 100 renders on Win32: 36 s before, 0.3 to 0.4 s after.
+
+- **Fix the hypermedia plugin choosing HAL, JSON:API or HTML by where the type sits in Accept instead of its RFC 9110 weight** (2026-11-28 – tempraturbo)
+  'text/html;q=0, application/json' got the HTML page, and the order of the text beat
+  the weights. Each type now weighs the q of the most specific media range that
+  matches it (q=0 refuses it, q read with a '.' whatever the locale), the highest
+  wins, and the route's JSON stays unless a format outweighs it or the client named
+  that format at the same weight; a wildcard alone never rewrites the answer.
+
+- **Fix the hypermedia plugin losing a links object on every request whose route JSON had _links already** (2026-11-28 – tempraturbo)
+  The object made for _links was put into a member that existed (a route relaying
+  HAL from another API), the JSON object refused it and nothing freed it; the answer
+  went out untouched. The route's own _links now stay, gaining only the relations of
+  the resource they lack, and a Links list naming a relation twice leaves nothing
+  behind either.
+
+- **Fix TRALStatefulModule freeing an instance and its routes under a call still running when the server stops** (2026-11-28 – tempraturbo)
+  ServerDeactivating freed every session, the shared instance and the routes made
+  from the resource without looking at the calls on them: a handler that took a
+  while went on in freed memory and its Release wrote there. Now the calls that
+  come while the server stops are answered 503, an instance no call runs on is
+  freed at once and one in use by its last call, and the routes stay until the
+  server starts again or the module goes.
+
+- **Fix the OpenAPI document of two routes with one path, as Server.Get and Server.Post make: one path item holds the methods of both, nothing is leaked per request, and a method both take no longer answers 500** (2026-11-28 – tempraturbo)
+  Only the last method of the second route joined the existing path item; the
+  object holding the others was never freed, a method both routes take raised
+  a duplicate member (500, the whole paths object leaked), and a route with no
+  method to document put an unset pointer in the document. The path item is
+  now found or made before the methods, a method already there is left to the
+  route that wrote it first, and the paths are freed when a route raises.
+
+- **Fix a TRALSOAPClient freed with Execute(ebMultiThread) calls still running: the calls are cancelled and waited for with no deadline, so no call thread goes on in the freed client** (2026-11-28 – tempraturbo)
+  The destructor waited at most ConnectTimeout + RequestTimeout + 1 s, which
+  retries and a slow answer outlast, and then freed the client while the call
+  thread was still in Send; its OnTerminate later ran on the freed object.
+  TRALSOAPClient now overrides TRALClient.WaitPendingRequests (now virtual):
+  it sets the protected TRALClient.CancelPending, so the call refuses its
+  next attempt (no retry, no other BaseURL) as the client's own request
+  threads do, and pumps Synchronize until every call thread ended.
+
+- **Fix XPath paths with a descendant step taking quadratic time on large documents: a node reached from several contexts is kept once through a hash set of the nodes, and a step from one context skips the check** (2026-11-28 – tempraturbo)
+  Each node a step matched was looked up in the list of nodes already
+  selected (TList.IndexOf), so '//item' over 100000 items made 5*10^9
+  comparisons. The set is local to one evaluation, so a document read by
+  many threads at once needs no lock. Win32, 30000 items: //item 172 -> 0 ms,
+  //a//item 140 -> 0 ms, //*//item (nested contexts) 453 -> 15 ms.
+
+- **Fix QoS 1 and 2 messages a TCP connection had in flight never reaching the MQTT-SN client that resumes its session: they go to the front of the session's queue, in order, for the gateway to deliver** (2026-11-28 – tempraturbo)
+
+- **Fix the MQTT broker publishing the will of a connection taken over at once although its Will Delay had not passed and the session went on [MQTT-3.1.3-9]** (2026-11-28 – tempraturbo)
+  A connection taken over now loses its will as any connection lost does: with a Will
+  Delay it waits, so the connection that resumes the session (also an MQTT-SN client)
+  makes it void, and a session that ends - a Clean Start, its expiry - publishes the will
+  that waited [MQTT-3.1.2-8].
+
+- **Fix MaxSessionsPerUser of the MQTT broker not counting a session claimed from an old journal: a user at the limit is refused (0x97) as for a session it would open** (2026-11-28 – tempraturbo)
+
+- **Fix the MQTT REST bridge answering 500 to a client's error: a topic past MaxTopicLevels is 400 Bad Request, a retained message past MaxRetainedMessages or MaxRetainedSize is 507 Insufficient Storage** (2026-11-28 – tempraturbo)
+
+- **Fix MaxSessionExpiry of the MQTT broker not ending the sessions its journal kept: those of 3.1.1 "forever", of an older version or of a higher limit expire after it as well** (2026-11-28 – tempraturbo)
+
+- **Fix MQTT brokers that authenticate clients in OnConnect: a client the handler accepts that nothing else proved has the user name it declared as its user again** (2026-11-28 – tempraturbo)
+  Since the user became what the authentication proved, every client such an
+  application accepted was the user '': per-user rules stopped matching, %u rules were
+  ignored, any client could take the client identifier of any other and the whole fleet
+  shared one MaxSessionsPerUser. When OnConnect accepts a client that no authenticator,
+  Users entry or enhanced authentication proved and leaves AClient.User empty, the
+  declared UserName is now its user: the application judged that name. The MQTT-SN
+  gateway's logins go through the same rule (LoginClient).
+
+- **Fix the MQTT broker on Delphi taking two client identifiers that differ only in how an accented letter is written for the same session: identifiers, user names and topics are compared by their bytes** (2026-11-28 – tempraturbo)
+  Delphi's sorted TStringList compares with the locale, which takes a precomposed letter
+  and the letter with a combining mark for equal strings, so a second client took the
+  session of the first. TRALMQTTStringList compares code units on Delphi (and turns
+  UseLocale off on FPC) for the sessions, the users' session counts, subscriptions,
+  shared groups, the journal's state and the MQTT-SN gateway's clients.
+
+- **Fix the MQTT broker reading a connection it is closing: after a refused CONNECT or AUTH, a DISCONNECT or a takeover nothing more the client sends is served [MQTT-3.1.4-6]** (2026-11-28 – tempraturbo)
+  A refused enhanced authentication left the connection reading, so the AUTH packets
+  that followed were judged again, counted again by brute force and answered with
+  another CONNACK.
+
+- **Fix the MQTT broker closing a client whose queue of QoS 1 and 2 messages is larger than MaxOutboxSize: the broker's own messages fill half of the outbox and its answers keep the other half** (2026-11-28 – tempraturbo)
+  Filling the outbox from the queue stopped only once it held MaxOutboxSize, so any
+  answer queued after it (a PUBACK, a PUBREL, a PINGRESP) went past the limit and the
+  client got DISCONNECT 0x97 although it was reading. Now the messages the broker writes
+  of its own accord (QoS 0 copies, the queue, a PUBREL sent again) stop at half of the
+  limit and wait until the client read down to a quarter; the answers are counted from
+  the last of those messages, against the other half, so 0x97 goes only to a client that
+  keeps sending without reading. Any message fits an empty outbox, any answer when no
+  other one waits.
+
+- **Fix the SMTP, IMAP and POP3 clients and the mail queue decoding the UTF-8 text of a line by the ANSI code page on Delphi** (2026-11-28 – tempraturbo)
+  A line or literal the mail link read was a RawByteString labelled with the ANSI
+  page, so a string made of it (an SMTP reply in an exception, a log line) decoded
+  its UTF-8 bytes as Windows-1252; the link labels them UTF-8 now. The queue reads
+  an envelope recipient with UTF8ToString again: a StringRAL cast of a RawByteString
+  keeps its ANSI label, and string() of it decoded the UTF-8 the same way; the
+  store reads the subscriptions into a UTF-8 string for that reason.
+
+- **Fix mailbox subscriptions and the answers of the IMAP client losing UTF-8 text through the ANSI code page on Delphi** (2026-11-28 – tempraturbo)
+  TRALMailStore saved the subscriptions with TStringList.SaveToFile, which writes
+  the ANSI page on Delphi: a mailbox named in Cyrillic or Chinese came back from
+  LSUB as question marks. They are written and read as UTF-8 now. The IMAP client
+  kept the lines and literals of an answer in TStringList and TStringStream, which
+  take bytes through the ANSI page on Delphi (a double-byte page changes them); it
+  keeps them as the bytes that came, and FetchSummaries reads the header fields
+  from those bytes. The mail queue writes its envelope from the UTF-8 of each
+  path, without a trip through UnicodeString.
+
+- **Fix the mail store writing its whole index again for every message it took and every flag change, and the IMAP server marking \Seen one message at a time** (2026-11-28 – tempraturbo)
+  A FETCH BODY[] of every unread message of a large INBOX wrote the index (tens of
+  bytes per message) once per message, with the mailbox locked on the poll thread:
+  quadratic in the mailbox. The store now appends each change to a journal next to
+  the index (index.log: a message taken, flags set, messages expunged), stamped
+  with the generation of the index it follows, and writes the index whole only when
+  the journal holds as many records as the mailbox has messages, or when the
+  mailbox is opened again after the journal was written (a last line a crash cut
+  short is ignored). SetFlags keeps for the undo only the entries it changes. The
+  IMAP server gathers the \Seen of a FETCH and hands them to the store once per
+  pass of its output pump. 3000 messages: taking them 10.6 s to 5.7 s, 3000 single
+  flag changes 9.6 s to 1.5 s; 10000 single changes take 4.5 s (linear).
+
+- **Fix TRALSendMail keeping an SMTP client and its open connection for every thread that ever sent, and the mail queue for every worker it ever had** (2026-11-28 – tempraturbo)
+  The action and the queue kept a copy of Client per system thread id and freed them
+  only when Client changed or the component died, so a server sending from its
+  request threads piled up clients and sockets (CLOSE_WAIT once the SMTP server timed
+  them out). Both now take a copy from a TRALSMTPClientPool and give it back after
+  the send: at most 8 idle copies (the queue: one per worker) wait with their
+  connection, the others close. Changing the queue's Client also frees its copies.
+
+- **Fix the IMAP server taking the mailbox name of an APPEND sent as a literal for the message, which refused the APPEND as if the mailbox did not exist** (2026-11-28 – tempraturbo)
+  RFC 9051 lets the mailbox be any astring, a literal among them, which clients
+  use for UTF-8 names with UTF8=ACCEPT. Only the literal after the mailbox is the
+  message now.
+
+- **Fix a stack overflow of the MQTT broker on a topic of thousands of levels: the topic tree is walked and freed without recursion** (2026-11-28 – tempraturbo)
+  A Topic Name or Filter may have 32 768 levels; matching, subscribing and freeing the tree went one call deeper per level, past the 1 MB stack of a poll thread. Every walk of TRALMQTTTopicTree is now a loop over an explicit stack. Child levels are found in a hash table per level (RALKeyedHash) instead of a TStringList, so Delphi no longer converts every level to UTF-16 to look it up. MatchNames, First and All walk a tree of Topic Names (the retained messages).
+
+- **Fix the MQTT decoder growing the filters of a SUBSCRIBE and the Subscription Identifiers one at a time, quadratic on a large packet** (2026-11-28 – tempraturbo)
+  Both now grow by doubling. The broker and the client check a payload of Payload Format 1 as UTF-8 in place (RALMQTTValidBytes) instead of copying it into a string first.
+
+- **Fix the Data API answering 500 after inserting into a SQLite table WITHOUT ROWID** (2026-11-27 – tempraturbo)
+  When the body leaves out a key that a DEFAULT fills, the key is read back by the
+  rowid, which such a table does not have: the row went in and the client got a
+  500, so a retry inserted it twice. A read back that fails now answers 201
+  without a body, as any key that cannot be told.
+
+- **Fix an access violation in the Data API on RQL sort() or limit() inside and(), or() or not()** (2026-11-27 – tempraturbo)
+  sort() and limit() fill the query and leave no node, so rql=and(sort(id)) put a
+  nil child in the group and building the SQL read it: a 500. The parser refuses
+  them inside a group with ERALDBFilterError, answered 400 with its message; beside
+  a group they work as before.
+
+- **Fix the DBWare envelope taking cubic time to read statements with many params on Delphi** (2026-11-27 – tempraturbo)
+  Each param appended made Delphi's TParams look every name up again, so reading a
+  statement of 255 params cost 0.2 s, and 100 such statements 23 s of CPU spent on
+  the body of opensql, execsql, applyupdates, getsqlfields or a procedure call
+  before the SQL was judged. TRALDBSQLCache reads the params of a statement, and
+  the outputs of an answer, inside BeginUpdate: those 100 statements now take
+  16 ms, 1000 of them 141 ms (Delphi 12, Win32).
+
+- **Fix the MySQL drivers answering 0 as the last insert id after a CALL or LAST_INSERT_ID(expr)** (2026-11-27 – tempraturbo)
+  Asking MySQL for last_insert_id() only after an INSERT or REPLACE also lost the id
+  of a procedure that inserts (CALL nova_venda(...)), of the sequence idiom UPDATE
+  seq SET id = LAST_INSERT_ID(id + 1), of LOAD DATA and of a text holding a second
+  statement. The FireDAC, Zeos and sqldb drivers ask after those again; a plain
+  UPDATE or SET still costs one trip. RALDBIsInsert is now
+  RALDBMaySetLastId.
+
+- **Fix the service host not compiling with FPC for Linux** (2026-11-27 – tempraturbo)
+  FPC 3.2 declares FD_CLOEXEC only for the BSDs, not in BaseUnix on Linux, the
+  systemd target of TRALServiceHost: the unit stopped at "Identifier not found".
+  The host now uses a constant of its own (1, its value on every POSIX system).
+
+- **Fix TRALConfig reading a configuration file without a byte order mark as ANSI: it is UTF-8 unless FileANSI is set** (2026-11-27 – tempraturbo)
+  A mark (UTF-8, UTF-16 little or big endian) still decides, on every compiler.
+  A list value is split at commas only, so 'Porto Alegre, Paris' is two items.
+
+- **Fix the service host losing a stop asked right before a reload, and its signal handlers taking a lock** (2026-11-27 – tempraturbo)
+  SIGTERM/SIGINT and SIGHUP set flags of their own and wake the host with one
+  write() to a pipe, which is async-signal-safe (TEvent.SetEvent takes a mutex);
+  the host reads the flags before each wait and a stop wins over a reload asked
+  with it. The service manager's parameter change and RequestReload ask a reload
+  the same way on Windows.
+
+- **Fix the service container using a freed scope when a per-request service is asked for after the request finished** (2026-11-27 – tempraturbo)
+  The ask now raises (emContainerRequestFinished). A scope also holds a lock of
+  its own while it looks for and makes an instance, so threads of one request
+  (threads its handler waits for) get one instance instead of racing on its list.
+
+- **Fix the file job store losing jobs whose data it could not read or whose marker was moving** (2026-11-27 – tempraturbo)
+  A job whose data file is open elsewhere (an antivirus, a backup) goes back to
+  the ready jobs, one whose data is missing or damaged goes to the dead jobs,
+  and Claim raises ecJobDataBusy or ecJobDataDamaged, which the queue passes to
+  OnError. Only an exclusive Open clears data files that have no marker: in a
+  shared folder another process may be moving the marker while Open looks for it.
+
+- **Fix the NgHttp2 server with ExecuteInPollThread freezing its poll thread on a streamed answer, and its plugins waiting on that thread** (2026-11-27 – tempraturbo)
+  With ExecuteInPollThread the handler runs on the poll thread that owns the
+  session: a live stream above 1 MB waited for that same thread to drain it (30
+  s, then the stream was cut), and a Detach held it for good, with every other
+  connection of the thread. On the poll thread the answer has no live writer
+  now: a streamed answer goes out whole when the handler returns and Detach
+  raises. The server answers RunsOnEventLoop True in that mode, so the
+  concurrency gate answers 503 at once instead of waiting there.
+
+- **Fix the NgHttp2 server running a request with the cut part of a body above its size limit, and telling the client it could send it again** (2026-11-27 – tempraturbo)
+  Past the limit the stream was reset with REFUSED_STREAM, which tells an HTTP/2
+  client the request was not processed and may be retried, but it was not
+  marked: when the end of the stream came in the same read the request ran with
+  the body cut at the limit, and its size passed the check. The stream is marked
+  now and answers 413 at once, without its body; what still comes is ignored.
+
+- **Fix the Sagui engine crashing the process on a Streaming route that answers fast, or on a handler error with RaiseError** (2026-11-27 – tempraturbo)
+  A Streaming route's handler thread freed the stream context and its queue
+  right after it committed, while the libsagui callback, woken by the commit,
+  still had to read them and hand the queue to libmicrohttpd: the context is
+  counted by reference now (the callback and the thread). RaiseError no longer
+  raises inside the libsagui callback, which is called from C: the 500 is the
+  answer and OnServerError still hears it. The stream readers called from C turn
+  an exception into a cut body.
+
+- **Fix the FireDAC, Zeos and sqldb drivers asking MySQL for last_insert_id() after every statement** (2026-11-27 – tempraturbo)
+  One more trip to the server for each UPDATE, CALL or SET: an ApplyUpdates of 1000
+  statements made 2000. They ask only after an INSERT or REPLACE now (RALDBIsInsert,
+  which skips blanks and comments), and ExecSQL answers 0 as the last insert id after
+  other statements.
+
+- **Fix the Data API answering the wrong record, or 400 after the insert, for a key the database generates** (2026-11-27 – tempraturbo)
+  The insert read the key with lastval() on PostgreSQL, the last sequence of the session,
+  which a trigger writing an audit row moves; it read one integer only, so a uuid or text
+  key from a default found no record, and a composite key half sent answered 400 with the
+  row already written. Now every key column comes back with the row: INSERT ... RETURNING
+  on Firebird and PostgreSQL (TRALDBDialect.InsertReturning), else the dialect's
+  InsertedKeysSQL, by rowid on SQLite and by the auto-increment column and
+  last_insert_id() on MySQL, which triggers do not move. A key that cannot be told answers
+  201 without a body. LastInsertIdSQL gives way to those two.
+
+- **Fix the Data API reading a freed catalog, locking up in tmDatabase and keeping tmSchema connections** (2026-11-27 – tempraturbo)
+  A request now holds the catalog of its resource until it ends (TRALDBCrudCatalog,
+  counted): a request that read the catalog again (CatalogLife over, CatalogLife 0,
+  ReadColumns, the Swagger schema) freed the one another request was still reading.
+  tmDatabase: the tenant pool knows its tenant (no module lock while the pool holds its
+  own), and the idle pools are taken out under the module lock, judged by the requests
+  that hold them, and freed outside it. A request connecting a tenant (pool lock, then
+  module lock) and another looking at the idle pools (module lock, then pool lock)
+  waited for each other forever, and every later request of the module with them. The
+  idle pools are looked at once a second.
+  tmSchema: a failed set search_path or use gives the connection back, and the request
+  takes its connection inside its try, so nothing is lost when that fails; an exhausted
+  pool answers 429, as on the routes of TRALDBModule; tmSchema over another database
+  raises ERALException 6018 (a 500).
+
+- **Fix the Firebird catalog of the Data API failing with "Token unknown" on every table** (2026-11-27 – tempraturbo)
+  The catalog query of RALDBTableInfo named one of its columns char_length, a
+  reserved word of Firebird, so the query did not parse and TRALDBCrudModule
+  and TRALGraphQLDBBinding answered 500 for every Firebird table. The columns of
+  the query now have names that are not keywords.
+
+- **Fix the stored procedure route still spending minutes on Delphi when a request carries thousands of names** (2026-11-27 – tempraturbo)
+  On Delphi, TParams.Items answers the first param of each item's name, looked
+  up again after every change of the list, so a TParams holding the 50000 names
+  of a JSON body cost minutes to fill and to walk, whatever the index of names
+  did. The route now asks the catalog with the names alone and makes TParams
+  only of the params the procedure takes; what else a client sends was never
+  bound, and OnValidateProc sees the params of the call, as its comment says.
+  CheckProc is FindProc (the name, Filter, the catalog, Schemas) then
+  AcceptProc (the catalog's types and OnValidateProc), both protected.
+
+- **Fix the Data API and the GraphQL binding failing on every Firebird table with "Column unknown"** (2026-11-27 – tempraturbo)
+  The Firebird catalog gave the column names in lower case, and the dialect
+  quotes them; a quoted name is case sensitive in Firebird, so "id" was not the
+  column ID of a table made without quotes and every select, insert and update
+  of TRALDBCrudModule and TRALGraphQLDBBinding failed. The catalog keeps the
+  names, the table's included, as Firebird spells them; the URL still finds a
+  column in any case.
+
+- **Fix the Data API answering the first page to _page without _limit, and splitting _in lists at spaces** (2026-11-27 – tempraturbo)
+  A list asked with _page alone got the server's page size (MaxPageSize) but no
+  offset, so _page=2, 3... answered page 1 again and a client walking to the
+  empty page never stopped. The page now counts in the size the list answers,
+  the client's _limit or MaxPageSize, also when _limit asked more than
+  MaxPageSize; TRALDBQuery.Page keeps the page asked.
+  _in and _nin read their list with CommaText, which also splits at spaces:
+  city_in=Sao Paulo,Recife looked for Sao, Paulo and Recife. They split at
+  commas only now.
+
+- **Fix the Data API storing blob columns as their base64 text and decimals through a Double** (2026-11-27 – tempraturbo)
+  TRALDBCrudModule answers a blob (and the Swagger of the resource says
+  "format: byte") as base64, but a write passed that text to the column, so the
+  column held the base64 characters and the next GET answered the base64 of
+  them. RALDBSetParamValue now decodes base64 for ftBlob, ftGraphic, ftBytes and
+  ftVarBytes, and answers 400 to text that is not base64.
+  NUMERIC and DECIMAL went through a Double both ways, losing every digit past
+  the 15th or 16th without a word. A decimal param now takes the digits as they
+  came (ftFMTBcd; a number with an exponent still goes as a Double), and a
+  decimal field is answered with every digit it holds (RALDBDecimalText). The
+  same holds for the arguments and the rows of TRALGraphQLDBBinding.
+
+- **Fix the stored procedure route spending quadratic time on the names a client sends, and its catalog cache growing without end** (2026-11-27 – tempraturbo)
+  Each query, form or JSON name was looked up with TParams.FindParam, a walk of
+  every param taken so far: a JSON object of 50000 short keys cost over a billion
+  text comparisons. The names seen are now kept in a hashed index, the first of a
+  name still winning.
+  The catalog cache was keyed by the procedure and every name the client sent,
+  and Firebird, MySQL and a PostgreSQL function of one signature answer whatever
+  the names, so a1=1, a2=1... kept one entry per request until the process
+  ended. An answer is kept only when every name sent is a param of the
+  procedure, and the cache holds at most 1024 signatures: a full one lets the
+  expired go, and all of them when none had expired.
+
+- **Fix opensql and execsql answering an access violation to a request without statements** (2026-11-27 – tempraturbo)
+  A DBWare envelope that declared no statement (nine bytes of version 2) reached
+  SQLList[0], which is nil, and the access violation went back as a 500 - with
+  its memory location when HideErrorDetails was off. opensql, execsql and the
+  procedure route now answer such a request 400 "The request carries no
+  statement."
+
+- **Fix the fpHTTP client sending an empty Cookie line after the application's cookies** (2026-11-27 – tempraturbo)
+  fphttpclient writes a Cookie line for its own list even when it is empty, and
+  a server that reads the last Cookie line found none; the line is left out now.
+
+- **Fix the FPC CGI engine leaving the client's IP, port and User-Agent empty** (2026-11-27 – tempraturbo)
+  Every plugin that judges by IP saw an empty one, so a black list blocked
+  nobody and a rate limit counted every client as one.
+
+- **Fix TRALGraphQLDBBinding freeing the tables of a schema that running requests still read** (2026-11-27 – tempraturbo)
+  Reload, a contributor joining or another DBModule rebuilt the schema while
+  queries ran, and the binding freed its table entries (with their catalogs)
+  under them. The entries are now handed to the schema they were built for,
+  which frees them when it goes: TRALGraphQLSchema.Keep owns them, SetResolver
+  takes an optional data object and the resolver reads it as
+  TRALGraphQLResolve.Data. A request on a replaced schema finishes with the
+  tables of that schema.
+
+- **chore: CLAUDE.md notes on the event-loop servers, per-prefix protections, the balancer's head and names, WebSocket origins and DTLS cookies** (2026-11-27 – tempraturbo)
+
+- **Fix the balancer passing on as whole a TLS answer cut before close_notify** (2026-11-27 – tempraturbo)
+  An answer framed by the end of the connection was taken as complete whenever the backend's socket closed, so a forged FIN on the way cut a body unseen. TRALTLSChannel.PeerClosedCleanly says whether close_notify came; without it the exchange counts as failed and the client connection is cut. OpenSSL 3, where RAL sets SSL_OP_IGNORE_UNEXPECTED_EOF, reports a missing close_notify as a clean end, so there the check sees it only as OpenSSL does.
+
+- **Fix one slow WebSocket hub holding up the keep-alive clock of every other hub** (2026-11-27 – tempraturbo)
+  The clock thread of the process ticked every hub under its own lock, so a ping or close that waited on a client that reads nothing made every route creation and destruction wait too. Each hub is now ticked outside the lock, and removing a hub waits only for its own tick.
+
+- **Fix the accept thread of the socket loop spinning a core while the process is out of descriptors** (2026-11-27 – tempraturbo)
+  A failed accept (EMFILE, ENFILE) left the connection queued, so the next poll returned at once; the thread now pauses 20 ms after such a round.
+
+- **Fix proxy configs that include themselves and SOCKS5 fields above 255 bytes** (2026-11-27 – tempraturbo)
+  An include that reached its own file again, directly or through a glob, made LoadFromFile and TRALProxyHost.Reload read for ever; the chain of includers is now checked and the loop is an error with file:line:col. A SOCKS5 user name, password or host above 255 bytes went out with its length cut to one byte and the rest read as protocol; it is refused before anything is sent, and the three go out as their UTF-8 bytes, not through the ANSI code page.
+
+- **Fix TRALConcurrencyPlugin freezing the balancer, the MQTT broker and the mail servers** (2026-11-27 – tempraturbo)
+  These servers judge requests on the threads of their socket loop, which also
+  give the slots back: a request that waited MaxQueueWait for a slot stopped
+  every connection of its thread, the ones holding slots included. A server now
+  says so (TRALServer.RunsOnEventLoop), and on such a server a full gate answers
+  503 with Retry-After at once instead of waiting.
+
+- **Fix JWT key rotation freeing a key in use, a login answer that is not an object crashing the JWT client, and key sets piling up** (2026-11-27 – tempraturbo)
+  TRALJWTKeys was walked without a lock while keys were put in at run time,
+  and a PEM text that changed freed the loaded key a request might still be
+  verifying with: the list is read under its lock, a replaced key is
+  retired, and the key is loaded from the text as it was once it finished
+  changing. TRALClientJWTAuth cast its login answer to an object before
+  looking: an array, a string or a number there read memory it did not own.
+  TRALServerOAuth2 (JWKS) and TRALOIDCDiscovery kept every key set they
+  replaced, one per minute with an invented kid: the same set read again
+  replaces nothing, and only the last 16 are kept. The Digest replay cache
+  and TRALOAuth2Store walked all their entries on every call: they look an
+  entry up by binary search and prune at most once a second.
+
+- **Fix SHA-1, SHA-256 and MD5 of 512 MiB or more** (2026-11-27 – tempraturbo)
+  The last block carried only the low 32 bits of the message length in
+  bits, so a digest of 2^32 bits or more did not match FIPS 180-4 or RFC
+  1321 (the HMAC of the body cipher on a large upload, a file's hash), and
+  one call over 256 MB overflowed the length on Delphi. The whole 64-bit
+  length is written now.
+
+- **Fix TRALBSON.Encode refusing a root array nested 512 deep, which ParseJSON accepts by default** (2026-11-27 – tempraturbo)
+  The $RALElement document that wraps a root that is not a document counted as
+  a level, so the default limit stopped such a root one level short of JSON's.
+  It no longer counts, when writing or reading: Parse gives the same array
+  back, and 513 levels are still refused.
+
+- **Fix TRALBase64.EncodeAsStream ending in bytes never written when the stream holds less than its Size** (2026-11-27 – tempraturbo)
+
+- **Fix the last multipart part getting lost when the body ends in the close delimiter and a lone LF or CR** (2026-11-27 – tempraturbo)
+  Since a delimiter must start a line and end in CRLF, a body ending in
+  "--boundary--" and LF (or CR) gave no part at all, where the last part used
+  to arrive. At the end of the body the close delimiter may be followed by
+  blanks and a lone CR or LF; inside the body nothing changes.
+
+- **Fix route weights, form fields without '=', Latin-1 header bytes and file params read into memory** (2026-11-27 – tempraturbo)
+  - A wildcard after a missing optional param no longer weighs less than the
+  exact route, which it took over.
+  - A form whose first field has no '=' keeps every field; a field without '='
+  is a name with an empty value.
+  - Header blocks keep their bytes: a Latin-1 value no longer becomes U+FFFD.
+  - Cloning a file param of a request opens the same file rather than reading
+  it into memory, once per call and per thread.
+
+- **Fix use after free when a client, a stream, a plugin or a module goes away while requests run** (2026-11-27 – tempraturbo)
+  - TRALClient.Destroy cancels its pending requests and waits for their threads
+  with no deadline: a streamed answer stops at its next piece and no retry or
+  other BaseURL is tried, so no thread goes on reading a freed client. A
+  client freed from its own OnResponse does not wait for that thread.
+  - TRALServer.CloseStreams leaves alone a stream whose last holder let go of it
+  (TRALResponseStream.TryHold) rather than holding it again while its
+  destructor runs.
+  - TRALUpgradeTransport.Close closes the connection once when two threads close
+  it at the same time.
+  - The stream writer and encoder of the first Send are freed when a wire
+  handler or the encoder raises.
+  - The linked modules of a server are a published snapshot, and a plugin or a
+  module that leaves a running server, freed or unlinked, waits for the
+  requests that may still use it (TRALServer.QuiesceRequests).
+
+- **Fix TRALMemoryStore slowing down as clients make up keys** (2026-11-27 – tempraturbo)
+  Each of the 16 shards is a hash table keyed per process (RALKeyedHash), its
+  entries kept in write order, where a sorted string list was: an insert no
+  longer shifts half of the list, pruning unlinks each expired key where it is,
+  and on Delphi the keys stay UTF-8.
+
+- **Fix gzip bodies with a file name in the header on FPC** (2026-11-27 – tempraturbo)
+  On FPC a whole gzip body was read as if its header were always the 10 bytes
+  RAL writes, so one made by the gzip tool (which stores the file name unless
+  told not to) or with FEXTRA, FCOMMENT or FHCRC failed with a content check
+  error. The header is read now, as the piecewise decoder already did, and a
+  stream with no gzip signature is refused.
+
+- **Fix '+' in MQTT topics and URI passwords, and HTML escaping of UTF-8 text** (2026-11-27 – tempraturbo)
+  - TRALHTTPCoder.DecodeURL takes APlusIsSpace (True, the form rule, by
+  default); a path or the userinfo of a URI keeps '+' (RFC 3986). The MQTT
+  REST bridge reads topics with it - the '+' wildcard of casa/+/temp came
+  through as a space - and an mqtt:// URI its user name and password.
+  - EncodeHTML escapes only & < > " ' and copies every other byte: it took each
+  UTF-8 byte for a Latin-1 character, so 'Ola' with an accent displayed as
+  mojibake, a space became &nbsp; and '~' became &tilde;. DecodeHTML reads
+  numeric references (&#233; &#xE9;) and the HTML 4 Latin-1 and Windows-1252
+  names into UTF-8.
+
+- **Fix StringToStream on Delphi: the bytes of the string, not its ANSI conversion** (2026-11-27 – tempraturbo)
+  StringToStream is documented as "the bytes of AStr, as they are", and on
+  Delphi it converted the text to the ANSI code page first. A compressed,
+  encrypted or hexadecimal string came back mangled - TRALCompress.Compress
+  and Decompress of a string could not read their own output - and a text
+  outside that page lost its characters. Delphi now hands over the same
+  UTF-8 bytes FPC always did: the hashes of a text (HashAsString), the binary
+  form of the Base64, hexadecimal and cipher string overloads and a multipart
+  field set with AsString see UTF-8, as the RFCs that define them expect.
+
+- **Fix hexadecimal decoding of uppercase digits, invalid text and odd lengths** (2026-11-27 – tempraturbo)
+  TRALHexadecimal reads 'A' to 'F' as well as 'a' to 'f' (DEADBEEF decoded to
+  whatever a register held), raises ERALException (emHexInvalidText) for any
+  other character and emHexInvalidLength for a digit with no partner, and keeps
+  the digit a read leaves over for the next piece, whatever kind of stream it
+  reads. TRALCripto with InputType cotHEX goes through it. DecodeAsStream and
+  TRALBase64.EncodeAsStream free the stream they made when they raise, and the
+  Base64 encoder no longer loops forever on a stream shorter than its Size.
+
+- **Fix YAML text and numbers: accents kept, every digit kept, keys quoted when they must be** (2026-11-27 – tempraturbo)
+  - A quoted YAML scalar keeps its UTF-8 bytes on Delphi ('Numero: 5' with an
+  accent came out as mojibake): bytes are copied, not appended as characters
+  through the ANSI code page.
+  - RALJSONNumberText gives a number its own digits: an integer of any size
+  exactly (1234567890123456789 became 1.23456789012346E18), a decimal
+  without its trailing zeros (0.30000000000000004 became 0.3). Only an
+  exponent goes through a double, 15 digits when they read back the same
+  and 17 otherwise, and a value past a double's range stays as written
+  instead of -1. TRALConfig and the CSV formatter of objects read it too.
+  - A key that plain YAML would read as something else ('@id', '*ref', 'null',
+  'true') is quoted, by the same rule as a scalar.
+
+- **Fix datasets that came back different through the BIN, raw JSON and CSV storages** (2026-11-27 – tempraturbo)
+  - BIN reads an unsigned 32-bit column (ftLongWord: MySQL INT UNSIGNED,
+  PostgreSQL OID) with the 4 bytes it was written with; it took 8 and every
+  value after it came out shifted.
+  - Raw JSON matches values to fields by name, as RFC 8259 objects have no
+  order, and a null or missing member leaves the field null: integers and
+  floats came back as -1, texts as '', and dates aborted the load. A value
+  that is not of the field's type raises instead of being stored as -1.
+  - CSV keeps the line breaks and the blanks at both ends of a text, which RFC
+  4180 lets sit inside the quotes.
+  - CSV and BSON write field names in FieldCharCase, as BIN and JSON do.
+  - Every writer gives back the dataset's controls and bookmark when a field
+  raises in the middle, and TRALStorageLink.SaveToStream frees its stream.
+
+- **fix: Atualização de ícone Social Preview** (2026-11-25 – mobius1qwe)
+
+- **Fix the database job queue store losing jobs to SQLite lock errors** (2026-11-25 – mobius1qwe)
+  With several workers claiming at once, SQLite answers "database is locked" at
+  once when two connections would wait on each other, without the busy timeout,
+  and the claim or the completion of a job failed: jobs stayed leased until their
+  lease ran out. A statement that meets a SQLite lock is now run again for up to
+  five seconds; it changed nothing when it failed.
+
+- **Fix SQLite through FireDAC failing with "database table is locked" between connections** (2026-11-25 – mobius1qwe)
+  FireDAC opens SQLite in shared-cache mode by default, where two connections of
+  the same process lock whole tables and a writer that meets a lock fails at once
+  instead of waiting the busy timeout. The FireDAC link now opens SQLite with
+  SharedCache=False, as other drivers do.
+
+- **Fix TCP servers on Windows refusing connections past 200 and spinning on half-closed sockets** (2026-11-25 – mobius1qwe)
+  Windows caps a listen backlog given as a number at 200 and refuses every
+  connection past it, so the 4096 of RALSocketListenBacklog was 200 there: the
+  balancer's upstream refused a burst of 200 simultaneous tunnels. Listen now asks
+  with SOMAXCONN_HINT, the only form Windows takes above 200.
+  WSAPoll also reports POLLHUP as soon as the peer half-closes, whatever events
+  were asked and without POLLIN. A connection that stopped reading after the
+  peer's FIN (a TCP tunnel waiting for the other side) woke every poll at once and
+  kept the socket loops spinning: 200 tunnels of the balancer took 47 seconds on
+  two cores, now 141 ms. A socket that asks for no event stays out of the poll, as
+  it does not wake anyone on POSIX, and POLLHUP on a socket that asked to read
+  counts as readable, so the read sees the end of the stream.
+
+- **Fix the database job queue store claiming jobs one worker at a time** (2026-11-24 – mobius1qwe)
+  Every worker read the same batch of due jobs and tried the first row; the
+  others then waited on that row's lock until the winner committed, found it
+  taken and moved to the next row, so the claims ran in a line. On a server where
+  a commit costs a disk flush (about 30 ms here) four workers did 16 jobs a
+  second. Each claim now starts on another row of the batch: 200 jobs in a few
+  seconds, through sqldb and FireDAC.
+
+- **Fix the NgHttp2 server losing its GOAWAY when it closes a connection** (2026-11-24 – mobius1qwe)
+  After a protocol error, at the end of a session and on the idle timeout the
+  server wrote what nghttp2 had queued and closed the socket at once: output the
+  channel had not taken yet was lost, and closing with unread input sends RST,
+  which can reach the client before the GOAWAY. The connection now closes the way
+  the balancer does: it writes everything left, stops sending, and reads and discards
+  what the client still sends for up to two seconds (over TLS it closes once the
+  output is out). h2spec 6.9.1/2 (window overflow, FLOW_CONTROL_ERROR) now passes
+  every run; 145 of 146, the one left being nghttp2's own choice to ignore a
+  HEADERS with a lower stream id instead of failing the connection.
+
+- **Fix the build on Lazarus 2.0.12 with FPC 3.2.0, the Lazarus floor** (2026-11-24 – mobius1qwe)
+  PascalRALDsgn used TSelectionEditor, which Lazarus 2.0 does not have: there the
+  Object Inspector now shows every property, relevant or not. The fpHTTP engine
+  overrode TThread.TerminatedSet and used the certificate API of fcl-net from FPC
+  3.2.2 (an OnVerifyCertificate that can refuse, the handler's TSSL): on FPC 3.2.0
+  the server thread is woken by its destructor, as it already was, and the client
+  cannot judge certificates, so a pin is refused before connecting
+  (SupportsCertPin is False there), OnValidateServerCert raises, and svAlways is
+  OpenSSL's own check. PascalRAL.inc gains RALHasThreadTerminatedSet and
+  RALHasFPCertVerify, and the capabilities tool probes both. With Lazarus 2.0 every
+  package builds except the ones over Zeos 8 and mORMot2, which do not build on
+  FPC 3.2.0 themselves.
+
+- **Fix PostgreSQL in DBWare: a Port refused every sqldb connection, and stored procedures with outputs answered wrong values** (2026-11-24 – mobius1qwe)
+  Found running DBWare against a real PostgreSQL 18 server for the first time.
+  The sqldb driver passed the port as 'Port', which libpq rejects ("invalid
+  connection option"): it now writes 'port' for PostgreSQL, once per connect.
+  A PostgreSQL CALL answers its outputs as text whatever format is asked, and
+  sqldb reads them as binary, so an INOUT 42 came back as 875692032 (FPC 3.3
+  raises instead): on sqldb the call now goes through libpq in text, on the
+  connection of the transaction (FPC 3.2.2 and 3.2.3 on), and text outputs are
+  converted to the type of their param with ISO dates and '.' decimals. A
+  function with OUT params now answers them in the params, as a procedure
+  does, instead of an empty params part next to a one-row result set; the
+  columns of RETURNS TABLE and SETOF functions stay rows and are no longer
+  listed as outputs.
+
+- **Fix the mORMot2 engine for mORMot2 2.4.17934 and later, which did not compile** (2026-11-23 – mobius1qwe)
+  mORMot2 changed two things the Synopse engine relies on. From 2.4.16714 every
+  thread of its own hands back its log slot itself and the thread events take a
+  TThreadAbstract: the engine then passes no OnStart/OnStop (older versions keep
+  the empty OnStart and TSynLogFamily.OnThreadEnded). From 2.4.17934 the http.sys
+  server lives in mormot.net.server.win and THttpServerRequest.HttpApiRequest is
+  gone: the unit is used when mormot.net.server no longer declares
+  THttpApiServer, and the raw request (HTTP/2 flag, client IP and port) is
+  read from the THttpApiServerRequest object through a class of the same layout.
+  Builds against older mORMot2 releases are unchanged.
+
+- **Fix the balancer and the proxy module taking the only server of an upstream out after MaxFails failures: as in nginx, a group of one server is never taken out, so one failed connection no longer refuses every request for FailTimeout ms** (2026-11-23 – mobius1qwe)
+
+- **Fix the inflate limit of WebSocket messages on Delphi 12 and later for Win64: TMemoryStream there has a second Write that WriteBuffer calls, so a permessage-deflate bomb was inflated whole instead of closing the connection with 1009** (2026-11-23 – mobius1qwe)
+
+- **Fix the memory the mORMot2 engine kept for every start of TRALSynopseServer: its worker threads now tell mormot.core.log they ended, so the number and name it keeps for each thread is given back instead of growing with every Active := True (the thread pool of the threads mode also needs mORMot2 to pass OnStart on to it)** (2026-11-23 – mobius1qwe)
+
+- **Fix TRALJSON.ParseJSON of a stream that is not at its start: it parses the whole stream again, as in 1.x, so a DBWare or storage load from a stream left at its end no longer fails with 'Expected a JSON value' (TRALJSON.LoadFromStream still parses only the rest)** (2026-11-23 – mobius1qwe)
+
+- **Fix the Protobuf parser on Delphi before 10.1 and the self-signed certificate plugin and the MCP client on Delphi for Linux, which did not compile there** (2026-11-22 – mobius1qwe)
+
+- **Fix the actions of the mail, MQTT and SOAP packages on Delphi XE2: without System.Actions they linked Vcl.ActnList into the runtime package and the design packages did not build; TRALSendMail, the MQTT actions and TRALSOAPExecute now need Delphi XE3 or Lazarus** (2026-11-22 – mobius1qwe)
+
+- **Fix the Protobuf, Redis, event bus and SOAP client packages on Delphi XE2 to 10 Seattle: a byte appended to a UTF8String, an Int64 for-loop variable and TThread.Current did not compile there** (2026-11-22 – mobius1qwe)
+
+- **Fix the XML storage, SOAP and the GraphQL database binding on Lazarus with FPC 3.2.2, which has no ftShortint, ftByte, ftLongWord, ftExtended or ftSingle; there the 8-bit types read as ftSmallint and an unsigned 32-bit one as ftLargeint** (2026-11-22 – mobius1qwe)
+
+- **Fix DBWare requests that ask for the BSON storage: RALStorageBSON registers its link again, so the server no longer answers 500 with 'No TRALStorageLink found'** (2026-11-22 – mobius1qwe)
+
+- **Fix the access violation when code read AsString, AsInt64, AsNumber or AsBoolean of a JSON member that TRALJSONObject.Get did not find (a DBWare schema without some field, any JSON missing a member): a missing member now reads as null, so AsString is empty and the others raise their coded error** (2026-11-22 – mobius1qwe)
+
+- **Fix the Lazarus package advancedhttpral on any machine but the maintainer's: it named a folder of one machine for the AdvancedHTTPServer sources; they now come from the build macro AdvancedHTTPServer or, without a value, the ADVANCEDHTTPSERVER environment variable** (2026-11-22 – mobius1qwe)
+
+- **Fix the Release and Win64 builds of SynopseRAL and XSocketRAL from the IDE, which found the mORMot2 and Delphi-Cross-Socket units only in the Debug Win32 configuration, and the build of RALCompressBrotliPackage on any machine but the maintainer's, whose folder its search path named** (2026-11-22 – mobius1qwe)
+
+- **Fix the FastCGI engine closing the connection when a record arrived in more than one TCP segment (a request body nginx sends in 64 KB records), and answering a status without its reason phrase, which nginx passed on as "HTTP/1.1 404" with no space after the code** (2026-11-16 – mobius1qwe)
+  A record is now read until it is whole. RALHTTPReason also knows the 1xx, 2xx and 3xx phrases, so the problem details title of such a status is filled too.
+
+- **Fix servers on the RAL socket loop (TRALBalancer, MQTT broker, mail servers, NgHttp2) leaving an incoming connection waiting up to 100 ms: a wake that arrived while the poll thread drained its waker was lost, and later wakes sent nothing until the poll slice ran out** (2026-11-16 – mobius1qwe)
+  With a connection per request the loop went from 4,500-14,000 to about 50,000 requests per second, and the slowest request from 101 ms to about 5 ms (FPC, Linux, 64 clients). The wake count is now cleared after the drain.
+
+- **Fix TRALChatWebhookModule handing the bot only every other message of a webhook that carries several (the batches of the gateways and of Meta)** (2026-11-13 – mobius1qwe)
+
+- **Fix TRALJobDBStore on SQLite through sqldb: the times of a job read back (when it is due, its lease) came cut to 32 bits, because sqldb reads a column declared integer as 32 bits; its table is now made with bigint columns** (2026-11-13 – mobius1qwe)
+
+- **Fix TRALIMAPClient counting one message too few after deleting (the tagged OK of EXPUNGE was read as one more expunge) and refusing a login when the server repeats its capabilities before the tagged OK** (2026-11-13 – mobius1qwe)
+
+- **Fix RALModuleMailPackage not compiling on Delphi XE2 to 10 Seattle (a character type that was a WideChar there) and two compiler warnings on Delphi 10 and Linux64** (2026-11-13 – mobius1qwe)
+
+- **Fix PascalRAL not compiling on Delphi XE2 to 10 Seattle: RALTypes compared the system code page with CP_UTF8, which those versions declare only in the Windows unit** (2026-11-13 – mobius1qwe)
+
+- **Fix accented display names read short on Delphi: RALMailMIME, TRALSMTPClient and TRALSMTPServer now find positions in UTF-8 text by bytes (RALMailPos), so a name such as "Ana Élén" in From or Cc, or a non-ASCII user name in AUTH PLAIN, is read whole** (2026-11-13 – mobius1qwe)
+
+- **Fix binary data turned into '?' where the system code page is UTF-8 (Linux, macOS, Android): StringToBytes and BytesToString now copy the bytes as they are there, so TRALBase64.Encode(s, True) keeps every byte, and the JWK that TRALOpenSSL builds for an RSA key no longer has a corrupt modulus on FPC for Linux** (2026-11-12 – mobius1qwe)
+
+- **Fix the fpHTTP server on Linux waiting on sockets with select, which breaks past descriptor 1024: WebSocket connections and the live stream check now use poll** (2026-11-11 – mobius1qwe)
+
+- **Fix Mustache standalone lines and block indentation in template inheritance, matching the whole official mustache/spec** (2026-11-10 – mobius1qwe)
+
+- **Fix RALMD5 stopping FPC for 32-bit x86 with "Internal error 200309041" when a project builds the sources at -O2** (2026-11-08 – mobius1qwe)
+  Fix: FPC 3.2 for i386 runs out of registers on TRALMD5.Compress with register variables (-O2); the unit now turns them off on that target only. Checked: MD5 test vectors on a Win32 build at -O2.
+
+- **Fix the fpHTTP server refusing connections made right after Active := True** (2026-11-06 – mobius1qwe)
+  fcl-web opens the port inside the server thread, which looked at Active only
+  every 50 ms, so a client connecting at once was refused (immediately on
+  loopback, where the fpHTTP client does not repeat the SYN). Active := True now
+  returns once the port listens: the first accept round runs with a 1 ms idle
+  timeout and its idle call, or the first connection, confirms it. A port that
+  cannot be opened raises from Active := True and leaves the server stopped,
+  where before it stayed marked active with nothing listening.
+
+- **Fix the native JSON and BSON units not compiling on Delphi XE2** (2026-11-06 – mobius1qwe)
+  UTF8Char does not exist before Delphi XE3; both compilers know the same byte
+  character as AnsiChar, which is what the parser reads from a StringRAL.
+
+- **Fix the 2.0 packages after the native JSON and BSON: TLS, the Synopse server and the fpHTTP client compile again, and FPC on Linux finds RALJson** (2026-11-06 – mobius1qwe)
+  RALTLS loads libssl and libcrypto through RALDynLibs, since RALExternalsLibraries is gone.
+  The Synopse server sees RALExceptions off Windows too. The fpHTTP client's
+  closed-connection exception keeps a plain message, as it descends from EHTTPClient.
+  Unit names in uses and the RALJson unit header match the file case, which FPC on Linux
+  needs to find them. PascalRAL lists RALBSON, RALDynLibs, RALErrorCodes and RALExceptions,
+  and RALStorageBSONPackage no longer links kxBSON.
+
+- **Fix FPC on Linux not finding RALMIMETypes when a program reached it through RALClient, RALDBConnection or the wizard projects** (2026-11-05 – mobius1qwe)
+
+- **Fix RS/ES JWT tokens and the OpenSSL cipher failing on FPC for Linux, where libcrypto was never loaded** (2026-11-05 – mobius1qwe)
+
+- **Fix FPC servers running up to 15 times slower when the FPC heap unmapped and mapped memory again on every request** (2026-11-04 – mobius1qwe)
+  FPC 3.2 keeps only 4 emptied OS chunks per thread, and a request empties more size classes than that, so a server thread per connection paid an mmap and munmap of up to 256 KB per class on each request; one more byte in a header could cross the line. TRALServer now raises the RTL's MaxKeptOSChunks to RALHeapKeptChunks (16) when it becomes active. Other memory managers (cmem, mORMot2's fpcx64mm) are not touched.
+
+- **Fix the fpHTTP client on Windows waiting all of ConnectTimeout when a connection is refused** (2026-11-03 – mobius1qwe)
+
 - **fix: Correção de defeitos achados no preparo de lançamento da versão 1.2** (2026-10-27 – mobius1qwe)
+
+- **Fix SHA-1 raising a range error when built with range checks on** (2026-10-27 – mobius1qwe)
+
+- **Fix TBufDataset reading 1969 as 2069, ParseJSON failing on FPC and the Indy client ignoring Accept** (2026-10-25 – mobius1qwe)
+  The FPC dialect of the XML storage writes the year in four digits, the FPC JSON
+  backend links jsonparser, and the Indy client sends the request's Accept instead
+  of its own default.
+
+- **fix: Correções de erros detectados em testes** (2026-10-25 – mobius1qwe)
+
+- **Fix: Correção de compatibilidade com Linux** (2026-10-24 – mobius1qwe)
+
+- **fix: Atualização de ícones do pacote: SOAP e memtables fix: correção de instalação no Delphi** (2026-10-15 – mobius1qwe)
 
 - **fix: Correção de AV no RAD do Delphi** (2026-10-13 – mobius1qwe)
 
+- **Fix the Lazarus runtime package unit, which did not list RALConcurrency** (2026-10-10 – mobius1qwe)
+
+- **Fix the Lazarus runtime package build: RALConcurrency included PascalRAL.inc without its relative path** (2026-10-10 – mobius1qwe)
+
+- **fix: Correções de adição de cookie fix: JAR nos clientes fix: Compilação no Delphi seattle** (2026-10-08 – mobius1qwe)
+
 - **fix: Erro de adição de cookie fix: Erro de JAR nos clientes fix: Erro de compilação Delphi seattle** (2026-10-08 – mobius1qwe)
+
+- **fix: arquivo faltante do RALConcurrency.pas** (2026-10-06 – mobius1qwe)
+
+- **fix: Renomeio de plugin TRALSelfSigned para o padrão TRALSelfSignedPlugin** (2026-10-06 – mobius1qwe)
+
+- **fix: Ajuste de ícones para Lazarus** (2026-10-06 – mobius1qwe)
 
 - **Fix the Fields Editor's fields of a FireDAC memtable not matching a native load** (2026-10-04 – tempraturbo)
   The memtables make their design-time fields from getsqlfields, and the
@@ -1265,6 +4551,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The two tables are now filled at initialization, before any thread
   exists, and only read after that.
 
+- **fix: Correção de thread do sagui com um parâmetro personalizável fix: Connection Close do fpHttp segurando conexão e causando read stream error** (2026-09-26 – mobius1qwe)
+
 - **Fix: Correções de compatibilidade para XE2 e 10.0 Seattle** (2026-09-25 – mobius1qwe)
 
 - **Fix: Linux installation fix** (2026-09-24 – mobius1qwe)
@@ -1438,6 +4726,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Removed
+- **Fix gateway engines: read Content-Disposition and drain the body of a refused request** (2026-12-10 – mobius1qwe)
+  SCGI, uwsgi and CGI requests ignored HTTP_CONTENT_DISPOSITION. A request refused before its body was read (413) closed the socket over unread bytes, which reset the connection and made NGINX answer 502; the body is now read and dropped, up to 256 MB, before the close.
+
+- **Remove the experimental AdvancedHTTP engine from the Lazarus package group: its package stays, and is opened on its own (it needs FPC 3.3 and the AdvancedHTTPServer library)** (2026-11-30 – mobius1qwe)
+
+- **Fix healthy TLS connections dropped after another one failed on the same thread** (2026-11-27 – tempraturbo)
+  OpenSSL keeps its errors per thread and SSL_get_error is only right with that queue empty: a connection that ended badly left errors a poll thread then read as the failure of the next connection it served (balancer, MQTT broker, SMTP). The queue is cleared before every SSL_read, SSL_write, handshake step and SSL_shutdown, and after a close or a want. A certificate given again with AddCertificate under a name already added kept the promise of its comment: the replaced context now lives until its listener's context, instead of being freed under a handshake that may use it.
+
+- **Fix the slow connects to the MQTT broker, the SMTP, POP3 and IMAP servers, the balancer and the FastCGI, SCGI, uwsgi and NgHttp2 engines under a burst of clients: their listening sockets kept only 128 pending connections, and every connection the system dropped waited a second or more to try again** (2026-11-17 – mobius1qwe)
+  TRALSocket.Listen now asks for RALSocketListenBacklog (4096) by default; the
+  system caps it at its own maximum. 10 000 MQTT clients connecting at once took
+  26-28 s before and take 0.8 s now.
+
 - **Add KeepAliveInterval so a dead HTTP/2 peer is noticed in seconds, not minutes** (2026-09-15 – tempraturbo)
   HTTP/2 traded one connection per request for one long-lived connection shared
   by everybody, and took away the only thing that used to reveal a peer that had
