@@ -29,6 +29,8 @@ templates:
     source:
       - src: src/modules/acme/*.pas
         dest: src/modules/acme
+      - src: pkg/Delphi/$packageSource$/Modules/RALModuleACMEPackage.dcr
+        dest: pkg/Delphi/$packageSource$/Modules
       - src: pkg/Delphi/$packageSource$/Modules/RALModuleACMEPackage.dpk
         dest: pkg/Delphi/$packageSource$/Modules
       - src: pkg/Delphi/$packageSource$/Modules/RALModuleACMEPackage.dproj
