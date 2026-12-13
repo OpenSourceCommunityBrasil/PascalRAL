@@ -6,7 +6,7 @@ at the repository root.
 | path | what it is |
 |---|---|
 | `skills/<name>/SKILL.md` | one skill per task: using RAL in an application, contributing to it |
-| `tools/<name>/` | Pascal console programs that check what instructions cannot (`bplunits`, `commitsection`, `checkskills`) |
+| `tools/<name>/` | Pascal console programs that check what instructions cannot (`bplunits`, `commitsection`, `checkskills`, `palettecheck`) |
 | `PROJECT_MAP.md` | every folder, package and unit of `src/` |
 | `ENVIRONMENT.example.md` | template of the machine paths file |
 | `local/` | never committed: plans, notes, caches, compiled tools, `ENVIRONMENT.md` |

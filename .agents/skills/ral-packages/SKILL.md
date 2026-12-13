@@ -155,5 +155,10 @@ and `<Class>.png` (Lazarus).
   (the resource name is the file name). The `Reg` unit includes it:
   `{$IFDEF FPC} initialization {$I <package>.lrs} {$ENDIF}`, and the `.lpk` lists the
   `.lrs` as a file of `Type` `LRS`.
-- Palettes: `RAL - Server`, `RAL - Client`, `RAL - Modules`, `RAL - Plugins`,
-  `RAL - Storage`, `RAL - DAO`.
+- Palettes (the `cRALTab*` constants of `RALConsts`, never a literal): `RAL - Server`
+  (listens on a port), `RAL - Server Plugins` (linked to a server, with a priority),
+  `RAL - Client` (consumes a server or service and needs no `TRALClient`),
+  `RAL - Client Plugins` (depends on a client, adds resources), `RAL - Modules` (registers
+  routes), `RAL - Storage` (parses the context stream into a type), `RAL - Standalone` (the
+  rest), `RAL - DAO` (FireDAC helpers for RESTDW2RAL). `.agents/tools/palettecheck` compares
+  every `RegisterComponents` with `palette.txt`; update both when a component is added.

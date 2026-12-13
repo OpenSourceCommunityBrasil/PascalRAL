@@ -1447,8 +1447,13 @@ a `StringRAL` or use `UTF8ToString`.
   owned object properties copy what they are given (`RALAssignOwned`); defaults keep the
   old behaviour (limits off).
 - Registration: `RAL*Reg` units, with `{$IFDEF FPC} initialization {$I <pkg>.lrs}
-  {$ENDIF}`. Palettes: `RAL - Server`, `RAL - Client`, `RAL - Modules`, `RAL - Plugins`,
-  `RAL - Storage`, `RAL - DAO`.
+  {$ENDIF}`. Palettes (the `cRALTab*` constants of `RALConsts`, never a literal): `RAL - Server`
+  (listens on a port), `RAL - Server Plugins` (linked to a server, with a priority),
+  `RAL - Client` (consumes a server or service and needs no `TRALClient`),
+  `RAL - Client Plugins` (depends on a client, adds resources), `RAL - Modules` (registers
+  routes), `RAL - Storage` (parses the context stream into a type), `RAL - Standalone` (the
+  rest), `RAL - DAO` (FireDAC helpers for RESTDW2RAL). `.agents/tools/palettecheck` compares
+  every `RegisterComponents` with `palette.txt`; update both when a component is added.
 
 ## Repo workflow
 

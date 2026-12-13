@@ -50,7 +50,7 @@ routes (`/db/opensql`). For a feature that is not a route, write a plugin
 - Routes are found by path first, then by method; a path some route has but not with
   that method answers 405 with `Allow`.
 - Where it goes: `src/modules/<name>`, package `RALModule<Name>Package` (plus
-  `RALModule<Name>Dsgn` when it has editors), palette `RAL - Modules`; see
+  `RALModule<Name>Dsgn` when it has editors), palette `RAL - Modules` (only for what registers routes; the rest is `RAL - Standalone`); see
   `ral-packages`. Settings are published properties (`ral-rad-component`).
 
 ## Reference implementations

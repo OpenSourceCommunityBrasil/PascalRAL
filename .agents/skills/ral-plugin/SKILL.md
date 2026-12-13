@@ -88,7 +88,8 @@ Units: `RALPlugin`, `RALRequest`, `RALResponse`, `RALTypes`, `RALConsts`, `RALTo
   The existing schemes (`src/plugins/auth`) are the reference.
 - Where it goes: a plugin of the core goes in `src/plugins` (package `PascalRAL`), an
   optional one in its own package (`src/plugins/<name>`, `RALPlugin<Name>Package`);
-  see `ral-packages`. Palette `RAL - Plugins`.
+  see `ral-packages`. Palette `RAL - Server Plugins` (a plugin must be linked to a server and have a priority; a
+  client-side one goes in `RAL - Client Plugins`).
 
 User guide (Portuguese): wiki
 [criar-plugin](https://github.com/OpenSourceCommunityBrasil/PascalRAL/wiki/criar-plugin)

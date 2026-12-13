@@ -97,7 +97,7 @@ header, as SOAP requires. `OnBuildHeader` adds header blocks of your own.
 
 ## WS-Security (UsernameToken)
 
-Server: `TRALServerWSSecurityAuth` (palette `RAL - Server`) in `Server.Authentication`;
+Server: `TRALServerWSSecurityAuth` (palette `RAL - Server Plugins`) in `Server.Authentication`;
 `UserName`/`Password` or `OnGetPassword` (both password types), `OnValidate` (text
 password against a hash), `PasswordTypes`, `MaxAge`, `ClockSkew`, `ReplayProtection` +
 `ReplayStore`. It reads the envelope the module parsed, marks `wsse:Security` understood
