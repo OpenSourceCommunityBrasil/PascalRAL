@@ -2911,6 +2911,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Changed
+- **Move the engine clients, engine servers and TRALClient icons onto the current Client Base and Server Base** (2026-12-13 – mobius1qwe)
+
+- **Restore the <XML> label of the SOAP client icon on the current Client Base** (2026-12-13 – mobius1qwe)
+
 - **Merge 'origin/dev' into dev** (2026-12-13 – mobius1qwe)
 
 - **Center the palette icon drawings on the real grey area of each base** (2026-12-13 – mobius1qwe)
@@ -3190,6 +3194,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Fixed
+- **Fix the ACME DPM spec: pack the package's palette icons (.dcr)** (2026-12-13 – mobius1qwe)
+
+- **Fix the SOAP, Redis, WebSocket and Hub client icons: hide the leftover ellipse and use the current Client Base** (2026-12-13 – mobius1qwe)
+
 - **Fix client TLS plugin: the connection key hashes the whole profile, not the PEM lengths** (2026-12-11 – mobius1qwe)
 
 - **Fix self-issued certificates: allow keyCertSign so OpenSSL 1.0.x accepts them as their own anchor** (2026-12-11 – mobius1qwe)
