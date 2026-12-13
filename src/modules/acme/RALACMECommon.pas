@@ -1,9 +1,6 @@
-unit AcmeCommon;
+unit RALACMECommon;
 
-{$IFDEF FPC}
-{$mode delphi}
-{$H+}
-{$ENDIF}
+{$I ..\..\core\PascalRAL.inc}
 
 interface
 
@@ -13,7 +10,7 @@ uses
   RALTypes, RALExceptions;
 
 type
-  TAcmeResponse = record
+  TRALACMEResponse = record
     Status: Integer;
     Body: string;
     Nonce: string;
@@ -55,7 +52,7 @@ uses
   {$ELSE}
   BaseUnix,
   {$ENDIF}
-  RALJSON;
+  RALJson;
 
 function TickMilliseconds: UInt64;
 begin

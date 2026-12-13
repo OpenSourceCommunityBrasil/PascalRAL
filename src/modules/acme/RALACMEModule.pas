@@ -1,9 +1,6 @@
-unit LetsEncrypt;
+unit RALACMEModule;
 
-{$IFDEF FPC}
-{$mode delphi}
-{$H+}
-{$ENDIF}
+{$I ..\..\core\PascalRAL.inc}
 {$IFDEF CPUX86_64}
 {$DEFINE CPUX64}
 {$ENDIF}
@@ -13,42 +10,55 @@ interface
 uses
   Classes,
   SysUtils,
-  AcmeCommon,
-  RALOpenSSL,
-  AcmeHttp, RALTypes, RALExceptions;
+  RALACMECommon,
+  RALACMECrypto,
+  RALACMEHttp, RALTypes, RALExceptions, RALClient, RALServer, RALRoutes, RALRequest,
+  RALResponse, RALParams, RALMIMETypes, RALSSLPlugin, SyncObjs;
 
 type
-  TAcmeEnvironment = (aeStaging, aeProduction);
-  TAcmeLogEvent = procedure(
+  TRALACMEEnvironment = (aeStaging, aeProduction);
+  TRALACMELogEvent = procedure(
     Sender: TObject;
     const Text: string
   ) of object;
-  TLetsEncrypt = class(TComponent)
+  { Gets and renews the certificate of a server from an ACME authority (Let's
+    Encrypt) by itself: the module answers the HTTP-01 challenge on
+    /.well-known/acme-challenge/<token> of the linked Server (which must be
+    reachable on port 80), asks the CA through a TRALClient, and points the TLS
+    plugin at the new files. }
+  TRALACMEModule = class(TRALModuleRoutes)
   private
     FEmail: string;
     FStoragePath: string;
-    FWebRoot: string;
-    FCryptoLibrary: string;
-    FCurlLibrary: string;
-    FCABundle: string;
+    FClient: TRALClient;
+    FEngineType: string;
+    FTLSPlugin: TRALSSLPlugin;
+    FChallenges: TStringList;
+    FLock: TCriticalSection;
+    FOnCertificate: TNotifyEvent;
     FDomains: TStringList;
-    FEnvironment: TAcmeEnvironment;
+    FEnvironment: TRALACMEEnvironment;
     FAcceptTerms: Boolean;
     FBusy: Boolean;
     FTimeoutSeconds: Integer;
-    FOnLog: TAcmeLogEvent;
+    FOnLog: TRALACMELogEvent;
     FLastOutput: string;
     FCertificateFile: string;
     FPrivateKeyFile: string;
-    Crypto: TRALOpenSSL;
-    Http: TAcmeHttp;
+    Crypto: TRALACMECrypto;
+    Http: TRALACMEHttp;
     AccountKey: RawByteString;
     AccountURL: string;
     NewNonceURL: string;
     Nonce: string;
     Started: UInt64;
+    procedure SetClient(Value: TRALClient);
+    procedure SetTLSPlugin(Value: TRALSSLPlugin);
+    procedure ChallengeReply(ARequest: TRALRequest; AResponse: TRALResponse);
+    procedure CreateRoutes;
     procedure SetDomains(Value: TStrings);
     function GetDomains: TStrings;
+    procedure SetDomain(const AValue: StringRAL); override;
     procedure Validate;
     procedure Log(const Text: string);
     function RemainingMs: Integer;
@@ -56,11 +66,11 @@ type
       const URL: string;
       const Payload: string;
       WithJWK: Boolean = False
-    ): TAcmeResponse;
+    ): TRALACMEResponse;
     function Poll(
       const URL: string;
       const TargetStatus: string
-    ): TAcmeResponse;
+    ): TRALACMEResponse;
     procedure WaitRetry(const Value: string);
     procedure Authorize(const URL: string);
     procedure Issue(
@@ -68,12 +78,16 @@ type
       Days: Integer
     );
   protected
+    /// Makes AToken answer AContent on the challenge route until it is withdrawn.
+    procedure PublishChallenge(const AToken, AContent: string);
+    procedure WithdrawChallenge(const AToken: string);
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     { Override only for tests/custom transports; production transport verifies TLS. }
     function Request(
       const Method: string;
       const URL: string;
       const Body: string
-    ): TAcmeResponse; virtual;
+    ): TRALACMEResponse; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -86,14 +100,20 @@ type
     property Email: string read FEmail write FEmail;
     property Domains: TStrings read GetDomains write SetDomains;
     property StoragePath: string read FStoragePath write FStoragePath;
-    property WebRoot: string read FWebRoot write FWebRoot;
-    property Environment: TAcmeEnvironment read FEnvironment write FEnvironment default aeStaging;
+    property Environment: TRALACMEEnvironment read FEnvironment write FEnvironment default aeStaging;
     property AcceptTerms: Boolean read FAcceptTerms write FAcceptTerms default False;
     property TimeoutSeconds: Integer read FTimeoutSeconds write FTimeoutSeconds default 300;
-    property CryptoLibrary: string read FCryptoLibrary write FCryptoLibrary;
-    property CurlLibrary: string read FCurlLibrary write FCurlLibrary;
-    property CABundle: string read FCABundle write FCABundle;
-    property OnLog: TAcmeLogEvent read FOnLog write FOnLog;
+    { The HTTP client the ACME calls go through, with its engine and its TLS
+      plugin; empty makes one of EngineType, or of the first engine linked in. }
+    property Client: TRALClient read FClient write SetClient;
+    property EngineType: string read FEngineType write FEngineType;
+    { The TLS plugin that serves the certificate: each ObtainCertificate or
+      RenewCertificate that issues a new one points it at the new files and
+      reloads its context, with no restart. }
+    property TLSPlugin: TRALSSLPlugin read FTLSPlugin write SetTLSPlugin;
+    /// Runs after a certificate was issued or renewed and saved.
+    property OnCertificate: TNotifyEvent read FOnCertificate write FOnCertificate;
+    property OnLog: TRALACMELogEvent read FOnLog write FOnLog;
   end;
 
 implementation
@@ -105,36 +125,38 @@ const
   StagingURL = 'https://acme-staging-v02.api.letsencrypt.org/directory';
   ProductionURL = 'https://acme-v02.api.letsencrypt.org/directory';
 
-constructor TLetsEncrypt.Create(AOwner: TComponent);
+constructor TRALACMEModule.Create(AOwner: TComponent);
 begin
   inherited;
+  // before the routes: the setter of Domain creates them
+  Domain := '/.well-known/acme-challenge';
   FDomains := TStringList.Create;
   FEnvironment := aeStaging;
   FTimeoutSeconds := 300;
-  {$IFDEF MSWINDOWS}
-    FCurlLibrary := 'libcurl.dll';
-  {$ELSE}
-    FCurlLibrary := 'libcurl.so.4';
-  {$ENDIF}
+  FChallenges := TStringList.Create;
+  FLock := TCriticalSection.Create;
 end;
 
-destructor TLetsEncrypt.Destroy;
+destructor TRALACMEModule.Destroy;
 begin
+  FreeAndNil(Http);
   FDomains.Free;
+  FChallenges.Free;
+  FLock.Free;
   inherited;
 end;
 
-function TLetsEncrypt.GetDomains: TStrings;
+function TRALACMEModule.GetDomains: TStrings;
 begin
   Result := FDomains;
 end;
 
-procedure TLetsEncrypt.SetDomains(Value: TStrings);
+procedure TRALACMEModule.SetDomains(Value: TStrings);
 begin
   FDomains.Assign(Value);
 end;
 
-procedure TLetsEncrypt.Validate;
+procedure TRALACMEModule.Validate;
 var
   I: Integer;
 begin
@@ -150,20 +172,114 @@ begin
     raise ERALException.Create('Add at least one domain.');
   for I := 0 to FDomains.Count - 1 do
     ValidateDomain(FDomains[I]);
-  if (FWebRoot = '') or not DirectoryExists(FWebRoot) then
-    raise ERALException.Create('WebRoot must be an existing public HTTP directory.');
-  if (FCABundle <> '') and not FileExists(FCABundle) then
-    raise ERALException.Create('CABundle does not exist.');
+  if Server = nil then
+    raise ERALException.Create('Link the module to the Server that answers on port 80.');
 end;
 
-procedure TLetsEncrypt.Log(const Text: string);
+procedure TRALACMEModule.Log(const Text: string);
 begin
   FLastOutput := FLastOutput + Text + sLineBreak;
   if Assigned(FOnLog) then
     FOnLog(Self, Text);
 end;
 
-function TLetsEncrypt.RemainingMs: Integer;
+procedure TRALACMEModule.SetClient(Value: TRALClient);
+begin
+  if Value = FClient then
+    Exit;
+  // the transport was built on the old client
+  FreeAndNil(Http);
+  FClient := Value;
+  if FClient <> nil then
+    FClient.FreeNotification(Self);
+end;
+
+procedure TRALACMEModule.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited;
+  if Operation <> opRemove then
+    Exit;
+  if AComponent = FClient then
+  begin
+    FreeAndNil(Http);
+    FClient := nil;
+  end
+  else if AComponent = FTLSPlugin then
+    FTLSPlugin := nil;
+end;
+
+procedure TRALACMEModule.SetTLSPlugin(Value: TRALSSLPlugin);
+begin
+  FTLSPlugin := Value;
+  if FTLSPlugin <> nil then
+    FTLSPlugin.FreeNotification(Self);
+end;
+
+{ The route answers only a token that an authorization is waiting on, with the
+  key authorization the CA expects; any other path under it is a 404. }
+procedure TRALACMEModule.ChallengeReply(ARequest: TRALRequest; AResponse: TRALResponse);
+var
+  vParam: TRALParam;
+  vToken, vContent: string;
+begin
+  vToken := '';
+  vParam := ARequest.Params.GetKind['token', rpkQUERY];
+  if vParam <> nil then
+    vToken := string(vParam.AsString);
+  FLock.Enter;
+  try
+    vContent := FChallenges.Values[vToken];
+  finally
+    FLock.Leave;
+  end;
+  if (vToken = '') or (vContent = '') then
+    AResponse.Answer(404)
+  else
+    AResponse.Answer(200, StringRAL(vContent), rctTEXTPLAIN);
+end;
+
+procedure TRALACMEModule.CreateRoutes;
+var
+  vRoute: TRALRoute;
+begin
+  Routes.Clear;
+  vRoute := CreateRoute('/*token', {$IFDEF FPC}@{$ENDIF}ChallengeReply,
+    'ACME HTTP-01 challenge');
+  vRoute.AllowedMethods := [amGET];
+  vRoute.SkipAuthMethods := [amALL];
+end;
+
+procedure TRALACMEModule.SetDomain(const AValue: StringRAL);
+begin
+  inherited;
+  CreateRoutes;
+end;
+
+procedure TRALACMEModule.PublishChallenge(const AToken, AContent: string);
+begin
+  FLock.Enter;
+  try
+    FChallenges.Values[AToken] := AContent;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TRALACMEModule.WithdrawChallenge(const AToken: string);
+var
+  vIdx: Integer;
+begin
+  FLock.Enter;
+  try
+    vIdx := FChallenges.IndexOfName(AToken);
+    if vIdx >= 0 then
+      FChallenges.Delete(vIdx);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TRALACMEModule.RemainingMs: Integer;
 var
   Elapsed: UInt64;
   Limit: UInt64;
@@ -175,29 +291,29 @@ begin
   Result := Integer(Limit - Elapsed);
 end;
 
-function TLetsEncrypt.Request(
+function TRALACMEModule.Request(
   const Method: string;
   const URL: string;
   const Body: string
-): TAcmeResponse;
+): TRALACMEResponse;
 begin
   if Http = nil then
-    Http := TAcmeHttp.Create(FCurlLibrary);
-  Result := Http.Request(Method, URL, Body, FCABundle, RemainingMs);
+    Http := TRALACMEHttp.Create(FClient, FEngineType);
+  Result := Http.Request(Method, URL, Body, RemainingMs);
 end;
 
-function TLetsEncrypt.SignedRequest(
+function TRALACMEModule.SignedRequest(
   const URL: string;
   const Payload: string;
   WithJWK: Boolean
-): TAcmeResponse;
+): TRALACMEResponse;
 var
   Header: string;
   EncHeader: string;
   EncPayload: string;
   JWS: string;
   Attempt: Integer;
-  R: TAcmeResponse;
+  R: TRALACMEResponse;
 begin
   for Attempt := 0 to 2 do
   begin
@@ -232,7 +348,7 @@ begin
   end;
 end;
 
-procedure TLetsEncrypt.WaitRetry(const Value: string);
+procedure TRALACMEModule.WaitRetry(const Value: string);
 var
   Seconds: Int64;
   Delay: Integer;
@@ -283,10 +399,10 @@ begin
   RemainingMs;
 end;
 
-function TLetsEncrypt.Poll(
+function TRALACMEModule.Poll(
   const URL: string;
   const TargetStatus: string
-): TAcmeResponse;
+): TRALACMEResponse;
 var
   Status: string;
 begin
@@ -301,24 +417,23 @@ begin
   until False;
 end;
 
-procedure TLetsEncrypt.Authorize(const URL: string);
+procedure TRALACMEModule.Authorize(const URL: string);
 var
-  R: TAcmeResponse;
+  R: TRALACMEResponse;
   Challenges: TStringList;
   I: Integer;
   J: Integer;
   ChallengeURL: string;
   Token: string;
-  ChallengePath: string;
   Content: string;
-  Domain: string;
+  DomainName: string;
   Found: Boolean;
 begin
   R := SignedRequest(URL, '');
-  Domain := JsonField(JsonField(R.Body, 'identifier'), 'value');
+  DomainName := JsonField(JsonField(R.Body, 'identifier'), 'value');
   Found := False;
   for I := 0 to FDomains.Count - 1 do
-    if SameText(FDomains[I], Domain) then
+    if SameText(FDomains[I], DomainName) then
       Found := True;
   if not Found then
     raise ERALException.Create('Unexpected authorization domain.');
@@ -342,28 +457,21 @@ begin
     for J := 1 to Length(Token) do
       if (Ord(Token[J]) > 127) or not CharInSet(Token[J], ['A'..'Z','a'..'z','0'..'9','-','_']) then
         raise ERALException.Create('Invalid challenge token.');
-    ChallengePath := IncludeTrailingPathDelimiter(ExpandFileName(FWebRoot)) + '.well-known' + PathDelim + 'acme-challenge';
-    if not ForceDirectories(ChallengePath) then
-      raise ERALException.Create('Cannot create HTTP challenge directory.');
-    ChallengePath := IncludeTrailingPathDelimiter(ChallengePath) + Token;
-    if FileExists(ChallengePath) then
-      raise ERALException.Create('Challenge file already exists; refusing to overwrite.');
     Content := Token + '.' + Base64Url(Crypto.SHA256(UTF8Encode(Crypto.JWK(AccountKey))));
-    SaveBytes(ChallengePath, UTF8Encode(Content), True);
+    PublishChallenge(Token, Content);
     try
-      Log('Validating HTTP-01: ' + Domain);
+      Log('Validating HTTP-01: ' + DomainName);
       SignedRequest(ChallengeURL, '{}');
       Poll(URL, 'valid');
     finally
-      if not SysUtils.DeleteFile(ChallengePath) then
-        Log('Could not remove challenge file: ' + ChallengePath);
+      WithdrawChallenge(Token);
     end;
   finally
     Challenges.Free;
   end;
 end;
 
-procedure TLetsEncrypt.Issue(
+procedure TRALACMEModule.Issue(
   RenewOnly: Boolean;
   Days: Integer
 );
@@ -380,7 +488,7 @@ var
   Payload: string;
   Key: RawByteString;
   Chain: RawByteString;
-  R: TAcmeResponse;
+  R: TRALACMEResponse;
   Auths: TStringList;
   I: Integer;
 begin
@@ -391,10 +499,8 @@ begin
   Started := TickMilliseconds;
   Nonce := '';
   AccountURL := '';
-  Crypto := TRALOpenSSL.Create;
+  Crypto := TRALACMECrypto.Create;
   try
-    if FCryptoLibrary <> '' then
-      Crypto.LibraryFilename := FCryptoLibrary;
   except
     Crypto.Free;
     raise;
@@ -486,9 +592,18 @@ begin
     raise ERALException.Create('CA returned an expired certificate.');
   SaveBytes(FCertificateFile, Chain);
   Log('Certificate saved: ' + FCertificateFile);
+  if FTLSPlugin <> nil then
+  begin
+    FTLSPlugin.CertFile := StringRAL(FCertificateFile);
+    FTLSPlugin.KeyFile := StringRAL(FPrivateKeyFile);
+    FTLSPlugin.TLSLayerReload;
+    Log('TLS plugin reloaded.');
+  end;
+  if Assigned(FOnCertificate) then
+    FOnCertificate(Self);
 end;
 
-procedure TLetsEncrypt.ObtainCertificate;
+procedure TRALACMEModule.ObtainCertificate;
 begin
   if FBusy then
     raise ERALException.Create('This component is already executing an operation.');
@@ -511,7 +626,7 @@ begin
   end;
 end;
 
-procedure TLetsEncrypt.RenewCertificate(DaysBeforeExpiry: Integer);
+procedure TRALACMEModule.RenewCertificate(DaysBeforeExpiry: Integer);
 begin
   if FBusy then
     raise ERALException.Create('This component is already executing an operation.');

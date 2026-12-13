@@ -90,6 +90,7 @@ unit. Design-time units live in a `design/` subfolder. Packages are `PascalRAL` 
 | `src/modules/soap/` | `RALModuleSOAPPackage` | SOAP module, client, WSDL |
 | `src/modules/soap/design/` | `RALModuleSOAPDsgn` | SOAP IDE verbs |
 | `src/modules/swagger/` | `RALModuleSwaggerPackage` | Swagger module, Swagger and Postman exporters, swagger.yaml |
+| `src/modules/acme/` | `RALModuleACMEPackage` | ACME module: gets and renews the TLS certificate (Let's Encrypt, HTTP-01) over a TRALClient, with pure-Pascal crypto, answers the challenge on the server |
 | `src/modules/objects/` | `RALModuleObjectsPackage` | objects in the body: serializer, formatters, binding, validation, typed client, OpenAPI import |
 | `src/modules/controllers/` | `RALModuleControllersPackage` | controllers by attributes and the interface client (Delphi 2010+) |
 | `src/modules/mcp/` | `RALModuleMCPPackage` | MCP server (revision 2026-07-28): tools, resources, prompts, tasks; HTTP and stdio transports; client |
@@ -309,6 +310,8 @@ on its own sockets.
   `design/RALModuleSOAPReg` (RALModuleSOAPDsgn: Import/Export WSDL verbs)
 - `swagger/` (RALModuleSwaggerPackage): `RALSwaggerModule`, `RALSwaggerExporter`,
   `RALPostmanExporter`, `RALModuleSwaggerReg`
+- `acme/` (RALModuleACMEPackage): `RALACMEModule`, `RALACMEHttp`, `RALACMECrypto`, `RALACMECommon`,
+  `RALModuleACMEReg`
 - `mcp/` (RALModuleMCPPackage, requires JSON-RPC): `RALMCPServer` (`TRALMCPServer`,
   collections, calls with progress, logs and input requests, `subscriptions/listen`,
   tasks), `RALMCPModule` (`TRALMCPModule`, Streamable HTTP, Origin and header checks,
