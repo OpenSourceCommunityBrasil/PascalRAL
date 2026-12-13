@@ -6,6 +6,9 @@ unit RALModuleACMEReg;
 interface
 
 uses
+  {$IFDEF FPC}
+  LResources,
+  {$ENDIF}
   Classes,
   RALACMEModule;
 
@@ -21,5 +24,10 @@ procedure Register;
 begin
   RegisterComponents(cRALTabModules, [TRALACMEModule]);
 end;
+
+{$IFDEF FPC}
+initialization
+{$I ralmoduleacmepackage.lrs}
+{$ENDIF}
 
 end.

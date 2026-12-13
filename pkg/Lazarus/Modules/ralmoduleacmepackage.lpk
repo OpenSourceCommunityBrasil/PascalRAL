@@ -26,7 +26,7 @@
     </CompilerOptions>
     <Description Value="PascalRAL | ACME module"/>
     <Version Major="2"/>
-    <Files Count="5">
+    <Files Count="6">
       <Item1>
         <Filename Value="..\..\..\src\modules\acme\RALACMECommon.pas"/>
         <UnitName Value="RALACMECommon"/>
@@ -48,6 +48,10 @@
         <HasRegisterProc Value="True"/>
         <UnitName Value="RALModuleACMEReg"/>
       </Item5>
+      <Item6>
+        <Filename Value="ralmoduleacmepackage.lrs"/>
+        <Type Value="LRS"/>
+      </Item6>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

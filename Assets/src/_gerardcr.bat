@@ -61,6 +61,8 @@ echo RALModuleWeb
 %path_brcc32% -fo "..\..\pkg\Delphi\D130\Modules\RALModuleWebPackage.dcr" "RALModuleWeb.rc"
 echo RALModuleSwagger
 %path_brcc32% -fo "..\..\pkg\Delphi\D130\Modules\RALModuleSwaggerPackage.dcr" "RALModuleSwagger.rc"
+echo RALModuleACME
+%path_brcc32% -fo "..\..\pkg\Delphi\D130\Modules\RALModuleACMEPackage.dcr" "RALModuleACME.rc"
 echo RALModuleXML
 %path_brcc32% -fo "..\..\pkg\Delphi\D130\Modules\RALModuleXMLPackage.dcr" "RALModuleXML.rc"
 echo RALModuleMQTT
