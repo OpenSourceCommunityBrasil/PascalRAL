@@ -112,7 +112,7 @@ unit. Design-time units live in a `design/` subfolder. Packages are `PascalRAL` 
 | `src/plugins/observability/` | `RALPluginObservabilityPackage` | access log, trace context and OTLP export, Prometheus metrics, health checks (`RALObservability`) |
 | `src/plugins/tls/` | `RALPluginTLSPackage` | self-signed certificate plugin (`RALSelfSigned`) |
 | `src/plugins/traffic/` | `RALPluginTrafficPackage` | rate limit, HTTPS redirect, maintenance, method override (`RALTraffic`) |
-| `src/store/redis/` | `RALStoreRedisPackage` (requires `RALNetPackage`) | Redis and Valkey: `TRALRedisClient` (RESP2/RESP3, pool, pipelines, MULTI/EXEC), `TRALRedisSubscriber` (pub/sub), `TRALRedisStore` (the `TRALKeyValueStore` of sessions, limits and revocation in Redis) |
+| `src/store/redis/` | `RALStoreRedisPackage` (requires `RALNetPackage`) | Redis and Valkey: `TRALRedisClient` (RESP2/RESP3, pool, pipelines, MULTI/EXEC), `TRALRedisSubscriber` (pub/sub), `TRALRedisStore` (the `TRALKeyValueStore` of sessions, limits and revocation in Redis), `TRALRedisSentinel` (finds the master through Sentinel, follows failovers and the replicas) |
 | `src/storage/` | `RALStoragePackage` | dataset storage: base, types (`RALStorageTypes`; `RALDBTypes` is the deprecated old name), BIN, JSON, CSV |
 | `src/storage/bson/` | `RALStorageBSONPackage` | BSON storage over the native `RALBSON` (`src/common`) |
 | `src/wizard/delphi/` | `RALWizardDsgn` | Delphi project wizards (`cgi/`, `console/`, `standalone/`) |
@@ -383,6 +383,7 @@ on its own sockets.
 - `RALRedisClient`: `TRALRedisClient` (pool, helpers, `Command`), `TRALRedisConnection` (one
   connection: TCP or TLS, `HELLO 3` falling back to RESP2, `AUTH`, `SELECT`),
   `TRALRedisReply`, `TRALRedisPipeline`, `TRALRedisSSL`
+- `RALRedisSentinel`: `TRALRedisSentinel` (a `TRALRedisTopology`: master and replicas by `SENTINEL`, the events thread, `Stats`, `AddMetrics`), the reply parsers
 - `RALRedisSubscriber`: `TRALRedisSubscriber` (pub/sub on its own connection and thread)
 - `RALRedisStore`: `TRALRedisStore` (`TRALKeyValueStore`; Lua for `Increment` and `Expire`)
 - `RALStoreRedisReg`

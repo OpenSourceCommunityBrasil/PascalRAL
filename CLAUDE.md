@@ -461,8 +461,29 @@ reconnections and applies `Subscribe`/`Unsubscribe` from the thread between read
 `Increment` and `Expire` are Lua scripts so they stay atomic for every server, and the TTLs
 are the server's (its `Clock` only changes `Current`). `TRALHubRedisBackplane`
 (`RALModuleWebSocketRedisPackage`) carries hub events over one Redis channel
-(`ChannelPrefix` + the hub's channel); `Subscribed` says when it hears. Tests: a Redis and a
-Valkey (see `.agents/local/ENVIRONMENT.md`).
+(`ChannelPrefix` + the hub's channel); `Subscribed` says when it hears.
+**Sentinel** (`RALRedisSentinel`, `TRALRedisSentinel`): the client never speaks to a Sentinel; it only asks
+a `TRALRedisTopology` (abstract, in `RALRedisClient`, so the units do not use each other; a Sentinel is
+one) where the master and the replicas are, says `Invalidate`, and compares `Generation` (up at each
+master switch; the first resolution does not bump it; a connection is labelled with the generation read
+*before* resolving and dropped on `Release` when stale). All Sentinel logic - rotation over the list ("last
+good" first), single-flight resolve, `SENTINEL replicas` filtered (s_down/o_down/disconnected/priority 0/
+link-down > 30 s), the `PSUBSCRIBE *` events thread - lives in the component. Traps: a node is checked with
+`ROLE` after connecting (a demoted master still answers on the old address); `-READONLY`/`-LOADING`/
+`-MASTERDOWN` are always retried, a drop after the command went out only for read commands
+(`RALRedisIsReadCommand`) or `RetryUnsafe`, a batch only when all are reads; the retry is time-based
+(`SentinelFailoverTimeout` 15 s, `SentinelRetryDelay` 200 ms), because a count of attempts is shorter than a
+real failover; replication is asynchronous, so an acknowledged write can be lost (never hide it; `WAIT` goes
+as the last command of a pipeline, there is no `Client.Wait`: with a pool it is not tied to the writing
+connection); the Sentinel's credentials are not the nodes' (`Password` of each); an auth failure is
+`ERALRedisErrorAuth` (named so `ClassName` still starts with `ERALRedisError`, which the suite checks);
+`Scan` stays on the master (the cursor is per node); `TRALRedisStore` reads the master unless
+`AllowReplicaReads`; Sentinels announce the address clients must use (`announce-ip`), and one dead Sentinel
+of three still elects, two do not. `AddMetrics` gives Prometheus lines for a `TRALMetricsPlugin.OnCollect`
+(the Metrics plugin itself was not touched). Tests: orchestrator suite `redissentinel`/`redissentinelfpc`
+(fake servers, and real ones with `RAL_SENTINEL`, killing the master with `RAL_SENTINEL_DESTRUTIVO=1`); a
+Redis and a Valkey (see `.agents/local/ENVIRONMENT.md`).
+
 
 ### `TRALSynopseServer.Mode`
 

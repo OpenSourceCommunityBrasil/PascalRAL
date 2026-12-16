@@ -165,6 +165,10 @@ matching client. `tools/ralopenapi` writes classes and a client from an OpenAPI 
   `wssCookie` (`SessionSecret`); `RegenerateSession` at login, `EndSession` at logout;
   `Objects` only in memory. The same store, linked to `TRALRateLimitPlugin.Store`, makes
   several servers count one limit.
+  Redis behind a Sentinel: a `TRALRedisSentinel` (the Sentinels, `MasterName`, their own
+  password) linked to `TRALRedisClient.Sentinel`; the client finds the master, repeats what
+  is safe across a failover and can read replicas (`ReadMode`); an acknowledged write can still
+  be lost (asynchronous replication).
 - Pages: `TRALMustacheEngine` + `TRALViewModule` (`CreateView('/x', 'template',
   OnGetContext)`; HTMX requests get the fragment, `TRALHtmx` reads `HX-*` and sets the
   response headers); `TRALCSRFPlugin` (token in `{{csrf_token}}`/`{{{csrf_field}}}`,
