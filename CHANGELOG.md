@@ -2030,6 +2030,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **Add the TRALRedisSentinel icon, palette entry and package files** (2026-12-15 – mobius1qwe)
+
+- **Add TRALRedisSentinel: the Redis client finds the master through Sentinel, survives a failover and reads from replicas** (2026-12-15 – mobius1qwe)
+  A Sentinel component asks the Sentinels where the master and the replicas are and follows their events; the client repeats what is safe across a failover and can read from replicas.
+
 - **Redo the palette icons on the seven new bases and rebuild the IDE resources** (2026-12-13 – mobius1qwe)
   74 icons that changed base with the palette reorganization were redone in
   Penpot as instances of the Server/Client/Server Plugin/Client Plugin/Module/
@@ -2911,6 +2916,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Changed
+- **Document Redis Sentinel in CLAUDE.md, the project map and the server skill** (2026-12-15 – mobius1qwe)
+
 - **Move the engine clients, engine servers and TRALClient icons onto the current Client Base and Server Base** (2026-12-13 – mobius1qwe)
 
 - **Restore the <XML> label of the SOAP client icon on the current Client Base** (2026-12-13 – mobius1qwe)
