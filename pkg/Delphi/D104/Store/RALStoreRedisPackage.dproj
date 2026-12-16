@@ -174,6 +174,7 @@
         <DCCReference Include="PascalRAL.dcp"/>
         <DCCReference Include="RALNetPackage.dcp"/>
         <DCCReference Include="..\..\..\..\src\store\redis\RALRedisClient.pas"/>
+        <DCCReference Include="..\..\..\..\src\store\redis\RALRedisSentinel.pas"/>
         <DCCReference Include="..\..\..\..\src\store\redis\RALRedisSubscriber.pas"/>
         <DCCReference Include="..\..\..\..\src\store\redis\RALRedisStore.pas"/>
         <DCCReference Include="..\..\..\..\src\store\redis\RALStoreRedisReg.pas"/>

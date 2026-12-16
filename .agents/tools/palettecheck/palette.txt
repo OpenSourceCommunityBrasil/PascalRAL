@@ -115,6 +115,7 @@ TRALPathTraversalPlugin=cRALTabServerPlugins
 TRALProxyModule=cRALTabModules
 TRALRateLimitPlugin=cRALTabServerPlugins
 TRALRedisClient=cRALTabClient
+TRALRedisSentinel=cRALTabStandalone
 TRALRedisStore=cRALTabStandalone
 TRALRedisSubscriber=cRALTabClientPlugins
 TRALResponseCachePlugin=cRALTabServerPlugins

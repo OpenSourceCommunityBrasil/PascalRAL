@@ -36,6 +36,7 @@ requires
 
 contains
   RALRedisClient in '..\..\..\..\src\store\redis\RALRedisClient.pas',
+  RALRedisSentinel in '..\..\..\..\src\store\redis\RALRedisSentinel.pas',
   RALRedisSubscriber in '..\..\..\..\src\store\redis\RALRedisSubscriber.pas',
   RALRedisStore in '..\..\..\..\src\store\redis\RALRedisStore.pas',
   RALStoreRedisReg in '..\..\..\..\src\store\redis\RALStoreRedisReg.pas';
