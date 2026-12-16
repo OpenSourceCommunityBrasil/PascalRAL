@@ -37,8 +37,18 @@ type
     property ServerError: StringRAL read FServerError;
   end;
 
+  { The server refused the login (wrong password, no permission): nothing to try
+    again, so the Sentinel retries never repeat it. The name keeps ERALRedisError first:
+    code that looks at the class name still sees an ERALRedisError }
+  ERALRedisErrorAuth = class(ERALRedisError);
+
   /// The RESP version a connection speaks.
   TRALRedisProtocol = (rp2, rp3);
+
+  { Where TRALRedisClient reads with a Sentinel: rrmMaster (the default) only the
+    master; rrmReplicaPreferred a healthy replica, the master when there is none;
+    rrmReplica only replicas (emRedisNoReplica when there is none) }
+  TRALRedisReadMode = (rrmMaster, rrmReplicaPreferred, rrmReplica);
 
   { What a reply is: rrkNil (nil, RESP3 null), rrkStatus (+OK), rrkError,
     rrkInteger, rrkString (bulk and verbatim), rrkArray, rrkMap (keys and values
@@ -62,6 +72,8 @@ type
   public
     /// A reply of AKind, empty.
     constructor Create(AKind: TRALRedisReplyKind);
+    /// A reply of AKind carrying AText (tests and fakes build replies with it).
+    constructor CreateText(AKind: TRALRedisReplyKind; const AText: RawByteString);
     destructor Destroy; override;
 
     /// Adds AReply as the last child (owned).
@@ -126,6 +138,14 @@ type
     FCommandTimeout: IntegerRAL;
     /// Deadline of the reply being read (RALSocketNow).
     FDeadline: Int64RAL;
+    /// The generation of the Sentinel the connection was made under.
+    FGeneration: IntegerRAL;
+    /// The host the connection was made to.
+    FHost: StringRAL;
+    /// The pool the connection returns to (nil: the client's master pool).
+    FPool: TObject;
+    /// The port the connection was made to.
+    FPort: IntegerRAL;
     /// Start of the bytes not yet read in FBuffer.
     FHead: IntegerRAL;
     /// The RESP version agreed.
@@ -170,10 +190,92 @@ type
     /// Sends AData as it is (commands already encoded).
     procedure SendRaw(const AData: RawByteString);
 
+    /// The Sentinel generation the connection was made under (0 without a Sentinel).
+    property Generation: IntegerRAL read FGeneration write FGeneration;
+    /// The host the connection was made to.
+    property Host: StringRAL read FHost;
+    /// The pool the connection goes back to (set by the client).
+    property Pool: TObject read FPool write FPool;
+    /// The port the connection was made to.
+    property Port: IntegerRAL read FPort;
     /// The RESP version agreed with the server.
     property Protocol: TRALRedisProtocol read FProtocol;
     /// The version of the server, when it said.
     property ServerVersion: StringRAL read FServerVersion;
+  end;
+
+  { What a TRALRedisClient asks of the Sentinel it is linked to: where the master is, which
+    replicas are healthy, and when it changed. The client never speaks to a Sentinel itself;
+    TRALRedisSentinel (RALRedisSentinel) is the one component that does }
+  TRALRedisTopology = class(TRALComponent)
+  protected
+    /// The number of master switches seen (read by the Generation property).
+    function GetGeneration: IntegerRAL; virtual; abstract;
+  public
+    { The address of the master. Answers from the cache; with none it asks the Sentinels.
+      Raises ERALRedisError when no Sentinel can tell }
+    function MasterAddress(out AHost: StringRAL; out APort: IntegerRAL): boolean; virtual; abstract;
+    { Adds to AList the host:port of every healthy replica; how many }
+    function Replicas(AList: TStrings): IntegerRAL; virtual; abstract;
+    { The address given by MasterAddress failed: forget it, the next call asks again }
+    procedure Invalidate; virtual; abstract;
+    { Raised at each master switch: a client compares it with the value it saw to know that
+      its pooled connections belong to an old master }
+    property Generation: IntegerRAL read GetGeneration;
+  end;
+
+  /// What a TRALRedisClient did to survive failovers and to read replicas (a copy).
+  TRALRedisClientStats = record
+    /// Commands (or batches) sent again after a failover.
+    FailoverRetries: Int64RAL;
+    /// Times the client connected to a master at another address than the one before.
+    MasterReconnects: Int64RAL;
+    /// Commands answered by a replica.
+    ReplicaReads: Int64RAL;
+    /// Reads that wanted a replica and went to the master.
+    ReplicaFallbacks: Int64RAL;
+  end;
+
+  { The idle connections of one address (the master, or a replica); the client owns it and
+    guards it with its own lock }
+  TRALRedisPool = class
+  private
+    FHost: StringRAL;
+    FIdle: TList;
+    FPort: IntegerRAL;
+  public
+    /// A pool for the server at AHost:APort.
+    constructor Create(const AHost: StringRAL; APort: IntegerRAL);
+    destructor Destroy; override;
+
+    /// Frees the idle connections.
+    procedure Clear;
+
+    /// The idle connections, the last given back first.
+    property Idle: TList read FIdle;
+    /// Host of the server.
+    property Host: StringRAL read FHost;
+    /// Port of the server.
+    property Port: IntegerRAL read FPort;
+  end;
+
+  { Makes the connections of a component: it keeps one TLS context for all of them (a new
+    one loads every system CA), made again only when the SSL settings change }
+  TRALRedisConnector = class
+  private
+    FLock: TCriticalSection;
+    FSSL: TRALRedisSSL;
+    FTLSContext: TRALTLSContext;
+    FTLSKey: StringRAL;
+    FTLSRetired: TList;
+  public
+    { A connector for the settings in ASSL, which the owner keeps alive (not owned) }
+    constructor Create(ASSL: TRALRedisSSL);
+    destructor Destroy; override;
+
+    { A new connection with ASettings; ASender and AOnCert judge the server certificate }
+    function Connect(const ASettings: TRALRedisSettings; ASender: TObject;
+      AOnCert: TRALOnValidateCert): TRALRedisConnection;
   end;
 
   TRALRedisClient = class;
@@ -188,7 +290,11 @@ type
     FCount: IntegerRAL;
     /// The commands encoded, in order.
     FData: RawByteString;
+    /// Every command added so far is a read (safe to send again after a failover).
+    FAllRead: boolean;
     FTransaction: boolean;
+    /// One try at sending the batch and reading its replies.
+    function RunOnce: TObjectList;
   public
     /// A pipeline of AClient; ATransaction wraps it in MULTI/EXEC.
     constructor Create(AClient: TRALRedisClient; ATransaction: boolean = False);
@@ -214,30 +320,68 @@ type
     an error raises ERALRedisReplyError }
   TRALRedisClient = class(TRALComponent)
   private
+    FBadReplicas: TStringList;
     FClientName: StringRAL;
     FCommandTimeout: IntegerRAL;
     FConnectTimeout: IntegerRAL;
+    /// Makes the connections (and keeps the TLS context they share).
+    FConnector: TRALRedisConnector;
     FDatabase: IntegerRAL;
     FHost: StringRAL;
-    /// Idle connections, the last given back first.
-    FIdle: TList;
-    /// Guards FIdle and the TLS context.
+    /// The generation of FSentinel the pools belong to.
+    FKnownGeneration: IntegerRAL;
+    /// The address of the last master connection made (a Sentinel).
+    FLastMaster: StringRAL;
+    /// Guards the pools, FBadReplicas, FStats and FReplicaCursor.
     FLock: TCriticalSection;
-    /// TLS context shared by the connections (SSL.Enabled).
-    FTLSContext: TRALTLSContext;
-    /// The SSL settings FTLSContext was made with.
-    FTLSKey: StringRAL;
-    /// Contexts replaced after a change of SSL, freed with the client.
-    FTLSRetired: TList;
+    /// The idle connections of the master (the only pool without a Sentinel).
+    FMaster: TRALRedisPool;
     FOnValidateServerCert: TRALOnValidateCert;
     FPassword: StringRAL;
     FPoolSize: IntegerRAL;
     FPort: IntegerRAL;
     FProtocol: TRALRedisProtocol;
+    FReadMode: TRALRedisReadMode;
+    /// The next replica to try (round robin).
+    FReplicaCursor: IntegerRAL;
+    /// The pools of the replicas by host:port (owned).
+    FReplicaPools: TStringList;
+    FRetryUnsafe: boolean;
+    FSentinel: TRALRedisTopology;
+    FSentinelFailoverTimeout: IntegerRAL;
+    FSentinelRetryDelay: IntegerRAL;
     FSSL: TRALRedisSSL;
+    FStats: TRALRedisClientStats;
     FUserName: StringRAL;
 
+    /// A connection to AHost:APort, with the settings of the client.
+    function ConnectTo(const AHost: StringRAL; APort: IntegerRAL): TRALRedisConnection;
+    /// A connection to the master the Sentinel says (ROLE checked), retrying until ADeadline.
+    function ConnectMaster(ADeadline: Int64RAL): TRALRedisConnection;
+    /// The pool of the replica AAddress (host:port), made when missing.
+    function ReplicaPool(const AAddress: StringRAL): TRALRedisPool;
+    /// Runs AArgs on the master of the Sentinel, repeating what is safe to repeat.
+    function CommandSentinel(const AArgs: array of RawByteString): TRALRedisReply;
+    /// Runs a read on the replicas (ReadMode), the master as the mode allows.
+    function CommandReplica(const AArgs: array of RawByteString): TRALRedisReply;
+    /// Closes the idle connections of the master.
+    procedure ClearMasterPool;
+    /// Raises the ERALRedisReplyError of an error reply (freeing it).
+    procedure RaiseReply(AReply: TRALRedisReply);
+    /// Whether the failover retries may go on at ADeadline (and waits the retry delay).
+    function CanRetry(ADeadline: Int64RAL): boolean;
+    /// The Sentinel moved to another master: the pools of the old one are closed.
+    procedure SyncGeneration;
+    /// The address AAddress failed for reading: skipped for a few seconds.
+    procedure MarkBadReplica(const AAddress: StringRAL);
+    function GetGeneration: IntegerRAL;
+    function GetStats: TRALRedisClientStats;
+    procedure SetSentinel(AValue: TRALRedisTopology);
     procedure SetSSL(AValue: TRALRedisSSL);
+    /// Adds one to ACounter (under the lock).
+    procedure Count(var ACounter: Int64RAL);
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -250,6 +394,9 @@ type
     { Runs AArgs and returns the reply, which the caller frees; an error reply
       raises ERALRedisReplyError }
     function Command(const AArgs: array of RawByteString): TRALRedisReply;
+    { Runs the read AArgs where ReadMode says (a replica of the Sentinel, else the master); the
+      reply, which the caller frees. Only commands that change nothing may go through it }
+    function CommandRead(const AArgs: array of RawByteString): TRALRedisReply;
     /// Runs AArgs and returns the integer reply.
     function CommandInt(const AArgs: array of RawByteString): Int64RAL;
     /// Runs AArgs and returns the reply as text ('' for nil).
@@ -307,6 +454,14 @@ type
     procedure SetValue(const AKey, AValue: RawByteString; AMilliseconds: Int64RAL = 0);
     /// PTTL: milliseconds AKey still lives; -1 without expiry, -2 when missing.
     function TimeToLive(const AKey: RawByteString): Int64RAL;
+    { Adds the counters of Stats as Prometheus lines to AOutput, for the OnCollect of a
+      TRALMetricsPlugin (ral_redis_client_failover_retries_total,
+      ral_redis_client_replica_reads_total...) }
+    procedure AddMetrics(AOutput: TStrings);
+    /// What the client did to survive failovers and to read replicas (a copy).
+    property Stats: TRALRedisClientStats read GetStats;
+    /// The generation of the Sentinel (0 without one): changes when the master does.
+    property Generation: IntegerRAL read GetGeneration;
   published
     /// Name the connections give themselves (CLIENT LIST shows it).
     property ClientName: StringRAL read FClientName write FClientName;
@@ -330,6 +485,23 @@ type
     { RESP version: rp3 (the default) falls back to rp2 on a server older than
       Redis 6 }
     property Protocol: TRALRedisProtocol read FProtocol write FProtocol default rp3;
+    { Where reads go with a Sentinel: the master (default) or the replicas; commands
+      that write, scripts, pipelines and transactions always go to the master }
+    property ReadMode: TRALRedisReadMode read FReadMode write FReadMode default rrmMaster;
+    { Repeat a command that may already have run (a write that is not idempotent) after a
+      failover. False: only what is safe to repeat is (see Wiki); the application decides the rest }
+    property RetryUnsafe: boolean read FRetryUnsafe write FRetryUnsafe default False;
+    { The Sentinel that tells where the master and the replicas are. With one, Host and Port
+      are ignored; Password, UserName, Database, Protocol, SSL and the timeouts are those of
+      the data nodes. nil: Host and Port, as always }
+    property Sentinel: TRALRedisTopology read FSentinel write SetSentinel;
+    { Milliseconds a command (or a connection) may keep looking for a master after a failure
+      before the error goes to the caller; 0 tries once }
+    property SentinelFailoverTimeout: IntegerRAL read FSentinelFailoverTimeout
+      write FSentinelFailoverTimeout default 15000;
+    /// Milliseconds between the attempts to find the master again.
+    property SentinelRetryDelay: IntegerRAL read FSentinelRetryDelay
+      write FSentinelRetryDelay default 200;
     /// TLS (rediss); off by default.
     property SSL: TRALRedisSSL read FSSL write SetSSL;
     /// ACL user; empty is the default user.
@@ -338,6 +510,13 @@ type
 
 /// The command AArgs in RESP (an array of bulk strings).
 function RALRedisEncode(const AArgs: array of RawByteString): RawByteString;
+{ Whether the command AName (any case) only reads: sending it again after a failure cannot
+  change anything (GET, HGETALL, LRANGE, SMEMBERS, EXISTS, PTTL, SCAN, PING...) }
+function RALRedisIsReadCommand(const AName: RawByteString): boolean;
+{ Splits AText (host:port, [::1]:port, or a bare host) into AHost and APort (ADefault when it
+  has no port); False for an empty host or a port outside 1..65535 }
+function RALRedisSplitAddress(const AText: string; ADefaultPort: IntegerRAL;
+  out AHost: StringRAL; out APort: IntegerRAL): boolean;
 /// Escapes the glob characters of AText (* ? [ ] \) so it matches only itself.
 function RALRedisEscapeGlob(const AText: RawByteString): RawByteString;
 
@@ -393,12 +572,48 @@ begin
   end;
 end;
 
+function RALRedisIsReadCommand(const AName: RawByteString): boolean;
+const
+  cReads: array[0..48] of RawByteString = ('GET', 'MGET', 'STRLEN', 'GETRANGE', 'EXISTS',
+    'TTL', 'PTTL', 'TYPE', 'KEYS', 'SCAN', 'HGET', 'HGETALL', 'HMGET', 'HKEYS', 'HVALS',
+    'HLEN', 'HEXISTS', 'HSCAN', 'LRANGE', 'LLEN', 'LINDEX', 'SMEMBERS', 'SISMEMBER',
+    'SCARD', 'SSCAN', 'SRANDMEMBER', 'ZRANGE', 'ZSCORE', 'ZCARD', 'ZRANK', 'ZCOUNT',
+    'ZRANGEBYSCORE', 'ZREVRANGE', 'ZSCAN', 'PING', 'ECHO', 'DBSIZE', 'TIME', 'EVAL_RO',
+    'EVALSHA_RO', 'GEOPOS', 'GEODIST', 'GEOSEARCH', 'XRANGE', 'XLEN', 'BITCOUNT',
+    'GETBIT', 'PFCOUNT', 'ROLE');
+var
+  vInt: IntegerRAL;
+  vName: RawByteString;
+begin
+  vName := RawByteString(UpperCase(string(AName)));
+  Result := False;
+  for vInt := Low(cReads) to High(cReads) do
+    if cReads[vInt] = vName then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
+
+/// A reply that says the server did not run the command because it is not (yet) a usable master.
+function RALRedisIsFailoverReply(const AText: RawByteString): boolean;
+begin
+  Result := (Pos(RawByteString('READONLY'), AText) = 1) or
+    (Pos(RawByteString('LOADING'), AText) = 1) or (Pos(RawByteString('MASTERDOWN'), AText) = 1);
+end;
+
 { TRALRedisReply }
 
 constructor TRALRedisReply.Create(AKind: TRALRedisReplyKind);
 begin
   inherited Create;
   FKind := AKind;
+end;
+
+constructor TRALRedisReply.CreateText(AKind: TRALRedisReplyKind; const AText: RawByteString);
+begin
+  Create(AKind);
+  FText := AText;
 end;
 
 destructor TRALRedisReply.Destroy;
@@ -476,6 +691,8 @@ var
   vVersion: TRALRedisReply;
 begin
   inherited Create;
+  FHost := ASettings.Host;
+  FPort := ASettings.Port;
   FCommandTimeout := ASettings.CommandTimeout;
   if FCommandTimeout <= 0 then
     FCommandTimeout := 10000;
@@ -543,10 +760,10 @@ begin
             FServerVersion := vVersion.AsString;
         end
         else if Pos(RawByteString('NOAUTH'), vReply.Text) = 1 then
-          raise ERALRedisError.CreateFmt(emRedisAuthFailed, [string(vReply.Text)])
+          raise ERALRedisErrorAuth.CreateFmt(emRedisAuthFailed, [string(vReply.Text)])
         else if (Pos(RawByteString('WRONGPASS'), vReply.Text) = 1) or
           (Pos(RawByteString('NOPERM'), vReply.Text) = 1) then
-          raise ERALRedisError.CreateFmt(emRedisAuthFailed, [string(vReply.Text)]);
+          raise ERALRedisErrorAuth.CreateFmt(emRedisAuthFailed, [string(vReply.Text)]);
         // any other error: a server before Redis 6, which goes on in RESP2
       finally
         vReply.Free;
@@ -563,7 +780,13 @@ begin
           vReply := Execute(['AUTH', RawByteString(ASettings.Password)]);
         try
           if vReply.Kind = rrkError then
-            raise ERALRedisError.CreateFmt(emRedisAuthFailed, [string(vReply.Text)]);
+          begin
+            // a server still loading its data is not a refused login: it may be tried again
+            if (Pos(RawByteString('LOADING'), vReply.Text) = 1) or
+              (Pos(RawByteString('MASTERDOWN'), vReply.Text) = 1) then
+              raise ERALRedisError.CreateFmt(emRedisAuthFailed, [string(vReply.Text)]);
+            raise ERALRedisErrorAuth.CreateFmt(emRedisAuthFailed, [string(vReply.Text)]);
+          end;
         finally
           vReply.Free;
         end;
@@ -911,17 +1134,52 @@ end;
 constructor TRALRedisPipeline.Create(AClient: TRALRedisClient; ATransaction: boolean);
 begin
   inherited Create;
+  FAllRead := True;
   FClient := AClient;
   FTransaction := ATransaction;
 end;
 
 procedure TRALRedisPipeline.Add(const AArgs: array of RawByteString);
 begin
+  if (Length(AArgs) = 0) or (not RALRedisIsReadCommand(AArgs[0])) then
+    FAllRead := False;
   FData := FData + RALRedisEncode(AArgs);
   Inc(FCount);
 end;
 
 function TRALRedisPipeline.Execute: TObjectList;
+var
+  vDeadline: Int64RAL;
+begin
+  if FClient.FSentinel = nil then
+  begin
+    Result := RunOnce;
+    Exit;
+  end;
+  { with a Sentinel a batch goes again only when every command of it is a read: a write
+    may have run before the connection broke }
+  vDeadline := RALSocketNow + FClient.FSentinelFailoverTimeout;
+  repeat
+    try
+      Result := RunOnce;
+      Exit;
+    except
+      on E: ERALRedisReplyError do
+        raise;
+      on E: ERALRedisErrorAuth do
+        raise;
+      on E: ERALRedisError do
+      begin
+        FClient.FSentinel.Invalidate;
+        FClient.ClearMasterPool;
+        if not ((FAllRead or FClient.FRetryUnsafe) and FClient.CanRetry(vDeadline)) then
+          raise;
+      end;
+    end;
+  until False;
+end;
+
+function TRALRedisPipeline.RunOnce: TObjectList;
 var
   vConn: TRALRedisConnection;
   vInt: IntegerRAL;
@@ -989,6 +1247,140 @@ begin
   end;
   FData := '';
   FCount := 0;
+  FAllRead := True;
+end;
+
+{ TRALRedisPool }
+
+constructor TRALRedisPool.Create(const AHost: StringRAL; APort: IntegerRAL);
+begin
+  inherited Create;
+  FHost := AHost;
+  FPort := APort;
+  FIdle := TList.Create;
+end;
+
+destructor TRALRedisPool.Destroy;
+begin
+  Clear;
+  FreeAndNil(FIdle);
+  inherited Destroy;
+end;
+
+procedure TRALRedisPool.Clear;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to FIdle.Count - 1 do
+    TObject(FIdle[vInt]).Free;
+  FIdle.Clear;
+end;
+
+{ TRALRedisConnector }
+
+constructor TRALRedisConnector.Create(ASSL: TRALRedisSSL);
+begin
+  inherited Create;
+  FSSL := ASSL;
+  FLock := TCriticalSection.Create;
+  FTLSRetired := TList.Create;
+end;
+
+destructor TRALRedisConnector.Destroy;
+var
+  vInt: IntegerRAL;
+begin
+  for vInt := 0 to FTLSRetired.Count - 1 do
+    TObject(FTLSRetired[vInt]).Free;
+  FreeAndNil(FTLSRetired);
+  FreeAndNil(FTLSContext);
+  FreeAndNil(FLock);
+  inherited Destroy;
+end;
+
+function TRALRedisConnector.Connect(const ASettings: TRALRedisSettings; ASender: TObject;
+  AOnCert: TRALOnValidateCert): TRALRedisConnection;
+var
+  vKey: StringRAL;
+  vContext: TRALTLSContext;
+begin
+  vContext := nil;
+  if FSSL.Enabled then
+  begin
+    { one context for every connection, made again only when the settings
+      change: a new one loads every system CA (on Windows the whole ROOT
+      store, certificate by certificate) }
+    vKey := StringRAL(IntToStr(Ord(FSSL.MinVersion))) + #0 + FSSL.ALPN + #0 + FSSL.CAFile +
+      #0 + FSSL.CertFile + #0 + FSSL.KeyFile + #0 + FSSL.KeyPassword + #0 +
+      FSSL.TLSLayerKey;
+    FLock.Acquire;
+    try
+      if (FTLSContext = nil) or (FTLSKey <> vKey) then
+      begin
+        // connections may still use the old one: it lives until the connector goes
+        if FTLSContext <> nil then
+          FTLSRetired.Add(FTLSContext);
+        FTLSContext := nil;
+        FTLSContext := RALRedisNewTLSContext(FSSL);
+        FTLSKey := vKey;
+      end;
+      vContext := FTLSContext;
+    finally
+      FLock.Release;
+    end;
+  end;
+  Result := TRALRedisConnection.Create(ASettings, FSSL, ASender, AOnCert, vContext);
+end;
+
+function RALRedisSplitAddress(const AText: string; ADefaultPort: IntegerRAL;
+  out AHost: StringRAL; out APort: IntegerRAL): boolean;
+var
+  vText, vPort: string;
+  vPos: IntegerRAL;
+begin
+  Result := False;
+  AHost := '';
+  APort := ADefaultPort;
+  vText := Trim(AText);
+  if vText = '' then
+    Exit;
+  vPort := '';
+  if vText[1] = '[' then
+  begin
+    // [::1] or [::1]:26379
+    vPos := Pos(']', vText);
+    if vPos < 2 then
+      Exit;
+    AHost := StringRAL(Copy(vText, 2, vPos - 2));
+    vPort := Copy(vText, vPos + 1, MaxInt);
+    if vPort <> '' then
+    begin
+      if vPort[1] <> ':' then
+        Exit;
+      vPort := Copy(vPort, 2, MaxInt);
+    end;
+  end
+  else
+  begin
+    vPos := Pos(':', vText);
+    // a second colon is a bare IPv6 address with no port
+    if (vPos > 0) and (Pos(':', Copy(vText, vPos + 1, MaxInt)) = 0) then
+    begin
+      AHost := StringRAL(Copy(vText, 1, vPos - 1));
+      vPort := Copy(vText, vPos + 1, MaxInt);
+    end
+    else
+      AHost := StringRAL(vText);
+  end;
+  if AHost = '' then
+    Exit;
+  if vPort <> '' then
+  begin
+    APort := StrToIntDef(vPort, 0);
+    if (APort < 1) or (APort > 65535) then
+      Exit;
+  end;
+  Result := True;
 end;
 
 { TRALRedisClient }
@@ -996,16 +1388,20 @@ end;
 constructor TRALRedisClient.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FIdle := TList.Create;
   FLock := TCriticalSection.Create;
   FSSL := TRALRedisSSL.Create;
-  FTLSRetired := TList.Create;
+  FConnector := TRALRedisConnector.Create(FSSL);
+  FMaster := TRALRedisPool.Create('', 0);
+  FReplicaPools := TStringList.Create;
+  FBadReplicas := TStringList.Create;
   FHost := 'localhost';
   FPort := RALRedisDefaultPort;
   FProtocol := rp3;
   FPoolSize := 8;
   FConnectTimeout := 5000;
   FCommandTimeout := 10000;
+  FSentinelFailoverTimeout := 15000;
+  FSentinelRetryDelay := 200;
 end;
 
 destructor TRALRedisClient.Destroy;
@@ -1013,33 +1409,42 @@ var
   vInt: IntegerRAL;
 begin
   ClearPool;
-  for vInt := 0 to FTLSRetired.Count - 1 do
-    TObject(FTLSRetired[vInt]).Free;
-  FreeAndNil(FTLSRetired);
-  FreeAndNil(FTLSContext);
-  FreeAndNil(FIdle);
+  for vInt := 0 to FReplicaPools.Count - 1 do
+    FReplicaPools.Objects[vInt].Free;
+  FreeAndNil(FReplicaPools);
+  FreeAndNil(FBadReplicas);
+  FreeAndNil(FMaster);
+  FreeAndNil(FConnector);
   FreeAndNil(FLock);
   FreeAndNil(FSSL);
   inherited Destroy;
 end;
 
 function TRALRedisClient.Acquire: TRALRedisConnection;
+var
+  vDeadline: Int64RAL;
 begin
+  vDeadline := RALSocketNow + FSentinelFailoverTimeout;
+  SyncGeneration;
   repeat
     Result := nil;
     FLock.Acquire;
     try
-      if FIdle.Count > 0 then
+      if FMaster.Idle.Count > 0 then
       begin
-        Result := TRALRedisConnection(FIdle[FIdle.Count - 1]);
-        FIdle.Delete(FIdle.Count - 1);
+        Result := TRALRedisConnection(FMaster.Idle[FMaster.Idle.Count - 1]);
+        FMaster.Idle.Delete(FMaster.Idle.Count - 1);
       end;
     finally
       FLock.Release;
     end;
     if Result = nil then
     begin
-      Result := NewConnection;
+      if FSentinel <> nil then
+        Result := ConnectMaster(vDeadline)
+      else
+        Result := NewConnection;
+      Result.Pool := FMaster;
       Exit;
     end;
     // one the server closed while it waited is dropped, never used
@@ -1049,15 +1454,33 @@ begin
   until False;
 end;
 
+function TRALRedisClient.CanRetry(ADeadline: Int64RAL): boolean;
+var
+  vLeft: Int64RAL;
+begin
+  Result := False;
+  if FSentinelFailoverTimeout <= 0 then
+    Exit;
+  vLeft := ADeadline - RALSocketNow;
+  if vLeft <= 0 then
+    Exit;
+  Count(FStats.FailoverRetries);
+  if vLeft > FSentinelRetryDelay then
+    vLeft := FSentinelRetryDelay;
+  if vLeft > 0 then
+    Sleep(Integer(vLeft));
+  Result := True;
+end;
+
 procedure TRALRedisClient.ClearPool;
 var
   vInt: IntegerRAL;
 begin
   FLock.Acquire;
   try
-    for vInt := 0 to FIdle.Count - 1 do
-      TObject(FIdle[vInt]).Free;
-    FIdle.Clear;
+    FMaster.Clear;
+    for vInt := 0 to FReplicaPools.Count - 1 do
+      TRALRedisPool(FReplicaPools.Objects[vInt]).Clear;
   finally
     FLock.Release;
   end;
@@ -1066,9 +1489,12 @@ end;
 function TRALRedisClient.Command(const AArgs: array of RawByteString): TRALRedisReply;
 var
   vConn: TRALRedisConnection;
-  vError: StringRAL;
-  vRaise: ERALRedisReplyError;
 begin
+  if FSentinel <> nil then
+  begin
+    Result := CommandSentinel(AArgs);
+    Exit;
+  end;
   vConn := Acquire;
   try
     Result := vConn.Execute(AArgs);
@@ -1078,12 +1504,386 @@ begin
   end;
   Release(vConn);
   if Result.Kind = rrkError then
+    RaiseReply(Result);
+end;
+
+function TRALRedisClient.CommandRead(const AArgs: array of RawByteString): TRALRedisReply;
+begin
+  if (FSentinel <> nil) and (FReadMode <> rrmMaster) and (Length(AArgs) > 0) and
+     RALRedisIsReadCommand(AArgs[0]) then
+    Result := CommandReplica(AArgs)
+  else
+    Result := Command(AArgs);
+end;
+
+function TRALRedisClient.CommandReplica(const AArgs: array of RawByteString): TRALRedisReply;
+var
+  vList: TStringList;
+  vInt, vStart: IntegerRAL;
+  vAddress, vHost: StringRAL;
+  vPort: IntegerRAL;
+  vPool: TRALRedisPool;
+  vConn: TRALRedisConnection;
+  vTried: boolean;
+begin
+  Result := nil;
+  vList := TStringList.Create;
+  try
+    try
+      FSentinel.Replicas(vList);
+    except
+      on E: ERALRedisErrorAuth do
+        raise;
+      on E: ERALRedisError do
+        vList.Clear; // no Sentinel answered: no replica; the mode decides
+    end;
+    // those that failed a moment ago are skipped
+    FLock.Acquire;
+    try
+      for vInt := vList.Count - 1 downto 0 do
+        if FBadReplicas.IndexOf(vList[vInt]) >= 0 then
+          vList.Delete(vInt);
+      vStart := FReplicaCursor;
+      Inc(FReplicaCursor);
+    finally
+      FLock.Release;
+    end;
+    SyncGeneration;
+    vTried := False;
+    for vInt := 0 to vList.Count - 1 do
+    begin
+      vAddress := StringRAL(vList[(vStart + vInt) mod vList.Count]);
+      if not RALRedisSplitAddress(string(vAddress), RALRedisDefaultPort, vHost, vPort) then
+        Continue;
+      vTried := True;
+      vPool := ReplicaPool(vAddress);
+      vConn := nil;
+      FLock.Acquire;
+      try
+        while (vConn = nil) and (vPool.Idle.Count > 0) do
+        begin
+          vConn := TRALRedisConnection(vPool.Idle[vPool.Idle.Count - 1]);
+          vPool.Idle.Delete(vPool.Idle.Count - 1);
+          if not vConn.Alive then
+            FreeAndNil(vConn);
+        end;
+      finally
+        FLock.Release;
+      end;
+      try
+        if vConn = nil then
+        begin
+          vConn := ConnectTo(vHost, vPort);
+          vConn.Generation := FSentinel.Generation;
+          vConn.Pool := vPool;
+        end;
+        try
+          Result := vConn.Execute(AArgs);
+        except
+          vConn.Free;
+          raise;
+        end;
+        if (Result.Kind = rrkError) and RALRedisIsFailoverReply(Result.Text) then
+        begin
+          // a replica still loading, or one that lost its master: another one
+          vConn.Free;
+          FreeAndNil(Result);
+          MarkBadReplica(vAddress);
+          Continue;
+        end;
+        Release(vConn);
+        Count(FStats.ReplicaReads);
+        if Result.Kind = rrkError then
+          RaiseReply(Result);
+        Exit;
+      except
+        on E: ERALRedisErrorAuth do
+          raise;
+        on E: ERALRedisReplyError do
+          raise;
+        on E: ERALRedisError do
+          MarkBadReplica(vAddress);
+      end;
+    end;
+    if (not vTried) and (FReadMode = rrmReplica) then
+      raise ERALRedisError.Create(emRedisNoReplica);
+    if FReadMode = rrmReplica then
+      raise ERALRedisError.Create(emRedisNoReplica);
+  finally
+    vList.Free;
+  end;
+  // preferred: the master answers
+  Count(FStats.ReplicaFallbacks);
+  Result := Command(AArgs);
+end;
+
+function TRALRedisClient.CommandSentinel(const AArgs: array of RawByteString): TRALRedisReply;
+var
+  vConn: TRALRedisConnection;
+  vDeadline: Int64RAL;
+  vSafe: boolean;
+begin
+  vDeadline := RALSocketNow + FSentinelFailoverTimeout;
+  vSafe := (Length(AArgs) > 0) and RALRedisIsReadCommand(AArgs[0]);
+  repeat
+    // nothing was sent while the connection is made: it may be tried again whatever the command
+    vConn := Acquire;
+    try
+      Result := vConn.Execute(AArgs);
+    except
+      on E: Exception do
+      begin
+        vConn.Free;
+        { the command may have run: only a read (or RetryUnsafe) is sent again; the old
+          master is forgotten either way }
+        FSentinel.Invalidate;
+        ClearMasterPool;
+        if (vSafe or FRetryUnsafe) and (not (E is ERALRedisErrorAuth)) and CanRetry(vDeadline) then
+          Continue;
+        raise;
+      end;
+    end;
+    if (Result.Kind = rrkError) and RALRedisIsFailoverReply(Result.Text) then
+    begin
+      // the server did not run the command (-READONLY, -LOADING, -MASTERDOWN): always safe
+      vConn.Free;
+      FSentinel.Invalidate;
+      ClearMasterPool;
+      if CanRetry(vDeadline) then
+      begin
+        FreeAndNil(Result);
+        Continue;
+      end;
+      RaiseReply(Result);
+    end;
+    Release(vConn);
+    if Result.Kind = rrkError then
+      RaiseReply(Result);
+    Exit;
+  until False;
+end;
+
+function TRALRedisClient.ConnectMaster(ADeadline: Int64RAL): TRALRedisConnection;
+var
+  vHost: StringRAL;
+  vPort: IntegerRAL;
+  vGen: IntegerRAL;
+  vAddress: StringRAL;
+  vReply: TRALRedisReply;
+  vRole: string;
+begin
+  repeat
+    // read before asking, so a switch in between only makes the connection look older
+    vGen := FSentinel.Generation;
+    try
+      FSentinel.MasterAddress(vHost, vPort);
+      Result := ConnectTo(vHost, vPort);
+      try
+        // the Sentinel may be a step behind: an ex-master says replica, and is not used
+        vReply := Result.Execute(['ROLE']);
+        try
+          if (vReply.Kind = rrkArray) and (vReply.Count > 0) then
+          begin
+            vRole := LowerCase(string(vReply[0].AsString));
+            if vRole <> 'master' then
+              raise ERALRedisError.CreateFmt(emRedisSentinelRoleMismatch,
+                [string(vHost), vPort, vRole]);
+          end;
+        finally
+          vReply.Free;
+        end;
+      except
+        Result.Free;
+        raise;
+      end;
+      Result.Generation := vGen;
+      vAddress := vHost + ':' + StringRAL(IntToStr(vPort));
+      FLock.Acquire;
+      try
+        if (FLastMaster <> '') and (FLastMaster <> vAddress) then
+          Inc(FStats.MasterReconnects);
+        FLastMaster := vAddress;
+      finally
+        FLock.Release;
+      end;
+      Exit;
+    except
+      on E: ERALRedisErrorAuth do
+        raise;
+      on E: ERALRedisError do
+      begin
+        FSentinel.Invalidate;
+        if not CanRetry(ADeadline) then
+          raise;
+      end;
+    end;
+  until False;
+end;
+
+function TRALRedisClient.ConnectTo(const AHost: StringRAL; APort: IntegerRAL): TRALRedisConnection;
+var
+  vSettings: TRALRedisSettings;
+begin
+  vSettings := Settings;
+  vSettings.Host := AHost;
+  vSettings.Port := APort;
+  Result := FConnector.Connect(vSettings, Self, FOnValidateServerCert);
+end;
+
+procedure TRALRedisClient.ClearMasterPool;
+begin
+  FLock.Acquire;
+  try
+    FMaster.Clear;
+  finally
+    FLock.Release;
+  end;
+end;
+
+procedure TRALRedisClient.Count(var ACounter: Int64RAL);
+begin
+  FLock.Acquire;
+  try
+    Inc(ACounter);
+  finally
+    FLock.Release;
+  end;
+end;
+
+function TRALRedisClient.GetGeneration: IntegerRAL;
+begin
+  if FSentinel <> nil then
+    Result := FSentinel.Generation
+  else
+    Result := 0;
+end;
+
+procedure TRALRedisClient.AddMetrics(AOutput: TStrings);
+var
+  vStats: TRALRedisClientStats;
+begin
+  vStats := Stats;
+  AOutput.Add('# TYPE ral_redis_client_failover_retries_total counter');
+  AOutput.Add('ral_redis_client_failover_retries_total ' + IntToStr(vStats.FailoverRetries));
+  AOutput.Add('# TYPE ral_redis_client_master_reconnects_total counter');
+  AOutput.Add('ral_redis_client_master_reconnects_total ' + IntToStr(vStats.MasterReconnects));
+  AOutput.Add('# TYPE ral_redis_client_replica_reads_total counter');
+  AOutput.Add('ral_redis_client_replica_reads_total ' + IntToStr(vStats.ReplicaReads));
+  AOutput.Add('# TYPE ral_redis_client_replica_fallbacks_total counter');
+  AOutput.Add('ral_redis_client_replica_fallbacks_total ' + IntToStr(vStats.ReplicaFallbacks));
+end;
+
+function TRALRedisClient.GetStats: TRALRedisClientStats;
+begin
+  FLock.Acquire;
+  try
+    Result := FStats;
+  finally
+    FLock.Release;
+  end;
+end;
+
+procedure TRALRedisClient.MarkBadReplica(const AAddress: StringRAL);
+var
+  vInt: IntegerRAL;
+begin
+  FLock.Acquire;
+  try
+    if FBadReplicas.IndexOf(string(AAddress)) < 0 then
+      FBadReplicas.Add(string(AAddress));
+    // forgotten after a few skipped reads, so a replica that came back is used again
+    while FBadReplicas.Count > 8 do
+      FBadReplicas.Delete(0);
+    vInt := FReplicaPools.IndexOf(string(AAddress));
+    if vInt >= 0 then
+      TRALRedisPool(FReplicaPools.Objects[vInt]).Clear;
+  finally
+    FLock.Release;
+  end;
+end;
+
+procedure TRALRedisClient.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if (Operation = opRemove) and (AComponent = FSentinel) then
   begin
-    vError := StringRAL(Result.Text);
-    Result.Free;
-    vRaise := ERALRedisReplyError.CreateFmt(emRedisReply, [string(vError)]);
-    vRaise.FServerError := vError;
-    raise vRaise;
+    FSentinel := nil;
+    ClearPool;
+  end;
+end;
+
+procedure TRALRedisClient.RaiseReply(AReply: TRALRedisReply);
+var
+  vError: StringRAL;
+  vRaise: ERALRedisReplyError;
+begin
+  vError := StringRAL(AReply.Text);
+  AReply.Free;
+  vRaise := ERALRedisReplyError.CreateFmt(emRedisReply, [string(vError)]);
+  vRaise.FServerError := vError;
+  raise vRaise;
+end;
+
+function TRALRedisClient.ReplicaPool(const AAddress: StringRAL): TRALRedisPool;
+var
+  vInt: IntegerRAL;
+  vHost: StringRAL;
+  vPort: IntegerRAL;
+begin
+  FLock.Acquire;
+  try
+    vInt := FReplicaPools.IndexOf(string(AAddress));
+    if vInt >= 0 then
+      Result := TRALRedisPool(FReplicaPools.Objects[vInt])
+    else
+    begin
+      RALRedisSplitAddress(string(AAddress), RALRedisDefaultPort, vHost, vPort);
+      Result := TRALRedisPool.Create(vHost, vPort);
+      FReplicaPools.AddObject(string(AAddress), Result);
+    end;
+  finally
+    FLock.Release;
+  end;
+end;
+
+procedure TRALRedisClient.SetSentinel(AValue: TRALRedisTopology);
+begin
+  if FSentinel = AValue then
+    Exit;
+  if FSentinel <> nil then
+    FSentinel.RemoveFreeNotification(Self);
+  FSentinel := AValue;
+  if FSentinel <> nil then
+  begin
+    FSentinel.FreeNotification(Self);
+    FKnownGeneration := FSentinel.Generation;
+  end;
+  // what was pooled belongs to the old way of finding the server
+  ClearPool;
+  FLastMaster := '';
+end;
+
+procedure TRALRedisClient.SyncGeneration;
+var
+  vGen, vInt: IntegerRAL;
+begin
+  if FSentinel = nil then
+    Exit;
+  vGen := FSentinel.Generation;
+  if vGen = FKnownGeneration then
+    Exit;
+  FLock.Acquire;
+  try
+    if vGen <> FKnownGeneration then
+    begin
+      FKnownGeneration := vGen;
+      FMaster.Clear;
+      for vInt := 0 to FReplicaPools.Count - 1 do
+        TRALRedisPool(FReplicaPools.Objects[vInt]).Clear;
+      FBadReplicas.Clear;
+    end;
+  finally
+    FLock.Release;
   end;
 end;
 
@@ -1154,8 +1954,15 @@ begin
 end;
 
 function TRALRedisClient.Exists(const AKey: RawByteString): boolean;
+var
+  vReply: TRALRedisReply;
 begin
-  Result := CommandInt(['EXISTS', AKey]) > 0;
+  vReply := CommandRead(['EXISTS', AKey]);
+  try
+    Result := vReply.AsInteger > 0;
+  finally
+    vReply.Free;
+  end;
 end;
 
 function TRALRedisClient.Expire(const AKey: RawByteString; AMilliseconds: Int64RAL): boolean;
@@ -1167,7 +1974,7 @@ function TRALRedisClient.GetValue(const AKey: RawByteString; out AValue: RawByte
 var
   vReply: TRALRedisReply;
 begin
-  vReply := Command(['GET', AKey]);
+  vReply := CommandRead(['GET', AKey]);
   try
     Result := not vReply.IsNil;
     AValue := vReply.Text;
@@ -1181,7 +1988,7 @@ function TRALRedisClient.HashGet(const AKey, AField: RawByteString;
 var
   vReply: TRALRedisReply;
 begin
-  vReply := Command(['HGET', AKey, AField]);
+  vReply := CommandRead(['HGET', AKey, AField]);
   try
     Result := not vReply.IsNil;
     AValue := vReply.Text;
@@ -1195,7 +2002,7 @@ var
   vReply: TRALRedisReply;
   vInt: IntegerRAL;
 begin
-  vReply := Command(['HGETALL', AKey]);
+  vReply := CommandRead(['HGETALL', AKey]);
   try
     vInt := 0;
     while vInt + 1 < vReply.Count do
@@ -1249,7 +2056,7 @@ var
   vReply: TRALRedisReply;
   vInt: IntegerRAL;
 begin
-  vReply := Command(['LRANGE', AKey, RawByteString(IntToStr(AStart)),
+  vReply := CommandRead(['LRANGE', AKey, RawByteString(IntToStr(AStart)),
     RawByteString(IntToStr(AStop))]);
   try
     for vInt := 0 to vReply.Count - 1 do
@@ -1260,36 +2067,14 @@ begin
 end;
 
 function TRALRedisClient.NewConnection: TRALRedisConnection;
-var
-  vKey: StringRAL;
-  vContext: TRALTLSContext;
 begin
-  vContext := nil;
-  if FSSL.Enabled then
+  if FSentinel <> nil then
   begin
-    { one context for every connection of the client, made again only when
-      the settings change: a new one loads every system CA (on Windows the
-      whole ROOT store, certificate by certificate) }
-    vKey := StringRAL(IntToStr(Ord(FSSL.MinVersion))) + #0 + FSSL.ALPN + #0 + FSSL.CAFile +
-      #0 + FSSL.CertFile + #0 + FSSL.KeyFile + #0 + FSSL.KeyPassword + #0 +
-      FSSL.TLSLayerKey;
-    FLock.Acquire;
-    try
-      if (FTLSContext = nil) or (FTLSKey <> vKey) then
-      begin
-        // connections may still use the old one: it lives until the client goes
-        if FTLSContext <> nil then
-          FTLSRetired.Add(FTLSContext);
-        FTLSContext := nil;
-        FTLSContext := RALRedisNewTLSContext(FSSL);
-        FTLSKey := vKey;
-      end;
-      vContext := FTLSContext;
-    finally
-      FLock.Release;
-    end;
-  end;
-  Result := TRALRedisConnection.Create(Settings, FSSL, Self, FOnValidateServerCert, vContext);
+    SyncGeneration;
+    Result := ConnectMaster(RALSocketNow + FSentinelFailoverTimeout);
+  end
+  else
+    Result := ConnectTo(FHost, FPort);
 end;
 
 function TRALRedisClient.NewPipeline(ATransaction: boolean): TRALRedisPipeline;
@@ -1308,14 +2093,25 @@ begin
 end;
 
 procedure TRALRedisClient.Release(AConnection: TRALRedisConnection);
+var
+  vPool: TRALRedisPool;
 begin
   if AConnection = nil then
     Exit;
+  vPool := TRALRedisPool(AConnection.Pool);
+  if vPool = nil then
+    vPool := FMaster;
+  // one made under an older master never goes back
+  if (FSentinel <> nil) and (AConnection.Generation <> FSentinel.Generation) then
+  begin
+    AConnection.Free;
+    Exit;
+  end;
   FLock.Acquire;
   try
-    if FIdle.Count < FPoolSize then
+    if vPool.Idle.Count < FPoolSize then
     begin
-      FIdle.Add(AConnection);
+      vPool.Idle.Add(AConnection);
       AConnection := nil;
     end;
   finally
@@ -1353,7 +2149,7 @@ var
   vReply: TRALRedisReply;
   vInt: IntegerRAL;
 begin
-  vReply := Command(['SMEMBERS', AKey]);
+  vReply := CommandRead(['SMEMBERS', AKey]);
   try
     for vInt := 0 to vReply.Count - 1 do
       AList.Add(string(vReply[vInt].AsString));
@@ -1394,8 +2190,15 @@ begin
 end;
 
 function TRALRedisClient.TimeToLive(const AKey: RawByteString): Int64RAL;
+var
+  vReply: TRALRedisReply;
 begin
-  Result := CommandInt(['PTTL', AKey]);
+  vReply := CommandRead(['PTTL', AKey]);
+  try
+    Result := vReply.AsInteger;
+  finally
+    vReply.Free;
+  end;
 end;
 
 end.

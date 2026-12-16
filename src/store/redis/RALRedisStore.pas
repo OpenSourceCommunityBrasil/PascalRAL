@@ -18,6 +18,7 @@ type
     server: Clock changes only what Current answers }
   TRALRedisStore = class(TRALKeyValueStore)
   private
+    FAllowReplicaReads: boolean;
     FClient: TRALRedisClient;
     FKeyPrefix: StringRAL;
 
@@ -44,6 +45,11 @@ type
       ATTL: Int64RAL = 0); override;
     function TimeToLive(const AKey: StringRAL): Int64RAL; override;
   published
+    { Let Get and TimeToLive read a replica when the client reads replicas (ReadMode). A replica
+      can be behind: sessions, limits and revoked tokens need False (the default), which
+      always reads the master }
+    property AllowReplicaReads: boolean read FAllowReplicaReads write FAllowReplicaReads
+      default False;
     /// The Redis server, its database and its settings.
     property Client: TRALRedisClient read FClient write SetClient;
     { Put before every key, so applications sharing a database keep apart;
@@ -129,8 +135,22 @@ begin
 end;
 
 function TRALRedisStore.Get(const AKey: StringRAL; out AValue: RawByteString): boolean;
+var
+  vReply: TRALRedisReply;
 begin
-  Result := ActiveClient.GetValue(KeyOf(AKey), AValue);
+  if FAllowReplicaReads then
+    Result := ActiveClient.GetValue(KeyOf(AKey), AValue)
+  else
+  begin
+    // strong read: the master
+    vReply := ActiveClient.Command(['GET', KeyOf(AKey)]);
+    try
+      Result := not vReply.IsNil;
+      AValue := vReply.Text;
+    finally
+      vReply.Free;
+    end;
+  end;
 end;
 
 function TRALRedisStore.Increment(const AKey: StringRAL; ADelta: Int64RAL;
@@ -184,7 +204,10 @@ end;
 
 function TRALRedisStore.TimeToLive(const AKey: StringRAL): Int64RAL;
 begin
-  Result := ActiveClient.TimeToLive(KeyOf(AKey));
+  if FAllowReplicaReads then
+    Result := ActiveClient.TimeToLive(KeyOf(AKey))
+  else
+    Result := ActiveClient.CommandInt(['PTTL', KeyOf(AKey)]);
 end;
 
 end.

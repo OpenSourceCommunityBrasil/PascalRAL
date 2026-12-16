@@ -871,6 +871,14 @@
   emRedisReply = 'Redis: %s';
   emRedisNoClient = 'No TRALRedisClient is linked.';
   emRedisRead = 'Could not read from the Redis server: %s';
+  emRedisSentinelUnknownMaster = 'No Sentinel knows the group "%s" (tried: %s)';
+  emRedisSentinelUnreachable = 'No Sentinel could be reached (tried: %s)';
+  emRedisSentinelNoMasterName = 'The Sentinel component has no MasterName.';
+  emRedisSentinelNoSentinels = 'The Sentinel component has no address in Sentinels.';
+  emRedisSentinelRoleMismatch = 'The server at %s:%d is not a master (ROLE says %s).';
+  emRedisNoReplica = 'No healthy replica is available for reading.';
+  emRedisSentinelBadAddress = 'Invalid Sentinel address: %s';
+  emRedisSentinelAnswer = 'The Sentinel answered something unexpected: %s';
   // end of Redis
 
   // JSON, BSON and OpenSSL errors.

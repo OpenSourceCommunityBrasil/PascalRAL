@@ -1,4 +1,4 @@
-/// Registers the Redis client, subscriber and store in the IDE.
+/// Registers the Redis client, Sentinel, subscriber and store in the IDE.
 unit RALStoreRedisReg;
 
 {$I ..\..\core\PascalRAL.inc}
@@ -10,7 +10,7 @@ uses
   LResources,
   {$ENDIF}
   Classes,
-  RALRedisClient, RALRedisSubscriber, RALRedisStore;
+  RALRedisClient, RALRedisSentinel, RALRedisSubscriber, RALRedisStore;
 
 /// Registers the components of the package.
 procedure Register;
@@ -24,7 +24,7 @@ procedure Register;
 begin
   RegisterComponents(cRALTabClient, [TRALRedisClient]);
   RegisterComponents(cRALTabClientPlugins, [TRALRedisSubscriber]);
-  RegisterComponents(cRALTabStandalone, [TRALRedisStore]);
+  RegisterComponents(cRALTabStandalone, [TRALRedisStore, TRALRedisSentinel]);
 end;
 
 {$IFDEF FPC}

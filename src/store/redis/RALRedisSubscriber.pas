@@ -280,6 +280,8 @@ var
   vInt: IntegerRAL;
   vKind, vItem: StringRAL;
   vLast, vWait: Int64RAL;
+  vGen: IntegerRAL;
+  vSwitched: boolean;
   vPending: TStringList;
 
   procedure SendList(const ACommand: RawByteString; AList: TStrings);
@@ -301,9 +303,12 @@ begin
     while not AThread.Terminated do
     begin
       vConn := nil;
+      vSwitched := False;
       try
         if FClient = nil then
           raise ERALRedisError.Create(emRedisNoClient);
+        // read before connecting: a switch in between only makes the connection look old
+        vGen := FClient.Generation;
         vConn := FClient.NewConnection;
         FLock.Acquire;
         try
@@ -319,6 +324,12 @@ begin
         vLast := RALSocketNow;
         while not AThread.Terminated do
         begin
+          // the master changed (a Sentinel): this connection is to the old one, go to the new
+          if (FClient <> nil) and (FClient.Generation <> vGen) then
+          begin
+            vSwitched := True;
+            Break;
+          end;
           FLock.Acquire;
           try
             vPending.Assign(FPending);
@@ -378,6 +389,8 @@ begin
       end;
       FConnected := False;
       FreeAndNil(vConn);
+      if vSwitched then
+        Continue;
       // the wait before connecting again, cut short when it stops
       vWait := 0;
       while (not AThread.Terminated) and (vWait < FReconnectInterval) do
