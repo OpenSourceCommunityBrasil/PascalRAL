@@ -20,7 +20,8 @@ interface
 
 uses
   Classes, SysUtils,
-  mormot.net.client, mormot.core.base, mormot.net.sock, mormot.core.os.security,
+  mormot.net.client, mormot.core.base, mormot.net.sock, mormot.core.os,
+  mormot.core.os.security,
   {$IFDEF RALSYNOPSE_OPENSSL}
   { only for the certificate fingerprint: mORMot hands the peer over as an
     opaque pointer, and this is the unit that knows it is a PX509. It compiles
@@ -30,6 +31,8 @@ uses
   {$ENDIF}
   RALClient, RALParams, RALTypes, RALTools, RALConsts, RALAuthentication, RALRequest,
   RALCompress, RALResponse;
+
+{$I RALSynopseVersion.inc}
 
 type
   { TRALSynopseClientHTTP }
@@ -357,11 +360,10 @@ begin
     vHttp.Accept := '*/*';
     vHttp.RedirectMax := Parent.MaxRedirects;
 
-    { mORMot2 >= 2.4.15007 turned KeepAlive from a boolean into the keep-alive
-      time in milliseconds, and nothing in the 2.4 sources tells that commit
-      apart. On an older mORMot2 replace the line below with
-      "vHttp.KeepAlive := Parent.KeepAlive". }
-    vHttp.KeepAlive := Parent.ConnectTimeout;
+    { mORMot2 2.4 stable (2.4.13372) - the only one RAL 1.2 supports, see
+      RALSynopse.inc - keeps KeepAlive as a boolean; the master turned it
+      into the keep-alive time in milliseconds (2.4.15007 on). }
+    vHttp.KeepAlive := Parent.KeepAlive;
 
     { the value handed to Request: zero asks for "Connection: Close", so the
       server hangs up and the socket cannot be reused. It used to be passed

@@ -18,6 +18,8 @@ uses
   RALServer, RALTypes, RALConsts, RALMIMETypes, RALRequest, RALResponse,
   RALParams, RALTools, RALBase64, RALNetwork, RALStream;
 
+{$I RALSynopseVersion.inc}
+
 type
 
   { TRALSynopseSSL }
@@ -244,8 +246,6 @@ begin
   begin
     if hsoHeadersUnfiltered in fServer.Options then
       Include(fHttp.Options, hroHeadersUnfiltered);
-    if hsoHeadersSanitize in fServer.Options then
-      Include(fHttp.Options, hroHeadersSanitize);
   end;
   fHttp.AcceptEncoding := '';
 end;
