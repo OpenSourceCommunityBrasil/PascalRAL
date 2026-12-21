@@ -79,7 +79,7 @@ ralmigra.res
 ralmigrador.res
 /ralmigra
 # os executaveis do ralmigrador (um por sistema: _w64.exe, _l64, _m64...)
-ralmigrador_*
+ralmigrator_*
 ferramentas/apidiff/apidiff.res
 ferramentas/apidiff/apidiff
 # pastas do migrador (dados persistentes e temporarios ao lado do executavel)

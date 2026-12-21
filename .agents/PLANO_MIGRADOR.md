@@ -671,7 +671,7 @@ planos do migrador e uma cópia das units do instalador que ele compila (`src/cl
 `Tela.Traducao`, `Tela.Captura`; `src/telas`: `Tela.Modelo`, `Tela.Idioma`) mais as seis imagens que
 o `ralmigrador.lpi` embute. Mudança numa dessas units vale para os dois branches: leve-a aos dois à
 mão. O release continua saindo da tag `instalador-v*` do `installer`, cujo workflow faz checkout deste
-branch para compilar o `ralmigrador_*` e a `ralmigra_*`; os testes sem IDE e o apidiff do migrador
+branch para compilar o `ralmigrator_*` e a `ralmigra_*`; os testes sem IDE e o apidiff do migrador
 rodam aqui, no `.github/workflows/migrador.yml`.
 Ainda em 03/12, a pasta `migrador/` sumiu: os projetos `ralmigrador.lpi`/`ralmigra.lpi` ficam na
 raiz, as units sem tela em `src/classes` (com as `RALInst.*`), as telas em `src/telas`, os `.po` em

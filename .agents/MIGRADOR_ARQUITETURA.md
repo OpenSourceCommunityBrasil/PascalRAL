@@ -68,7 +68,7 @@ de→para das regras): `.agents/MIGRADOR_QUEBRAS.md`. Inventário (M0):
 | `RALMig.Copia` | M7 | cópia de segurança em `_ral-migracao/<de>-<para>-<data>.zip`, desfazer, aviso de git com mudanças |
 | `RALMig.Mensagens` | M2→M8 | `resourcestring` do núcleo (cada etapa acrescenta as suas) |
 | `ralmigra.lpr`/`.lpi` | M2→M8 | console: `detectar`, `previa`, `aplicar [--backup]`, `desfazer`, `inventario`; `--de=`, `--para=`, `--idioma=`; códigos de saída da M7 |
-| `ralmigrador.lpr`/`.lpi` + `RALMig.Tela.*` | M8 | janela LCL, modos `Windows64`, `Linux64`, `MacOS64` (saída `bin/ralmigrador_$(TargetOS)-$(TargetCPU)`, como o workflow espera) |
+| `ralmigrador.lpr`/`.lpi` + `RALMig.Tela.*` | M8 | janela LCL, modos `Windows64`, `Linux64`, `MacOS64` (saída `bin/ralmigrator_$(TargetOS)-$(TargetCPU)`, como o workflow espera) |
 | `languages/ralmigrador.<idioma>.po` | M8 | `.po` embutidos; `RALInst.Traducao` ganha o prefixo do arquivo como variável (o instalador continua `ralinstaller`) |
 | workflow `.github/workflows/instalador.yml` | M8/M9 | compila `ralmigrador` e `ralmigra`, roda os testes sem IDE do migrador, e o `apidiff pendentes` como aviso |
 
