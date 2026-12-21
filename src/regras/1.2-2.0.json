@@ -1266,6 +1266,20 @@
       "wiki": "migrar-para-2.0.md#erros-comuns"
     },
     {
+      "id": "2.0/mormot2-versao",
+      "descricao": {
+        "pt-BR": "O RAL 1.2 só funciona com o mORMot2 2.4 stable (commit 2.4.13372); o RAL 2.0 usa outro mORMot2, o commit que o instalador fixa. Quem usa TRALSynopseServer ou TRALSynopseClient precisa da cópia certa para a 2.0, e a stable não serve.",
+        "en-US": "RAL 1.2 only works with the mORMot2 2.4 stable (commit 2.4.13372); RAL 2.0 uses another mORMot2, the commit the installer pins. Whoever uses TRALSynopseServer or TRALSynopseClient needs the right copy for 2.0, and the stable one does not do.",
+        "es-ES": "RAL 1.2 solo funciona con mORMot2 2.4 stable (commit 2.4.13372); RAL 2.0 usa otro mORMot2, el commit que fija el instalador. Quien usa TRALSynopseServer o TRALSynopseClient necesita la copia correcta para la 2.0, y la stable no sirve."
+      },
+      "fazer": {
+        "pt-BR": "Deixe o instalador do RAL baixar o mORMot2 da 2.0: ele não mexe na cópia da 2.4 stable, que continua servindo os projetos que ficam na 1.2.",
+        "en-US": "Let the RAL installer download the 2.0 mORMot2: it does not touch the 2.4 stable copy, which keeps serving the projects that stay on 1.2.",
+        "es-ES": "Deje que el instalador de RAL descargue el mORMot2 de la 2.0: no toca la copia de la 2.4 stable, que sigue sirviendo a los proyectos que se quedan en la 1.2."
+      },
+      "wiki": "migrar-para-2.0.md#erros-comuns"
+    },
+    {
       "id": "2.0/f2613",
       "descricao": {
         "pt-BR": "Compilando com os fontes, F2613 'Unit RALServer not found' (ou outra unit) quer dizer que o caminho de units ainda é o da 1.x.",
