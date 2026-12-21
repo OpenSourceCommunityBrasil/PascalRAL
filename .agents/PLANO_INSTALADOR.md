@@ -2013,7 +2013,7 @@ só aceita uma pasta por BDS, e o Indy reparte os pacotes em três).
   aos dois à mão.
 - Aqui fica só o lado do instalador: `RALInst.Migrador` (abre o migrador), a auto-atualização que
   troca os dois executáveis e o link do F21. O workflow `instalador.yml` faz checkout do branch
-  `migrator` em `_migrador/` para compilar o `ralmigrador_*` e a `ralmigra_*` do mesmo release; os
+  `migrator` em `_migrador/` para compilar o `ralmigrator_*` e a `ralmigra_*` do mesmo release; os
   testes e o apidiff do migrador saíram daqui para o workflow do branch `migrator`.
 
 **04/12/2026 (F22, sem commit).**
@@ -2043,7 +2043,7 @@ só aceita uma pasta por BDS, e o Indy reparte os pacotes em três).
   motivos), `motores` (as 16 pastas da 2.0 real carregam; herdeiro com sufixo volta ao nome),
   `situacao` (59/59, `BplsTrocados`, cache do DPM), `compatibilidade`, `recibos`, `traducao`,
   `atualizacao`, `existente`; `ralcli` e `RALInstaller` com `lazbuild -B` no Linux e na VM; o
-  migrador passa os 14 testes e `ralmigra`/`ralmigrador` compilam no Linux e na VM.
+  migrador passa os 14 testes e `ralmigra`/`ralmigrator` compilam no Linux e na VM.
   `tests/fechamento --cenarios=f22` (novo, roda sem Delphi registrado: chaves sintéticas em
   `HKCU\Software\RALInstaller-Teste-F`, cópia da árvore, cache do DPM falso) na VM: 12 e 13 na
   mesma rodada, cada um da sua pasta, `PascalRALDsgn290`/`370`, `IndyRAL`, `XSocketRAL` (CnPack e
@@ -2190,5 +2190,5 @@ Provado: `tests/cache_github` (24 casos novos na seção 10), `tests/compatibili
 
 ## Nome dos binários do release e versão 1.1 (21/12/2026)
 
-O dono definiu o nome de saída `ralinstaller_$(TargetOS)-$(TargetCPU)` (e `ralmigrador_...`, em `bin/`). `AssetDestaPlataforma` (`RALInst.Versao`) passou a devolver o mesmo padrão (`ralinstaller_win64-x86_64.exe`, `_linux-x86_64`, `_darwin-x86_64`/`-aarch64`, `_win32-i386.exe`, `_linux-aarch64`/`-i386`) em vez de `_w64`/`_l64`/`_m64`; o workflow copia de `bin/` e publica com esses nomes (a `ralcli` e a `ralmigra` seguem o mesmo sufixo). `VersaoInstalador` = `1.1` nos dois branches (o 1.0 já foi lançado); a tag do release passa a ser `instalador-v1.1`. Release 1.0 tem assets com os nomes antigos: a auto-atualização da 1.0 não acha o asset novo (procura `_w64`) e some da oferta; quem está na 1.0 baixa a 1.1 à mão.
+O dono definiu o nome de saída `ralinstaller_$(TargetOS)-$(TargetCPU)` (e `ralmigrator_...`, em `bin/`). `AssetDestaPlataforma` (`RALInst.Versao`) passou a devolver o mesmo padrão (`ralinstaller_win64-x86_64.exe`, `_linux-x86_64`, `_darwin-x86_64`/`-aarch64`, `_win32-i386.exe`, `_linux-aarch64`/`-i386`) em vez de `_w64`/`_l64`/`_m64`; o workflow copia de `bin/` e publica com esses nomes (a `ralcli` e a `ralmigra` seguem o mesmo sufixo). `VersaoInstalador` = `1.1` nos dois branches (o 1.0 já foi lançado); a tag do release passa a ser `instalador-v1.1`. Release 1.0 tem assets com os nomes antigos: a auto-atualização da 1.0 não acha o asset novo (procura `_w64`) e some da oferta; quem está na 1.0 baixa a 1.1 à mão.
 Provado: `tests/atualizacao` (com 2 casos novos para o padrão do nome).
