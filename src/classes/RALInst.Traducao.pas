@@ -42,7 +42,7 @@ const
 
 var
   /// File name prefix of the .po beside the executable
-  /// (languages/<prefix>.<lang>.po); the migrator sets 'ralmigrador'
+  /// (languages/<prefix>.<lang>.po); the migrator sets 'ralmigrator'
   PrefixoPO: string = 'ralinstaller';
 
 /// The .po of a language: languages/ralinstaller.<lang>.po beside the

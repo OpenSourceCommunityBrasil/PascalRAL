@@ -32,7 +32,7 @@ jobs:
       - name: Compilar
         shell: bash
         run: |
-          lazbuild -B --bm=Linux64 ralmigrador.lpi
+          lazbuild -B --bm=Linux64 ralmigrator.lpi
           lazbuild -B ralmigra.lpi
 
       - name: Testes sem IDE

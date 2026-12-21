@@ -1,4 +1,4 @@
-program ralmigrador;
+program ralmigrator;
 
 {$mode objfpc}{$H+}
 
@@ -7,9 +7,9 @@ program ralmigrador;
 //   --de=<versao> --para=<versao>  versoes ja escolhidas (1.0, 1.1, 1.2, 2.0)
 //   --idioma=pt-BR|en-US|es-ES     pula a tela de idioma
 //   --pasta=<pasta ou projeto>     ja abre com esta pasta
-//   --gerar-po                     escreve languages/ralmigrador.<idioma>.po e sai
+//   --gerar-po                     escreve languages/ralmigrator.<idioma>.po e sai
 //   --autoteste                    percorre as telas sem interacao e sai com 0 se
-//                                  tudo correu bem (log em ralmigrador-autoteste.log
+//                                  tudo correu bem (log em ralmigrator-autoteste.log
 //                                  na pasta temporaria); nada e gravado no projeto
 //   --capturar=<pasta>             grava cada tela em PNG, nos dois temas e nos tres
 //                                  idiomas, e sai (para conferir o visual); nada e
@@ -50,11 +50,10 @@ var
 
 begin
   DefaultSystemCodePage := CP_UTF8;
-  PrefixoPO := 'ralmigrador';
+  PrefixoPO := 'ralmigrator';
   RequireDerivedFormResource := True;
   GArgumentos := LerArgumentosMig;
-  Application.Title := 'RAL Migrator';
-  Application.Scaled := True;
+  Application.Title:='RAL Migrator';
   Application.Initialize;
   Application.CreateForm(TTelaMigPrincipal, TelaMigPrincipal);
   if GArgumentos.GerarPO then

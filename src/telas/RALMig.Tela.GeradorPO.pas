@@ -1,10 +1,10 @@
-/// Developer tool behind --gerar-po: writes src/languages/ralmigrador.<lang>.po with
+/// Developer tool behind --gerar-po: writes src/languages/ralmigrator.<lang>.po with
 /// every text of the window (components) and every resourcestring of the RALMig.*
 /// units and of the RALInst.* units the program links. Translations already in
 /// the current .po are kept; what is new takes the installer's translation of
 /// the same text (src/languages/ralinstaller.<lang>.po) when there is one, and
 /// otherwise stays empty to be written by hand (no network). Portuguese is the
-/// original: its msgstr stay empty. The same .po serves ralmigrador and ralmigra.
+/// original: its msgstr stay empty. The same .po serves ralmigrator and ralmigra.
 unit RALMig.Tela.GeradorPO;
 
 {$mode ObjFPC}{$H+}

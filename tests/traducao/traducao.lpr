@@ -4,7 +4,7 @@ program traducao;
 
 // Os .po do migrador cobrem todo texto das units do nucleo e da console.
 //
-//   traducao [--languages=<pasta com os ralmigrador.<idioma>.po>]
+//   traducao [--languages=<pasta com os ralmigrator.<idioma>.po>]
 //            [--rsj=<pasta dos RALMig.*.rsj>]
 //
 // Sem --languages procura src/languages subindo da pasta do executavel.
@@ -109,7 +109,7 @@ end;
 
 function ArquivoPO(const AIdioma: string): string;
 begin
-  Result := IncludeTrailingPathDelimiter(GPasta) + 'ralmigrador.' + AIdioma + '.po';
+  Result := IncludeTrailingPathDelimiter(GPasta) + 'ralmigrator.' + AIdioma + '.po';
 end;
 
 function LerArquivo(const ACaminho: string): string;

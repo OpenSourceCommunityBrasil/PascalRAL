@@ -557,7 +557,7 @@ Achados que mudam etapas seguintes:
 **24/10/2026 (sem commit): conferido e fechado no Linux** (FPC 3.2.3 / Lazarus
 4.6 do fpcupdeluxe), por um swarm de quatro agentes mais o coordenador. Os 14
 testes de `migrador/tests` passam com `--testes` (o `traducao` sem argumento).
-`ralmigrador` (Linux64), `ralmigra`, `RALInstaller` e `ralcli` compilam com `lazbuild -B`.
+`ralmigrator` (Linux64), `ralmigra`, `RALInstaller` e `ralcli` compilam com `lazbuild -B`.
 - **Defeitos de porte achados e corrigidos:**
   - `RALMig.Conferir` usava `RALInst.IDE.Delphi` fora de `{$IFDEF MSWINDOWS}`, e por isso
     a `ralmigra`, a janela e os testes `conferir`/`traducao` não compilavam fora do Windows.
@@ -616,7 +616,7 @@ testes de `migrador/tests` passam com `--testes` (o `traducao` sem argumento).
     relatório anterior vai na cópia e volta no desfazer; rodada sem passo
     (`Motor.SemPassos`) não grava relatório e o `De` do relatório é a origem real.
 **25/10/2026 (sem commit): conferido no Windows, pela VM `win10`.**
-- Instalador, `ralcli`, `ralmigra` e `ralmigrador` (`--bm=Windows64`) compilam no
+- Instalador, `ralcli`, `ralmigra` e `ralmigrator` (`--bm=Windows64`) compilam no
   Lazarus/Windows. Os 14 testes do migrador e os 6 do instalador passam no Windows
   e no Linux.
 - Defeito achado so' no Windows e corrigido: o `UsesUmaVez`
@@ -645,7 +645,7 @@ testes de `migrador/tests` passam com `--testes` (o `traducao` sem argumento).
   `RALMig.Tela.Idioma`. Os `.po` regerados, sem português no en-US e no es-ES (es "Comprobar >" virou
   "Verificar >", que cabe no botão). Capturas `--capturar=` dos dois programas, dois temas e três
   idiomas conferidas: mesma moldura, botões e tamanho. Os 14 testes, o `--autoteste` da janela e o
-  `tests/traducao` do instalador passam; `ralmigrador`, `ralmigra`, `RALInstaller` e `ralcli`
+  `tests/traducao` do instalador passam; `ralmigrator`, `ralmigra`, `RALInstaller` e `ralcli`
   compilam com `lazbuild -B` no Linux, e as duas GUIs também cruzadas para Win64.
 - Falta: o fluxo pela tela da VM (instalar a 2.0 e abrir o migrador no fim), que pede a tela da VM
   liberada; a página de relatório só foi capturada no estado "não aplicado".
@@ -669,11 +669,11 @@ planos do migrador e uma cópia das units do instalador que ele compila (`src/cl
 `Catalogo`, `Fontes`, `Build.Delphi`, `Config.Lazarus`, `Registro.Delphi`, `Recibos`, `Promocao`,
 `GitHub`, `HTTP`, `Zip`, `SHA256`, `Processo`, `Mensagens`, `Versao`, `Traducao`, `Tela.Temas`,
 `Tela.Traducao`, `Tela.Captura`; `src/telas`: `Tela.Modelo`, `Tela.Idioma`) mais as seis imagens que
-o `ralmigrador.lpi` embute. Mudança numa dessas units vale para os dois branches: leve-a aos dois à
+o `ralmigrator.lpi` embute. Mudança numa dessas units vale para os dois branches: leve-a aos dois à
 mão. O release continua saindo da tag `instalador-v*` do `installer`, cujo workflow faz checkout deste
 branch para compilar o `ralmigrator_*` e a `ralmigra_*`; os testes sem IDE e o apidiff do migrador
 rodam aqui, no `.github/workflows/migrador.yml`.
-Ainda em 03/12, a pasta `migrador/` sumiu: os projetos `ralmigrador.lpi`/`ralmigra.lpi` ficam na
+Ainda em 03/12, a pasta `migrador/` sumiu: os projetos `ralmigrator.lpi`/`ralmigra.lpi` ficam na
 raiz, as units sem tela em `src/classes` (com as `RALInst.*`), as telas em `src/telas`, os `.po` em
 `src/languages`, os dados em `src/api` e `src/regras`, os testes em `tests/` e o apidiff em
 `ferramentas/apidiff`. `AcharPastaMigrador` devolve agora essa `src` (a que tem `api/` e `regras/`);

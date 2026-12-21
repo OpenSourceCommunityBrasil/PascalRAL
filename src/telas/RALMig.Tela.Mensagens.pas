@@ -6,7 +6,7 @@ unit RALMig.Tela.Mensagens;
 
 { Mesmos prefixos de RALMig.Mensagens (em = erro, wm = aviso, cm = texto comum).
   O texto original e o portugues; as traducoes ficam em
-  languages/ralmigrador.<idioma>.po, embutidas no executavel. Nao troque os
+  languages/ralmigrator.<idioma>.po, embutidas no executavel. Nao troque os
   curingas '%': a traducao precisa dos mesmos, na mesma ordem. }
 
 interface

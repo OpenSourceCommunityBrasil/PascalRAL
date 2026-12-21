@@ -1,7 +1,7 @@
 /// The texts of the command line (ralmigra). Kept apart from RALMig.Mensagens
 /// because the console is the only one that uses them, but the window links this
 /// unit too: the .po generator collects every resourcestring it finds in the
-/// executable, so a single languages/ralmigrador.<lang>.po serves both programs.
+/// executable, so a single languages/ralmigrator.<lang>.po serves both programs.
 unit RALMig.Console.Mensagens;
 
 {$mode ObjFPC}{$H+}

@@ -21,9 +21,9 @@
         <Resource_4 FileName="src/api/api-1.1.json" Type="RCDATA" ResourceName="API_1_1"/>
         <Resource_5 FileName="src/api/api-1.2.json" Type="RCDATA" ResourceName="API_1_2"/>
         <Resource_6 FileName="src/api/api-2.0.json" Type="RCDATA" ResourceName="API_2_0"/>
-        <Resource_7 FileName="src/languages/ralmigrador.pt-BR.po" Type="RCDATA" ResourceName="PO_PT_BR"/>
-        <Resource_8 FileName="src/languages/ralmigrador.en-US.po" Type="RCDATA" ResourceName="PO_EN_US"/>
-        <Resource_9 FileName="src/languages/ralmigrador.es-ES.po" Type="RCDATA" ResourceName="PO_ES_ES"/>
+        <Resource_7 FileName="src/languages/ralmigrator.pt-BR.po" Type="RCDATA" ResourceName="PO_PT_BR"/>
+        <Resource_8 FileName="src/languages/ralmigrator.en-US.po" Type="RCDATA" ResourceName="PO_EN_US"/>
+        <Resource_9 FileName="src/languages/ralmigrator.es-ES.po" Type="RCDATA" ResourceName="PO_ES_ES"/>
       </Resources>
     </General>
     <VersionInfo>

@@ -9,7 +9,7 @@ unit RALMig.Mensagens;
     cm = texto comum: rotulos, relatorio e log
 
   O texto original e o portugues; as traducoes ficam em
-  languages/ralmigrador.<idioma>.po (embutidas no executavel). Nao troque os
+  languages/ralmigrator.<idioma>.po (embutidas no executavel). Nao troque os
   curingas '%': a traducao precisa dos mesmos, na mesma ordem. Cada etapa do
   migrador acrescenta a sua secao aqui. }
 

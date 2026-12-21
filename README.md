@@ -5,6 +5,6 @@ The migrator reuses some units of the installer (`src/classes`, `src/telas`); th
 
 Layout:
 
-- `ralmigrador.lpi` (window) and `ralmigra.lpi` (command line) at the root;
+- `ralmigrator.lpi` (window) and `ralmigra.lpi` (command line) at the root;
 - `src/classes` (units without a screen), `src/telas` (screens), `src/languages` (`.po`), `src/api` and `src/regras` (data embedded in the executables);
 - `tests/<name>/<name>.lpr` (run from the root) and `ferramentas/apidiff`.

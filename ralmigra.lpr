@@ -4,7 +4,7 @@ program ralmigra;
 
 // Migrador do RAL na linha de comando (M2 a M8). Traduzida como a janela: os
 // textos fixos estao em RALMig.Console.Mensagens e o .po embutido e o mesmo
-// (languages/ralmigrador.<idioma>.po).
+// (languages/ralmigrator.<idioma>.po).
 //
 //   ralmigra detectar <pasta>
 //   ralmigra previa   <pasta> [--de=<versao>] [--para=<versao>]
@@ -599,7 +599,7 @@ begin
   {$IFDEF MSWINDOWS}
   SetConsoleOutputCP(CP_UTF8);
   {$ENDIF}
-  PrefixoPO := 'ralmigrador';
+  PrefixoPO := 'ralmigrator';
   GPosicionais := TStringList.Create;
   GOpcoes := TStringList.Create;
   try

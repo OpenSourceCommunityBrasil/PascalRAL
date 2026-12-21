@@ -69,7 +69,7 @@ type
     procedure AtualizarNavegacao;
     /// Hint of the theme button while ATema is on
     function DicaTema(ATema: TThemes): string;
-    /// Developer tool: writes languages/ralmigrador.<lang>.po
+    /// Developer tool: writes languages/ralmigrator.<lang>.po
     procedure GerarPO(const ALang: string);
     /// After creating: applies the command line and shows the first page
     procedure Iniciar(const AArgs: TArgumentosMig);
@@ -256,7 +256,7 @@ begin
         vErro := True;
       end;
     end;
-    vLog.SaveToFile(PastaTempInstalador + 'ralmigrador-autoteste.log');
+    vLog.SaveToFile(PastaTempInstalador + 'ralmigrator-autoteste.log');
   finally
     vLog.Free;
   end;
@@ -342,7 +342,7 @@ begin
   try
     vGerador.AdicionarComponentes(Self);
     vGerador.AdicionarMensagens;
-    vGerador.Salvar('src' + PathDelim + 'languages' + PathDelim + 'ralmigrador.' + ALang + '.po');
+    vGerador.Salvar('src' + PathDelim + 'languages' + PathDelim + 'ralmigrator.' + ALang + '.po');
   finally
     vGerador.Free;
   end;
@@ -479,7 +479,7 @@ begin
   vLog := TStringList.Create;
   try
     vLog.Add('EXCECAO: ' + E.ClassName + ': ' + E.Message);
-    vLog.SaveToFile(PastaTempInstalador + 'ralmigrador-autoteste.log');
+    vLog.SaveToFile(PastaTempInstalador + 'ralmigrator-autoteste.log');
   finally
     vLog.Free;
   end;
