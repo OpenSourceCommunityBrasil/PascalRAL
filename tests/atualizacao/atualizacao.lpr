@@ -170,6 +170,11 @@ var
   vOk: boolean;
 begin
   WriteLn('escolha do release (asset deste sistema: ', AssetDestaPlataforma, '):');
+  // o nome do asset segue o do arquivo de saida do projeto: <programa>_<TargetOS>-<TargetCPU>
+  Conferir(AssetDestaPlataforma = 'ralinstaller_' + LowerCase({$I %FPCTARGETOS%} + '-' + {$I %FPCTARGETCPU%}) + ExtensaoExecutavel,
+    'nome do asset = ralinstaller_$(TargetOS)-$(TargetCPU)');
+  Conferir(AssetDestaPlataforma(ProgramaMigrador) = 'ralmigrador_' + LowerCase({$I %FPCTARGETOS%} + '-' + {$I %FPCTARGETCPU%}) + ExtensaoExecutavel,
+    'idem para o migrador');
   vLista := '[' +
     Release('1.1', False, False, Asset(AssetDestaPlataforma, 'http://x/ral', 10)) + ',' +
     Release('instalador-v0.9.0', False, False, Asset(AssetDestaPlataforma, 'http://x/090', 10) +
