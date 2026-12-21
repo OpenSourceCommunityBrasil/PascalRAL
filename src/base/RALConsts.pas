@@ -21,10 +21,10 @@ type
 
 const
   // Versionamento
-  RALVERSION = '1.2.0-108';
+  RALVERSION = '1.2.1-2';
   RALVERSION_MAJOR = 1;
   RALVERSION_MINOR = 2;
-  RALVERSION_PATCH = 0;
+  RALVERSION_PATCH = 1;
   RALVERSION_FULL  = RALVERSION_MAJOR * 10000
                    + RALVERSION_MINOR * 100
                    + RALVERSION_PATCH;
