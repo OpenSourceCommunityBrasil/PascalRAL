@@ -13,7 +13,7 @@ uses
   Classes, SysUtils;
 
 /// The migrator's executable beside this program: the release name
-/// (ralmigrador_win64-x86_64.exe) or the plain one (ralmigrador.exe); '' when neither
+/// (ralmigrator_win64-x86_64.exe) or the plain one (ralmigrator.exe); '' when neither
 /// is there
 function ArquivoMigrador: string;
 /// Where the migrator goes beside this program when it is not there yet (the

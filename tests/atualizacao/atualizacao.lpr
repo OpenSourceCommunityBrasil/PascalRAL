@@ -173,7 +173,7 @@ begin
   // o nome do asset segue o do arquivo de saida do projeto: <programa>_<TargetOS>-<TargetCPU>
   Conferir(AssetDestaPlataforma = 'ralinstaller_' + LowerCase({$I %FPCTARGETOS%} + '-' + {$I %FPCTARGETCPU%}) + ExtensaoExecutavel,
     'nome do asset = ralinstaller_$(TargetOS)-$(TargetCPU)');
-  Conferir(AssetDestaPlataforma(ProgramaMigrador) = 'ralmigrador_' + LowerCase({$I %FPCTARGETOS%} + '-' + {$I %FPCTARGETCPU%}) + ExtensaoExecutavel,
+  Conferir(AssetDestaPlataforma(ProgramaMigrador) = 'ralmigrator_' + LowerCase({$I %FPCTARGETOS%} + '-' + {$I %FPCTARGETCPU%}) + ExtensaoExecutavel,
     'idem para o migrador');
   vLista := '[' +
     Release('1.1', False, False, Asset(AssetDestaPlataforma, 'http://x/ral', 10)) + ',' +

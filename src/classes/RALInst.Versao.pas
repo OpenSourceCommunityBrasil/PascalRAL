@@ -22,7 +22,7 @@ const
   /// migrator (PLANO_MIGRADOR.md), all from the same source and tag
   ProgramaCLI = 'ralcli';
   ProgramaInstalador = 'ralinstaller';
-  ProgramaMigrador = 'ralmigrador';
+  ProgramaMigrador = 'ralmigrator';
 
   /// '.exe' on Windows, nothing elsewhere
   ExtensaoExecutavel = {$IFDEF MSWINDOWS}'.exe'{$ELSE}''{$ENDIF};
@@ -30,7 +30,7 @@ const
 /// Name of this system's binary of a program among the release assets, in the
 /// pattern of the project's output file: <program>_<TargetOS>-<TargetCPU>
 /// ('ralinstaller_win64-x86_64.exe', 'ralcli_linux-x86_64',
-/// 'ralmigrador_darwin-aarch64')
+/// 'ralmigrator_darwin-aarch64')
 function AssetDestaPlataforma(const APrograma: string = ProgramaInstalador): string;
 
 implementation

@@ -37,7 +37,7 @@ jobs:
             gui: ralinstaller_win64-x86_64.exe
             cli: ralcli.exe
             cli_final: ralcli_win64-x86_64.exe
-            mig_final: ralmigrador_win64-x86_64.exe
+            mig_final: ralmigrator_win64-x86_64.exe
             mig_cli: ralmigra.exe
             mig_cli_final: ralmigra_win64-x86_64.exe
           - os: ubuntu-latest
@@ -45,7 +45,7 @@ jobs:
             gui: ralinstaller_linux-x86_64
             cli: ralcli
             cli_final: ralcli_linux-x86_64
-            mig_final: ralmigrador_linux-x86_64
+            mig_final: ralmigrator_linux-x86_64
             mig_cli: ralmigra
             mig_cli_final: ralmigra_linux-x86_64
           - os: macos-13
@@ -53,7 +53,7 @@ jobs:
             gui: ralinstaller_darwin-x86_64
             cli: ralcli
             cli_final: ralcli_darwin-x86_64
-            mig_final: ralmigrador_darwin-x86_64
+            mig_final: ralmigrator_darwin-x86_64
             mig_cli: ralmigra
             mig_cli_final: ralmigra_darwin-x86_64
     runs-on: ${{ matrix.os }}
@@ -118,7 +118,7 @@ jobs:
           # a linha de comando do migrador (ralmigra) sai junto, por conveniencia
           # (CI, scripts, Linux sem tela). Ela e EXTRA: a auto-atualizacao troca
           # so o instalador e o ralmigrador (RALInst.AutoAtualizacao compara os
-          # nomes ralinstaller_* e ralmigrador_*), nao a ralmigra
+          # nomes ralinstaller_* e ralmigrator_*), nao a ralmigra
           if [ -f _migrador/ralmigra.lpi ]; then
             (cd _migrador && lazbuild -B ralmigra.lpi)
             cp "_migrador/${{ matrix.mig_cli }}" "saida/${{ matrix.mig_cli_final }}"
@@ -169,6 +169,6 @@ jobs:
             - Windows (`ralinstaller_win64-x86_64.exe`): Delphi e Lazarus.
             - Linux (`ralinstaller_linux-x86_64`) e macOS (`ralinstaller_darwin-x86_64`): **só Lazarus** — o Delphi só existe no Windows, e esses binários saem sem a parte do Delphi.
             - `ralcli_*`: a linha de comando, com os mesmos passos da tela (`ralcli` sem argumentos mostra o uso).
-            - `ralmigrador_*`: o migrador dos projetos entre versões do RAL; a auto-atualização troca o instalador e o migrador juntos.
+            - `ralmigrator_*`: o migrador dos projetos entre versões do RAL; a auto-atualização troca o instalador e o migrador juntos.
             - `ralmigra_*`: o mesmo migrador na linha de comando (`ralmigra --ajuda`): detectar, prévia, aplicar, desfazer e conferir compilando. Não faz parte da auto-atualização.
             - `SHA256SUMS`: o que a auto-atualização confere antes de trocar o binário.
