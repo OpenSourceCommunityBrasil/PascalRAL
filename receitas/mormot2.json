@@ -3,7 +3,7 @@
   "descricao": "Synopse mORMot 2: o motor HTTP do SynopseRAL",
   "site": "https://github.com/synopse/mORMot2",
   "fonte": { "github": "synopse/mORMot2", "versao": "estavel",
-             "comentario": "a versao que cada RAL exige vem do manifesto (o 1.1 quer o master)" },
+             "comentario": "a versao que cada RAL exige vem do manifesto (o 1.1 quer o master, o 1.2 a 2.4-stable, o 2.0 um commit)" },
   "extras": [
     { "asset": "mormot2static.tgz", "destino": "static", "release": "estavel",
       "comentario": "bibliotecas estaticas (sqlite3, libdeflate...) que as units ligam com {$L}; o master usa as do ultimo release" }

@@ -232,6 +232,10 @@ resourcestring
     'sem mexer nesta cópia';
   cmDepOutroCommit = '  %s em %s está no commit %s, mas esta versão do RAL exige o %s: ' +
     'a certa será baixada sem mexer nesta cópia';
+  cmDepOutraRevisao = '  %s em %s está na revisão %s, mas esta versão do RAL exige a %s: ' +
+    'a certa será baixada sem mexer nesta cópia';
+  cmDepRevisaoNaoVerificavel = '  %s em %s: não deu para ler a revisão (%s); esta versão ' +
+    'do RAL exige a %s, e a certa será baixada sem mexer nesta cópia';
   cmDepSemPasta = '  %s registrada na IDE sem pasta conhecida; esta versão do RAL exige ' +
     'o commit %s, e a certa será baixada';
   cmDepJaInstalada = '  já instalada, usando a que está lá: %s';
@@ -370,6 +374,7 @@ resourcestring
   emReceitaSemNome = 'receita sem nome';
   emRegraGithub = '%s: github deveria ser "dono/repositorio"';
   emRegraVersao = '%s: cada regra tem "versao" ou "incompativel", e só um dos dois';
+  emRegraRevisao = '%s: "revisao" e "revisao-arquivo" vêm juntos ou nenhum dos dois';
   emSistemaDesconhecido = 'sistema desconhecido: %s (windows, linux, darwin)';
   emVerificacaoArquivo = 'verificacao: o arquivo e relativo a raiz da dependencia: %s';
   emVerificacaoExpressao = 'verificacao: expressao invalida: %s';

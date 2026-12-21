@@ -28,9 +28,12 @@
       "motivo": "RALClient.pas(991) atribui CharRAL a um UTF8String (E2010); corrigido depois da 1.1" }
   ],
   "dependencias": [
+    { "receita": "mORMot2", "ral-min": "1.2.0", "ral-max": "1.2.x", "versao": "2.4-stable",
+      "revisao-arquivo": "src/mormot.commit.inc", "revisao": "2.4.13372",
+      "comentario": "o RAL 1.2 so aceita o mORMot2 2.4 stable (commit 2.4.13372, tag 2.4-stable): o master nao compila com ele (THttpApiServer saiu do mormot.net.server, THttpClientSocket.KeepAlive virou milissegundos) e o RALSynopseVersion.inc recusa qualquer outro. Tag nao e commit, entao uma copia que ja esta na IDE so serve se o src/mormot.commit.inc dela disser 2.4.13372 - e assim que a stable se distingue do master, que tambem se diz 2.4" },
     { "receita": "mORMot2", "ral-min": "2.0.0", "versao": "2424e43fe66eddacda8ba5e56ece4bc69da8cf36",
       "comentario": "o commit de 01/12/2026: o ultimo antes de a64a7f9de (02/12), que trocou fInternalFlags/ifSeparateWLock do mormot.net.async por flags atomicos e quebrou RALSynopseServer.pas(518) do RAL 2.0. O 2.0 foi escrito contra o mORMot2 de fim de novembro. Trocar por uma tag (2.5?) ou por um commit mais novo quando o RALSynopseServer acompanhar a mudanca. Sem 'ral-max': vale para o 2.0 em diante ate alguem mudar esta regra" },
     { "receita": "mORMot2", "versao": "master",
-      "comentario": "o RAL 1.1 usa mormot.core.os.security (TSystemCertificateStore), que a 2.4-stable nao tem: ela declara o tipo em mormot.core.os. Voltar para a estavel quando sair a 2.5" }
+      "comentario": "o RAL 1.1 usa mormot.core.os.security (TSystemCertificateStore), que a 2.4-stable nao tem: ela declara o tipo em mormot.core.os. So o 1.1 cai aqui: o 1.2 tem a regra propria acima, na 2.4 stable" }
   ]
 }

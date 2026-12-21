@@ -958,6 +958,10 @@ msgstr "receta sin nombre"
 msgid "%s: github deveria ser \"dono/repositorio\""
 msgstr "%s: github debería ser \"dueño/repositorio\""
 
+#: ralinst.mensagens.emregrarevisao
+msgid "%s: \"revisao\" e \"revisao-arquivo\" vêm juntos ou nenhum dos dois"
+msgstr "%s: \"revisao\" y \"revisao-arquivo\" van juntos o ninguno"
+
 #: ralinst.mensagens.emregraversao
 msgid "%s: cada regra tem \"versao\" ou \"incompativel\", e só um dos dois"
 msgstr "%s: cada regla tiene \"versao\" o \"incompativel\", y solo uno de los dos"
@@ -2581,6 +2585,14 @@ msgstr "  %s en %s: no se pudo saber el commit (sin marca del instalador ni .git
 #: ralinst.mensagens.cmdepoutrocommit
 msgid "  %s em %s está no commit %s, mas esta versão do RAL exige o %s: a certa será baixada sem mexer nesta cópia"
 msgstr "  %s en %s está en el commit %s, pero esta versión de RAL exige el %s: se descargará la correcta sin tocar esta copia"
+
+#: ralinst.mensagens.cmdepoutrarevisao
+msgid "  %s em %s está na revisão %s, mas esta versão do RAL exige a %s: a certa será baixada sem mexer nesta cópia"
+msgstr "  %s en %s está en la revisión %s, pero esta versión de RAL exige la %s: se descargará la correcta sin tocar esta copia"
+
+#: ralinst.mensagens.cmdeprevisaonaoverificavel
+msgid "  %s em %s: não deu para ler a revisão (%s); esta versão do RAL exige a %s, e a certa será baixada sem mexer nesta cópia"
+msgstr "  %s en %s: no se pudo leer la revisión (%s); esta versión de RAL exige la %s, y se descargará la correcta sin tocar esta copia"
 
 #: ralinst.mensagens.cmdepsempasta
 msgid "  %s registrada na IDE sem pasta conhecida; esta versão do RAL exige o commit %s, e a certa será baixada"

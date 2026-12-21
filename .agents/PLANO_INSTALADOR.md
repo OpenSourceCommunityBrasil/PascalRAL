@@ -2177,3 +2177,13 @@ Causas: (1) `TTelaRecursos.FDeteccoes` (detecção de dependência já instalada
 Também: `RALInst.Processo` não compilava no Windows (FindClose/GetEnvironmentVariable ambíguos com a unit Windows); corrigido. Compilado e testado na VM (Lazarus 5.0 win64): RALInstaller, ralcli, tests/cache_github, tests/traducao.
 
 Provado: reprodução offline (`unshare -rn`, `tests/dependencia_fora.sh`) com SynopseRAL na lista da IDE de teste e mORMot2 fora do ar: SynopseRAL sai da lista e a rodada termina. Não provado: o `--build-ide` real depois disso (usei `--sem-reconstruir`), a tela (GUI) com troca de versão 1.2→2.0 com cópia antiga do mORMot2, o lado Delphi em execução.
+
+## RAL 1.2 só com o mORMot2 2.4 stable (21/12/2026)
+
+Pedido do dono: o RAL 1.2 não compila com o mORMot2 do `master` (o `master` mudou: `THttpApiServer` saiu do `mormot.net.server`, `THttpClientSocket.KeepAlive` virou milissegundos), mas o instalador tratava a stable e o master como a mesma coisa e deixava um projeto que ainda depende do 1.2 sem compilar.
+
+Causa: a regra do manifesto para o 1.x era `"versao": "master"`, e uma versão que não é commit completo "aceita qualquer cópia" (`DependenciaServe`). Tanto a stable quanto o master dizem `2.4`, então nem pelo nome se distinguem.
+
+Mudança: regra nova no manifesto (`ral-min` 1.2.0, `ral-max` 1.2.x) com `"versao": "2.4-stable"` (tag, commit `6dbdf74`) e **`revisao-arquivo`/`revisao`**: a cópia que já está na IDE só serve se o `src/mormot.commit.inc` dela disser `2.4.13372`; o master diz outro número (`2.4.18232` em 20/12/2026). `DependenciaServe` ganhou os dois parâmetros opcionais e `RevisaoDaPasta` lê o arquivo; sem `.git` nem marca, uma cópia da stable que confere na revisão passa (antes só a conferência por commit existia, e uma tag aceitava qualquer coisa). O 1.1 continua no `master` e o 2.0 no commit fixado.
+
+Provado: `tests/cache_github` (24 casos novos na seção 10), `tests/compatibilidade --testes` (regra da 1.2 vem antes, 1.1 continua no master, `revisao` sem `revisao-arquivo` recusada) e a regra do manifesto real resolvendo `mORMot2: 2.4-stable` para a árvore 1.2. Não provado: download real da tag `2.4-stable` e do `mormot2static.tgz` num rodada completa (sem rede de GitHub nesta sessão para uma IDE de teste).

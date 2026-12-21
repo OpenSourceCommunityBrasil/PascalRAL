@@ -132,6 +132,9 @@ type
     FUsos: TStringList;
     /// FileExists with a cache
     function Existe(const AArquivo: string): boolean;
+    /// The first version rule (manifest, then recipe) that holds for the IDE;
+    /// nil when none does
+    function RegraDependencia(AReceita: TReceita; AIDE: TIDEInstance): TRegraVersao;
     /// Does a recipe provide this package name?
     function FornecidoPorReceita(ATipo: TTipoPacote; const ANome: string): boolean;
     /// Missing .dcp or RTL .dcu in a Delphi (APlataforma: the lib\<plat> the
@@ -175,6 +178,10 @@ type
     /// set when no version works
     function VersaoDependencia(AReceita: TReceita; AIDE: TIDEInstance;
       out AMotivo: string): string;
+    /// The revision the rule that VersaoDependencia picks asks of the copy's
+    /// version file (AArquivo); '' when the rule asks none
+    function RevisaoDependencia(AReceita: TReceita; AIDE: TIDEInstance;
+      out AArquivo: string): string;
 
     property Detectar: TDetectarDependencia read FDetectar write FDetectar;
     property PastaInstalada: TPastaDependencia read FPastaInstalada write FPastaInstalada;
@@ -1252,12 +1259,45 @@ end;
 function TCompatibilidade.VersaoDependencia(AReceita: TReceita; AIDE: TIDEInstance;
   out AMotivo: string): string;
 var
-  vRegras: TList;
-  vInt: integer;
   vRegra: TRegraVersao;
 begin
   AMotivo := '';
   Result := AReceita.Versao;
+  vRegra := RegraDependencia(AReceita, AIDE);
+  if vRegra = nil then
+    Exit;
+  if vRegra.Incompativel <> '' then
+  begin
+    AMotivo := AReceita.Nome + ': ' + vRegra.Incompativel;
+    Exit('');
+  end;
+  // outro repositorio para esta faixa: 'dono/repo:ref'
+  Result := VersaoComFonte(vRegra.Github, vRegra.Versao);
+end;
+
+function TCompatibilidade.RevisaoDependencia(AReceita: TReceita; AIDE: TIDEInstance;
+  out AArquivo: string): string;
+var
+  vRegra: TRegraVersao;
+begin
+  Result := '';
+  AArquivo := '';
+  vRegra := RegraDependencia(AReceita, AIDE);
+  if (vRegra <> nil) and (vRegra.Incompativel = '') then
+  begin
+    Result := vRegra.Revisao;
+    AArquivo := vRegra.RevisaoArquivo;
+  end;
+end;
+
+function TCompatibilidade.RegraDependencia(AReceita: TReceita;
+  AIDE: TIDEInstance): TRegraVersao;
+var
+  vRegras: TList;
+  vInt: integer;
+  vRegra: TRegraVersao;
+begin
+  Result := nil;
   vRegras := TList.Create;
   try
     // primeiro o que esta versao do RAL exige, depois o que a dependencia diz
@@ -1271,16 +1311,8 @@ begin
     begin
       vRegra := TRegraVersao(vRegras[vInt]);
       // FPC de versao desconhecida nao entra em regra nenhuma: fica a padrao
-      if not vRegra.Condicao.Relevante(AIDE) or
-         not vRegra.Condicao.Satisfaz(AIDE, False) then
-        Continue;
-      if vRegra.Incompativel <> '' then
-      begin
-        AMotivo := AReceita.Nome + ': ' + vRegra.Incompativel;
-        Exit('');
-      end;
-      // outro repositorio para esta faixa: 'dono/repo:ref'
-      Exit(VersaoComFonte(vRegra.Github, vRegra.Versao));
+      if vRegra.Condicao.Relevante(AIDE) and vRegra.Condicao.Satisfaz(AIDE, False) then
+        Exit(vRegra);
     end;
   finally
     vRegras.Free;

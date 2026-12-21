@@ -187,6 +187,39 @@ begin
     Confere('sem commit fixado qualquer copia serve',
             DependenciaServe('mORMot2', GPasta + 'solta', 'master', vMotivo) and
             DependenciaServe('Zeos', '', 'estavel', vMotivo));
+
+    // 10. mORMot2 2.4 stable x master: o RAL 1.2 pede a tag 2.4-stable, que nao e
+    // commit, e o que distingue as copias e o src/mormot.commit.inc ("2.4.xxxxx")
+    vRaiz := GPasta + 'mormot-stable' + PathDelim;
+    Grava(vRaiz + 'src' + PathDelim + 'mormot.commit.inc', '''2.4.13372''');
+    Confere('RevisaoDaPasta le o texto entre aspas',
+            RevisaoDaPasta(vRaiz, 'src/mormot.commit.inc') = '2.4.13372');
+    Confere('RevisaoDaPasta: sem arquivo e ''''',
+            RevisaoDaPasta(GPasta + 'solta', 'src/mormot.commit.inc') = '');
+    Confere('stable serve quando a regra pede a revisao dela',
+            DependenciaServe('mORMot2', vRaiz, '2.4-stable', vMotivo, '2.4.13372',
+                             'src/mormot.commit.inc'));
+    vRaiz := GPasta + 'mormot-master' + PathDelim;
+    Grava(vRaiz + 'src' + PathDelim + 'mormot.commit.inc', '''2.4.18232''');
+    Confere('o master (tambem 2.4) nao serve', not DependenciaServe('mORMot2', vRaiz,
+            '2.4-stable', vMotivo, '2.4.13372', 'src/mormot.commit.inc'));
+    Confere('o motivo diz as duas revisoes',
+            (Pos('2.4.18232', vMotivo) > 0) and (Pos('2.4.13372', vMotivo) > 0));
+    Confere('sem arquivo de versao nao serve (nao da para saber)',
+            not DependenciaServe('mORMot2', GPasta + 'solta', '2.4-stable', vMotivo,
+                                 '2.4.13372', 'src/mormot.commit.inc'));
+    Confere('registrada sem pasta nao serve', not DependenciaServe('mORMot2', '',
+            '2.4-stable', vMotivo, '2.4.13372', 'src/mormot.commit.inc'));
+    Confere('regra sem revisao: qualquer copia serve, como antes',
+            DependenciaServe('mORMot2', vRaiz, '2.4-stable', vMotivo));
+    // commit exigido que nao da para ler da pasta, mas a revisao confere
+    vRaiz := GPasta + 'mormot-stable' + PathDelim;
+    Confere('commit nao verificavel, revisao confere: serve',
+            DependenciaServe('mORMot2', vRaiz, vCommit, vMotivo, '2.4.13372',
+                             'src/mormot.commit.inc'));
+    Confere('commit nao verificavel, revisao diferente: nao serve',
+            not DependenciaServe('mORMot2', GPasta + 'mormot-master' + PathDelim, vCommit,
+                                 vMotivo, '2.4.13372', 'src/mormot.commit.inc'));
   finally
   end;
   if GFalhas = 0 then

@@ -180,6 +180,7 @@ type
     /// The dependency version this IDE asks; '' and AMotivo when none works
     /// (Zeos on FPC 3.2.3)
     function VersaoDependencia(AReceita: TReceita; out AMotivo: string): string;
+    function RevisaoDependencia(AReceita: TReceita; out AArquivo: string): string;
 
     property Avisos: TStringList read FAvisos;
     /// Commit of the sources the run installs, when the folder does not have
@@ -439,6 +440,12 @@ function TInstalacaoLazarus.VersaoDependencia(AReceita: TReceita;
   out AMotivo: string): string;
 begin
   Result := Compat.VersaoDependencia(AReceita, FIDE, AMotivo);
+end;
+
+function TInstalacaoLazarus.RevisaoDependencia(AReceita: TReceita;
+  out AArquivo: string): string;
+begin
+  Result := Compat.RevisaoDependencia(AReceita, FIDE, AArquivo);
 end;
 
 procedure TInstalacaoLazarus.Logar(const ALinha: string);
@@ -1192,7 +1199,7 @@ function TInstalacaoLazarus.DependenciaInstalada(AReceita: TReceita): string;
 var
   vConhecidos: TStringList;
   vInt: integer;
-  vVersao, vMotivo: string;
+  vVersao, vMotivo, vRevisao, vArquivoRevisao: string;
 begin
   Result := '';
   if not AReceita.Lazarus.Existe then
@@ -1218,8 +1225,10 @@ begin
   // que a IDE ja tem so serve se for esse. Senao a certa e baixada, e o link
   // do pacote passa a apontar para ela (a copia antiga nao e tocada)
   vVersao := VersaoDependencia(AReceita, vMotivo);
+  vRevisao := RevisaoDependencia(AReceita, vArquivoRevisao);
   if (vMotivo = '') and
-     not DependenciaServe(AReceita.Nome, PastaDependencia(AReceita), vVersao, vMotivo) then
+     not DependenciaServe(AReceita.Nome, PastaDependencia(AReceita), vVersao, vMotivo,
+                          vRevisao, vArquivoRevisao) then
   begin
     Logar(vMotivo);
     Result := '';

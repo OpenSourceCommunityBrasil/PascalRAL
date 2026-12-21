@@ -250,6 +250,9 @@ type
     /// The dependency version this IDE asks (manifest, recipe range or the
     /// default); '' and AMotivo when none works
     function VersaoDependencia(AReceita: TReceita; out AMotivo: string): string;
+    /// What the version file of a copy must say for this IDE (see
+    /// DependenciaServe); '' when the rule asks none
+    function RevisaoDependencia(AReceita: TReceita; out AArquivo: string): string;
 
     property Avisos: TStringList read FAvisos;
     property CaminhosExtras: TStringList read FCaminhosExtras;
@@ -438,6 +441,12 @@ begin
   Result := Compat.VersaoDependencia(AReceita, FIDE, AMotivo);
 end;
 
+function TInstalacaoDelphi.RevisaoDependencia(AReceita: TReceita;
+  out AArquivo: string): string;
+begin
+  Result := Compat.RevisaoDependencia(AReceita, FIDE, AArquivo);
+end;
+
 procedure TInstalacaoDelphi.FiltrarCompativeis(ALista: TList; AFora: TStrings);
 begin
   AFora.Clear;
@@ -571,7 +580,7 @@ end;
 
 function TInstalacaoDelphi.DependenciaInstalada(AReceita: TReceita): string;
 var
-  vVersao, vMotivo: string;
+  vVersao, vMotivo, vRevisao, vArquivoRevisao: string;
 begin
   Result := DependenciaNaIDE(AReceita);
   if Result = '' then
@@ -580,8 +589,10 @@ begin
   // a IDE ja tem so serve se for esse; senao a certa e baixada e a variavel
   // passa a apontar para ela (a copia antiga nao e tocada)
   vVersao := VersaoDependencia(AReceita, vMotivo);
+  vRevisao := RevisaoDependencia(AReceita, vArquivoRevisao);
   if (vMotivo = '') and
-     not DependenciaServe(AReceita.Nome, PastaDaVariavel(AReceita), vVersao, vMotivo) then
+     not DependenciaServe(AReceita.Nome, PastaDaVariavel(AReceita), vVersao, vMotivo,
+                          vRevisao, vArquivoRevisao) then
   begin
     Logar(vMotivo);
     Result := '';

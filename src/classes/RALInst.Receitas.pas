@@ -88,6 +88,13 @@ type
     /// Manifest rules only: the RAL versions the rule speaks of ('' = any)
     RALMax: string;
     RALMin: string;
+    /// What the version FILE of the dependency copy must say (RevisaoArquivo,
+    /// relative to the root; the quoted text in it, as mORMot2's
+    /// src/mormot.commit.inc) for a copy to serve this rule. For a pin that is
+    /// not a commit - a tag - this is what tells one copy from another, with
+    /// no .git needed. Both empty = not checked
+    Revisao: string;
+    RevisaoArquivo: string;
     Versao: string;
     constructor Create;
     destructor Destroy; override;
@@ -512,7 +519,8 @@ begin
   begin
     vNome := AObj.Names[vInt];
     vAchou := (vNome = 'versao') or (vNome = 'incompativel') or
-              (vNome = 'comentario') or (vNome = 'github');
+              (vNome = 'comentario') or (vNome = 'github') or
+              (vNome = 'revisao') or (vNome = 'revisao-arquivo');
     for vCampo := Low(CamposCondicao) to High(CamposCondicao) do
       vAchou := vAchou or (vNome = CamposCondicao[vCampo]);
     for vCampo := Low(ACamposExtras) to High(ACamposExtras) do
@@ -529,13 +537,17 @@ begin
   Result.Versao := AObj.Get('versao', '');
   Result.Incompativel := AObj.Get('incompativel', '');
   Result.Github := AObj.Get('github', '');
+  Result.Revisao := AObj.Get('revisao', '');
+  Result.RevisaoArquivo := AObj.Get('revisao-arquivo', '');
   if not Result.Condicao.Ler(AObj, AErro) then
     AErro := AOrigem + ': ' + AErro
   else if (Result.Github <> '') and
           ((Pos('/', Result.Github) = 0) or (Pos(':', Result.Github) > 0)) then
     AErro := Format(emRegraGithub, [AOrigem])
   else if (Result.Versao = '') = (Result.Incompativel = '') then
-    AErro := Format(emRegraVersao, [AOrigem]);
+    AErro := Format(emRegraVersao, [AOrigem])
+  else if (Result.Revisao = '') <> (Result.RevisaoArquivo = '') then
+    AErro := Format(emRegraRevisao, [AOrigem]);
   if AErro <> '' then
     FreeAndNil(Result);
 end;

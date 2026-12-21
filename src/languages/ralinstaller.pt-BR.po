@@ -958,6 +958,10 @@ msgstr ""
 msgid "%s: github deveria ser \"dono/repositorio\""
 msgstr ""
 
+#: ralinst.mensagens.emregrarevisao
+msgid "%s: \"revisao\" e \"revisao-arquivo\" vêm juntos ou nenhum dos dois"
+msgstr ""
+
 #: ralinst.mensagens.emregraversao
 msgid "%s: cada regra tem \"versao\" ou \"incompativel\", e só um dos dois"
 msgstr ""
@@ -2580,6 +2584,14 @@ msgstr ""
 
 #: ralinst.mensagens.cmdepoutrocommit
 msgid "  %s em %s está no commit %s, mas esta versão do RAL exige o %s: a certa será baixada sem mexer nesta cópia"
+msgstr ""
+
+#: ralinst.mensagens.cmdepoutrarevisao
+msgid "  %s em %s está na revisão %s, mas esta versão do RAL exige a %s: a certa será baixada sem mexer nesta cópia"
+msgstr ""
+
+#: ralinst.mensagens.cmdeprevisaonaoverificavel
+msgid "  %s em %s: não deu para ler a revisão (%s); esta versão do RAL exige a %s, e a certa será baixada sem mexer nesta cópia"
 msgstr ""
 
 #: ralinst.mensagens.cmdepsempasta

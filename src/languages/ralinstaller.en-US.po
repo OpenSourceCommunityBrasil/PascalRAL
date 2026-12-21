@@ -958,6 +958,10 @@ msgstr "recipe without a name"
 msgid "%s: github deveria ser \"dono/repositorio\""
 msgstr "%s: github should be \"owner/repository\""
 
+#: ralinst.mensagens.emregrarevisao
+msgid "%s: \"revisao\" e \"revisao-arquivo\" vêm juntos ou nenhum dos dois"
+msgstr "%s: \"revisao\" and \"revisao-arquivo\" come together or not at all"
+
 #: ralinst.mensagens.emregraversao
 msgid "%s: cada regra tem \"versao\" ou \"incompativel\", e só um dos dois"
 msgstr "%s: every rule has \"versao\" or \"incompativel\", and only one of them"
@@ -2581,6 +2585,14 @@ msgstr "  %s at %s: could not tell the commit (no installer mark and no .git); t
 #: ralinst.mensagens.cmdepoutrocommit
 msgid "  %s em %s está no commit %s, mas esta versão do RAL exige o %s: a certa será baixada sem mexer nesta cópia"
 msgstr "  %s at %s is at commit %s, but this RAL version requires %s: the right one will be downloaded without touching this copy"
+
+#: ralinst.mensagens.cmdepoutrarevisao
+msgid "  %s em %s está na revisão %s, mas esta versão do RAL exige a %s: a certa será baixada sem mexer nesta cópia"
+msgstr "  %s at %s is at revision %s, but this RAL version requires %s: the right one will be downloaded without touching this copy"
+
+#: ralinst.mensagens.cmdeprevisaonaoverificavel
+msgid "  %s em %s: não deu para ler a revisão (%s); esta versão do RAL exige a %s, e a certa será baixada sem mexer nesta cópia"
+msgstr "  %s at %s: could not read the revision (%s); this RAL version requires %s, and the right one will be downloaded without touching this copy"
 
 #: ralinst.mensagens.cmdepsempasta
 msgid "  %s registrada na IDE sem pasta conhecida; esta versão do RAL exige o commit %s, e a certa será baixada"

@@ -598,6 +598,27 @@ begin
         vManifesto.RegrasDependencia('M', vRegras);
         Conferir((vRegras.Count = 1) and (TRegraVersao(vRegras[0]).Versao = 'master'),
           'RAL de versao desconhecida: so a regra sem faixa');
+        // a regra da 1.2: tag + revisao do arquivo de versao
+        vManifesto.Limpar;
+        Conferir(vManifesto.CarregarTexto('{ "formato": 1, "dependencias": [ ' +
+          '{ "receita": "M", "ral-min": "1.2.0", "ral-max": "1.2.x", "versao": "2.4-stable", ' +
+          '"revisao-arquivo": "src/mormot.commit.inc", "revisao": "2.4.13372" }, ' +
+          '{ "receita": "M", "versao": "master" } ] }', 'r1'), 'regra com revisao carregada');
+        vRegras.Clear;
+        vManifesto.VersaoRAL := '1.2.0-108';
+        vManifesto.RegrasDependencia('M', vRegras);
+        Conferir((vRegras.Count = 2) and (TRegraVersao(vRegras[0]).Versao = '2.4-stable') and
+          (TRegraVersao(vRegras[0]).Revisao = '2.4.13372') and
+          (TRegraVersao(vRegras[0]).RevisaoArquivo = 'src/mormot.commit.inc'),
+          'RAL 1.2.0-108: a regra da stable vem primeiro, com a revisao');
+        vRegras.Clear;
+        vManifesto.VersaoRAL := '1.1.0';
+        vManifesto.RegrasDependencia('M', vRegras);
+        Conferir((vRegras.Count = 1) and (TRegraVersao(vRegras[0]).Versao = 'master'),
+          'RAL 1.1: continua no master');
+        Conferir(not vManifesto.CarregarTexto('{ "formato": 1, "dependencias": [ ' +
+          '{ "receita": "M", "versao": "x", "revisao": "2.4.1" } ] }', 'r2'),
+          'revisao sem revisao-arquivo recusada');
       finally
         vRegras.Free;
       end;

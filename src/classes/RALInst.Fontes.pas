@@ -13,7 +13,7 @@ unit RALInst.Fontes;
 interface
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, StrUtils,
   RALInst.GitHub, RALInst.Processo;
 
 type
@@ -84,9 +84,19 @@ function CommitDaPasta(const APasta: string; out ACommit: string): boolean;
 /// Does the dependency copy in APasta serve a version that pins a commit
 /// (AVersaoExigida, 'ref' or 'owner/repo:ref')? A pin that is not a full commit
 /// (tag, branch, 'estavel') accepts any copy, as before. With a pin, only the
-/// exact commit serves; AMotivo says why not (other commit, or unverifiable)
+/// exact commit serves; AMotivo says why not (other commit, or unverifiable).
+/// ARevisao/AArquivoRevisao, when given, are checked too and are what tells
+/// copies apart when the pin is a tag or a branch (mORMot2 2.4 stable against
+/// its master: both say 2.4): the quoted text in the file (relative to the
+/// root of the copy) must be ARevisao. When the commit of a pinned copy cannot
+/// be told but the revision matches, the copy serves
 function DependenciaServe(const ANome, APasta, AVersaoExigida: string;
-  out AMotivo: string): boolean;
+  out AMotivo: string; const ARevisao: string = '';
+  const AArquivoRevisao: string = ''): boolean;
+/// The revision a copy says in its version file: the text between the first
+/// pair of single or double quotes, or the trimmed first line; '' when the
+/// file is missing or empty
+function RevisaoDaPasta(const APasta, AArquivo: string): string;
 
 implementation
 
@@ -153,24 +163,87 @@ begin
   end;
 end;
 
-function DependenciaServe(const ANome, APasta, AVersaoExigida: string;
-  out AMotivo: string): boolean;
+function RevisaoDaPasta(const APasta, AArquivo: string): string;
 var
-  vExigido, vAtual: string;
+  vTexto: TStringList;
+  vLinha: string;
+  vIni, vFim: integer;
+begin
+  Result := '';
+  vLinha := IncludeTrailingPathDelimiter(APasta) + SetDirSeparators(AArquivo);
+  if (APasta = '') or (AArquivo = '') or not FileExists(vLinha) then
+    Exit;
+  vTexto := TStringList.Create;
+  try
+    try
+      vTexto.LoadFromFile(vLinha);
+    except
+      Exit;
+    end;
+    if vTexto.Count = 0 then
+      Exit;
+    vLinha := Trim(vTexto[0]);
+    vIni := Pos('''', vLinha);
+    if vIni > 0 then
+    begin
+      vFim := PosEx('''', vLinha, vIni + 1);
+      if vFim > vIni then
+        Exit(Copy(vLinha, vIni + 1, vFim - vIni - 1));
+    end;
+    Result := vLinha;
+  finally
+    vTexto.Free;
+  end;
+end;
+
+function DependenciaServe(const ANome, APasta, AVersaoExigida: string;
+  out AMotivo: string; const ARevisao: string; const AArquivoRevisao: string): boolean;
+var
+  vExigido, vAtual, vRevAtual: string;
+  vComRevisao, vCommitVerificado: boolean;
 begin
   AMotivo := '';
   Result := True;
   vExigido := Copy(AVersaoExigida, Pos(':', AVersaoExigida) + 1, MaxInt);
-  if not RefDeCommit(vExigido) then
-    Exit;
-  if APasta = '' then
-    AMotivo := Format(cmDepSemPasta, [ANome, Copy(vExigido, 1, 7)])
-  else if not CommitDaPasta(APasta, vAtual) then
-    AMotivo := Format(cmDepNaoVerificavel,
-                      [ANome, ExcludeTrailingPathDelimiter(APasta), Copy(vExigido, 1, 7)])
-  else if not SameText(vAtual, vExigido) then
-    AMotivo := Format(cmDepOutroCommit, [ANome, ExcludeTrailingPathDelimiter(APasta),
-                                         Copy(vAtual, 1, 7), Copy(vExigido, 1, 7)]);
+  vComRevisao := (ARevisao <> '') and (AArquivoRevisao <> '');
+  vCommitVerificado := False;
+  if RefDeCommit(vExigido) then
+  begin
+    if APasta = '' then
+      AMotivo := Format(cmDepSemPasta, [ANome, Copy(vExigido, 1, 7)])
+    else if not CommitDaPasta(APasta, vAtual) then
+    begin
+      // sem marca nem .git: a revisao do arquivo de versao, se a regra a pede,
+      // ainda diz de qual copia se trata
+      if not (vComRevisao and
+              SameText(RevisaoDaPasta(APasta, AArquivoRevisao), ARevisao)) then
+        AMotivo := Format(cmDepNaoVerificavel,
+                          [ANome, ExcludeTrailingPathDelimiter(APasta),
+                           Copy(vExigido, 1, 7)]);
+    end
+    else if not SameText(vAtual, vExigido) then
+      AMotivo := Format(cmDepOutroCommit, [ANome, ExcludeTrailingPathDelimiter(APasta),
+                                           Copy(vAtual, 1, 7), Copy(vExigido, 1, 7)])
+    else
+      vCommitVerificado := True;
+  end;
+  // uma tag ou um ramo aceitava qualquer copia: o que a distingue e a revisao
+  if (AMotivo = '') and vComRevisao and not vCommitVerificado then
+  begin
+    if APasta = '' then
+      AMotivo := Format(cmDepSemPasta, [ANome, ARevisao])
+    else
+    begin
+      vRevAtual := RevisaoDaPasta(APasta, AArquivoRevisao);
+      if vRevAtual = '' then
+        AMotivo := Format(cmDepRevisaoNaoVerificavel,
+                          [ANome, ExcludeTrailingPathDelimiter(APasta),
+                           AArquivoRevisao, ARevisao])
+      else if not SameText(vRevAtual, ARevisao) then
+        AMotivo := Format(cmDepOutraRevisao, [ANome, ExcludeTrailingPathDelimiter(APasta),
+                                              vRevAtual, ARevisao]);
+    end;
+  end;
   Result := AMotivo = '';
 end;
 
