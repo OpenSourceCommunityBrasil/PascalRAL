@@ -686,6 +686,85 @@
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       }
+    },
+    {
+      "id": "2.0/rdw-sem-equivalente",
+      "topico": "rdw-residuo",
+      "acao": "objeto-sem-equivalente",
+      "onde": [
+        "form",
+        "pas"
+      ],
+      "classes": [
+        "TDWCGIRunner",
+        "TDWClientEvents",
+        "TDWContextRules",
+        "TDWISAPIRunner",
+        "TDWMassiveCache",
+        "TDWMassiveSQLCache",
+        "TDWMemtable",
+        "TDWResponseTranslator",
+        "TDWServerContext",
+        "TRESTDWBatchMove",
+        "TRESTDWBufferDB",
+        "TRESTDWClientNotification",
+        "TRESTDWDriverAD",
+        "TRESTDWDriverApolloDB",
+        "TRESTDWDriverFD",
+        "TRESTDWDriverMYDAC",
+        "TRESTDWDriverRDW",
+        "TRESTDWDriverUNIDAC",
+        "TRESTDWDriverUniDAC",
+        "TRESTDWDriverZEOS",
+        "TRESTDWDriverZeos",
+        "TRESTDWLazDriver",
+        "TRESTDWPoolerList",
+        "TRESTDWServiceNotification",
+        "TRESTDWStoredProc",
+        "TRESTDWTable"
+      ],
+      "identificadores": [
+        "TDWCGIRunner",
+        "TDWClientEvents",
+        "TDWContextRules",
+        "TDWISAPIRunner",
+        "TDWMassiveCache",
+        "TDWMassiveSQLCache",
+        "TDWMemtable",
+        "TDWResponseTranslator",
+        "TDWServerContext",
+        "TRESTDWBatchMove",
+        "TRESTDWBufferDB",
+        "TRESTDWClientNotification",
+        "TRESTDWDriverAD",
+        "TRESTDWDriverApolloDB",
+        "TRESTDWDriverFD",
+        "TRESTDWDriverMYDAC",
+        "TRESTDWDriverRDW",
+        "TRESTDWDriverUNIDAC",
+        "TRESTDWDriverUniDAC",
+        "TRESTDWDriverZEOS",
+        "TRESTDWDriverZeos",
+        "TRESTDWLazDriver",
+        "TRESTDWPoolerList",
+        "TRESTDWServiceNotification",
+        "TRESTDWStoredProc",
+        "TRESTDWTable",
+        "TRESTDWParams",
+        "TDWParams",
+        "TServerMethodDataModule"
+      ],
+      "alternativa": "o equivalente do RAL 2.0 (veja o relatório e a página migrar-do-rdw da wiki)",
+      "descricao": {
+        "pt-BR": "%nome% é do REST DataWare 1.4 e não tem conversão automática para o RAL 2.0. O migrador só aponta onde ele é usado: confira o inventário de lacunas.",
+        "en-US": "%nome% belongs to REST DataWare 1.4 and has no automatic conversion to RAL 2.0. The migrator only points out where it is used: check the gap inventory.",
+        "es-ES": "%nome% pertenece a REST DataWare 1.4 y no tiene conversión automática a RAL 2.0. El migrador solo señala dónde se usa: consulte el inventario de lagunas."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: %nome% é do RDW e não foi convertido. Substitua por %alternativa% ou remova o uso.",
+        "en-US": "In %arquivo%, line %linha%: %nome% belongs to RDW and was not converted. Replace it with %alternativa% or remove the use.",
+        "es-ES": "En %arquivo%, línea %linha%: %nome% pertenece a RDW y no se convirtió. Sustitúyalo por %alternativa% o elimine el uso."
+      }
     }
   ]
 }

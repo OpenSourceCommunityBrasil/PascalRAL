@@ -219,6 +219,7 @@ begin
     'object Form1: TForm1' + LineEnding + '  object Servidor: TRESTServicePooler' + LineEnding +
     '    ServicePort = 8082' + LineEnding + '    RootPath = ''/api''' + LineEnding +
     '    CORS = True' + LineEnding + '    CORS_CustomHeaders.Strings = (''X-A: 1'')' + LineEnding + '  end' + LineEnding +
+    '  object Lote: TRESTDWBatchMove' + LineEnding + '  end' + LineEnding +
     '  object Cliente: TRESTClientPooler' + LineEnding + '    Host = ''localhost''' + LineEnding +
     '    RequestTimeOut = 10000' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
   vMotor := TMotorMigracao.Create;
@@ -253,6 +254,7 @@ begin
     Conferir(Pos('Options.AllowOrigin = ''*''', vTexto) > 0, 'Unit1.dfm: AllowOrigin = ''*''');
     Conferir(Pos('CORS_CustomHeaders', vTexto) = 0, 'Unit1.dfm: CORS_CustomHeaders saiu (item manual)');
     Conferir(vMotor.Resultado.ManualCount > 0, 'o CORS virou item manual');
+    Conferir(Pos('Lote: TRESTDWBatchMove', vTexto) > 0, 'o BatchMove (sem equivalente) fica como esta');
     Conferir((Pos('Cliente: TRALClient', vTexto) > 0) and (Pos('RequestTimeout = 10000', vTexto) > 0) and
              (Pos('Host', vTexto) = 0), 'Unit1.dfm: o cliente virou TRALClient, Host saiu');
     vTexto := LerTudo(vPasta + 'Unit1.pas');
