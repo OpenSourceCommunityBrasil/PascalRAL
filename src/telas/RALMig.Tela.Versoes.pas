@@ -76,10 +76,24 @@ begin
   if ErroTarefa <> '' then
     MessageDlg(cmVersoesTitulo, Format(emTelaTrabalho, [ErroTarefa]), mtError, [mbOK], 0);
   // o que veio da linha de comando fica; o resto parte do que se detectou
-  if Estado.De = '' then
-    Estado.De := VersaoDeLista(Estado.VersaoDetectada);
-  if Estado.Para = '' then
-    Estado.Para := VersoesDeApi[High(VersoesDeApi)];
+  // a framework of origin has its own generations and one destination
+  if not SameText(Estado.Origem, OrigemRAL) then
+  begin
+    cbDe.Items.Clear;
+    cbPara.Items.Clear;
+    cbDe.Items.Add('1.4');
+    cbDe.Items.Add('2.1');
+    cbPara.Items.Add('2.0');
+    if Estado.Para = '' then
+      Estado.Para := '2.0';
+  end
+  else
+  begin
+    if Estado.De = '' then
+      Estado.De := VersaoDeLista(Estado.VersaoDetectada);
+    if Estado.Para = '' then
+      Estado.Para := VersoesDeApi[High(VersoesDeApi)];
+  end;
   SelecionarNoCombo(cbDe, Estado.De);
   SelecionarNoCombo(cbPara, Estado.Para);
   ckForcar.Checked := Estado.ForcarDe;

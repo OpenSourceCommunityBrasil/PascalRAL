@@ -10,7 +10,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALMig.API, RALMig.Tipos, RALMig.Motor, RALMig.Deteccao;
+  RALMig.API, RALMig.Tipos, RALMig.Motor, RALMig.Deteccao, RALMig.Regras;
 
 type
   /// How the migration reaches the disk
@@ -44,6 +44,7 @@ type
     FConfianca: TConfianca;
     FConverterBinarios: boolean;
     FDe: string;
+    FOrigem: string;
     FDeInformado: boolean;
     FDetectou: boolean;
     FEvidencias: TStringList;
@@ -114,6 +115,8 @@ type
     /// Detectar already ran for this folder
     property Detectado: boolean read FDetectou;
     property ConverterBinarios: boolean read FConverterBinarios write FConverterBinarios;
+    /// Framework of origin: RAL, or the id of a module (RDW)
+    property Origem: string read FOrigem;
     property De: string read FDe write FDe;
     /// The source came from the command line
     property DeInformado: boolean read FDeInformado write FDeInformado;
@@ -158,7 +161,7 @@ implementation
 
 uses
   RALMig.Copia, RALMig.Formulario, RALMig.Mensagens, RALMig.Previa, RALMig.Projeto,
-  RALMig.Regras, RALMig.Relatorio, RALMig.Texto, RALMig.Validacao,
+  RALMig.Relatorio, RALMig.Texto, RALMig.Validacao,
   RALMig.Tela.Mensagens;
 
 function LerArgumentosMig: TArgumentosMig;
@@ -220,6 +223,7 @@ end;
 constructor TEstadoMig.Create;
 begin
   inherited Create;
+  FOrigem := OrigemRAL;
   FBinarios := TStringList.Create;
   FEvidencias := TStringList.Create;
   FForaProjetos := TStringList.Create;
@@ -273,6 +277,8 @@ var
   vInt: integer;
 begin
   FMotor.Pasta := FPasta;
+  if FOrigem <> '' then
+    FMotor.Origem := FOrigem;
   FMotor.De := FDe;
   FMotor.Para := FPara;
   FMotor.Idioma := FIdioma;
@@ -379,7 +385,7 @@ end;
 
 function TEstadoMig.DestinoMaisVelho: boolean;
 begin
-  Result := (FDe <> '') and (FPara <> '') and
+  Result := (FDe <> '') and (FPara <> '') and SameText(FOrigem, OrigemRAL) and
     (CompararVersoes(NormalizarVersao(FPara), NormalizarVersao(FDe)) < 0);
 end;
 
@@ -398,6 +404,27 @@ begin
     vEvid.Free;
   end;
   FConfianca := FMotor.Confianca;
+  // nothing of RAL: look for a framework of the modules (REST DataWare...)
+  FOrigem := OrigemRAL;
+  if FVersaoDetectada = '' then
+  begin
+    vEvid := TStringList.Create;
+    try
+      if FMotor.DetectarFramework(vEvid) then
+      begin
+        FOrigem := FMotor.Origem;
+        if not FDeInformado then
+          FDe := FMotor.De;
+        if not FParaInformado then
+          FPara := '2.0';
+        FVersaoDetectada := FOrigem + ' ' + FMotor.De;
+        FConfianca := cfMedia;
+      end;
+      FEvidencias.AddStrings(vEvid);
+    finally
+      vEvid.Free;
+    end;
+  end;
   FDetectou := True;
 end;
 
@@ -534,6 +561,7 @@ begin
   if not FParaInformado then
     FPara := '';
   FVersaoDetectada := '';
+  FOrigem := OrigemRAL;
   FConfianca := cfNenhuma;
   FEvidencias.Clear;
   FIncluidos.Clear;
