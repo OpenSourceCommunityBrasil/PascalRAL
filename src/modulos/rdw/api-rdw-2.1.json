@@ -1,0 +1,1625 @@
+{
+ "origem": "rdw-2.1",
+ "registrados": [
+  "TRESTDWADODriver",
+  "TRESTDWADOPhysLink",
+  "TRESTDWAnyDACDriver",
+  "TRESTDWApolloDBDriver",
+  "TRESTDWAuthBasic",
+  "TRESTDWAuthOAuth",
+  "TRESTDWAuthToken",
+  "TRESTDWBatchMove",
+  "TRESTDWBufferDB",
+  "TRESTDWClientEvents",
+  "TRESTDWClientSQL",
+  "TRESTDWContextRules",
+  "TRESTDWDBExpressDriver",
+  "TRESTDWDBExpressPhysLink",
+  "TRESTDWFMXHTMLEditor",
+  "TRESTDWFireDACDriver",
+  "TRESTDWFireDACPhysLink",
+  "TRESTDWFpHttpFirebaseCloudMessaging",
+  "TRESTDWHTMLEditor",
+  "TRESTDWHttpDefFirebaseCloudMessaging",
+  "TRESTDWHttpDefServicePooler",
+  "TRESTDWIBDACDriver",
+  "TRESTDWIcsFirebaseCloudMessaging",
+  "TRESTDWIcsServicePooler",
+  "TRESTDWIdClientPooler",
+  "TRESTDWIdClientREST",
+  "TRESTDWIdClientRoutes",
+  "TRESTDWIdDatabase",
+  "TRESTDWIdFirebaseCloudMessaging",
+  "TRESTDWIdPoolerList",
+  "TRESTDWIdProxyRequest",
+  "TRESTDWIdServerRoutes",
+  "TRESTDWIdServicePooler",
+  "TRESTDWInterbaseDriver",
+  "TRESTDWLazarusDriver",
+  "TRESTDWMassiveCache",
+  "TRESTDWMassiveSQLCache",
+  "TRESTDWMemTable",
+  "TRESTDWMyDACDriver",
+  "TRESTDWNativeDriver",
+  "TRESTDWNativeLinkADO",
+  "TRESTDWNativeLinkDBExpress",
+  "TRESTDWNativeLinkFD",
+  "TRESTDWNativeLinkSQLDB",
+  "TRESTDWNativeLinkZeos",
+  "TRESTDWPoolerDB",
+  "TRESTDWResponseTranslator",
+  "TRESTDWSQLDBPhysLink",
+  "TRESTDWSelfSigned",
+  "TRESTDWServerContext",
+  "TRESTDWServerEvents",
+  "TRESTDWServerVideoStream",
+  "TRESTDWShellService",
+  "TRESTDWStoredProcedure",
+  "TRESTDWTable",
+  "TRESTDWUniDACDriver",
+  "TRESTDWUpdateSQL",
+  "TRESTDWVideoLiveBuffer",
+  "TRESTDWVideoPlayer",
+  "TRESTDWZeosDriver",
+  "TRESTDWZeosPhysLink",
+  "TRESTDWfpHttpServicePooler",
+  "TRESTDWjClientLAMWClientPooler",
+  "TRESTDWjClientLAMWClientREST",
+  "TRESTDWjClientLAMWDatabase",
+  "TRESTDWjClientLAMWFirebaseCloudMessaging"
+ ],
+ "classes": {
+  "TRESTDWUpdateSQL": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWBasicDB",
+   "published": [
+    [
+     "Dataset",
+     "TRESTDWClientSQLBase"
+    ],
+    [
+     "Encoding",
+     "TEncodeSelect"
+    ],
+    [
+     "DeleteSQL",
+     "TStringList"
+    ],
+    [
+     "InsertSQL",
+     "TStringList"
+    ],
+    [
+     "LockSQL",
+     "TStringList"
+    ],
+    [
+     "UnlockSQL",
+     "TStringList"
+    ],
+    [
+     "FetchRowSQL",
+     "TStringList"
+    ],
+    [
+     "ModifySQL",
+     "TStringList"
+    ],
+    [
+     "AboutInfo",
+     "TRESTDWAboutInfo"
+    ]
+   ]
+  },
+  "TRESTDWClientSQL": {
+   "ancestral": "TRESTDWClientSQLBase",
+   "unit": "uRESTDWBasicDB",
+   "published": [
+    [
+     "MasterDataSet",
+     "TRESTDWClientSQL"
+    ],
+    [
+     "DatabaseCharSet",
+     "TDatabaseCharSet"
+    ],
+    [
+     "MasterCascadeDelete",
+     "Boolean"
+    ],
+    [
+     "Datapacks",
+     "Integer"
+    ],
+    [
+     "OnGetDataError",
+     "TOnEventConnection"
+    ],
+    [
+     "AfterScroll",
+     "TOnAfterScroll"
+    ],
+    [
+     "AfterOpen",
+     "TOnAfterOpen"
+    ],
+    [
+     "BeforeClose",
+     "TOnBeforeClose"
+    ],
+    [
+     "AfterClose",
+     "TOnAfterClose"
+    ],
+    [
+     "BeforeRefresh",
+     "TOnBeforeRefresh"
+    ],
+    [
+     "AfterRefresh",
+     "TOnAfterRefresh"
+    ],
+    [
+     "OnFiltered",
+     "TOnFiltered"
+    ],
+    [
+     "Active",
+     "Boolean"
+    ],
+    [
+     "DataCache",
+     "Boolean"
+    ],
+    [
+     "MassiveType",
+     "TMassiveType"
+    ],
+    [
+     "Params",
+     "TParams"
+    ],
+    [
+     "DataBase",
+     "TRESTDWDatabasebaseBase"
+    ],
+    [
+     "ResponseTranslator",
+     "TRESTDWResponseTranslator"
+    ],
+    [
+     "SQL",
+     "TStringList"
+    ],
+    [
+     "RelationFields",
+     "TStringList"
+    ],
+    [
+     "UpdateTableName",
+     "String"
+    ],
+    [
+     "CacheUpdateRecords",
+     "Boolean"
+    ],
+    [
+     "AutoCommitData",
+     "Boolean"
+    ],
+    [
+     "AutoRefreshAfterCommit",
+     "Boolean"
+    ],
+    [
+     "ThreadRequest",
+     "Boolean"
+    ],
+    [
+     "RaiseErrors",
+     "Boolean"
+    ],
+    [
+     "BeforeOpen",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforeEdit",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforeScroll",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforeInsert",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforePost",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforeDelete",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterDelete",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterEdit",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterInsert",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterPost",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterCancel",
+     "TDatasetEvents"
+    ],
+    [
+     "OnThreadRequestError",
+     "TOnThreadRequestError"
+    ],
+    [
+     "UpdateSQL",
+     "TRESTDWUpdateSQL"
+    ],
+    [
+     "OnCalcFields",
+     "TDatasetEvents"
+    ],
+    [
+     "OnNewRecord",
+     "TDatasetEvents"
+    ],
+    [
+     "MassiveCache",
+     "TRESTDWMassiveCache"
+    ],
+    [
+     "Filtered",
+     "Boolean"
+    ],
+    [
+     "ReflectChanges",
+     "Boolean"
+    ]
+   ]
+  },
+  "TRESTDWTable": {
+   "ancestral": "TRESTDWClientSQLBase",
+   "unit": "uRESTDWBasicDB",
+   "published": [
+    [
+     "MasterDataSet",
+     "TRESTDWClientSQLBase"
+    ],
+    [
+     "DatabaseCharSet",
+     "TDatabaseCharSet"
+    ],
+    [
+     "MasterCascadeDelete",
+     "Boolean"
+    ],
+    [
+     "BinaryRequest",
+     "Boolean"
+    ],
+    [
+     "Datapacks",
+     "Integer"
+    ],
+    [
+     "OnGetDataError",
+     "TOnEventConnection"
+    ],
+    [
+     "AfterScroll",
+     "TOnAfterScroll"
+    ],
+    [
+     "AfterOpen",
+     "TOnAfterOpen"
+    ],
+    [
+     "BeforeClose",
+     "TOnBeforeClose"
+    ],
+    [
+     "AfterClose",
+     "TOnAfterClose"
+    ],
+    [
+     "BeforeRefresh",
+     "TOnBeforeRefresh"
+    ],
+    [
+     "AfterRefresh",
+     "TOnAfterRefresh"
+    ],
+    [
+     "OnFiltered",
+     "TOnFiltered"
+    ],
+    [
+     "Active",
+     "Boolean"
+    ],
+    [
+     "DataCache",
+     "Boolean"
+    ],
+    [
+     "MassiveType",
+     "TMassiveType"
+    ],
+    [
+     "Params",
+     "TParams"
+    ],
+    [
+     "DataBase",
+     "TRESTDWDatabasebaseBase"
+    ],
+    [
+     "RelationFields",
+     "TStringList"
+    ],
+    [
+     "TableName",
+     "String"
+    ],
+    [
+     "CacheUpdateRecords",
+     "Boolean"
+    ],
+    [
+     "AutoCommitData",
+     "Boolean"
+    ],
+    [
+     "AutoRefreshAfterCommit",
+     "Boolean"
+    ],
+    [
+     "RaiseErrors",
+     "Boolean"
+    ],
+    [
+     "BeforeOpen",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforeEdit",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforeScroll",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforeInsert",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforePost",
+     "TDatasetEvents"
+    ],
+    [
+     "BeforeDelete",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterDelete",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterEdit",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterInsert",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterPost",
+     "TDatasetEvents"
+    ],
+    [
+     "AfterCancel",
+     "TDatasetEvents"
+    ],
+    [
+     "UpdateSQL",
+     "TRESTDWUpdateSQL"
+    ],
+    [
+     "OnCalcFields",
+     "TDatasetEvents"
+    ],
+    [
+     "OnNewRecord",
+     "TDatasetEvents"
+    ],
+    [
+     "MassiveCache",
+     "TRESTDWMassiveCache"
+    ],
+    [
+     "ResponseTranslator",
+     "TRESTDWResponseTranslator"
+    ]
+   ]
+  },
+  "TRESTDWBatchMove": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWBasicDB",
+   "published": [
+    [
+     "CommitOnRecs",
+     "Integer"
+    ],
+    [
+     "DestCommand",
+     "String"
+    ],
+    [
+     "DestConnections",
+     "TListDefConnections"
+    ],
+    [
+     "FieldsDefs",
+     "TRESTDWBatchFieldsDefs"
+    ],
+    [
+     "SourceCommand",
+     "String"
+    ],
+    [
+     "SourceConnection",
+     "TRESTDWConnectionParams"
+    ],
+    [
+     "OnLineProcess",
+     "TOnLineProcess"
+    ],
+    [
+     "OnProcessError",
+     "TOnProcessError"
+    ],
+    [
+     "OnBeginProcess",
+     "TOnProcess"
+    ],
+    [
+     "OnProcess",
+     "TOnActProcess"
+    ],
+    [
+     "OnEndProcess",
+     "TOnProcess"
+    ],
+    [
+     "ProcessSide",
+     "TRESTDWProcessSide"
+    ]
+   ]
+  },
+  "TRESTDWStoredProcedure": {
+   "ancestral": "TRESTDWClientSQLBase",
+   "unit": "uRESTDWBasicDB",
+   "published": [
+    [
+     "DataBase",
+     "TRESTDWDatabasebaseBase"
+    ],
+    [
+     "Params",
+     "TParams"
+    ],
+    [
+     "UpdateSQL",
+     "TRESTDWUpdateSQL"
+    ],
+    [
+     "SchemaName",
+     "String"
+    ],
+    [
+     "StoredProcName",
+     "String"
+    ]
+   ]
+  },
+  "TRESTDWPoolerDB": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWBasicDB",
+   "published": [
+    [
+     "RESTDriver",
+     "TRESTDWDriverBase"
+    ],
+    [
+     "Compression",
+     "Boolean"
+    ],
+    [
+     "Encoding",
+     "TEncodeSelect"
+    ],
+    [
+     "StrsTrim",
+     "Boolean"
+    ],
+    [
+     "StrsEmpty2Null",
+     "Boolean"
+    ],
+    [
+     "StrsTrim2Len",
+     "Boolean"
+    ],
+    [
+     "Active",
+     "Boolean"
+    ],
+    [
+     "PoolerOffMessage",
+     "String"
+    ],
+    [
+     "AccessTag",
+     "String"
+    ],
+    [
+     "ParamCreate",
+     "Boolean"
+    ]
+   ]
+  },
+  "TRESTDWBufferDB": {
+   "ancestral": "TRESTDWStreamBuffer",
+   "unit": "uRESTDWBufferDb",
+   "published": [
+    [
+     "Dataset",
+     "TDataset"
+    ],
+    [
+     "MaskOptions",
+     "TMaskOptions"
+    ],
+    [
+     "FieldDefs",
+     "TCustomFieldDefs"
+    ],
+    [
+     "FileOptions",
+     "TFileOptions"
+    ],
+    [
+     "OnSetLineValue",
+     "TOnSetLineValue"
+    ],
+    [
+     "OnGetLineValue",
+     "TOnGetLineValue"
+    ],
+    [
+     "OnError",
+     "TOnError"
+    ],
+    [
+     "OnBeginProcess",
+     "TBeginProcess"
+    ],
+    [
+     "OnEndProcess",
+     "TEndProcess"
+    ]
+   ]
+  },
+  "TRESTDWResponseTranslator": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWResponseTranslator",
+   "published": [
+    [
+     "ElementAutoReadRootIndex",
+     "Boolean"
+    ],
+    [
+     "ElementRootBaseIndex",
+     "Integer"
+    ],
+    [
+     "ElementRootBaseName",
+     "String"
+    ],
+    [
+     "RequestOpen",
+     "TRequestType"
+    ],
+    [
+     "RequestInsert",
+     "TRequestType"
+    ],
+    [
+     "RequestEdit",
+     "TRequestType"
+    ],
+    [
+     "RequestDelete",
+     "TRequestType"
+    ],
+    [
+     "RequestOpenUrl",
+     "String"
+    ],
+    [
+     "RequestInsertUrl",
+     "String"
+    ],
+    [
+     "RequestEditUrl",
+     "String"
+    ],
+    [
+     "RequestDeleteUrl",
+     "String"
+    ],
+    [
+     "FieldDefs",
+     "TRESTDWFieldDefs"
+    ],
+    [
+     "ClientREST",
+     "TRESTDWComponent"
+    ],
+    [
+     "JSONEditor",
+     "TStringList"
+    ]
+   ]
+  },
+  "TRESTDWContextRules": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWServerContext",
+   "published": [
+    [
+     "ContentType",
+     "String"
+    ],
+    [
+     "MasterHtml",
+     "TStrings"
+    ],
+    [
+     "MasterHtmlTag",
+     "String"
+    ],
+    [
+     "IncludeScripts",
+     "TStrings"
+    ],
+    [
+     "IncludeScriptsHtmlTag",
+     "String"
+    ],
+    [
+     "DeleteInvalidChars",
+     "TStrings"
+    ],
+    [
+     "Items",
+     "TRESTDWContextRuleList"
+    ],
+    [
+     "OnBeforeRenderer",
+     "TObjectEvent"
+    ]
+   ]
+  },
+  "TRESTDWServerContext": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWServerContext",
+   "published": [
+    [
+     "IgnoreInvalidParams",
+     "Boolean"
+    ],
+    [
+     "ContextList",
+     "TRESTDWContextList"
+    ],
+    [
+     "AccessTag",
+     "String"
+    ],
+    [
+     "BaseHeader",
+     "TStrings"
+    ],
+    [
+     "OnBeforeRenderer",
+     "TObjectEvent"
+    ]
+   ]
+  },
+  "TRESTDWServerEvents": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWServerEvents",
+   "published": [
+    [
+     "IgnoreInvalidParams",
+     "Boolean"
+    ],
+    [
+     "Events",
+     "TRESTDWEventList"
+    ],
+    [
+     "AccessTag",
+     "String"
+    ],
+    [
+     "DefaultEvent",
+     "String"
+    ],
+    [
+     "OnCreate",
+     "TObjectEvent"
+    ]
+   ]
+  },
+  "TRESTDWClientEvents": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWServerEvents",
+   "published": [
+    [
+     "ServerEventName",
+     "String"
+    ],
+    [
+     "CriptOptions",
+     "TCripto"
+    ],
+    [
+     "RESTClientPooler",
+     "TRESTClientPoolerBase"
+    ],
+    [
+     "Events",
+     "TRESTDWEventList"
+    ],
+    [
+     "OnBeforeSend",
+     "TOnBeforeSend"
+    ]
+   ]
+  },
+  "TRESTDWAuthBasic": {
+   "ancestral": "TRESTDWServerAuthBase",
+   "unit": "uRESTDWAuthenticators",
+   "published": [
+    [
+     "UserName",
+     "String"
+    ],
+    [
+     "Password",
+     "String"
+    ]
+   ]
+  },
+  "TRESTDWAuthToken": {
+   "ancestral": "TRESTDWServerAuthBase",
+   "unit": "uRESTDWAuthenticators",
+   "published": [
+    [
+     "BeginTime",
+     "TDateTime"
+    ],
+    [
+     "EndTime",
+     "TDateTime"
+    ],
+    [
+     "Secrets",
+     "String"
+    ],
+    [
+     "TokenType",
+     "TRESTDWTokenType"
+    ],
+    [
+     "CryptType",
+     "TRESTDWCryptType"
+    ],
+    [
+     "TokenRequestType",
+     "TRESTDWTokenRequest"
+    ],
+    [
+     "Key",
+     "String"
+    ],
+    [
+     "GetTokenEvent",
+     "String"
+    ],
+    [
+     "GetTokenRoutes",
+     "TRESTDWRoutes"
+    ],
+    [
+     "TokenHash",
+     "String"
+    ],
+    [
+     "ServerSignature",
+     "String"
+    ],
+    [
+     "LifeCycle",
+     "Integer"
+    ],
+    [
+     "Token",
+     "String"
+    ],
+    [
+     "AutoGetToken",
+     "Boolean"
+    ],
+    [
+     "AutoRenewToken",
+     "Boolean"
+    ]
+   ]
+  },
+  "TRESTDWAuthOAuth": {
+   "ancestral": "TRESTDWServerAuthBase",
+   "unit": "uRESTDWAuthenticators",
+   "published": [
+    [
+     "TokenType",
+     "TRESTDWAuthOptionTypes"
+    ],
+    [
+     "AutoBuildHex",
+     "Boolean"
+    ],
+    [
+     "RSASHA256_Validation",
+     "Boolean"
+    ],
+    [
+     "LifeCycle",
+     "Integer"
+    ],
+    [
+     "BeginTime",
+     "TDateTime"
+    ],
+    [
+     "EndTime",
+     "TDateTime"
+    ],
+    [
+     "ServerValidationCert",
+     "Boolean"
+    ],
+    [
+     "Token",
+     "String"
+    ],
+    [
+     "GrantCodeEvent",
+     "String"
+    ],
+    [
+     "GrantType",
+     "String"
+    ],
+    [
+     "GetTokenEvent",
+     "String"
+    ],
+    [
+     "Header",
+     "String"
+    ],
+    [
+     "PayLoad",
+     "String"
+    ],
+    [
+     "Signature",
+     "String"
+    ],
+    [
+     "PublicKey",
+     "String"
+    ],
+    [
+     "PrivateKey",
+     "String"
+    ],
+    [
+     "RedirectURI",
+     "String"
+    ]
+   ]
+  },
+  "TRESTDWApolloDBDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWApolloDBDriver",
+   "published": [
+    [
+     "TableType",
+     "TApolloTableType"
+    ],
+    [
+     "Password",
+     "String"
+    ]
+   ]
+  },
+  "TRESTDWADODriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWADODriver",
+   "published": []
+  },
+  "TRESTDWAnyDACDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWAnyDACDriver",
+   "published": []
+  },
+  "TRESTDWDBExpressDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWDBExpressDriver",
+   "published": []
+  },
+  "TRESTDWFireDACDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWFireDACDriver",
+   "published": []
+  },
+  "TRESTDWIBDACDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWIbDACDriver",
+   "published": []
+  },
+  "TRESTDWInterbaseDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWInterbaseDriver",
+   "published": []
+  },
+  "TRESTDWLazarusDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWLazarusDriver",
+   "published": []
+  },
+  "TRESTDWMyDACDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWMyDACDriver",
+   "published": []
+  },
+  "TRESTDWNativeDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWNativeDriver",
+   "published": [
+    [
+     "NativeLink",
+     "TRESTDWNativeLink"
+    ],
+    [
+     "BlobCompression",
+     "Boolean"
+    ]
+   ]
+  },
+  "TRESTDWUniDACDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWUniDACDriver",
+   "published": []
+  },
+  "TRESTDWZeosDriver": {
+   "ancestral": "TRESTDWDriverBase",
+   "unit": "uRESTDWZeosDriver",
+   "published": []
+  },
+  "TRESTDWADOPhysLink": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWADOPhysLink",
+   "published": [
+    [
+     "ADOConnection",
+     "TADOConnection"
+    ],
+    [
+     "Database",
+     "TRESTDWDatabasebaseBase"
+    ]
+   ]
+  },
+  "TRESTDWDBExpressPhysLink": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWDBExpressPhysLink",
+   "published": [
+    [
+     "SQLConnection",
+     "TSQLConnection"
+    ],
+    [
+     "Database",
+     "TRESTDWDatabasebaseBase"
+    ]
+   ]
+  },
+  "TRESTDWFireDACPhysLink": {
+   "ancestral": "TFDPhysRDWBaseDriverLink",
+   "unit": "FireDAC.Phys.RESTDW",
+   "published": []
+  },
+  "TRESTDWNativeLinkADO": {
+   "ancestral": "TRESTDWNativeLink",
+   "unit": "uRESTDWNativeLinkADO",
+   "published": [
+    [
+     "Connection",
+     "TADOConnection"
+    ]
+   ]
+  },
+  "TRESTDWNativeLinkDBExpress": {
+   "ancestral": "TRESTDWNativeLink",
+   "unit": "uRESTDWNativeLinkDBExpress",
+   "published": [
+    [
+     "Connection",
+     "TSQLConnection"
+    ]
+   ]
+  },
+  "TRESTDWNativeLinkFD": {
+   "ancestral": "TRESTDWNativeLink",
+   "unit": "uRESTDWNativeLinkFD",
+   "published": [
+    [
+     "Connection",
+     "TFDConnection"
+    ]
+   ]
+  },
+  "TRESTDWNativeLinkSQLDB": {
+   "ancestral": "TRESTDWNativeLink",
+   "unit": "uRESTDWNativeLinkSQLDB",
+   "published": [
+    [
+     "Connection",
+     "TSQLConnection"
+    ],
+    [
+     "Transaction",
+     "TSQLTransaction"
+    ]
+   ]
+  },
+  "TRESTDWNativeLinkZeos": {
+   "ancestral": "TRESTDWNativeLink",
+   "unit": "uRESTDWNativeLinkZeos",
+   "published": [
+    [
+     "Connection",
+     "TZConnection"
+    ]
+   ]
+  },
+  "TRESTDWSQLDBPhysLink": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWSQLDBPhysLink",
+   "published": [
+    [
+     "SQLConnection",
+     "TSQLConnection"
+    ],
+    [
+     "Database",
+     "TRESTDWDatabasebaseBase"
+    ]
+   ]
+  },
+  "TRESTDWZeosPhysLink": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWZeosPhysLink",
+   "published": [
+    [
+     "ZConnection",
+     "TZConnection"
+    ],
+    [
+     "Database",
+     "TRESTDWDatabasebaseBase"
+    ]
+   ]
+  },
+  "TRESTDWFMXHTMLEditor": {
+   "ancestral": "TComponent",
+   "unit": "uRESTDWFMXHTMLEditor",
+   "published": [
+    [
+     "HTML",
+     "TStrings"
+    ],
+    [
+     "EditorTitle",
+     "String"
+    ]
+   ]
+  },
+  "TRESTDWHTMLEditor": {
+   "ancestral": "TComponent",
+   "unit": "uRESTDWHTMLEditor",
+   "published": [
+    [
+     "HTML",
+     "TStrings"
+    ],
+    [
+     "EditorTitle",
+     "String"
+    ]
+   ]
+  },
+  "TRESTDWMemTable": {
+   "ancestral": "TRESTDWCustomMemTable",
+   "unit": "uRESTDWMemoryDataset",
+   "published": []
+  },
+  "TRESTDWSelfSigned": {
+   "ancestral": "TRESTDWSelfSignedBase",
+   "unit": "uRESTDWSelfSigned",
+   "published": [
+    [
+     "Country",
+     "string"
+    ],
+    [
+     "State",
+     "string"
+    ],
+    [
+     "Locality",
+     "string"
+    ],
+    [
+     "Organization",
+     "string"
+    ],
+    [
+     "OrgUnit",
+     "string"
+    ],
+    [
+     "CommonName",
+     "string"
+    ],
+    [
+     "Email",
+     "string"
+    ],
+    [
+     "ServerName",
+     "string"
+    ],
+    [
+     "ExpiresDays",
+     "integer"
+    ],
+    [
+     "PrivateKeyType",
+     "TSslPrivKeyType"
+    ],
+    [
+     "CertDigest",
+     "TSslDigest"
+    ],
+    [
+     "OnKeyProgress",
+     "TNotifyEvent"
+    ]
+   ]
+  },
+  "TRESTDWShellService": {
+   "ancestral": "TRESTShellServicesBase",
+   "unit": "uRESTDWShellServicesDelphi",
+   "published": []
+  },
+  "TRESTDWFpHttpFirebaseCloudMessaging": {
+   "ancestral": "TRESTDWFirebaseCloudMessaging",
+   "unit": "uRESTDWFpHttpFirebaseCloudMessaging",
+   "published": []
+  },
+  "TRESTDWHttpDefServicePooler": {
+   "ancestral": "",
+   "unit": "uRESTDWHttpDefBase",
+   "published": [
+    [
+     "Active",
+     "boolean"
+    ],
+    [
+     "Port",
+     "integer"
+    ]
+   ]
+  },
+  "TRESTDWHttpDefFirebaseCloudMessaging": {
+   "ancestral": "TRESTDWFirebaseCloudMessaging",
+   "unit": "uRESTDWHttpDefFirebaseCloudMessaging",
+   "published": []
+  },
+  "TRESTDWIcsServicePooler": {
+   "ancestral": "TRESTServicePoolerBase",
+   "unit": "uRESTDWIcsBase",
+   "published": []
+  },
+  "TRESTDWIcsFirebaseCloudMessaging": {
+   "ancestral": "TRESTDWFirebaseCloudMessaging",
+   "unit": "uRESTDWIcsFirebaseCloudMessaging",
+   "published": []
+  },
+  "TRESTDWIdProxyRequest": {
+   "ancestral": "TRESTDWProxyBase",
+   "unit": "uRESTDWIdBase",
+   "published": [
+    [
+     "UseTaurus",
+     "Boolean"
+    ],
+    [
+     "SSLPrivateKeyFile",
+     "String"
+    ],
+    [
+     "SSLPrivateKeyPassword",
+     "String"
+    ],
+    [
+     "SSLCertFile",
+     "String"
+    ],
+    [
+     "SSLRootCertFile",
+     "String"
+    ],
+    [
+     "SSLVerifyMode",
+     "TIdSSLVerifyModeSet"
+    ],
+    [
+     "SSLVerifyDepth",
+     "Integer"
+    ],
+    [
+     "SSLMode",
+     "TRESTDWSSLMode"
+    ],
+    [
+     "SSLMethod",
+     "TRESTDWSSLVersion"
+    ],
+    [
+     "SSLVersions",
+     "TRESTDWSSLVersions"
+    ],
+    [
+     "CipherList",
+     "String"
+    ]
+   ]
+  },
+  "TRESTDWIdServicePooler": {
+   "ancestral": "TRESTServicePoolerBase",
+   "unit": "uRESTDWIdBase",
+   "published": [
+    [
+     "UseTaurus",
+     "Boolean"
+    ],
+    [
+     "SSLPrivateKeyFile",
+     "String"
+    ],
+    [
+     "SSLPrivateKeyPassword",
+     "String"
+    ],
+    [
+     "SSLCertFile",
+     "String"
+    ],
+    [
+     "SSLRootCertFile",
+     "String"
+    ],
+    [
+     "SSLVerifyMode",
+     "TIdSSLVerifyModeSet"
+    ],
+    [
+     "SSLVerifyDepth",
+     "Integer"
+    ],
+    [
+     "SSLMode",
+     "TRESTDWSSLMode"
+    ],
+    [
+     "SSLMethod",
+     "TRESTDWSSLVersion"
+    ],
+    [
+     "SSLVersions",
+     "TRESTDWSSLVersions"
+    ],
+    [
+     "CipherList",
+     "String"
+    ]
+   ]
+  },
+  "TRESTDWIdClientREST": {
+   "ancestral": "TRESTDWClientRESTBase",
+   "unit": "uRESTDWIdBase",
+   "published": [
+    [
+     "UseTaurus",
+     "Boolean"
+    ],
+    [
+     "VerifyCert",
+     "Boolean"
+    ],
+    [
+     "SSLMode",
+     "TRESTDWSSLMode"
+    ],
+    [
+     "SSLMethod",
+     "TRESTDWSSLVersion"
+    ],
+    [
+     "SSLVersions",
+     "TRESTDWSSLVersions"
+    ],
+    [
+     "CertFile",
+     "String"
+    ],
+    [
+     "KeyFile",
+     "String"
+    ],
+    [
+     "RootCertFile",
+     "String"
+    ],
+    [
+     "HostCert",
+     "String"
+    ],
+    [
+     "PortCert",
+     "Integer"
+    ],
+    [
+     "OnGetpassword",
+     "TOnGetpassword"
+    ]
+   ]
+  },
+  "TRESTDWIdDatabase": {
+   "ancestral": "TRESTDWDatabasebaseBase",
+   "unit": "uRESTDWIdBase",
+   "published": [
+    [
+     "CipherList",
+     "String"
+    ]
+   ]
+  },
+  "TRESTDWIdClientPooler": {
+   "ancestral": "TRESTClientPoolerBase",
+   "unit": "uRESTDWIdBase",
+   "published": [
+    [
+     "SSLPrivateKeyFile",
+     "String"
+    ],
+    [
+     "SSLPrivateKeyPassword",
+     "String"
+    ],
+    [
+     "SSLCertFile",
+     "String"
+    ],
+    [
+     "SSLRootCertFile",
+     "String"
+    ],
+    [
+     "SSLMode",
+     "TRESTDWSSLMode"
+    ],
+    [
+     "SSLMethod",
+     "TRESTDWSSLVersion"
+    ],
+    [
+     "SSLVersions",
+     "TRESTDWSSLVersions"
+    ]
+   ]
+  },
+  "TRESTDWIdPoolerList": {
+   "ancestral": "TRESTDWPoolerListBase",
+   "unit": "uRESTDWIdBase",
+   "published": []
+  },
+  "TRESTDWIdFirebaseCloudMessaging": {
+   "ancestral": "TRESTDWFirebaseCloudMessaging",
+   "unit": "uRESTDWIdFirebaseCloudMessaging",
+   "published": []
+  },
+  "TRESTDWIdServerRoutes": {
+   "ancestral": "",
+   "unit": "uRESTDWIdRoutes",
+   "published": []
+  },
+  "TRESTDWIdClientRoutes": {
+   "ancestral": "TRESTDWClientRoutesBase",
+   "unit": "uRESTDWIdRoutes",
+   "published": [
+    [
+     "Host",
+     "String"
+    ],
+    [
+     "SessionID",
+     "String"
+    ],
+    [
+     "Active",
+     "Boolean"
+    ],
+    [
+     "Port",
+     "Integer"
+    ],
+    [
+     "ChunkSize",
+     "Integer"
+    ],
+    [
+     "LocalPort",
+     "Integer"
+    ],
+    [
+     "ConnectTimeout",
+     "Integer"
+    ],
+    [
+     "HeartbeatInterval",
+     "Integer"
+    ],
+    [
+     "ServerTimeout",
+     "Integer"
+    ],
+    [
+     "HolePunching",
+     "Boolean"
+    ],
+    [
+     "HolePunchTimeout",
+     "Integer"
+    ],
+    [
+     "OnTransferProgress",
+     "TRESTDWIdRoutesTransferProgress"
+    ]
+   ]
+  },
+  "TRESTDWjClientLAMWClientREST": {
+   "ancestral": "TRESTDWClientRESTBase",
+   "unit": "uRESTDWjClientLAMWBase",
+   "published": []
+  },
+  "TRESTDWjClientLAMWDatabase": {
+   "ancestral": "TRESTDWDatabasebaseBase",
+   "unit": "uRESTDWjClientLAMWBase",
+   "published": []
+  },
+  "TRESTDWjClientLAMWClientPooler": {
+   "ancestral": "TRESTClientPoolerBase",
+   "unit": "uRESTDWjClientLAMWBase",
+   "published": []
+  },
+  "TRESTDWjClientLAMWFirebaseCloudMessaging": {
+   "ancestral": "TRESTDWFirebaseCloudMessaging",
+   "unit": "uRESTDWjClientLAMWFirebaseCloudMessaging",
+   "published": []
+  },
+  "TRESTDWMassiveCache": {
+   "ancestral": "TComponent",
+   "unit": "uRESTDWMassiveBuffer",
+   "published": [
+    [
+     "MassiveType",
+     "TMassiveType"
+    ]
+   ]
+  },
+  "TRESTDWMassiveSQLCache": {
+   "ancestral": "TRESTDWComponent",
+   "unit": "uRESTDWMassiveBuffer",
+   "published": [
+    [
+     "Encoding",
+     "TEncodeSelect"
+    ],
+    [
+     "CachedList",
+     "TRESTDWMassiveCacheSQLList"
+    ]
+   ]
+  },
+  "TRESTDWVideoPlayer": {
+   "ancestral": "",
+   "unit": "uRESTDWVideoPlayer",
+   "published": []
+  },
+  "TRESTDWServerVideoStream": {
+   "ancestral": "",
+   "unit": "uRESTDWServerVideoStream",
+   "published": []
+  },
+  "TRESTDWVideoLiveBuffer": {
+   "ancestral": "TComponent",
+   "unit": "uRESTDWVideoLiveBuffer",
+   "published": [
+    [
+     "Routes",
+     "TRESTDWClientRoutesBase"
+    ],
+    [
+     "Player",
+     "TRESTDWVideoPlayer"
+    ],
+    [
+     "StartBufferMS",
+     "Integer"
+    ],
+    [
+     "JitterWaitMS",
+     "Integer"
+    ],
+    [
+     "TrimBufferMS",
+     "Integer"
+    ]
+   ]
+  }
+ }
+}
