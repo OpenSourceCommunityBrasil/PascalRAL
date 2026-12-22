@@ -409,6 +409,46 @@ begin
   end;
 end;
 
+procedure TestarBanco(const ARaiz: string);
+var
+  vMotor: TMotorMigracao;
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw: banco em 3 camadas (R5)');
+  vPasta := ARaiz + 'db14' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + LineEnding + 'uses Forms, Unit1 in ''Unit1.pas'';' + LineEnding + 'begin end.');
+  Gravar(vPasta + 'Unit1.pas',
+    'unit Unit1;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
+    '  Classes, uRESTDWPoolerDB;' + LineEnding + 'implementation' + LineEnding + 'end.');
+  Gravar(vPasta + 'Unit1.dfm',
+    'object Form1: TForm1' + LineEnding + '  object Banco: TRESTDWDataBase' + LineEnding + '    PoolerPort = 8082' + LineEnding + '  end' + LineEnding +
+    '  object Q: TRESTDWClientSQL' + LineEnding + '    DataBase = Banco' + LineEnding + '    UpdateTableName = ''t''' + LineEnding + '  end' + LineEnding +
+    '  object U: TRESTDWUpdateSQL' + LineEnding + '    ModifySQL.Strings = (''update t'')' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
+  Gravar(vPasta + 'Unit1.lfm',
+    'object Form1: TForm1' + LineEnding + '  object Q: TRESTDWClientSQL' + LineEnding + '    UpdateTableName = ''t''' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
+  vMotor := TMotorMigracao.Create;
+  try
+    vMotor.Pasta := vPasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := '1.4';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+    Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'Unit1.dfm');
+    Conferir(Pos('Banco: TRALDBConnection', vTexto) > 0, 'DataBase virou TRALDBConnection');
+    Conferir(Pos('PoolerPort', vTexto) = 0, 'PoolerPort saiu (item manual)');
+    Conferir(Pos('Q: TRALDBFDMemTable', vTexto) > 0, 'ClientSQL virou TRALDBFDMemTable no dfm');
+    Conferir((Pos('RALConnection = Banco', vTexto) > 0) and (Pos('UpdateTable = ', vTexto) > 0), 'DataBase e UpdateTableName renomeados');
+    Conferir(Pos('U: TRALDBUpdateSQL', vTexto) > 0, 'UpdateSQL virou TRALDBUpdateSQL');
+    vTexto := LerTudo(vPasta + 'Unit1.lfm');
+    Conferir(Pos('Q: TRALDBBufDataset', vTexto) > 0, 'ClientSQL virou TRALDBBufDataset no lfm');
+  finally
+    vMotor.Free;
+  end;
+end;
+
 procedure Corpus(const APasta: string);
 var
   vDet: TDeteccaoFramework;
@@ -453,6 +493,7 @@ begin
     TestarRemocao(vRaiz);
     TestarPlugins21(vRaiz);
     TestarHandlers(vRaiz);
+    TestarBanco(vRaiz);
   finally
     DeleteDirectory(vRaiz, False);
   end;

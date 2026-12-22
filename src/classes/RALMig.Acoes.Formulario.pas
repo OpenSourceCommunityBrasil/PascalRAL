@@ -1682,6 +1682,7 @@ var
   vNome, vPrimeiro: string;
   vPonto: integer;
   vTem: boolean;
+  vPara, vUnit: string;
 begin
   vForms := TList.Create;
   vNos := TList.Create;
@@ -1701,6 +1702,20 @@ begin
       vFrm := Formulario(vArq);
       if vFrm = nil then
         Continue;
+      // Lazarus forms may name another target class (a dataset, for one)
+      vPara := FRegra.Param('para');
+      vUnit := FRegra.Param('unit');
+      if SameText(ExtractFileExt(vArq.Relativo), '.lfm') and (FRegra.Param('para-lfm') <> '') then
+      begin
+        vPara := FRegra.Param('para-lfm');
+        vUnit := FRegra.Param('unit-lfm');
+      end;
+      vClasse := nil;
+      if FCtx.ApiPara <> nil then
+        vClasse := FCtx.ApiPara.BuscarClasse(vPara);
+      vPublicadas.Clear;
+      if vClasse <> nil then
+        FCtx.ApiPara.Publicadas(vClasse, vPublicadas);
       vNos.Clear;
       ColetarNos(vFrm.Raiz, vNos);
       for vNo := 0 to vNos.Count - 1 do
@@ -1711,9 +1726,9 @@ begin
         vProps.Clear;
         for vP := 0 to vObj.PropriedadeCount - 1 do
           vProps.Add(vObj.Propriedades[vP]);
-        vFrm.TrocarClasse(vObj, FRegra.Param('para'));
+        vFrm.TrocarClasse(vObj, vPara);
         Feito(vArq, vObj.LinhaInicio, Format(SFeitoClasse,
-          [vObj.Nome, FRegra.Param('de'), FRegra.Param('para')]));
+          [vObj.Nome, FRegra.Param('de'), vPara]));
         for vP := 0 to vProps.Count - 1 do
         begin
           vProp := TPropriedadeForm(vProps[vP]);
@@ -1741,14 +1756,14 @@ begin
             vTem := False;
             vNome := vProp.Nome;
             Manual(vArq, vProp.LinhaInicio, Format(SProbSemPropriedade,
-              [vNome, vObj.Nome, vProp.ValorBruto, FRegra.Param('para')]), vObj.Nome,
-              FRegra.Param('de'), vNome, vProp.ValorBruto, FRegra.Param('para'), '');
+              [vNome, vObj.Nome, vProp.ValorBruto, vPara]), vObj.Nome,
+              FRegra.Param('de'), vNome, vProp.ValorBruto, vPara, '');
             vFrm.TirarPropriedade(vProp);
           end;
         end;
         vPas := FCtx.Conjunto.UnidadeDe(vArq);
         if vPas <> nil then
-          AcrescentarUses(vPas, FRegra.Param('unit'));
+          AcrescentarUses(vPas, vUnit);
       end;
     end;
   finally

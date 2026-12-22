@@ -728,6 +728,185 @@
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwpoolerdb",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWPoolerDB",
+      "para": "TRALDBModule",
+      "unit": "RALDBModule",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "O TRESTDWPoolerDB do REST DataWare 2.1 vira o módulo de banco do servidor: TRALDBModule. O que não tem par direto sai do formulário e aparece como item para você. Ligue o módulo ao servidor (Server) e configure a conexão do banco nele (Database, Hostname, Username...); o driver do RDW (RESTDriver) não existe no RAL.",
+        "en-US": "The REST DataWare 2.1 TRESTDWPoolerDB becomes the server database module: TRALDBModule. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWPoolerDB de REST DataWare 2.1 pasa a ser el módulo de base de datos del servidor: TRALDBModule. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwpoolerdb",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWPoolerDB": "TRALDBModule"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWPoolerDB nas declarações do código passa a TRALDBModule.",
+        "en-US": "The type TRESTDWPoolerDB in the code declarations becomes TRALDBModule.",
+        "es-ES": "El tipo TRESTDWPoolerDB en las declaraciones del código pasa a TRALDBModule."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwiddatabase",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWIdDatabase",
+      "para": "TRALDBConnection",
+      "unit": "RALDBConnection",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "O TRESTDWIdDatabase do REST DataWare 2.1 vira a conexão do cliente com o módulo de banco: TRALDBConnection. O que não tem par direto sai do formulário e aparece como item para você. Crie um TRALClient com a URL e a porta do servidor e ligue-o à conexão (Client); PoolerURL, PoolerPort, proxy e autenticação do RDW passam para o TRALClient.",
+        "en-US": "The REST DataWare 2.1 TRESTDWIdDatabase becomes the client connection to the database module: TRALDBConnection. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWIdDatabase de REST DataWare 2.1 pasa a ser la conexión del cliente con el módulo de base de datos: TRALDBConnection. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwiddatabase",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWIdDatabase": "TRALDBConnection"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWIdDatabase nas declarações do código passa a TRALDBConnection.",
+        "en-US": "The type TRESTDWIdDatabase in the code declarations becomes TRALDBConnection.",
+        "es-ES": "El tipo TRESTDWIdDatabase en las declaraciones del código pasa a TRALDBConnection."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwclientsql",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWClientSQL",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {
+        "DataBase": "RALConnection",
+        "UpdateTableName": "UpdateTable"
+      },
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRESTDWClientSQL do REST DataWare 2.1 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 2.1 TRESTDWClientSQL becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWClientSQL de REST DataWare 2.1 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwclientsql",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWClientSQL": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWClientSQL nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TRESTDWClientSQL in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TRESTDWClientSQL en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwupdatesql",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWUpdateSQL",
+      "para": "TRALDBUpdateSQL",
+      "unit": "RALStorageTypes",
+      "propriedades": {
+        "ModifySQL": "UpdateSQL"
+      },
+      "descricao": {
+        "pt-BR": "O TRESTDWUpdateSQL do REST DataWare 2.1 vira o UpdateSQL do RAL: TRALDBUpdateSQL. O que não tem par direto sai do formulário e aparece como item para você. Confira InsertSQL, UpdateSQL e DeleteSQL; LockSQL, UnlockSQL e FetchRowSQL não existem no RAL.",
+        "en-US": "The REST DataWare 2.1 TRESTDWUpdateSQL becomes the RAL UpdateSQL: TRALDBUpdateSQL. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWUpdateSQL de REST DataWare 2.1 pasa a ser el UpdateSQL de RAL: TRALDBUpdateSQL. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwupdatesql",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWUpdateSQL": "TRALDBUpdateSQL"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWUpdateSQL nas declarações do código passa a TRALDBUpdateSQL.",
+        "en-US": "The type TRESTDWUpdateSQL in the code declarations becomes TRALDBUpdateSQL.",
+        "es-ES": "El tipo TRESTDWUpdateSQL en las declaraciones del código pasa a TRALDBUpdateSQL."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
     }
   ]
 }
