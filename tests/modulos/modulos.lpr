@@ -339,6 +339,61 @@ begin
   end;
 end;
 
+procedure TestarHandlers(const ARaiz: string);
+var
+  vMotor: TMotorMigracao;
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw: corpo dos handlers (R4)');
+  vPasta := ARaiz + 'h14' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + LineEnding + 'uses Forms, uDM in ''uDM.pas'';' + LineEnding + 'begin end.');
+  Gravar(vPasta + 'uDM.pas',
+    'unit uDM;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
+    '  Classes, uRESTDWBase, uDWAbout;' + LineEnding +
+    'type' + LineEnding + '  TDM = class(TDataModule)' + LineEnding +
+    '    procedure OlaReplyEvent(var Params: TRESTDWParams; var Result: string);' + LineEnding +
+    '    procedure ListaReplyEvent(var Params: TRESTDWParams; const Result: TStringList);' + LineEnding +
+    '    procedure OutroReplyEvent(const Params: TRESTDWParams; var ContentType, Result: string; const RequestType: TRequestType; var StatusCode: Integer);' + LineEnding +
+    '  end;' + LineEnding + 'implementation' + LineEnding +
+    'procedure TDM.OlaReplyEvent(var Params: TRESTDWParams; var Result: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := ''{"ola":"'' + Params.ItemsString[''nome''].AsString + ''"}'';' + LineEnding +
+    '  if Params.ItemsString[''n''].AsFloat > 1 then Result := ''x'';' + LineEnding + 'end;' + LineEnding +
+    'procedure TDM.ListaReplyEvent(var Params: TRESTDWParams; const Result: TStringList);' + LineEnding +
+    'begin' + LineEnding +
+    '  Result.Text := Params.ItemsString[''a''].Value;' + LineEnding +
+    '  Result.Add(''b'');' + LineEnding + 'end;' + LineEnding +
+    'procedure TDM.OutroReplyEvent(const Params: TRESTDWParams; var ContentType, Result: string; const RequestType: TRequestType; var StatusCode: Integer);' + LineEnding +
+    'begin' + LineEnding +
+    '  ContentType := ''text/plain'';' + LineEnding + '  StatusCode := 201;' + LineEnding +
+    '  if RequestType = rtGet then Result := ''g'';' + LineEnding + '  Params.Count;' + LineEnding + 'end;' + LineEnding + 'end.');
+  vMotor := TMotorMigracao.Create;
+  try
+    vMotor.Pasta := vPasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := '1.4';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+    Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'uDM.pas');
+    Conferir(Pos('TRESTDWParams', vTexto) = 0, 'nenhuma assinatura do RDW sobra');
+    Conferir(Pos('procedure OlaReplyEvent(ARequest: TRALRequest; AResponse: TRALResponse);', vTexto) > 0, 'declaracao reescrita');
+    Conferir(Pos('procedure TDM.OlaReplyEvent(ARequest: TRALRequest; AResponse: TRALResponse);', vTexto) > 0, 'implementacao reescrita');
+    Conferir(Pos('AResponse.ResponseText := ''{"ola":"'' + ARequest.Params.Get[''nome''].AsString', vTexto) > 0, 'Result := e ItemsString viram ResponseText e Params.Get');
+    Conferir(Pos('ARequest.Params.Get[''n''].AsDouble > 1', vTexto) > 0, 'AsFloat vira AsDouble');
+    Conferir(Pos('AResponse.ResponseText := ARequest.Params.Get[''a''].AsString', vTexto) > 0, 'Result.Text e Value');
+    Conferir(Pos('AResponse.ContentType := ''text/plain''', vTexto) > 0, 'ContentType');
+    Conferir(Pos('AResponse.StatusCode := 201', vTexto) > 0, 'StatusCode');
+    Conferir(Pos('RALRequest', vTexto) > 0, 'RALRequest no uses');
+    Conferir(Pos('uRESTDWBase', vTexto) = 0, 'uses do RDW fora');
+    Conferir(vMotor.Resultado.ManualCount >= 3, 'Result.Add, RequestType e Params.Count viram item manual');
+  finally
+    vMotor.Free;
+  end;
+end;
+
 procedure Corpus(const APasta: string);
 var
   vDet: TDeteccaoFramework;
@@ -382,6 +437,7 @@ begin
     TestarSintetico(vRaiz);
     TestarRemocao(vRaiz);
     TestarPlugins21(vRaiz);
+    TestarHandlers(vRaiz);
   finally
     DeleteDirectory(vRaiz, False);
   end;

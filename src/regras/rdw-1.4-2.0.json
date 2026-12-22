@@ -431,6 +431,28 @@
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       }
+    },
+    {
+      "id": "2.0/rdw-handlers",
+      "topico": "rdw-eventos",
+      "acao": "handler-reescrever",
+      "onde": [
+        "pas"
+      ],
+      "tipos": [
+        "TRESTDWParams"
+      ],
+      "descricao": {
+        "pt-BR": "O código do handler de evento do REST DataWare 1.4 usa o que só o RDW tem (%nome%): trecho %trecho%.",
+        "en-US": "The REST DataWare 1.4 event handler code uses something only RDW has (%nome%): snippet %trecho%.",
+        "es-ES": "El código del handler de evento de REST DataWare 1.4 usa algo que solo RDW tiene (%nome%): fragmento %trecho%."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: reescreva %trecho% com a API do RAL (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType).",
+        "en-US": "In %arquivo%, line %linha%: rewrite %trecho% with the RAL API (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType).",
+        "es-ES": "En %arquivo%, línea %linha%: reescriba %trecho% con la API de RAL (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType)."
+      },
+      "trecho": "%trecho%"
     }
   ]
 }
