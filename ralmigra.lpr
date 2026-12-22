@@ -100,6 +100,8 @@ procedure ConfigurarMotor(AMotor: TMotorMigracao);
 begin
   AMotor.Pasta := GPosicionais[1];
   AMotor.De := Opcao('de', '');
+  if Opcao('origem', '') <> '' then
+    AMotor.Origem := UpperCase(Opcao('origem', ''));
   AMotor.Para := Opcao('para', '');
   AMotor.Idioma := GIdioma;
   AMotor.ConverterBinarios := TemOpcao('converter-binarios');
@@ -121,6 +123,8 @@ begin
     ConfigurarMotor(vMotor);
     vVersao := vMotor.Detectar(vEvid);
     try
+      if (vVersao = '') and vMotor.DetectarFramework(vEvid) then
+        vVersao := vMotor.Origem + ' ' + vMotor.De;
       for vInt := 0 to vEvid.Count - 1 do
         WriteLn('  ', vEvid[vInt]);
       if vVersao = '' then
@@ -143,8 +147,23 @@ begin
   Result := True;
   if AMotor.De <> '' then
     Exit;
-  AMotor.De := AMotor.Detectar(vEvid);
-  vEvid.Free;
+  if SameText(AMotor.Origem, OrigemRAL) then
+  begin
+    AMotor.De := AMotor.Detectar(vEvid);
+    vEvid.Free;
+    if AMotor.De = '' then
+    begin
+      vEvid := TStringList.Create;
+      AMotor.DetectarFramework(vEvid);
+      vEvid.Free;
+    end;
+  end
+  else
+  begin
+    vEvid := TStringList.Create;
+    AMotor.DetectarFramework(vEvid);
+    vEvid.Free;
+  end;
   Result := AMotor.De <> '';
 end;
 

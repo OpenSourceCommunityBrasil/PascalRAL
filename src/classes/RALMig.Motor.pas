@@ -12,7 +12,7 @@ interface
 uses
   Classes, SysUtils,
   RALMig.API, RALMig.Regras, RALMig.Tipos, RALMig.Projeto, RALMig.Deteccao,
-  RALMig.Formulario;
+  RALMig.Formulario, RALMig.Modulos, RALMig.Modulo.RDW;
 
 const
   /// Exit codes of the command line (M7)
@@ -89,6 +89,9 @@ type
     function CodigoSaida: integer;
     /// Detects the version of the folder (see RALMig.Deteccao)
     function Detectar(out AEvidencias: TStrings): string;
+    /// Looks for a framework other than RAL (the modules): when one is found
+    /// sets Origem and De, adds the clues to AEvidencias and returns True
+    function DetectarFramework(AEvidencias: TStrings): boolean;
     /// Projects and units outside the folder (to ask the user); they only
     /// enter the set through Incluir
     function ProjetosFora: TStrings;
@@ -723,6 +726,42 @@ begin
     vLoc.Executar;
     Result := DetectarVersaoEx(vLoc.Conjunto, AEvidencias, FConfianca);
   finally
+    vLoc.Free;
+  end;
+end;
+
+function TMotorMigracao.DetectarFramework(AEvidencias: TStrings): boolean;
+var
+  vLoc: TLocalizadorArquivos;
+  vLista: TList;
+  vDet: TDeteccaoFramework;
+  vInt: integer;
+  vVersao: string;
+begin
+  Result := False;
+  vLoc := TLocalizadorArquivos.Create(FPasta, FConverterBinarios);
+  vLista := TList.Create;
+  try
+    vLoc.Executar;
+    DetectarFrameworks(vLoc.Conjunto, vLista);
+    for vInt := 0 to vLista.Count - 1 do
+    begin
+      vDet := TDeteccaoFramework(vLista[vInt]);
+      if AEvidencias <> nil then
+        vDet.Linhas(AEvidencias);
+      vVersao := vDet.Versao;
+      // 'rdw-1.4' -> origin RDW, version 1.4 (the rules of the module)
+      if (not Result) and (Pos('-', vVersao) > 0) and not SameText(vVersao, OrigemRESTDW2RAL) then
+      begin
+        FOrigem := UpperCase(vDet.ModuloId);
+        FDe := Copy(vVersao, Pos('-', vVersao) + 1, MaxInt);
+        Result := True;
+      end;
+    end;
+  finally
+    for vInt := 0 to vLista.Count - 1 do
+      TObject(vLista[vInt]).Free;
+    vLista.Free;
     vLoc.Free;
   end;
 end;

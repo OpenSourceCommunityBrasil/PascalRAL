@@ -3040,13 +3040,13 @@ msgid "A pasta do instalador (%s) não aceita gravação: os dados ficam em %s."
 msgstr "The installer folder (%s) is not writable: data is kept in %s."
 
 #: ralmig.acoes.formulario.sfeitorotas
-msgid "%s: %d evento(s) viraram rotas de %s"
-msgstr "%s: %d event(s) became routes of %s"
+msgid "%s: %d evento(s) viraram rotas, criadas em %s"
+msgstr "%s: %d event(s) became routes, created in %s"
 
 #: ralmig.acoes.formulario.sprobrotaperde
-msgid "O evento %s de %s declarava parâmetros, modo JSON ou autorização que a rota do RAL não tem: confira a rota e a validação dos parâmetros."
-msgstr "The event %s of %s declared parameters, JSON mode or authorization that a RAL route does not have: check the route and the parameter validation."
+msgid "Os eventos de %s (%s) declaravam parâmetros, modo JSON ou autorização que a rota do RAL não tem: confira as rotas e a validação dos parâmetros."
+msgstr "The events of %s (%s) declared parameters, JSON mode or authorization that a RAL route does not have: check the routes and the parameter validation."
 
 #: ralmig.acoes.formulario.sprobrotasservidor
-msgid "O módulo %s precisa de um servidor: defina a propriedade Server dele com o servidor do RAL (o RDW ligava os eventos pela classe do DataModule)."
-msgstr "The module %s needs a server: set its Server property to the RAL server (RDW linked the events through the DataModule class)."
+msgid "As rotas só existem depois que você chama %s(<servidor RAL>), por exemplo ao criar o DataModule ou o formulário principal: o RDW ligava os eventos pela classe do DataModule."
+msgstr "The routes only exist after you call %s(<RAL server>), for example when creating the DataModule or the main form: RDW linked the events through the DataModule class."

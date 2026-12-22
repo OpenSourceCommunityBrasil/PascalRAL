@@ -686,7 +686,6 @@
       "unit": "RALServer",
       "propriedades": {},
       "colecao-de": "Events",
-      "colecao-para": "Routes",
       "item-nome": [
         "EventName",
         "Name"
@@ -698,9 +697,9 @@
       ],
       "item-evento-para": "OnReply",
       "descricao": {
-        "pt-BR": "O TRESTDWServerEvents do REST DataWare 2.1 vira um TRALModuleRoutes: cada evento vira uma rota com o mesmo nome e o mesmo handler (OnReply). Parâmetros declarados, modo JSON e autorização do evento não existem na rota e aparecem como item para você; ligue o módulo ao servidor (propriedade Server).",
-        "en-US": "The REST DataWare 2.1 TRESTDWServerEvents becomes a TRALModuleRoutes: each event becomes a route with the same name and the same handler (OnReply). Declared parameters, JSON mode and authorization of the event do not exist on the route and show up as an item for you; link the module to the server (Server property).",
-        "es-ES": "El TRESTDWServerEvents de REST DataWare 2.1 pasa a ser un TRALModuleRoutes: cada evento pasa a ser una ruta con el mismo nombre y el mismo handler (OnReply). Los parámetros declarados, el modo JSON y la autorización del evento no existen en la ruta y aparecen como ítem para usted; enlace el módulo al servidor (propiedad Server)."
+        "pt-BR": "O TRESTDWServerEvents do REST DataWare 2.1 sai do formulário: o RAL cria as rotas em código. Cada evento vira uma rota (CreateRoute) com o mesmo nome e o mesmo handler, num método CriarRotas<nome> do DataModule que você chama passando o servidor RAL. Parâmetros declarados, modo JSON e autorização do evento não existem na rota e aparecem como item para você.",
+        "en-US": "The REST DataWare 2.1 TRESTDWServerEvents leaves the form: RAL creates the routes in code. Each event becomes a route (CreateRoute) with the same name and the same handler, in a CriarRotas<name> method of the DataModule that you call passing the RAL server. Declared parameters, JSON mode and authorization of the event do not exist on the route and show up as an item for you.",
+        "es-ES": "El TRESTDWServerEvents de REST DataWare 2.1 sale del formulario: RAL crea las rutas en código. Cada evento pasa a ser una ruta (CreateRoute) con el mismo nombre y el mismo handler, en un método CriarRotas<nombre> del DataModule al que usted llama pasando el servidor RAL. Los parámetros declarados, el modo JSON y la autorización del evento no existen en la ruta y aparecen como ítem para usted."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",

@@ -160,9 +160,9 @@ resourcestring
   SProbPluginExiste = 'O servidor %s já tem um plugin %s e ainda tem propriedades antigas: nada foi movido.';
   SProbClasseNaoProvada = 'Não foi possível provar que a classe %s de %s descende de um servidor RAL.';
   SFeitoClasse = '%s: classe %s trocada por %s';
-  SFeitoRotas = '%s: %d evento(s) viraram rotas de %s';
-  SProbRotaPerde = 'O evento %s de %s declarava parâmetros, modo JSON ou autorização que a rota do RAL não tem: confira a rota e a validação dos parâmetros.';
-  SProbRotasServidor = 'O módulo %s precisa de um servidor: defina a propriedade Server dele com o servidor do RAL (o RDW ligava os eventos pela classe do DataModule).';
+  SFeitoRotas = '%s: %d evento(s) viraram rotas, criadas em %s';
+  SProbRotaPerde = 'Os eventos de %s (%s) declaravam parâmetros, modo JSON ou autorização que a rota do RAL não tem: confira as rotas e a validação dos parâmetros.';
+  SProbRotasServidor = 'As rotas só existem depois que você chama %s(<servidor RAL>), por exemplo ao criar o DataModule ou o formulário principal: o RDW ligava os eventos pela classe do DataModule.';
   SProbSemPropriedade = 'A propriedade %s de %s (valor %s) não tem equivalente em %s: foi removida do formulário.';
   SProbAnsi = 'O valor de %s tem caracteres fora do ASCII num arquivo ANSI: o plugin não foi criado.';
   SProbSemClasse = 'A classe %s não foi achada na unit do formulário: acrescente o campo à mão.';
@@ -1618,23 +1618,96 @@ begin
   end;
 end;
 
+/// Offset of the line that closes the declaration of AClasse (its `end;`), 0 if
+/// the declaration is not in the text
+function FimDaDeclaracao(const ABytes, AClasse: string): integer;
+var
+  vBaixo: string;
+  vPos, vLinha, vFim: integer;
+  vTxt: string;
+begin
+  Result := 0;
+  vBaixo := LowerCase(ABytes);
+  vPos := Pos(LowerCase(AClasse) + ' = class', vBaixo);
+  if vPos = 0 then
+    Exit;
+  vLinha := vPos;
+  while vLinha <= Length(ABytes) do
+  begin
+    while (vLinha <= Length(ABytes)) and (ABytes[vLinha] <> #10) do
+      Inc(vLinha);
+    Inc(vLinha);
+    if vLinha > Length(ABytes) then
+      Exit;
+    vFim := vLinha;
+    while (vFim <= Length(ABytes)) and not (ABytes[vFim] in [#10, #13]) do
+      Inc(vFim);
+    vTxt := LowerCase(Trim(Copy(ABytes, vLinha, vFim - vLinha)));
+    if vTxt = 'end;' then
+      Exit(vLinha);
+  end;
+end;
+
+/// Offset where the new routine goes: before initialization/finalization or
+/// the closing `end.`
+function PontoDaImplementacao(const ABytes: string): integer;
+var
+  vBaixo: string;
+  vPos, vMenor: integer;
+begin
+  vBaixo := LowerCase(ABytes);
+  vMenor := 0;
+  vPos := Pos(#10 + 'initialization', vBaixo);
+  if vPos > 0 then
+    vMenor := vPos + 1;
+  vPos := Pos(#10 + 'finalization', vBaixo);
+  if (vPos > 0) and ((vMenor = 0) or (vPos + 1 < vMenor)) then
+    vMenor := vPos + 1;
+  if vMenor = 0 then
+  begin
+    vPos := Length(vBaixo);
+    while (vPos > 0) and (Copy(vBaixo, vPos, 5) <> #10 + 'end.') do
+      Dec(vPos);
+    if vPos > 0 then
+      vMenor := vPos + 1;
+  end;
+  Result := vMenor;
+end;
+
 function TAcaoClasseSubstituir.EventosParaRotas(AArq: TArquivoMigrado; AFrm: TFormulario;
   AObj: TNoFormulario; AProp: TPropriedadeForm): boolean;
 var
   vItens: TObjectList;
   vItem: TStringList;
   vInt, vK, vTotal: integer;
-  vNome, vEvento, vNovo: string;
+  vNome, vEvento, vClasseForm, vMetodo, vCorpo: string;
   vNomes, vEventos: TStringList;
+  vPas: TArquivoMigrado;
+  vFimDecl, vPonto: integer;
+  vBytes: string;
+  vPerde: boolean;
 begin
   Result := False;
+  vPas := FCtx.Conjunto.UnidadeDe(AArq);
+  if (vPas = nil) or (AFrm.RaizCount = 0) then
+    Exit;
+  vClasseForm := AFrm.Raiz.Classe;
+  vBytes := vPas.Texto.Bytes;
+  vFimDecl := FimDaDeclaracao(vBytes, vClasseForm);
+  vPonto := PontoDaImplementacao(vBytes);
+  if (vFimDecl = 0) or (vPonto = 0) then
+    Exit;
   vItens := TObjectList.Create(True);
   vNomes := FRegra.Lista('item-nome');
   vEventos := FRegra.Lista('item-evento');
   try
     LerItensColecao(AProp.ValorBruto, vItens);
-    vNovo := '<';
+    vMetodo := 'CriarRotas' + AObj.Nome;
+    vCorpo := 'procedure ' + vClasseForm + '.' + vMetodo + '(AServidor: TRALServer);' + #10 + 'begin' + #10 +
+      '  ' + AObj.Nome + ' := TRALModuleRoutes.Create(Self);' + #10 +
+      '  ' + AObj.Nome + '.Server := AServidor;' + #10;
     vTotal := 0;
+    vPerde := False;
     for vInt := 0 to vItens.Count - 1 do
     begin
       vItem := TStringList(vItens[vInt]);
@@ -1646,22 +1719,25 @@ begin
       for vK := 0 to vEventos.Count - 1 do
         if vEvento = '' then
           vEvento := vItem.Values[vEventos[vK]];
-      if vNome = '' then
+      if (vNome = '') or (vEvento = '') then
         Continue;
-      vNovo := vNovo + #10 + '  item' + #10 + '    Name = ' + vNome;
-      if vEvento <> '' then
-        vNovo := vNovo + #10 + '    ' + FRegra.Param('item-evento-para', 'OnReply') + ' = ' + vEvento;
-      vNovo := vNovo + #10 + '  end';
+      vCorpo := vCorpo + '  ' + AObj.Nome + '.CreateRoute(' + vNome + ', ' + vEvento + ');' + #10;
       Inc(vTotal);
-      if (Pos('DWParams', AProp.ValorBruto) > 0) or (vItem.Values['JsonMode'] <> '') then
-        Manual(AArq, AProp.LinhaInicio, Format(SProbRotaPerde, [vNome, AObj.Nome]), AObj.Nome,
-          FRegra.Param('de'), 'Events', '', '', '');
     end;
-    vNovo := vNovo + '>';
-    AFrm.TrocarValor(AProp, vNovo);
-    AFrm.RenomearPropriedade(AProp, FRegra.Param('colecao-para', 'Routes'));
-    Feito(AArq, AProp.LinhaInicio, Format(SFeitoRotas, [AObj.Nome, vTotal, FRegra.Param('para')]));
-    Manual(AArq, AObj.LinhaInicio, Format(SProbRotasServidor, [AObj.Nome]), AObj.Nome,
+    if (Pos('DWParams', AProp.ValorBruto) > 0) or (Pos('JsonMode', AProp.ValorBruto) > 0) then
+      vPerde := True;
+    vCorpo := vCorpo + 'end;' + #10 + #10;
+    // the declaration goes in a new public section at the end of the class
+    vPas.Texto.AdicionarEdicao(vFimDecl, 0, vPas.Texto.NormalizarFimDeLinha(
+      'public' + #10 + '  procedure ' + vMetodo + '(AServidor: TRALServer);' + #10));
+    vPas.Texto.AdicionarEdicao(vPonto, 0, vPas.Texto.NormalizarFimDeLinha(vCorpo));
+    AcrescentarUses(vPas, 'RALServer');
+    AFrm.TirarObjeto(AObj);
+    Feito(AArq, AProp.LinhaInicio, Format(SFeitoRotas, [AObj.Nome, vTotal, vClasseForm + '.' + vMetodo]));
+    if vPerde then
+      Manual(AArq, AProp.LinhaInicio, Format(SProbRotaPerde, [AObj.Nome, vClasseForm]), AObj.Nome,
+        FRegra.Param('de'), 'Events', '', '', '');
+    Manual(AArq, AObj.LinhaInicio, Format(SProbRotasServidor, [vMetodo]), AObj.Nome,
       FRegra.Param('para'), 'Server', '', '', '');
     Result := True;
   finally
@@ -1723,6 +1799,10 @@ begin
         vObj := TNoFormulario(vNos[vNo]);
         if not SameText(vObj.Classe, FRegra.Param('de')) then
           Continue;
+        // events become code: the object leaves the form
+        if (FRegra.Param('colecao-de') <> '') and (vObj.Propriedade(FRegra.Param('colecao-de')) <> nil) and
+           EventosParaRotas(vArq, vFrm, vObj, vObj.Propriedade(FRegra.Param('colecao-de'))) then
+          Continue;
         vProps.Clear;
         for vP := 0 to vObj.PropriedadeCount - 1 do
           vProps.Add(vObj.Propriedades[vP]);
@@ -1732,9 +1812,6 @@ begin
         for vP := 0 to vProps.Count - 1 do
         begin
           vProp := TPropriedadeForm(vProps[vP]);
-          if (FRegra.Param('colecao-de') <> '') and SameText(vProp.Nome, FRegra.Param('colecao-de')) and
-             EventosParaRotas(vArq, vFrm, vObj, vProp) then
-            Continue;
           if vMapa.IndexOfName(vProp.Nome) >= 0 then
           begin
             vNome := vMapa.Values[vProp.Nome];
@@ -1751,6 +1828,9 @@ begin
             vPrimeiro := Copy(vPrimeiro, 1, vPonto - 1);
           vTem := (vClasse = nil) or (vPublicadas.IndexOf(vPrimeiro) >= 0) or
                   (vPublicadas.IndexOf(vPrimeiro + '=') >= 0);
+          // the design position of a non-visual component is kept by the IDE
+          if SameText(vPrimeiro, 'Left') or SameText(vPrimeiro, 'Top') then
+            vTem := True;
           if (vClasse <> nil) and not vTem then
           begin
             vTem := False;

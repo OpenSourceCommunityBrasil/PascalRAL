@@ -384,6 +384,8 @@ begin
     vMotor.Para := '2.0';
     vMotor.Idioma := 'pt-BR';
     vMotor.Simular;
+    if vMotor.Resultado.Erros.Count > 0 then
+      WriteLn('        erro: ', vMotor.Resultado.Erros[0]);
     Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
     Conferir(vMotor.Gravar(False), 'grava');
     vTexto := LerTudo(vPasta + 'uDM.pas');
@@ -398,11 +400,12 @@ begin
     Conferir(Pos('RALRequest', vTexto) > 0, 'RALRequest no uses');
     Conferir(Pos('uRESTDWBase', vTexto) = 0, 'uses do RDW fora');
     vTexto := LerTudo(vPasta + 'uDM.dfm');
-    Conferir(Pos('Eventos: TRALModuleRoutes', vTexto) > 0, 'ServerEvents virou TRALModuleRoutes');
-    Conferir((Pos('Routes = <', vTexto) > 0) and (Pos('Events = <', vTexto) = 0), 'Events virou Routes');
-    Conferir((Pos('Name = ''ola''', vTexto) > 0) and (Pos('OnReply = OlaReplyEvent', vTexto) > 0) and
-             (Pos('OnReply = ListaReplyEvent', vTexto) > 0), 'cada evento virou rota com o handler');
-    Conferir((Pos('DWParams', vTexto) = 0) and (Pos('IgnoreInvalidParams', vTexto) = 0), 'o que a rota nao tem saiu');
+    Conferir(Pos('Eventos', vTexto) = 0, 'o objeto ServerEvents saiu do formulario');
+    vTexto := LerTudo(vPasta + 'uDM.pas');
+    Conferir(Pos('procedure CriarRotasEventos(AServidor: TRALServer);', vTexto) > 0, 'declaracao de CriarRotasEventos');
+    Conferir(Pos('Eventos.CreateRoute(''ola'', OlaReplyEvent);', vTexto) > 0, 'rota ola criada com o handler');
+    Conferir(Pos('Eventos.CreateRoute(''lista'', ListaReplyEvent);', vTexto) > 0, 'rota lista criada com o handler');
+    Conferir(Pos('RALServer', vTexto) > 0, 'RALServer no uses');
     Conferir(vMotor.Resultado.ManualCount >= 3, 'Result.Add, RequestType e Params.Count viram item manual');
   finally
     vMotor.Free;
