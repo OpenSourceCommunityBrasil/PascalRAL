@@ -12,7 +12,7 @@ program modulos;
 uses
   Classes, SysUtils, FileUtil,
   RALMig.Tipos, RALMig.Projeto, RALMig.Modulos, RALMig.Modulo.RDW,
-  RALMig.Regras, RALMig.Motor, RALMig.Acoes.Projeto;
+  RALMig.Regras, RALMig.Motor, RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo;
 
 var
   GFalhas: integer = 0;
@@ -215,6 +215,10 @@ begin
     '      <Item1>' + LineEnding + '        <PackageName Value="LCL"/>' + LineEnding + '      </Item1>' + LineEnding +
     '      <Item2>' + LineEnding + '        <PackageName Value="resteasyobjectscore"/>' + LineEnding + '      </Item2>' + LineEnding +
     '    </RequiredPackages>' + LineEnding + '  </ProjectOptions>' + LineEnding + '</CONFIG>');
+  Gravar(vPasta + 'Unit1.dfm',
+    'object Form1: TForm1' + LineEnding + '  object Servidor: TRESTServicePooler' + LineEnding +
+    '    ServicePort = 8082' + LineEnding + '    RootPath = ''/api''' + LineEnding +
+    '    CORS = True' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
   vMotor := TMotorMigracao.Create;
   vLista := TList.Create;
   try
@@ -239,6 +243,14 @@ begin
       'Unit1.pas: {$DEFINE} do RDW sai, o do usuario fica');
     Conferir((Pos('Classes', vTexto) > 0) and (Pos('SysUtils', vTexto) > 0),
       'Unit1.pas: units alheias ficam');
+    vTexto := LerTudo(vPasta + 'Unit1.dfm');
+    Conferir(Pos('Servidor: TRALIndyServer', vTexto) > 0, 'Unit1.dfm: o servidor virou TRALIndyServer');
+    Conferir((Pos('Port = 8082', vTexto) > 0) and (Pos('PathBase = ', vTexto) > 0) and
+             (Pos('ServicePort', vTexto) = 0), 'Unit1.dfm: ServicePort e RootPath renomeados');
+    Conferir(Pos('CORS', vTexto) = 0, 'Unit1.dfm: CORS (sem equivalente na classe) saiu');
+    Conferir(vMotor.Resultado.ManualCount > 0, 'o CORS virou item manual');
+    vTexto := LerTudo(vPasta + 'Unit1.pas');
+    Conferir(Pos('RALIndyServer', vTexto) > 0, 'Unit1.pas: RALIndyServer entrou no uses');
     vTexto := LerTudo(vPasta + 'app.dpr');
     Conferir(Pos('uDWDatamodule', vTexto) = 0, 'app.dpr: unit do RDW fora do uses');
     Conferir(Pos('Unit1', vTexto) > 0, 'app.dpr: Unit1 fica');

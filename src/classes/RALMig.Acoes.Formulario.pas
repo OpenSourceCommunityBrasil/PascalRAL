@@ -75,6 +75,14 @@ type
     procedure Executar; override;
   end;
 
+  /// classe-substituir: a component of another framework becomes a RAL one
+  /// (class, mapped properties; what the new class does not publish is taken
+  /// out and reported; the unit is added to the form's uses)
+  TAcaoClasseSubstituir = class(TAcaoFormBase)
+  protected
+    procedure Executar; override;
+  end;
+
   /// propriedade-remover
   TAcaoPropriedadeRemover = class(TAcaoFormBase)
   protected
@@ -148,6 +156,8 @@ resourcestring
   SProbValorDiferente = 'Em %s a propriedade %s (%s) difere da do formulário ancestral e foi removida.';
   SProbPluginExiste = 'O servidor %s já tem um plugin %s e ainda tem propriedades antigas: nada foi movido.';
   SProbClasseNaoProvada = 'Não foi possível provar que a classe %s de %s descende de um servidor RAL.';
+  SFeitoClasse = '%s: classe %s trocada por %s';
+  SProbSemPropriedade = 'A propriedade %s de %s (valor %s) não tem equivalente em %s: foi removida do formulário.';
   SProbAnsi = 'O valor de %s tem caracteres fora do ASCII num arquivo ANSI: o plugin não foi criado.';
   SProbSemClasse = 'A classe %s não foi achada na unit do formulário: acrescente o campo à mão.';
   SProbSemUnit = 'O formulário %s não tem a unit par no conjunto: acrescente o campo e a unit à mão.';
@@ -1560,7 +1570,97 @@ begin
   CodigoPluginEmCodigo(FRegra, FCtx);
 end;
 
+{ TAcaoClasseSubstituir }
+
+procedure TAcaoClasseSubstituir.Executar;
+var
+  vForms, vNos, vProps: TList;
+  vInt, vNo, vP: integer;
+  vArq, vPas: TArquivoMigrado;
+  vFrm: TFormulario;
+  vObj: TNoFormulario;
+  vProp: TPropriedadeForm;
+  vMapa, vPublicadas: TStringList;
+  vClasse: TApiClasse;
+  vNome, vPrimeiro: string;
+  vPonto: integer;
+  vTem: boolean;
+begin
+  vForms := TList.Create;
+  vNos := TList.Create;
+  vProps := TList.Create;
+  vPublicadas := CriarListaMembros;
+  try
+    vMapa := FRegra.Mapa('propriedades');
+    vClasse := nil;
+    if FCtx.ApiPara <> nil then
+      vClasse := FCtx.ApiPara.BuscarClasse(FRegra.Param('para'));
+    if vClasse <> nil then
+      FCtx.ApiPara.Publicadas(vClasse, vPublicadas);
+    ListarFormularios(vForms);
+    for vInt := 0 to vForms.Count - 1 do
+    begin
+      vArq := TArquivoMigrado(vForms[vInt]);
+      vFrm := Formulario(vArq);
+      if vFrm = nil then
+        Continue;
+      vNos.Clear;
+      ColetarNos(vFrm.Raiz, vNos);
+      for vNo := 0 to vNos.Count - 1 do
+      begin
+        vObj := TNoFormulario(vNos[vNo]);
+        if not SameText(vObj.Classe, FRegra.Param('de')) then
+          Continue;
+        vProps.Clear;
+        for vP := 0 to vObj.PropriedadeCount - 1 do
+          vProps.Add(vObj.Propriedades[vP]);
+        vFrm.TrocarClasse(vObj, FRegra.Param('para'));
+        Feito(vArq, vObj.LinhaInicio, Format(SFeitoClasse,
+          [vObj.Nome, FRegra.Param('de'), FRegra.Param('para')]));
+        for vP := 0 to vProps.Count - 1 do
+        begin
+          vProp := TPropriedadeForm(vProps[vP]);
+          if vMapa.IndexOfName(vProp.Nome) >= 0 then
+          begin
+            vNome := vMapa.Values[vProp.Nome];
+            vFrm.RenomearPropriedade(vProp, vNome);
+            Feito(vArq, vProp.LinhaInicio, Format(SFeitoRenomeada,
+              [vObj.Nome, vProp.Nome, vNome]));
+            Continue;
+          end;
+          // what the new class does not publish cannot stay: the form would
+          // not open
+          vPrimeiro := vProp.Nome;
+          vPonto := Pos('.', vPrimeiro);
+          if vPonto > 0 then
+            vPrimeiro := Copy(vPrimeiro, 1, vPonto - 1);
+          vTem := (vClasse = nil) or (vPublicadas.IndexOf(vPrimeiro) >= 0) or
+                  (vPublicadas.IndexOf(vPrimeiro + '=') >= 0);
+          if (vClasse <> nil) and not vTem then
+          begin
+            vTem := False;
+            vNome := vProp.Nome;
+            Manual(vArq, vProp.LinhaInicio, Format(SProbSemPropriedade,
+              [vNome, vObj.Nome, vProp.ValorBruto, FRegra.Param('para')]), vObj.Nome,
+              FRegra.Param('de'), vNome, vProp.ValorBruto, FRegra.Param('para'), '');
+            vFrm.TirarPropriedade(vProp);
+          end;
+        end;
+        vPas := FCtx.Conjunto.UnidadeDe(vArq);
+        if vPas <> nil then
+          AcrescentarUses(vPas, FRegra.Param('unit'));
+      end;
+    end;
+  finally
+    vPublicadas.Free;
+    vProps.Free;
+    vNos.Free;
+    vForms.Free;
+  end;
+end;
+
 initialization
+  RegistrarAcao(arClasseSubstituir, TAcaoClasseSubstituir);
   RegistrarAcao(arPropriedadeRenomear, TAcaoPropriedadeRenomear);
   RegistrarAcao(arPropriedadeParaComponente, TAcaoPropriedadeParaComponente);
   RegistrarAcao(arPropriedadeRemover, TAcaoPropriedadeRemover);

@@ -423,6 +423,14 @@ msgstr ""
 msgid "%s: removidas %s"
 msgstr ""
 
+#: ralmig.acoes.formulario.sfeitoclasse
+msgid "%s: classe %s trocada por %s"
+msgstr ""
+
+#: ralmig.acoes.formulario.sprobsempropriedade
+msgid "A propriedade %s de %s (valor %s) não tem equivalente em %s: foi removida do formulário."
+msgstr ""
+
 #: ralmig.acoes.formulario.sfeitorenomeada
 msgid "%s: propriedade %s renomeada para %s"
 msgstr ""

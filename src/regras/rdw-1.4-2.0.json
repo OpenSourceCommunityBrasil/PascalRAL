@@ -162,6 +162,52 @@
         "en-US": "In %arquivo%: remove the REST DataWare 1.4 defines (RESTDWLAZARUS, RDWSYNOPSE...).",
         "es-ES": "En %arquivo%: quite los defines de REST DataWare 1.4 (RESTDWLAZARUS, RDWSYNOPSE...)."
       }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTServicePooler",
+      "para": "TRALIndyServer",
+      "unit": "RALIndyServer",
+      "propriedades": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRESTServicePooler do REST DataWare 1.4 vira um TRALIndyServer. ServicePort passa a Port e RootPath a PathBase; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
+        "en-US": "The REST DataWare 1.4 server TRESTServicePooler becomes a TRALIndyServer. ServicePort becomes Port and RootPath becomes PathBase; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
+        "es-ES": "El servidor TRESTServicePooler de REST DataWare 1.4 pasa a ser un TRALIndyServer. ServicePort pasa a Port y RootPath a PathBase; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTServicePooler": "TRALIndyServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTServicePooler nas declarações do código passa a TRALIndyServer.",
+        "en-US": "The type TRESTServicePooler in the code declarations becomes TRALIndyServer.",
+        "es-ES": "El tipo TRESTServicePooler en las declaraciones del código pasa a TRALIndyServer."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
     }
   ]
 }
