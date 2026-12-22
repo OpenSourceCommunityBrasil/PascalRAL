@@ -190,6 +190,13 @@ type
     ConverterBinarios: boolean;
   end;
 
+var
+  /// Names of the form objects a rule removed (no equivalent): code that still
+  /// names one of them cannot compile and is disabled by `metodo-desativar`.
+  /// Cleared when the engine loads a project.
+  GObjetosRemovidos: TStringList;
+
+type
   { TAcaoMigracao }
 
   /// Base of the rule actions. One instance per run; Aplicar is called once
@@ -611,5 +618,11 @@ constructor TAcaoMigracao.Create;
 begin
   inherited Create;
 end;
+
+initialization
+  GObjetosRemovidos := TStringList.Create;
+
+finalization
+  GObjetosRemovidos.Free;
 
 end.

@@ -381,6 +381,16 @@ begin
       Exit(True);
 end;
 
+function TemNaLista(ALista: TStrings; const ANome: string): boolean;
+var
+  i: integer;
+begin
+  Result := False;
+  for i := 0 to ALista.Count - 1 do
+    if SameText(ALista[i], ANome) then
+      Exit(True);
+end;
+
 function ListaDeRegra(ARegra: TRegraMigracao; const ANome: string): TStringList;
 begin
   Result := TStringList.Create;
@@ -2406,7 +2416,7 @@ begin
       Continue;
     end;
     // something only the other framework has (a type, a constant)
-    if ARegra.Lista('identificadores').IndexOf(vNome) >= 0 then
+    if TemNaLista(ARegra.Lista('identificadores'), vNome) or TemNaLista(ARegra.Lista('tipos'), vNome) then
     begin
       ManualHandler(ARegra, AContexto, AAn, i, AAn.FimDoComando(i), vNome);
       i := AAn.Toks.Proximo(i);
@@ -4047,7 +4057,7 @@ function TAcaoMetodoDesativar.Aplicar(ARegra: TRegraMigracao;
   AContexto: TContextoMigracao): boolean;
 var
   vArqs: TList;
-  vInt, i, j, vFecha, vFimRot, vFim, vPv, k, vHe: integer;
+  vImplTok, vDepth, vInt, i, j, vFecha, vFimRot, vFim, vPv, k, vHe: integer;
   vArq: TArquivoMigrado;
   vAn: TAnalise;
   vAchou, vProc, vPorTipo: boolean;
@@ -4067,14 +4077,86 @@ begin
       vAn := NovaAnalise(vArq, AContexto);
       vFuncoes.Clear;
       try
+        // pass 0: fields declared in the interface part with a type that only the
+        // other framework has go away, and their names count as removed objects
+        vImplTok := -1;
+        for k := 0 to vAn.Toks.Count - 1 do
+          if vAn.EhPal(k, 'implementation') then
+          begin
+            vImplTok := k;
+            Break;
+          end;
+        if vImplTok < 0 then
+          vImplTok := vAn.Toks.Count;
+        vDepth := 0;
+        for k := 0 to vImplTok - 1 do
+        begin
+          if vAn.EhSimb(k, '(') then
+            Inc(vDepth)
+          else if vAn.EhSimb(k, ')') then
+            Dec(vDepth)
+          else if (vDepth = 0) and vAn.EhId(k) then
+          begin
+            j := vAn.Toks.Proximo(k);
+            vPv := vAn.Toks.Anterior(k);
+            if (j >= 0) and (j < vAn.Toks.Count) and vAn.EhSimb(j, ':') and
+               (vPv >= 0) and (vAn.EhSimb(vPv, ';') or vAn.EhPal(vPv, 'private') or
+               vAn.EhPal(vPv, 'public') or vAn.EhPal(vPv, 'protected') or
+               vAn.EhPal(vPv, 'published') or vAn.EhPal(vPv, 'strict')) then
+            begin
+              j := vAn.Toks.Proximo(j);
+              if (j >= 0) and (j < vAn.Toks.Count) and vAn.EhId(j) and
+                 TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(j, j)) then
+              begin
+                vFim := vAn.Toks.Proximo(j);
+                if (vFim >= 0) and (vFim < vAn.Toks.Count) and vAn.EhSimb(vFim, ';') then
+                begin
+                  if GObjetosRemovidos.IndexOf(vAn.Fatia(k, k)) < 0 then
+                    GObjetosRemovidos.Add(vAn.Fatia(k, k));
+                  vArq.Texto.AdicionarEdicao(vAn.Toks[k].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
+                  vArq.Texto.AdicionarEdicao(vAn.Toks[vFim].Fim, 0, #10 + '{$ENDIF}');
+                end;
+              end;
+            end;
+          end;
+        end;
+        // functions returning a type of the other framework: callers must go too
+        for k := 0 to vAn.Toks.Count - 1 do
+          if vAn.EhPal(k, 'function') then
+          begin
+            j := vAn.Toks.Proximo(k);
+            vNome := '';
+            while (j >= 0) and (j < vAn.Toks.Count) and (vAn.EhId(j) or vAn.EhSimb(j, '.')) do
+            begin
+              if vAn.EhId(j) then
+                vNome := vAn.Fatia(j, j);
+              j := vAn.Toks.Proximo(j);
+            end;
+            if (j >= 0) and (j < vAn.Toks.Count) and vAn.EhSimb(j, '(') then
+            begin
+              vFecha := vAn.Fecha(j);
+              if vFecha < vAn.Toks.Count then
+                j := vAn.Toks.Proximo(vFecha)
+              else
+                j := -1;
+            end;
+            if (j >= 0) and (j < vAn.Toks.Count) and vAn.EhSimb(j, ':') then
+            begin
+              j := vAn.Toks.Proximo(j);
+              if (j >= 0) and (j < vAn.Toks.Count) and vAn.EhId(j) and (vNome <> '') and
+                 TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(j, j)) and
+                 (GObjetosRemovidos.IndexOf(vNome) < 0) then
+                GObjetosRemovidos.Add(vNome);
+            end;
+          end;
         // pass 1: bodies (implementations) and declarations that carry RDW types
         i := 0;
         while (i >= 0) and (i < vAn.Toks.Count) do
         begin
-          if (vAn.EhPal(i, 'procedure') or vAn.EhPal(i, 'function')) and
+          if (vAn.EhPal(i, 'procedure') or vAn.EhPal(i, 'function') or vAn.EhPal(i, 'constructor')) and
              not JaDesativado(vArq, vAn.Toks[i].Inicio) then
           begin
-            vProc := vAn.EhPal(i, 'procedure');
+            vProc := not vAn.EhPal(i, 'function');
             j := vAn.Toks.Proximo(i);
             vNome := '';
             vUltimo := '';
@@ -4091,14 +4173,14 @@ begin
               vFecha := vAn.Fecha(j);
               if vFecha < vAn.Toks.Count then
                 for k := j + 1 to vFecha - 1 do
-                  if vAn.EhId(k) and (ARegra.Lista('tipos').IndexOf(vAn.Fatia(k, k)) >= 0) then
+                  if vAn.EhId(k) and TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(k, k)) then
                     vAchou := True;
             end;
             vPorTipo := vAchou;
             vFimRot := vAn.FimDaRotina(i);
             if (not vAchou) and (vFimRot >= 0) and (ARegra.Lista('identificadores').Count > 0) then
               for k := i to vFimRot do
-                if vAn.EhId(k) and (ARegra.Lista('identificadores').IndexOf(vAn.Fatia(k, k)) >= 0) then
+                if vAn.EhId(k) and (TemNaLista(ARegra.Lista('identificadores'), vAn.Fatia(k, k)) or TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(k, k)) or TemNaLista(GObjetosRemovidos, vAn.Fatia(k, k))) then
                   vAchou := True;
             if (not vAchou) and (vFimRot >= 0) and
                ((ARegra.Lista('classes-membros').Count > 0) or (ARegra.Lista('classes-dados').Count > 0)) then

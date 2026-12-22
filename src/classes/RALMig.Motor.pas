@@ -449,6 +449,7 @@ begin
     for vInt := 0 to FExtras.Count - 1 do
       FLocalizador.IncluirFora(FExtras[vInt]);
     FConjunto := FLocalizador.Conjunto;
+    GObjetosRemovidos.Clear;
     FResultado.Erros.AddStrings(FLocalizador.Erros);
     AdicionarIgnorados;
     PularPassosJaFeitos(vCadeia);

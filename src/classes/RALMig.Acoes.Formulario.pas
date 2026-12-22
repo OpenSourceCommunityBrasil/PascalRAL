@@ -998,6 +998,8 @@ var
   vPos, vIni, vFim: integer;
 begin
   AFrm.TirarObjeto(AObj);
+  if GObjetosRemovidos.IndexOf(AObj.Nome) < 0 then
+    GObjetosRemovidos.Add(AObj.Nome);
   vPas := FCtx.Conjunto.UnidadeDe(AArq);
   if vPas = nil then
     Exit;
