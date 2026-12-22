@@ -34,7 +34,8 @@ type
     arUsesAdicionar, arIdentificadorRenomear, arPropriedadeRenomear,
     arPropriedadeParaComponente, arValorPadraoMaterializar, arPropriedadeRemover,
     arObjetoSemEquivalente, arPadraoAvisar, arPacoteDesignParaRuntime,
-    arUnitRemover, arPacoteRemover, arCaminhoRemover, arDefinirRemover, arClasseSubstituir, arHandlerReescrever);
+    arUnitRemover, arPacoteRemover, arCaminhoRemover, arDefinirRemover, arClasseSubstituir, arHandlerReescrever,
+    arBaseSubstituir, arAtribuicaoRemover, arMetodoDesativar);
 
   /// The closed vocabulary of conditions.
   TTipoCondicao = (
@@ -279,7 +280,8 @@ const
     'propriedade-para-componente', 'valor-padrao-materializar',
     'propriedade-remover', 'objeto-sem-equivalente', 'padrao-avisar',
     'pacote-design-para-runtime', 'unit-remover', 'pacote-remover', 'caminho-remover',
-    'definir-remover', 'classe-substituir', 'handler-reescrever');
+    'definir-remover', 'classe-substituir', 'handler-reescrever', 'base-substituir',
+    'atribuicao-remover', 'metodo-desativar');
   CondicaoNomes: array[TTipoCondicao] of string = (
     'sempre', 'tem-propriedade', 'valor-igual', 'valor-diferente',
     'valor-nao-vazio', 'classe-descende-de', 'unit-no-uses', 'set-contem',
@@ -924,7 +926,7 @@ begin
     arUsesAdicionar:
       Result := 'unit:s!;quando-identificador:l!';
     arIdentificadorRenomear:
-      Result := 'mapa:m!;enumerado:s';
+      Result := 'mapa:m!;enumerado:s;mapa-lazarus:m';
     arPropriedadeRenomear:
       Result := 'classe:s!;propriedade:s!;para:s!';
     arPropriedadeParaComponente:
@@ -950,9 +952,15 @@ begin
     arDefinirRemover:
       Result := 'definicoes:l!';
     arClasseSubstituir:
-      Result := 'de:s!;para:s!;unit:s!;propriedades:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s;para-lfm:s;unit-lfm:s;url-host:l;url-porta:l;url-ssl:l;url-cliente:s;url-ligacao:s';
+      Result := 'de:s!;para:s!;unit:s!;propriedades:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s;para-lfm:s;unit-lfm:s;url-host:l;url-porta:l;url-ssl:l;url-cliente:s;url-porta-padrao:s;url-ligacao:s';
     arHandlerReescrever:
-      Result := 'tipos:l!;trecho:s';
+      Result := 'tipos:l!;trecho:s;identificadores:l';
+    arMetodoDesativar:
+      Result := 'tipos:l!;trecho:s;identificadores:l;classes-membros:l;classes-dados:l;membros-rdw:l';
+    arAtribuicaoRemover:
+      Result := 'propriedades:l!;trecho:s';
+    arBaseSubstituir:
+      Result := 'de:l!;para:s!;propriedades:l;prefixos:l';
   else
     Result := '';
   end;

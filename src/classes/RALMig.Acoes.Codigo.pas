@@ -46,6 +46,21 @@ type
     function Aplicar(ARegra: TRegraMigracao; AContexto: TContextoMigracao): boolean; override;
   end;
 
+  /// `metodo-desativar`: a method with a parameter of one of the listed types
+  /// (an RDW event) is wrapped in {$IFDEF RALMIG_RDW}, declaration and body,
+  /// and each one is a manual item
+  TAcaoMetodoDesativar = class(TAcaoMigracao)
+  public
+    function Aplicar(ARegra: TRegraMigracao; AContexto: TContextoMigracao): boolean; override;
+  end;
+
+  /// `atribuicao-remover`: removes `obj.Prop := expr;` statements for the
+  /// properties of the rule, each one a manual item
+  TAcaoAtribuicaoRemover = class(TAcaoMigracao)
+  public
+    function Aplicar(ARegra: TRegraMigracao; AContexto: TContextoMigracao): boolean; override;
+  end;
+
   /// `padrao-avisar`: a manual item per occurrence of the pattern.
   TAcaoPadraoAvisar = class(TAcaoMigracao)
   public
@@ -1674,7 +1689,8 @@ function RenomearEmCodigo(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
   AArq: TArquivoMigrado): integer;
 var
   vAn: TAnalise;
-  vMapa: TStringList;
+  vMapa, vLaz: TStringList;
+  vForm: TArquivoMigrado;
   i, vInd: integer;
   vNome, vNovo: string;
 begin
@@ -1682,6 +1698,18 @@ begin
   vMapa := ARegra.Mapa('mapa');
   if vMapa.Count = 0 then
     Exit;
+  vLaz := nil;
+  vForm := AContexto.Conjunto.FormularioDe(AArq);
+  if (vForm <> nil) and SameText(ExtractFileExt(vForm.Relativo), '.lfm') and
+     (ARegra.Mapa('mapa-lazarus').Count > 0) then
+  begin
+    // a Lazarus unit takes the Lazarus names where the rule gives them
+    vLaz := TStringList.Create;
+    vLaz.Assign(vMapa);
+    for i := 0 to ARegra.Mapa('mapa-lazarus').Count - 1 do
+      vLaz.Values[ARegra.Mapa('mapa-lazarus').Names[i]] := ARegra.Mapa('mapa-lazarus').ValueFromIndex[i];
+    vMapa := vLaz;
+  end;
   vAn := NovaAnalise(AArq, AContexto);
   try
     for i := 0 to vAn.Toks.Count - 1 do
@@ -1706,6 +1734,7 @@ begin
     end;
   finally
     vAn.Free;
+    vLaz.Free;
   end;
 end;
 
@@ -2235,11 +2264,12 @@ type
     ResultTipo: string;  // 'string', 'tstringlist', 'stream' or ''
     ContentTypeNome: string;
     StatusCodeNome: string;
+    RequestTypeNome: string;
     OutrosNomes: TStringList;  // RequestType, dJsonMode, RequestHeader (no equivalent)
   end;
 
 const
-  CHandlerSemEquivalente = ',requesttype,djsonmode,requestheader,';
+  CHandlerSemEquivalente = ',djsonmode,requestheader,';
 
 /// Reads the parameter list between the tokens AAbre and AFecha. True when it
 /// is a handler of the other framework: a parameter of one of the types and
@@ -2282,6 +2312,8 @@ var
         AInfo.ContentTypeNome := vNomes[vInt]
       else if vN = 'statuscode' then
         AInfo.StatusCodeNome := vNomes[vInt]
+      else if vN = 'requesttype' then
+        AInfo.RequestTypeNome := vNomes[vInt]
       else if Pos(',' + vN + ',', CHandlerSemEquivalente) > 0 then
         AInfo.OutrosNomes.Add(vNomes[vInt])
       else
@@ -2331,11 +2363,21 @@ begin
   end;
 end;
 
+var
+  /// handler-reescrever dry run: nothing is written or reported, only counted
+  GHandlerSeco: boolean = False;
+  GHandlerProblemas: integer = 0;
+
 procedure ManualHandler(ARegra: TRegraMigracao; AContexto: TContextoMigracao; AAn: TAnalise;
   ATok, AFim: integer; const ANome: string);
 var
   vMarcas: TMarcas;
 begin
+  if GHandlerSeco then
+  begin
+    Inc(GHandlerProblemas);
+    Exit;
+  end;
   vMarcas := Marcas(['nome', ANome, 'trecho', AAn.Fatia(ATok, AFim)]);
   AddManual(AContexto, ARegra, AAn, ATok, vMarcas, ARegra.Param('trecho'), rsCodSemTexto);
 end;
@@ -2363,6 +2405,13 @@ begin
       i := AAn.Toks.Proximo(i);
       Continue;
     end;
+    // something only the other framework has (a type, a constant)
+    if ARegra.Lista('identificadores').IndexOf(vNome) >= 0 then
+    begin
+      ManualHandler(ARegra, AContexto, AAn, i, AAn.FimDoComando(i), vNome);
+      i := AAn.Toks.Proximo(i);
+      Continue;
+    end;
     // Params.ItemsString[...]
     if SameText(vNome, AInfo.ParamsNome) then
     begin
@@ -2381,15 +2430,18 @@ begin
              SameText(vMem, 'AsBoolean') or SameText(vMem, 'AsStream') or
              SameText(vMem, 'AsFloat') or SameText(vMem, 'Value') then
           begin
-            AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio,
-              AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Params.Get');
-            if SameText(vMem, 'AsFloat') then
-              AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
-                AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsDouble')
-            else if SameText(vMem, 'Value') then
-              AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
-                AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsString');
-            AddFeito(AContexto, ARegra, AAn, i,
+            if not GHandlerSeco then
+            begin
+              AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio,
+                AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Params.Get');
+              if SameText(vMem, 'AsFloat') then
+                AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
+                  AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsDouble')
+              else if SameText(vMem, 'Value') then
+                AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
+                  AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsString');
+            end;
+            if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
               PreencherMarcas(rsCodRenomeado, ['de', vNome + '.ItemsString[...].' + vMem,
                 'para', 'ARequest.Params.Get[...].' + IfThen(SameText(vMem, 'AsFloat'), 'AsDouble',
                   IfThen(SameText(vMem, 'Value'), 'AsString', vMem))]));
@@ -2408,17 +2460,17 @@ begin
       vDepois := AAn.EhSimb(AAn.Toks.Proximo(i), '.');
       if (AInfo.ResultTipo = 'string') and not vDepois then
       begin
-        AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'AResponse.ResponseText');
-        AddFeito(AContexto, ARegra, AAn, i,
+        if not GHandlerSeco then AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'AResponse.ResponseText');
+        if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
           PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', 'AResponse.ResponseText']));
       end
       else if (AInfo.ResultTipo = 'tstringlist') and vDepois and
               AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(i)), 'Text') then
       begin
         vMembro := AAn.Toks.Proximo(AAn.Toks.Proximo(i));
-        AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio,
+        if not GHandlerSeco then AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio,
           'AResponse.ResponseText');
-        AddFeito(AContexto, ARegra, AAn, i,
+        if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
           PreencherMarcas(rsCodRenomeado, ['de', vNome + '.Text', 'para', 'AResponse.ResponseText']));
         i := AAn.Toks.Proximo(vMembro);
         Continue;
@@ -2430,15 +2482,28 @@ begin
     end;
     if (AInfo.ContentTypeNome <> '') and SameText(vNome, AInfo.ContentTypeNome) then
     begin
-      AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'AResponse.ContentType');
-      AddFeito(AContexto, ARegra, AAn, i,
+      if not GHandlerSeco then AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'AResponse.ContentType');
+      if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
         PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', 'AResponse.ContentType']));
     end
     else if (AInfo.StatusCodeNome <> '') and SameText(vNome, AInfo.StatusCodeNome) then
     begin
-      AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'AResponse.StatusCode');
-      AddFeito(AContexto, ARegra, AAn, i,
+      if not GHandlerSeco then AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'AResponse.StatusCode');
+      if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
         PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', 'AResponse.StatusCode']));
+    end
+    else if (AInfo.RequestTypeNome <> '') and SameText(vNome, AInfo.RequestTypeNome) then
+    begin
+      if not GHandlerSeco then AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'ARequest.Method');
+      if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
+        PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', 'ARequest.Method']));
+    end
+    else if (AInfo.RequestTypeNome <> '') and (Length(vNome) > 2) and
+            (Pos(',' + LowerCase(vNome) + ',', ',rtget,rtpost,rtput,rtpatch,rtdelete,rtoptions,rthead,') > 0) then
+    begin
+      if not GHandlerSeco then AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'am' + UpperCase(Copy(vNome, 3, MaxInt)));
+      if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
+        PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', 'am' + UpperCase(Copy(vNome, 3, MaxInt))]));
     end
     else if AInfo.OutrosNomes.IndexOf(vNome) >= 0 then
     begin
@@ -2455,7 +2520,8 @@ function ReescreverHandlers(ARegra: TRegraMigracao; AContexto: TContextoMigracao
 var
   vAn: TAnalise;
   vTipos: TStringList;
-  i, j, vFecha, vFimRot: integer;
+  i, j, vFecha, vFimRot, vProblemas, vFim: integer;
+  vNomeRot: string;
   vInfo: THandlerInfo;
   vDeclarou, vEmImpl: boolean;
 begin
@@ -2486,16 +2552,50 @@ begin
           vInfo.ResultTipo := '';
           vInfo.ContentTypeNome := '';
           vInfo.StatusCodeNome := '';
+          vInfo.RequestTypeNome := '';
           vInfo.OutrosNomes.Clear;
           if (vFecha < vAn.Toks.Count) and LerAssinaturaHandler(vAn, j, vFecha, vTipos, vInfo) then
           begin
+            vFimRot := vAn.FimDaRotina(i);
+            // a body with something RAL has no equivalent for: a dry run
+            // tells before anything is written
+            vProblemas := 0;
+            if vFimRot >= 0 then
+            begin
+              GHandlerSeco := True;
+              GHandlerProblemas := 0;
+              try
+                CorpoDoHandler(ARegra, AContexto, vAn, AArq, vFecha, vFimRot, vInfo);
+              finally
+                GHandlerSeco := False;
+              end;
+              vProblemas := GHandlerProblemas;
+            end;
+            if vProblemas > 0 then
+            begin
+              // the original stays, disabled; a stub with the new signature
+              // takes its place so the route still compiles
+              vNomeRot := vAn.Fatia(vAn.Toks.Proximo(i), vAn.Toks.Anterior(j));
+              vFim := vFimRot;
+              if (vAn.Toks.Proximo(vFim) >= 0) and vAn.EhSimb(vAn.Toks.Proximo(vFim), ';') then
+                vFim := vAn.Toks.Proximo(vFim);
+              AArq.Texto.AdicionarEdicao(vAn.Toks[i].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
+              AArq.Texto.AdicionarEdicao(vAn.Toks[vFim].Fim, 0, #10 + '{$ENDIF}' + #10 + #10 +
+                'procedure ' + vNomeRot + '(ARequest: TRALRequest; AResponse: TRALResponse);' + #10 +
+                'begin' + #10 + '  // RAL migrator: the original body is above, under RALMIG_RDW' + #10 + 'end;');
+              ManualHandler(ARegra, AContexto, vAn, i, i, vNomeRot);
+              Inc(Result);
+              vEmImpl := True;
+              i := vFimRot;
+            end
+            else
+            begin
             AArq.Texto.AdicionarEdicao(vAn.Toks[j].Inicio, vAn.Toks[vFecha].Fim - vAn.Toks[j].Inicio,
               '(ARequest: TRALRequest; AResponse: TRALResponse)');
             AddFeito(AContexto, ARegra, vAn, i,
               PreencherMarcas(rsCodRenomeado, ['de', 'assinatura do handler',
                 'para', '(ARequest: TRALRequest; AResponse: TRALResponse)']));
             Inc(Result);
-            vFimRot := vAn.FimDaRotina(i);
             if vFimRot >= 0 then
             begin
               vEmImpl := True;
@@ -2504,6 +2604,7 @@ begin
             end
             else
               vDeclarou := True;
+            end;
           end;
         end;
       end;
@@ -2517,11 +2618,13 @@ begin
       begin
         UsesUmaVez(AArq.Texto, 'RALRequest', suInterface);
         UsesUmaVez(AArq.Texto, 'RALResponse', suInterface);
+        UsesUmaVez(AArq.Texto, 'RALTypes', suInterface);
       end
       else
       begin
         UsesUmaVez(AArq.Texto, 'RALRequest', suImplementation);
         UsesUmaVez(AArq.Texto, 'RALResponse', suImplementation);
+        UsesUmaVez(AArq.Texto, 'RALTypes', suImplementation);
       end;
     end;
   finally
@@ -3811,7 +3914,265 @@ begin
   end;
 end;
 
+function TAcaoAtribuicaoRemover.Aplicar(ARegra: TRegraMigracao;
+  AContexto: TContextoMigracao): boolean;
+var
+  vArqs: TList;
+  vInt, i, vIni, vFim, vPv: integer;
+  vArq: TArquivoMigrado;
+  vAn: TAnalise;
+  vNome: string;
+begin
+  Result := True;
+  vArqs := TList.Create;
+  try
+    AContexto.Conjunto.Listar(TiposDaRegra(ARegra), vArqs);
+    for vInt := 0 to vArqs.Count - 1 do
+    begin
+      vArq := TArquivoMigrado(vArqs[vInt]);
+      if not (vArq.Tipo in CTiposCodigo) then
+        Continue;
+      vAn := NovaAnalise(vArq, AContexto);
+      try
+        i := 0;
+        while (i >= 0) and (i < vAn.Toks.Count) do
+        begin
+          if vAn.EhId(i) and (ARegra.Lista('propriedades').IndexOf(vAn.Fatia(i, i)) >= 0) and
+             (vAn.Toks.Anterior(i) >= 0) and (vAn.Toks.Anterior(i) < vAn.Toks.Count) and vAn.EhSimb(vAn.Toks.Anterior(i), '.') and
+             (vAn.Toks.Proximo(i) >= 0) and (vAn.Toks.Proximo(i) < vAn.Toks.Count) and
+             vAn.EhSimb(vAn.Toks.Proximo(i), ':=') then
+          begin
+            // back to the start of obj.obj.Prop
+            vIni := i;
+            while (vAn.Toks.Anterior(vIni) >= 0) and vAn.EhSimb(vAn.Toks.Anterior(vIni), '.') and
+                  (vAn.Toks.Anterior(vAn.Toks.Anterior(vIni)) >= 0) do
+              vIni := vAn.Toks.Anterior(vAn.Toks.Anterior(vIni));
+            vFim := vAn.FimDoComando(i);
+            vPv := vAn.Toks.Proximo(vFim);
+            vNome := vAn.Fatia(i, i);
+            ManualHandler(ARegra, AContexto, vAn, vIni, vFim, vNome);
+            if (vPv >= 0) and vAn.EhSimb(vPv, ';') then
+              vFim := vPv;
+            vArq.Texto.AdicionarEdicao(vAn.Toks[vIni].Inicio, vAn.Toks[vFim].Fim - vAn.Toks[vIni].Inicio, '');
+            i := vFim;
+          end;
+          i := vAn.Toks.Proximo(i);
+        end;
+      finally
+        vAn.Free;
+      end;
+    end;
+  finally
+    vArqs.Free;
+  end;
+end;
+
+/// True when the routine at token AIni..AFim uses `field.Member` where the
+/// field is declared with one of the rule's classes and the new RAL class (or
+/// its ancestors, as far as the API knows them) has no such member
+function UsaMembroAusente(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
+  AAn: TAnalise; AIni, AFim: integer): boolean;
+const
+  CBase = ',name,tag,owner,free,classname,components,componentcount,destroy,create,' +
+    'findcomponent,componentindex,assign,inheritsfrom,tostring,gethashcode,classtype,' +
+    'componentstate,designinfo,notification,removecomponent,insertcomponent,loaded,' +
+    'beforedestruction,afterconstruction,freenotification,removefreenotification,';
+var
+  k, vM: integer;
+  vDono, vTipo, vMembro: string;
+  vDecl: TDecl;
+  vCls: TApiClasse;
+  vAchou: boolean;
+  vProf: integer;
+begin
+  Result := False;
+  if AContexto.ApiPara = nil then
+    Exit;
+  vDono := AAn.DonoDaRotina(AIni);
+  for k := AIni to AFim do
+  begin
+    if not AAn.EhId(k) then
+      Continue;
+    vM := AAn.Toks.Proximo(k);
+    if (vM < 0) or (vM >= AAn.Toks.Count) or not AAn.EhSimb(vM, '.') then
+      Continue;
+    vM := AAn.Toks.Proximo(vM);
+    if (vM < 0) or (vM >= AAn.Toks.Count) or not AAn.EhId(vM) then
+      Continue;
+    if (AAn.Toks.Anterior(k) >= 0) and AAn.EhSimb(AAn.Toks.Anterior(k), '.') then
+      Continue;
+    vDecl := AAn.CampoDe(vDono, AAn.Fatia(k, k));
+    if vDecl = nil then
+      Continue;
+    vTipo := vDecl.Tipo;
+    vMembro := AAn.Fatia(vM, vM);
+    // datasets: the API does not follow their VCL/LCL ancestors, so only the
+    // members the rule lists as RDW's are flagged
+    if ARegra.Lista('classes-dados').IndexOf(vTipo) >= 0 then
+    begin
+      if ARegra.Lista('membros-rdw').IndexOf(vMembro) >= 0 then
+        Exit(True);
+      Continue;
+    end;
+    if ARegra.Lista('classes-membros').IndexOf(vTipo) < 0 then
+      Continue;
+    vAchou := False;
+    vProf := 0;
+    vCls := AContexto.ApiPara.BuscarClasse(vTipo);
+    while (vCls <> nil) and (vProf < 20) do
+    begin
+      if vCls.Buscar(vMembro) <> nil then
+      begin
+        vAchou := True;
+        Break;
+      end;
+      vCls := AContexto.ApiPara.BuscarClasse(vCls.Ancestral);
+      Inc(vProf);
+    end;
+    if (not vAchou) and (Pos(',' + LowerCase(vMembro) + ',', CBase) = 0) then
+      Exit(True);
+  end;
+end;
+
+/// True when the text just before the offset is already `{$IFDEF RALMIG_RDW}`
+function JaDesativado(AArq: TArquivoMigrado; AOffset: integer): boolean;
+var
+  vAntes: string;
+begin
+  vAntes := TrimRight(Copy(AArq.Texto.Bytes, 1, AOffset - 1));
+  Result := (Length(vAntes) >= 19) and SameText(Copy(vAntes, Length(vAntes) - 18, 19), '{$IFDEF RALMIG_RDW}');
+end;
+
+function TAcaoMetodoDesativar.Aplicar(ARegra: TRegraMigracao;
+  AContexto: TContextoMigracao): boolean;
+var
+  vArqs: TList;
+  vInt, i, j, vFecha, vFimRot, vFim, vPv, k, vHe: integer;
+  vArq: TArquivoMigrado;
+  vAn: TAnalise;
+  vAchou, vProc, vPorTipo: boolean;
+  vNome, vUltimo, vStub: string;
+  vFuncoes: TStringList;
+begin
+  Result := True;
+  vArqs := TList.Create;
+  vFuncoes := TStringList.Create;
+  try
+    AContexto.Conjunto.Listar(TiposDaRegra(ARegra), vArqs);
+    for vInt := 0 to vArqs.Count - 1 do
+    begin
+      vArq := TArquivoMigrado(vArqs[vInt]);
+      if not (vArq.Tipo in CTiposCodigo) then
+        Continue;
+      vAn := NovaAnalise(vArq, AContexto);
+      vFuncoes.Clear;
+      try
+        // pass 1: bodies (implementations) and declarations that carry RDW types
+        i := 0;
+        while (i >= 0) and (i < vAn.Toks.Count) do
+        begin
+          if (vAn.EhPal(i, 'procedure') or vAn.EhPal(i, 'function')) and
+             not JaDesativado(vArq, vAn.Toks[i].Inicio) then
+          begin
+            vProc := vAn.EhPal(i, 'procedure');
+            j := vAn.Toks.Proximo(i);
+            vNome := '';
+            vUltimo := '';
+            while (j >= 0) and (j < vAn.Toks.Count) and (vAn.EhId(j) or vAn.EhSimb(j, '.')) do
+            begin
+              vNome := vNome + vAn.Fatia(j, j);
+              if vAn.EhId(j) then
+                vUltimo := vAn.Fatia(j, j);
+              j := vAn.Toks.Proximo(j);
+            end;
+            vAchou := False;
+            if (j >= 0) and (j < vAn.Toks.Count) and vAn.EhSimb(j, '(') then
+            begin
+              vFecha := vAn.Fecha(j);
+              if vFecha < vAn.Toks.Count then
+                for k := j + 1 to vFecha - 1 do
+                  if vAn.EhId(k) and (ARegra.Lista('tipos').IndexOf(vAn.Fatia(k, k)) >= 0) then
+                    vAchou := True;
+            end;
+            vPorTipo := vAchou;
+            vFimRot := vAn.FimDaRotina(i);
+            if (not vAchou) and (vFimRot >= 0) and (ARegra.Lista('identificadores').Count > 0) then
+              for k := i to vFimRot do
+                if vAn.EhId(k) and (ARegra.Lista('identificadores').IndexOf(vAn.Fatia(k, k)) >= 0) then
+                  vAchou := True;
+            if (not vAchou) and (vFimRot >= 0) and
+               ((ARegra.Lista('classes-membros').Count > 0) or (ARegra.Lista('classes-dados').Count > 0)) then
+              vAchou := UsaMembroAusente(ARegra, AContexto, vAn, i, vFimRot);
+            if vAchou then
+            begin
+              if vFimRot >= 0 then
+                vFim := vFimRot
+              else
+                vFim := vAn.FimDoComando(i);
+              vPv := vAn.Toks.Proximo(vFim);
+              if (vPv >= 0) and (vPv < vAn.Toks.Count) and vAn.EhSimb(vPv, ';') then
+                vFim := vPv;
+              vStub := '';
+              if (vFimRot >= 0) and not vPorTipo then
+              begin
+                if vProc then
+                begin
+                  // an event or a call elsewhere still finds the method
+                  vHe := vAn.FimDoComando(i);
+                  vStub := #10 + #10 + vAn.Fatia(i, vHe) + ';' + #10 + 'begin' + #10 +
+                    '  // RAL migrator: the original body is above, under RALMIG_RDW' + #10 + 'end;';
+                end
+                else if vFuncoes.IndexOf(vUltimo) < 0 then
+                  vFuncoes.Add(vUltimo);
+              end;
+              vArq.Texto.AdicionarEdicao(vAn.Toks[i].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
+              vArq.Texto.AdicionarEdicao(vAn.Toks[vFim].Fim, 0, #10 + '{$ENDIF}' + vStub);
+              if vFimRot >= 0 then
+                ManualHandler(ARegra, AContexto, vAn, i, i, vNome);
+              i := vFim;
+            end;
+          end;
+          i := vAn.Toks.Proximo(i);
+        end;
+        // pass 2: the declaration of each disabled function goes too
+        if vFuncoes.Count > 0 then
+        begin
+          i := 0;
+          while (i >= 0) and (i < vAn.Toks.Count) do
+          begin
+            if vAn.EhPal(i, 'function') then
+            begin
+              j := vAn.Toks.Proximo(i);
+              if (j >= 0) and (j < vAn.Toks.Count) and vAn.EhId(j) and
+                 (vFuncoes.IndexOf(vAn.Fatia(j, j)) >= 0) and
+                 (vAn.Toks.Proximo(j) >= 0) and (vAn.Toks.Proximo(j) < vAn.Toks.Count) and
+                 not vAn.EhSimb(vAn.Toks.Proximo(j), '.') and (vAn.FimDaRotina(i) < 0) then
+              begin
+                vFim := vAn.FimDoComando(i);
+                vPv := vAn.Toks.Proximo(vFim);
+                if (vPv >= 0) and (vPv < vAn.Toks.Count) and vAn.EhSimb(vPv, ';') then
+                  vFim := vPv;
+                vArq.Texto.AdicionarEdicao(vAn.Toks[i].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
+                vArq.Texto.AdicionarEdicao(vAn.Toks[vFim].Fim, 0, #10 + '{$ENDIF}');
+                i := vFim;
+              end;
+            end;
+            i := vAn.Toks.Proximo(i);
+          end;
+        end;
+      finally
+        vAn.Free;
+      end;
+    end;
+  finally
+    vFuncoes.Free;
+    vArqs.Free;
+  end;
+end;
+
 initialization
+  RegistrarAcao(arMetodoDesativar, TAcaoMetodoDesativar);
+  RegistrarAcao(arAtribuicaoRemover, TAcaoAtribuicaoRemover);
   RegistrarAcao(arIdentificadorRenomear, TAcaoIdentificadorRenomear);
   RegistrarAcao(arPadraoAvisar, TAcaoPadraoAvisar);
   RegistrarAcao(arHandlerReescrever, TAcaoHandlerReescrever);

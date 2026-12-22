@@ -14,9 +14,76 @@
         "lpr",
         "dpk"
       ],
-      "units": [],
+      "units": [
+        "uRESTDWServerEvents",
+        "uRESTDWServerContext",
+        "uRESTDWBufferDb",
+        "uRESTDWDataJSON",
+        "uRESTDWDynamic",
+        "uRESTDWMasterDetailData",
+        "uRESTDWBase",
+        "uRESTDWPoolerDB",
+        "uRESTDWReg",
+        "uRESTDWSynBase",
+        "uRESTDWHTTPServer",
+        "uRESTDWBaseIDQX",
+        "uRESTDWQuickX",
+        "uRESTDWProcessThread",
+        "uRESTDWAssets",
+        "uDWDatamodule",
+        "uDWConsts",
+        "uDWConstsData",
+        "uDWConstsCharset",
+        "uDWJSONObject",
+        "uDWJSON",
+        "uDWJSONInterface",
+        "uDWJSONTools",
+        "uDWMassiveBuffer",
+        "uDWPoolerMethod",
+        "uDWDataset",
+        "uDWDataSync",
+        "uDWResponseTranslator",
+        "uDWAbout",
+        "uDWExprParser",
+        "uRESTDWDriverFD",
+        "uRESTDWDriverRDW",
+        "uRESTDWDriverZEOS",
+        "dwCGIRunner",
+        "dwISAPIRunner",
+        "DWDCPbase64",
+        "DWDCPblockciphers",
+        "DWDCPcast256",
+        "DWDCPconst",
+        "DWDCPcrypt2",
+        "DWDCPrijndael",
+        "DWDCPsha256",
+        "DWDCPtypes",
+        "RDWCGIUNIT",
+        "RDWCGIWizard",
+        "RDWDmCGI",
+        "ServerUtils",
+        "SysTypes",
+        "URDWDm",
+        "URDWServer",
+        "dmdwcgiserver",
+        "restdwdrivermydac",
+        "restdwdriverrdw",
+        "restdwdriverunidac",
+        "restdwdriverzeos",
+        "restdwlazdriver",
+        "uDWConst404HTML",
+        "uDWFieldSourceEditor",
+        "uDWJSONViewer",
+        "uDWReqParamsEditor",
+        "uDWRequestDBG",
+        "uDWSqlEditor",
+        "uDWUpdSqlEditor",
+        "uSQLSave",
+        "uSystemEvents"
+      ],
       "prefixos": [
-        "RALRESTDW"
+        "RALRESTDW",
+        "uRESTDW"
       ],
       "descricao": {
         "pt-BR": "As units do RESTDW2RAL saem do uses: o projeto deixa de depender dele. O código que ainda usa os tipos delas é tratado pelas regras de formulário e de código; o que sobrar aparece como item para você.",
@@ -42,7 +109,40 @@
       "ide": "ambos",
       "pacotes": [],
       "prefixos": [
-        "RALRESTDW"
+        "RALRESTDW",
+        "RESTDWCore",
+        "RESTDWIndy",
+        "RESTDWSocket",
+        "RESTDWFpHttp",
+        "RESTDWHttpDef",
+        "RESTDWNative",
+        "RESTDWShell",
+        "RESTDataWareComponents",
+        "RESTDataWareCoreEditor",
+        "RESTDWSelfSigned",
+        "RESTDWVideo",
+        "RESTDWjClient",
+        "RESTDWSQLDB",
+        "RESTDWLazarusDriver",
+        "RESTDWFireDACDriver",
+        "RESTDWADODriver",
+        "RESTDWADOPhys",
+        "RESTDWAnyDAC",
+        "RESTDWApolloDBDriver",
+        "RESTDWDBExpress",
+        "RESTDWIbDAC",
+        "RESTDWInterbase",
+        "RESTDWMyDACDriver",
+        "RESTDWUnidacDriver",
+        "RESTDWZeos8Driver",
+        "RESTDWZeosDriver",
+        "RESTDWWizards",
+        "RESTDataWare",
+        "RestDatawareCORE",
+        "RestEasyObjectsCORE",
+        "RESTDWDriver",
+        "RESTDWLazDriver",
+        "DWhtmlEditor"
       ],
       "descricao": {
         "pt-BR": "Os pacotes do RESTDW2RAL saem das dependências do projeto (DCC_UsePackage, requires, RequiredPackages).",
@@ -129,7 +229,9 @@
         "pas"
       ],
       "mapa": {
-        "TRALRESTDWIndyServicePooler": "TRALIndyServer"
+        "TRALRESTDWIndyServicePooler": "TRALIndyServer",
+        "TRESTServicePoolerBase": "TRALServer",
+        "TRESTDWServicePoolerBase": "TRALServer"
       },
       "descricao": {
         "pt-BR": "O tipo TRALRESTDWIndyServicePooler nas declarações do código passa a TRALIndyServer.",
@@ -141,6 +243,28 @@
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       }
+    },
+    {
+      "id": "2.0/rdw-uses-ralserver",
+      "acao": "uses-adicionar",
+      "onde": [
+        "pas"
+      ],
+      "unit": "RALServer",
+      "quando-identificador": [
+        "TRALServer"
+      ],
+      "descricao": {
+        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
+        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
+        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
+        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+      },
+      "topico": "rdw-servidor"
     },
     {
       "id": "2.0/rdw-cliente-trestdwidclientrest",
@@ -188,6 +312,70 @@
       }
     },
     {
+      "id": "2.0/rdw-datamodule",
+      "topico": "rdw-servidor",
+      "acao": "base-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": [
+        "TServerMethodDataModule",
+        "TRALRESTDWDataModule",
+        "TRESTDWServerMethodDataModule"
+      ],
+      "para": "TDataModule",
+      "propriedades": [
+        "Encoding",
+        "QueuedRequest",
+        "ClientWelcomeMessage",
+        "OnReplyEvent",
+        "OnUserBasicAuth",
+        "OnMassiveProcess",
+        "OnAfterMassiveLineProcess",
+        "OnMassiveBegin",
+        "OnMassiveAfterStartTransaction",
+        "OnMassiveAfterBeforeCommit",
+        "OnMassiveAfterAfterCommit",
+        "OnMassiveEnd",
+        "OnWelcomeMessage"
+      ],
+      "prefixos": [
+        "ClientInfo"
+      ],
+      "descricao": {
+        "pt-BR": "O ancestral do DataModule do servidor (RDW) passa a TDataModule e saem do formulário as propriedades que só o ancestral antigo tinha (Encoding, QueuedRequest, ClientInfo, ganchos do massive).",
+        "en-US": "The ancestor of the server DataModule (RDW) becomes TDataModule and the properties only the old ancestor had (Encoding, QueuedRequest, ClientInfo, massive hooks) leave the form.",
+        "es-ES": "El ancestro del DataModule del servidor (RDW) pasa a TDataModule y salen del formulario las propiedades que solo el ancestro antiguo tenía (Encoding, QueuedRequest, ClientInfo, ganchos del massive)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: o DataModule do servidor deve descender de TDataModule; tire as propriedades do ancestral antigo.",
+        "en-US": "In %arquivo%: the server DataModule must descend from TDataModule; remove the old ancestor's properties.",
+        "es-ES": "En %arquivo%: el DataModule del servidor debe descender de TDataModule; quite las propiedades del ancestro antiguo."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-metodos",
+      "topico": "rdw-servidor",
+      "acao": "atribuicao-remover",
+      "onde": [
+        "pas"
+      ],
+      "propriedades": [
+        "ServerMethodClass"
+      ],
+      "trecho": "%trecho%",
+      "descricao": {
+        "pt-BR": "A atribuição de ServerMethodClass sai do código, porque o servidor do RAL não usa esse conceito.",
+        "en-US": "The ServerMethodClass assignment leaves the code, because the RAL server does not use that concept.",
+        "es-ES": "La asignación de ServerMethodClass sale del código, porque el servidor de RAL no usa ese concepto."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: a atribuição %nome% saiu (%trecho%). O RAL não recebe a classe do DataModule no servidor: crie o DataModule e chame o método CriarRotas… dele passando o servidor, que é onde as rotas dos eventos nascem.",
+        "en-US": "In %arquivo%: the assignment %nome% was removed (%trecho%). RAL does not take the DataModule class in the server: create the DataModule and call its CriarRotas… method passing the server, which is where the event routes are created.",
+        "es-ES": "En %arquivo%: la asignación %nome% salió (%trecho%). RAL no recibe la clase del DataModule en el servidor: cree el DataModule y llame su método CriarRotas… pasando el servidor, que es donde nacen las rutas de los eventos."
+      }
+    },
+    {
       "id": "2.0/rdw-handlers",
       "topico": "rdw-eventos",
       "acao": "handler-reescrever",
@@ -208,7 +396,53 @@
         "en-US": "In %arquivo%, line %linha%: rewrite %trecho% with the RAL API (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType).",
         "es-ES": "En %arquivo%, línea %linha%: reescriba %trecho% con la API de RAL (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType)."
       },
-      "trecho": "%trecho%"
+      "trecho": "%trecho%",
+      "identificadores": [
+        "AuthenticationOptions",
+        "DWVERSAO",
+        "RESTDWVERSAO",
+        "RESTDWVersao",
+        "TConnStatus",
+        "TDWContextRules",
+        "TDWJSONArray",
+        "TDWJSONObject",
+        "TDWParams",
+        "TIdStatus",
+        "TJSONValue",
+        "TRALRESTDWUserBasicAuth",
+        "TRDWAuthOptionBasic",
+        "TRDWAuthOptionBearerClient",
+        "TRDWAuthOptionBearerServer",
+        "TRDWAuthOptionTokenClient",
+        "TRDWAuthOptionTokenServer",
+        "TRDWAuthTokenParam",
+        "TRDWServerContext",
+        "TRESTDWAuthOptionBasic",
+        "TRESTDWAuthOptionBearerClient",
+        "TRESTDWAuthOptionBearerServer",
+        "TRESTDWAuthOptionTokenClient",
+        "TRESTDWAuthOptionTokenServer",
+        "TRESTDWAuthRequest",
+        "TRESTDWAuthTokenParam",
+        "TRESTDWJSONObject",
+        "TUserBasicAuth",
+        "TUserTokenAuth",
+        "TWorkMode",
+        "jmDBWare",
+        "jmDataware",
+        "jmPureJSON",
+        "jmUniDAC",
+        "rdwAOBasic",
+        "rdwAOBearer",
+        "rdwAONone",
+        "rdwAOToken",
+        "uDWConsts",
+        "uDWConstsData",
+        "uDWJSON",
+        "uDWJSONObject",
+        "uRESTDWBase",
+        "uRESTDWConsts"
+      ]
     },
     {
       "id": "2.0/rdw-eventos-classe",
@@ -396,6 +630,2212 @@
         "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRALRESTDWClientSQL": "TRALDBBufDataset"
+      }
+    },
+    {
+      "id": "2.0/rdw-caminho-remover",
+      "topico": "rdw-projeto",
+      "acao": "caminho-remover",
+      "onde": [
+        "dproj",
+        "lpi",
+        "lpk"
+      ],
+      "segmentos": [
+        "REST DataWare",
+        "REST-DataWare",
+        "RestDW 1.4.3",
+        "RDW143GitHub",
+        "RESTDW",
+        "RestDataWare",
+        "RDW"
+      ],
+      "prefixos": [
+        "$(RDW",
+        "$(RESTDW",
+        "RESTDW",
+        "RestEasyObjects"
+      ],
+      "descricao": {
+        "pt-BR": "As pastas de código do REST DataWare 2.1 saem dos caminhos de busca do projeto.",
+        "en-US": "The REST DataWare 2.1 source folders leave the project's search paths.",
+        "es-ES": "Las carpetas de código de REST DataWare 2.1 salen de las rutas de búsqueda del proyecto."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: tire dos caminhos de busca toda pasta do REST DataWare 2.1.",
+        "en-US": "In %arquivo%: remove every REST DataWare 2.1 folder from the search paths.",
+        "es-ES": "En %arquivo%: quite de las rutas de búsqueda toda carpeta de REST DataWare 2.1."
+      }
+    },
+    {
+      "id": "2.0/rdw-define-remover",
+      "topico": "rdw-projeto",
+      "acao": "definir-remover",
+      "onde": [
+        "dproj",
+        "lpi",
+        "lpk",
+        "pas",
+        "dpr",
+        "lpr",
+        "dpk"
+      ],
+      "definicoes": [
+        "RESTDWLAZARUS",
+        "RESTDWFMX",
+        "RESTDWDEBUG",
+        "RDWSYNOPSE",
+        "RESTDWANDROID",
+        "RESTDWHTMLDESIGNER",
+        "RDWGOOGLEDOCS"
+      ],
+      "descricao": {
+        "pt-BR": "Os defines de compilação do REST DataWare 2.1 saem do projeto.",
+        "en-US": "The REST DataWare 2.1 compile defines leave the project.",
+        "es-ES": "Los defines de compilación de REST DataWare 2.1 salen del proyecto."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: tire os defines do REST DataWare 2.1 (RESTDWLAZARUS, RDWSYNOPSE...).",
+        "en-US": "In %arquivo%: remove the REST DataWare 2.1 defines (RESTDWLAZARUS, RDWSYNOPSE...).",
+        "es-ES": "En %arquivo%: quite los defines de REST DataWare 2.1 (RESTDWLAZARUS, RDWSYNOPSE...)."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-2.1",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWIdServicePooler",
+      "para": "TRALIndyServer",
+      "unit": "RALIndyServer",
+      "propriedades": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRESTDWIdServicePooler do REST DataWare 2.1 vira um TRALIndyServer. ServicePort passa a Port e RootPath a PathBase; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
+        "en-US": "The REST DataWare 2.1 server TRESTDWIdServicePooler becomes a TRALIndyServer. ServicePort becomes Port and RootPath becomes PathBase; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
+        "es-ES": "El servidor TRESTDWIdServicePooler de REST DataWare 2.1 pasa a ser un TRALIndyServer. ServicePort pasa a Port y RootPath a PathBase; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-trestdwidclientrest-2.1",
+      "topico": "rdw-cliente",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWIdClientREST",
+      "para": "TRALClient",
+      "unit": "RALClient",
+      "propriedades": {
+        "RequestTimeOut": "RequestTimeout"
+      },
+      "descricao": {
+        "pt-BR": "O cliente TRESTDWIdClientREST do REST DataWare 2.1 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 2.1 client TRESTDWIdClientREST becomes a TRALClient. RequestTimeOut becomes RequestTimeout; Host and Port become BaseURL and authentication becomes a client plugin, and what has no equivalent leaves the form and shows up as an item for you.",
+        "es-ES": "El cliente TRESTDWIdClientREST de REST DataWare 2.1 pasa a ser un TRALClient. RequestTimeOut pasa a RequestTimeout; Host y Puerto pasan a BaseURL y la autenticación pasa a ser un plugin de cliente, y lo que no tiene equivalente sale del formulario y aparece como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
+      },
+      "url-host": [
+        "Host"
+      ],
+      "url-porta": [
+        "Port"
+      ],
+      "url-ssl": [
+        "UseSSL"
+      ],
+      "url-porta-padrao": "8082"
+    },
+    {
+      "id": "2.0/rdw-cliente-trestdwidclientpooler",
+      "topico": "rdw-cliente",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWIdClientPooler",
+      "para": "TRALClient",
+      "unit": "RALClient",
+      "propriedades": {
+        "RequestTimeOut": "RequestTimeout"
+      },
+      "descricao": {
+        "pt-BR": "O cliente TRESTDWIdClientPooler do REST DataWare 2.1 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 2.1 client TRESTDWIdClientPooler becomes a TRALClient. RequestTimeOut becomes RequestTimeout; Host and Port become BaseURL and authentication becomes a client plugin, and what has no equivalent leaves the form and shows up as an item for you.",
+        "es-ES": "El cliente TRESTDWIdClientPooler de REST DataWare 2.1 pasa a ser un TRALClient. RequestTimeOut pasa a RequestTimeout; Host y Puerto pasan a BaseURL y la autenticación pasa a ser un plugin de cliente, y lo que no tiene equivalente sale del formulario y aparece como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
+      },
+      "url-host": [
+        "Host"
+      ],
+      "url-porta": [
+        "Port"
+      ],
+      "url-ssl": [
+        "UseSSL"
+      ],
+      "url-porta-padrao": "8082"
+    },
+    {
+      "id": "2.0/rdw-cliente-tipo-trestdwidclientpooler",
+      "topico": "rdw-cliente",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWIdClientPooler": "TRALClient"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWIdClientPooler nas declarações do código passa a TRALClient.",
+        "en-US": "The type TRESTDWIdClientPooler in the code declarations becomes TRALClient.",
+        "es-ES": "El tipo TRESTDWIdClientPooler en las declaraciones del código pasa a TRALClient."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-trestdwfphttpservicepooler",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWfpHttpServicePooler",
+      "para": "TRALfpHttpServer",
+      "unit": "RALfpHTTPServer",
+      "propriedades": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRESTDWfpHttpServicePooler do REST DataWare 2.1 vira um TRALfpHttpServer. ServicePort passa a Port e RootPath a PathBase; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
+        "en-US": "The REST DataWare 2.1 server TRESTDWfpHttpServicePooler becomes a TRALfpHttpServer. ServicePort becomes Port and RootPath becomes PathBase; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
+        "es-ES": "El servidor TRESTDWfpHttpServicePooler de REST DataWare 2.1 pasa a ser un TRALfpHttpServer. ServicePort pasa a Port y RootPath a PathBase; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo-trestdwfphttpservicepooler",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWfpHttpServicePooler": "TRALfpHttpServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWfpHttpServicePooler nas declarações do código passa a TRALfpHttpServer.",
+        "en-US": "The type TRESTDWfpHttpServicePooler in the code declarations becomes TRALfpHttpServer.",
+        "es-ES": "El tipo TRESTDWfpHttpServicePooler en las declaraciones del código pasa a TRALfpHttpServer."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-trestdwicsservicepooler",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWIcsServicePooler",
+      "para": "TRALIndyServer",
+      "unit": "RALIndyServer",
+      "propriedades": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRESTDWIcsServicePooler do REST DataWare 2.1 vira um TRALIndyServer. ServicePort passa a Port e RootPath a PathBase; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
+        "en-US": "The REST DataWare 2.1 server TRESTDWIcsServicePooler becomes a TRALIndyServer. ServicePort becomes Port and RootPath becomes PathBase; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
+        "es-ES": "El servidor TRESTDWIcsServicePooler de REST DataWare 2.1 pasa a ser un TRALIndyServer. ServicePort pasa a Port y RootPath a PathBase; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo-trestdwicsservicepooler",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWIcsServicePooler": "TRALIndyServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWIcsServicePooler nas declarações do código passa a TRALIndyServer.",
+        "en-US": "The type TRESTDWIcsServicePooler in the code declarations becomes TRALIndyServer.",
+        "es-ES": "El tipo TRESTDWIcsServicePooler en las declaraciones del código pasa a TRALIndyServer."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-trestdwhttpdefservicepooler",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWHttpDefServicePooler",
+      "para": "TRALIndyServer",
+      "unit": "RALIndyServer",
+      "propriedades": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRESTDWHttpDefServicePooler do REST DataWare 2.1 vira um TRALIndyServer. ServicePort passa a Port e RootPath a PathBase; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
+        "en-US": "The REST DataWare 2.1 server TRESTDWHttpDefServicePooler becomes a TRALIndyServer. ServicePort becomes Port and RootPath becomes PathBase; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
+        "es-ES": "El servidor TRESTDWHttpDefServicePooler de REST DataWare 2.1 pasa a ser un TRALIndyServer. ServicePort pasa a Port y RootPath a PathBase; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo-trestdwhttpdefservicepooler",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWHttpDefServicePooler": "TRALIndyServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWHttpDefServicePooler nas declarações do código passa a TRALIndyServer.",
+        "en-US": "The type TRESTDWHttpDefServicePooler in the code declarations becomes TRALIndyServer.",
+        "es-ES": "El tipo TRESTDWHttpDefServicePooler en las declaraciones del código pasa a TRALIndyServer."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-trestdwauthbasic",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWAuthBasic",
+      "para": "TRALServerBasicAuth",
+      "unit": "RALAuthentication",
+      "propriedades": {
+        "UserName": "UserName",
+        "Password": "Password"
+      },
+      "descricao": {
+        "pt-BR": "TRESTDWAuthBasic do REST DataWare 2.1 vira o plugin de autenticação Basic TRALServerBasicAuth. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
+        "en-US": "TRESTDWAuthBasic from REST DataWare 2.1 becomes the Basic authentication plugin TRALServerBasicAuth. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
+        "es-ES": "TRESTDWAuthBasic de REST DataWare 2.1 pasa a ser el plugin de autenticación Basic TRALServerBasicAuth. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-tipo-trestdwauthbasic",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWAuthBasic": "TRALServerBasicAuth"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWAuthBasic nas declarações do código passa a TRALServerBasicAuth.",
+        "en-US": "The type TRESTDWAuthBasic in the code declarations becomes TRALServerBasicAuth.",
+        "es-ES": "El tipo TRESTDWAuthBasic en las declaraciones del código pasa a TRALServerBasicAuth."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-trestdwauthtoken",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWAuthToken",
+      "para": "TRALServerJWTAuth",
+      "unit": "RALAuthentication",
+      "propriedades": {
+        "LifeCycle": "ExpirationSecs"
+      },
+      "descricao": {
+        "pt-BR": "TRESTDWAuthToken do REST DataWare 2.1 vira o plugin de autenticação por token (JWT) TRALServerJWTAuth. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
+        "en-US": "TRESTDWAuthToken from REST DataWare 2.1 becomes the token (JWT) authentication plugin TRALServerJWTAuth. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
+        "es-ES": "TRESTDWAuthToken de REST DataWare 2.1 pasa a ser el plugin de autenticación por token (JWT) TRALServerJWTAuth. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-tipo-trestdwauthtoken",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWAuthToken": "TRALServerJWTAuth"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWAuthToken nas declarações do código passa a TRALServerJWTAuth.",
+        "en-US": "The type TRESTDWAuthToken in the code declarations becomes TRALServerJWTAuth.",
+        "es-ES": "El tipo TRESTDWAuthToken en las declaraciones del código pasa a TRALServerJWTAuth."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-trestdwauthoauth",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWAuthOAuth",
+      "para": "TRALServerOAuth2",
+      "unit": "RALOAuth2",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "TRESTDWAuthOAuth do REST DataWare 2.1 vira o plugin OAuth2 TRALServerOAuth2. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
+        "en-US": "TRESTDWAuthOAuth from REST DataWare 2.1 becomes the OAuth2 plugin TRALServerOAuth2. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
+        "es-ES": "TRESTDWAuthOAuth de REST DataWare 2.1 pasa a ser el plugin OAuth2 TRALServerOAuth2. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-tipo-trestdwauthoauth",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWAuthOAuth": "TRALServerOAuth2"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWAuthOAuth nas declarações do código passa a TRALServerOAuth2.",
+        "en-US": "The type TRESTDWAuthOAuth in the code declarations becomes TRALServerOAuth2.",
+        "es-ES": "El tipo TRESTDWAuthOAuth en las declaraciones del código pasa a TRALServerOAuth2."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-trestdwselfsigned",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWSelfSigned",
+      "para": "TRALSelfSignedPlugin",
+      "unit": "RALSelfSigned",
+      "propriedades": {
+        "CommonName": "CommonName",
+        "ExpiresDays": "ValidDays"
+      },
+      "descricao": {
+        "pt-BR": "TRESTDWSelfSigned do REST DataWare 2.1 vira o plugin de certificado autoassinado TRALSelfSignedPlugin. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
+        "en-US": "TRESTDWSelfSigned from REST DataWare 2.1 becomes the self-signed certificate plugin TRALSelfSignedPlugin. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
+        "es-ES": "TRESTDWSelfSigned de REST DataWare 2.1 pasa a ser el plugin de certificado autofirmado TRALSelfSignedPlugin. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-tipo-trestdwselfsigned",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWSelfSigned": "TRALSelfSignedPlugin"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWSelfSigned nas declarações do código passa a TRALSelfSignedPlugin.",
+        "en-US": "The type TRESTDWSelfSigned in the code declarations becomes TRALSelfSignedPlugin.",
+        "es-ES": "El tipo TRESTDWSelfSigned en las declaraciones del código pasa a TRALSelfSignedPlugin."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-eventos-classe-2.1",
+      "topico": "rdw-eventos",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWServerEvents",
+      "para": "TRALModuleRoutes",
+      "unit": "RALServer",
+      "propriedades": {},
+      "colecao-de": "Events",
+      "item-nome": [
+        "EventName",
+        "Name"
+      ],
+      "item-evento": [
+        "OnReplyEvent",
+        "OnReplyEventByType",
+        "OnReplyEventStr"
+      ],
+      "item-evento-para": "OnReply",
+      "descricao": {
+        "pt-BR": "O TRESTDWServerEvents do REST DataWare 2.1 sai do formulário: o RAL cria as rotas em código. Cada evento vira uma rota (CreateRoute) com o mesmo nome e o mesmo handler, num método CriarRotas<nome> do DataModule que você chama passando o servidor RAL. Parâmetros declarados, modo JSON e autorização do evento não existem na rota e aparecem como item para você.",
+        "en-US": "The REST DataWare 2.1 TRESTDWServerEvents leaves the form: RAL creates the routes in code. Each event becomes a route (CreateRoute) with the same name and the same handler, in a CriarRotas<name> method of the DataModule that you call passing the RAL server. Declared parameters, JSON mode and authorization of the event do not exist on the route and show up as an item for you.",
+        "es-ES": "El TRESTDWServerEvents de REST DataWare 2.1 sale del formulario: RAL crea las rutas en código. Cada evento pasa a ser una ruta (CreateRoute) con el mismo nombre y el mismo handler, en un método CriarRotas<nombre> del DataModule al que usted llama pasando el servidor RAL. Los parámetros declarados, el modo JSON y la autorización del evento no existen en la ruta y aparecen como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwpoolerdb-2.1",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWPoolerDB",
+      "para": "TRALDBModule",
+      "unit": "RALDBModule",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "O TRESTDWPoolerDB do REST DataWare 2.1 vira o módulo de banco do servidor: TRALDBModule. O que não tem par direto sai do formulário e aparece como item para você. Ligue o módulo ao servidor (Server) e configure a conexão do banco nele (Database, Hostname, Username...); o driver do RDW (RESTDriver) não existe no RAL.",
+        "en-US": "The REST DataWare 2.1 TRESTDWPoolerDB becomes the server database module: TRALDBModule. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWPoolerDB de REST DataWare 2.1 pasa a ser el módulo de base de datos del servidor: TRALDBModule. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwiddatabase-2.1",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWIdDatabase",
+      "para": "TRALDBConnection",
+      "unit": "RALDBConnection",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "O TRESTDWIdDatabase do REST DataWare 2.1 vira a conexão do cliente com o módulo de banco: TRALDBConnection. O que não tem par direto sai do formulário e aparece como item para você. Crie um TRALClient com a URL e a porta do servidor e ligue-o à conexão (Client); PoolerURL, PoolerPort, proxy e autenticação do RDW passam para o TRALClient.",
+        "en-US": "The REST DataWare 2.1 TRESTDWIdDatabase becomes the client connection to the database module: TRALDBConnection. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWIdDatabase de REST DataWare 2.1 pasa a ser la conexión del cliente con el módulo de base de datos: TRALDBConnection. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "url-host": [
+        "PoolerService",
+        "PoolerURL"
+      ],
+      "url-porta": [
+        "PoolerPort"
+      ],
+      "url-ssl": [
+        "UseSSL"
+      ],
+      "url-cliente": "Client",
+      "url-ligacao": "Client",
+      "url-porta-padrao": "8082"
+    },
+    {
+      "id": "2.0/rdw-db-trestdwclientsql-2.1",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWClientSQL",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {
+        "DataBase": "RALConnection",
+        "UpdateTableName": "UpdateTable"
+      },
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRESTDWClientSQL do REST DataWare 2.1 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 2.1 TRESTDWClientSQL becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWClientSQL de REST DataWare 2.1 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwupdatesql",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWUpdateSQL",
+      "para": "TRALDBUpdateSQL",
+      "unit": "RALStorageTypes",
+      "propriedades": {
+        "ModifySQL": "UpdateSQL"
+      },
+      "descricao": {
+        "pt-BR": "O TRESTDWUpdateSQL do REST DataWare 2.1 vira o UpdateSQL do RAL: TRALDBUpdateSQL. O que não tem par direto sai do formulário e aparece como item para você. Confira InsertSQL, UpdateSQL e DeleteSQL; LockSQL, UnlockSQL e FetchRowSQL não existem no RAL.",
+        "en-US": "The REST DataWare 2.1 TRESTDWUpdateSQL becomes the RAL UpdateSQL: TRALDBUpdateSQL. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWUpdateSQL de REST DataWare 2.1 pasa a ser el UpdateSQL de RAL: TRALDBUpdateSQL. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwupdatesql",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWUpdateSQL": "TRALDBUpdateSQL"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWUpdateSQL nas declarações do código passa a TRALDBUpdateSQL.",
+        "en-US": "The type TRESTDWUpdateSQL in the code declarations becomes TRALDBUpdateSQL.",
+        "es-ES": "El tipo TRESTDWUpdateSQL en las declaraciones del código pasa a TRALDBUpdateSQL."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwstoredprocedure",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWStoredProcedure",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {
+        "DataBase": "RALConnection"
+      },
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRESTDWStoredProcedure do REST DataWare 2.1 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 2.1 TRESTDWStoredProcedure becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWStoredProcedure de REST DataWare 2.1 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwstoredprocedure",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWStoredProcedure": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWStoredProcedure nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TRESTDWStoredProcedure in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TRESTDWStoredProcedure en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTDWStoredProcedure": "TRALDBBufDataset"
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwtable",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWTable",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {
+        "DataBase": "RALConnection",
+        "TableName": "UpdateTable"
+      },
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRESTDWTable do REST DataWare 2.1 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 2.1 TRESTDWTable becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWTable de REST DataWare 2.1 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwtable",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWTable": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWTable nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TRESTDWTable in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TRESTDWTable en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTDWTable": "TRALDBBufDataset"
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwmemtable",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWMemTable",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {},
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRESTDWMemTable do REST DataWare 2.1 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 2.1 TRESTDWMemTable becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWMemTable de REST DataWare 2.1 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwmemtable",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWMemTable": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWMemTable nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TRESTDWMemTable in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TRESTDWMemTable en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTDWMemTable": "TRALDBBufDataset"
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-1.4",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTServicePooler",
+      "para": "TRALIndyServer",
+      "unit": "RALIndyServer",
+      "propriedades": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRESTServicePooler do REST DataWare 1.4 vira um TRALIndyServer. ServicePort passa a Port e RootPath a PathBase; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
+        "en-US": "The REST DataWare 1.4 server TRESTServicePooler becomes a TRALIndyServer. ServicePort becomes Port and RootPath becomes PathBase; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
+        "es-ES": "El servidor TRESTServicePooler de REST DataWare 1.4 pasa a ser un TRALIndyServer. ServicePort pasa a Port y RootPath a PathBase; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-trestclientpooler",
+      "topico": "rdw-cliente",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTClientPooler",
+      "para": "TRALClient",
+      "unit": "RALClient",
+      "propriedades": {
+        "RequestTimeOut": "RequestTimeout"
+      },
+      "descricao": {
+        "pt-BR": "O cliente TRESTClientPooler do REST DataWare 1.4 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 1.4 client TRESTClientPooler becomes a TRALClient. RequestTimeOut becomes RequestTimeout; Host and Port become BaseURL and authentication becomes a client plugin, and what has no equivalent leaves the form and shows up as an item for you.",
+        "es-ES": "El cliente TRESTClientPooler de REST DataWare 1.4 pasa a ser un TRALClient. RequestTimeOut pasa a RequestTimeout; Host y Puerto pasan a BaseURL y la autenticación pasa a ser un plugin de cliente, y lo que no tiene equivalente sale del formulario y aparece como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
+      },
+      "url-host": [
+        "Host"
+      ],
+      "url-porta": [
+        "Port"
+      ],
+      "url-ssl": [
+        "UseSSL"
+      ],
+      "url-porta-padrao": "8082"
+    },
+    {
+      "id": "2.0/rdw-cliente-tipo-trestclientpooler",
+      "topico": "rdw-cliente",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTClientPooler": "TRALClient"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTClientPooler nas declarações do código passa a TRALClient.",
+        "en-US": "The type TRESTClientPooler in the code declarations becomes TRALClient.",
+        "es-ES": "El tipo TRESTClientPooler en las declaraciones del código pasa a TRALClient."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-tdwclientrest",
+      "topico": "rdw-cliente",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TDWClientREST",
+      "para": "TRALClient",
+      "unit": "RALClient",
+      "propriedades": {
+        "RequestTimeOut": "RequestTimeout"
+      },
+      "descricao": {
+        "pt-BR": "O cliente TDWClientREST do REST DataWare 1.4 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 1.4 client TDWClientREST becomes a TRALClient. RequestTimeOut becomes RequestTimeout; Host and Port become BaseURL and authentication becomes a client plugin, and what has no equivalent leaves the form and shows up as an item for you.",
+        "es-ES": "El cliente TDWClientREST de REST DataWare 1.4 pasa a ser un TRALClient. RequestTimeOut pasa a RequestTimeout; Host y Puerto pasan a BaseURL y la autenticación pasa a ser un plugin de cliente, y lo que no tiene equivalente sale del formulario y aparece como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
+      },
+      "url-host": [
+        "Host"
+      ],
+      "url-porta": [
+        "Port"
+      ],
+      "url-ssl": [
+        "UseSSL"
+      ],
+      "url-porta-padrao": "8082"
+    },
+    {
+      "id": "2.0/rdw-cliente-tipo-tdwclientrest",
+      "topico": "rdw-cliente",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TDWClientREST": "TRALClient"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TDWClientREST nas declarações do código passa a TRALClient.",
+        "en-US": "The type TDWClientREST in the code declarations becomes TRALClient.",
+        "es-ES": "El tipo TDWClientREST en las declaraciones del código pasa a TRALClient."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-trestdwservicesynpooler",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWServiceSynPooler",
+      "para": "TRALSynopseServer",
+      "unit": "RALSynopseServer",
+      "propriedades": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRESTDWServiceSynPooler do REST DataWare 1.4 vira um TRALSynopseServer. ServicePort passa a Port e RootPath a PathBase; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
+        "en-US": "The REST DataWare 1.4 server TRESTDWServiceSynPooler becomes a TRALSynopseServer. ServicePort becomes Port and RootPath becomes PathBase; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
+        "es-ES": "El servidor TRESTDWServiceSynPooler de REST DataWare 1.4 pasa a ser un TRALSynopseServer. ServicePort pasa a Port y RootPath a PathBase; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo-trestdwservicesynpooler",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWServiceSynPooler": "TRALSynopseServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWServiceSynPooler nas declarações do código passa a TRALSynopseServer.",
+        "en-US": "The type TRESTDWServiceSynPooler in the code declarations becomes TRALSynopseServer.",
+        "es-ES": "El tipo TRESTDWServiceSynPooler en las declaraciones del código pasa a TRALSynopseServer."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-trestservicecgi",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTServiceCGI",
+      "para": "TRALCGIServer",
+      "unit": "RALCGIServer",
+      "propriedades": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRESTServiceCGI do REST DataWare 1.4 vira um TRALCGIServer. ServicePort passa a Port e RootPath a PathBase; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
+        "en-US": "The REST DataWare 1.4 server TRESTServiceCGI becomes a TRALCGIServer. ServicePort becomes Port and RootPath becomes PathBase; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
+        "es-ES": "El servidor TRESTServiceCGI de REST DataWare 1.4 pasa a ser un TRALCGIServer. ServicePort pasa a Port y RootPath a PathBase; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo-trestservicecgi",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTServiceCGI": "TRALCGIServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTServiceCGI nas declarações do código passa a TRALCGIServer.",
+        "en-US": "The type TRESTServiceCGI in the code declarations becomes TRALCGIServer.",
+        "es-ES": "El tipo TRESTServiceCGI en las declaraciones del código pasa a TRALCGIServer."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-eventos-classe-1.4",
+      "topico": "rdw-eventos",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TDWServerEvents",
+      "para": "TRALModuleRoutes",
+      "unit": "RALServer",
+      "propriedades": {},
+      "colecao-de": "Events",
+      "item-nome": [
+        "EventName",
+        "Name"
+      ],
+      "item-evento": [
+        "OnReplyEvent",
+        "OnReplyEventByType",
+        "OnReplyEventStr"
+      ],
+      "item-evento-para": "OnReply",
+      "descricao": {
+        "pt-BR": "O TDWServerEvents do REST DataWare 1.4 sai do formulário: o RAL cria as rotas em código. Cada evento vira uma rota (CreateRoute) com o mesmo nome e o mesmo handler, num método CriarRotas<nome> do DataModule que você chama passando o servidor RAL. Parâmetros declarados, modo JSON e autorização do evento não existem na rota e aparecem como item para você.",
+        "en-US": "The REST DataWare 1.4 TDWServerEvents leaves the form: RAL creates the routes in code. Each event becomes a route (CreateRoute) with the same name and the same handler, in a CriarRotas<name> method of the DataModule that you call passing the RAL server. Declared parameters, JSON mode and authorization of the event do not exist on the route and show up as an item for you.",
+        "es-ES": "El TDWServerEvents de REST DataWare 1.4 sale del formulario: RAL crea las rutas en código. Cada evento pasa a ser una ruta (CreateRoute) con el mismo nombre y el mismo handler, en un método CriarRotas<nombre> del DataModule al que usted llama pasando el servidor RAL. Los parámetros declarados, el modo JSON y la autorización del evento no existen en la ruta y aparecen como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwpoolerdb-1.4",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWPoolerDB",
+      "para": "TRALDBModule",
+      "unit": "RALDBModule",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "O TRESTDWPoolerDB do REST DataWare 1.4 vira o módulo de banco do servidor: TRALDBModule. O que não tem par direto sai do formulário e aparece como item para você. Ligue o módulo ao servidor (Server) e configure a conexão do banco nele (Database, Hostname, Username...); o driver do RDW (RESTDriver) não existe no RAL.",
+        "en-US": "The REST DataWare 1.4 TRESTDWPoolerDB becomes the server database module: TRALDBModule. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWPoolerDB de REST DataWare 1.4 pasa a ser el módulo de base de datos del servidor: TRALDBModule. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwdatabase",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWDataBase",
+      "para": "TRALDBConnection",
+      "unit": "RALDBConnection",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "O TRESTDWDataBase do REST DataWare 1.4 vira a conexão do cliente com o módulo de banco: TRALDBConnection. O que não tem par direto sai do formulário e aparece como item para você. Crie um TRALClient com a URL e a porta do servidor e ligue-o à conexão (Client); PoolerURL, PoolerPort, proxy e autenticação do RDW passam para o TRALClient.",
+        "en-US": "The REST DataWare 1.4 TRESTDWDataBase becomes the client connection to the database module: TRALDBConnection. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWDataBase de REST DataWare 1.4 pasa a ser la conexión del cliente con el módulo de base de datos: TRALDBConnection. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "url-host": [
+        "PoolerService",
+        "PoolerURL"
+      ],
+      "url-porta": [
+        "PoolerPort"
+      ],
+      "url-ssl": [
+        "UseSSL"
+      ],
+      "url-cliente": "Client",
+      "url-ligacao": "Client",
+      "url-porta-padrao": "8082"
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwdatabase",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWDataBase": "TRALDBConnection"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWDataBase nas declarações do código passa a TRALDBConnection.",
+        "en-US": "The type TRESTDWDataBase in the code declarations becomes TRALDBConnection.",
+        "es-ES": "El tipo TRESTDWDataBase en las declaraciones del código pasa a TRALDBConnection."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwclientsql-1.4",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWClientSQL",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {
+        "DataBase": "RALConnection",
+        "UpdateTableName": "UpdateTable"
+      },
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRESTDWClientSQL do REST DataWare 1.4 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 1.4 TRESTDWClientSQL becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWClientSQL de REST DataWare 1.4 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwstoredproc",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWStoredProc",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {
+        "DataBase": "RALConnection"
+      },
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRESTDWStoredProc do REST DataWare 1.4 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 1.4 TRESTDWStoredProc becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWStoredProc de REST DataWare 1.4 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwstoredproc",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWStoredProc": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWStoredProc nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TRESTDWStoredProc in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TRESTDWStoredProc en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTDWStoredProc": "TRALDBBufDataset"
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tdwmemtable",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TDWMemtable",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {},
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TDWMemtable do REST DataWare 1.4 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 1.4 TDWMemtable becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TDWMemtable de REST DataWare 1.4 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-tdwmemtable",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TDWMemtable": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TDWMemtable nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TDWMemtable in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TDWMemtable en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TDWMemtable": "TRALDBBufDataset"
+      }
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-core",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALServer",
+        "RALClient",
+        "RALRoutes",
+        "RALParams",
+        "RALTypes",
+        "RALRequest",
+        "RALResponse",
+        "RALDBPool",
+        "RALDBConnection",
+        "RALDBBase",
+        "RALContent",
+        "RALCORS",
+        "RALSecurity",
+        "RALPlugin"
+      ],
+      "pacote": "pascalral",
+      "descricao": {
+        "pt-BR": "No Lazarus, quem usa as units do núcleo precisa exigir o pacote pascalral explicitamente; os samples da 2.0 fazem isso até em projetos que só usam o pool de banco.",
+        "en-US": "In Lazarus, anyone who uses the core units must require the pascalral package explicitly; the 2.0 samples do so even in projects that only use the database pool.",
+        "es-ES": "En Lazarus, quien usa las units del núcleo debe requerir el paquete pascalral de forma explícita; los samples de la 2.0 lo hacen incluso en proyectos que solo usan el pool de base de datos."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-auth",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALAuthentication",
+        "RALDigest",
+        "RALOAuth2"
+      ],
+      "pacote": "RALPluginAuthPackage",
+      "pacote-lazarus": "ralpluginauthpackage",
+      "descricao": {
+        "pt-BR": "As autenticações (Basic, JWT, Digest, OAuth2) saíram do núcleo e foram para o pacote RALPluginAuthPackage. Um projeto que usa essas units e liga pacotes de runtime (Delphi) ou lista os pacotes exigidos (Lazarus) precisa exigi-lo.",
+        "en-US": "The authentications (Basic, JWT, Digest, OAuth2) left the core and moved to the RALPluginAuthPackage package. A project that uses these units and links runtime packages (Delphi) or lists required packages (Lazarus) must require it.",
+        "es-ES": "Las autenticaciones (Basic, JWT, Digest, OAuth2) salieron del núcleo y pasaron al paquete RALPluginAuthPackage. Un proyecto que usa esas units y enlaza paquetes de runtime (Delphi) o lista los paquetes requeridos (Lazarus) debe requerirlo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos (sem ele, 'Class TRALServerJWTAuth not found' ao abrir o formulário).",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages (without it: 'Class TRALServerJWTAuth not found' when opening the form).",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos (sin él: 'Class TRALServerJWTAuth not found' al abrir el formulario)."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-tls",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALSelfSigned"
+      ],
+      "pacote": "RALPluginTLSPackage",
+      "pacote-lazarus": "ralplugintlspackage",
+      "descricao": {
+        "pt-BR": "O certificado autoassinado (RALSelfSigned) saiu do núcleo e foi para o pacote RALPluginTLSPackage.",
+        "en-US": "The self-signed certificate (RALSelfSigned) left the core and moved to the RALPluginTLSPackage package.",
+        "es-ES": "El certificado autofirmado (RALSelfSigned) salió del núcleo y pasó al paquete RALPluginTLSPackage."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-storage",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALStorageBIN",
+        "RALStorageJSON",
+        "RALStorageCSV",
+        "RALStorage",
+        "RALStorageTypes",
+        "RALDBTypes"
+      ],
+      "pacote": "RALStoragePackage",
+      "pacote-lazarus": "ralstoragepackage",
+      "descricao": {
+        "pt-BR": "Os storages (BIN, JSON, CSV) e os tipos compartilhados (RALStorageTypes, antigo RALDBTypes) saíram do núcleo e foram para o pacote RALStoragePackage.",
+        "en-US": "The storages (BIN, JSON, CSV) and the shared types (RALStorageTypes, formerly RALDBTypes) left the core and moved to the RALStoragePackage package.",
+        "es-ES": "Los storages (BIN, JSON, CSV) y los tipos compartidos (RALStorageTypes, antes RALDBTypes) salieron del núcleo y pasaron al paquete RALStoragePackage."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-indy",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALIndyServer",
+        "RALIndyClient"
+      ],
+      "pacote": "IndyRAL",
+      "pacote-lazarus": "indyral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor ou cliente Indy e precisa do pacote IndyRAL do RAL 2.0.",
+        "en-US": "The migrated project uses o servidor ou cliente Indy and needs the RAL 2.0 package IndyRAL.",
+        "es-ES": "El proyecto migrado usa o servidor ou cliente Indy y necesita el paquete IndyRAL de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-indylaz",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "IdComponent",
+        "IdGlobal",
+        "IdHTTP",
+        "IdSSLOpenSSL",
+        "IdTCPClient",
+        "IdTCPConnection",
+        "IdStack",
+        "IdContext"
+      ],
+      "pacote": "indylaz",
+      "pacote-lazarus": "indylaz",
+      "descricao": {
+        "pt-BR": "O código usa units do Indy, que antes vinham junto do pacote do RDW: o projeto agora pede o Indy.",
+        "en-US": "The code uses Indy units, which came with the RDW package before: the project now requires Indy.",
+        "es-ES": "El código usa units de Indy, que antes venían con el paquete del RDW: el proyecto ahora pide Indy."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-zeos",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "ZConnection",
+        "ZDataset",
+        "ZAbstractRODataset",
+        "ZAbstractConnection",
+        "ZSqlProcessor",
+        "ZAbstractDataset",
+        "ZDbcIntfs"
+      ],
+      "pacote": "zcomponent",
+      "pacote-lazarus": "zcomponent",
+      "descricao": {
+        "pt-BR": "O código usa o Zeos, que antes vinha junto dos caminhos do RDW: o projeto agora pede o pacote do Zeos.",
+        "en-US": "The code uses Zeos, which came with the RDW paths before: the project now requires the Zeos package.",
+        "es-ES": "El código usa Zeos, que antes venía con las rutas del RDW: el proyecto ahora pide el paquete de Zeos."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-synopse",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALSynopseServer"
+      ],
+      "pacote": "SynopseRAL",
+      "pacote-lazarus": "synopseral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor Synopse e precisa do pacote SynopseRAL do RAL 2.0.",
+        "en-US": "The migrated project uses o servidor Synopse and needs the RAL 2.0 package SynopseRAL.",
+        "es-ES": "El proyecto migrado usa o servidor Synopse y necesita el paquete SynopseRAL de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-fphttp",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALfpHTTPServer"
+      ],
+      "pacote": "fphttpral",
+      "pacote-lazarus": "fphttpral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor fpHttp e precisa do pacote fphttpral do RAL 2.0.",
+        "en-US": "The migrated project uses o servidor fpHttp and needs the RAL 2.0 package fphttpral.",
+        "es-ES": "El proyecto migrado usa o servidor fpHttp y necesita el paquete fphttpral de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-cgi",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALCGIServer"
+      ],
+      "pacote": "cgiral",
+      "pacote-lazarus": "cgiral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor CGI e precisa do pacote cgiral do RAL 2.0.",
+        "en-US": "The migrated project uses o servidor CGI and needs the RAL 2.0 package cgiral.",
+        "es-ES": "El proyecto migrado usa o servidor CGI y necesita el paquete cgiral de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALDBModule",
+        "RALDBConnection",
+        "RALDBBase",
+        "RALDBPool"
+      ],
+      "pacote": "RALDBPackage",
+      "pacote-lazarus": "raldbpackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o módulo de banco e precisa do pacote RALDBPackage do RAL 2.0.",
+        "en-US": "The migrated project uses o módulo de banco and needs the RAL 2.0 package RALDBPackage.",
+        "es-ES": "El proyecto migrado usa o módulo de banco y necesita el paquete RALDBPackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db-fd",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "delphi",
+      "units": [
+        "RALDBFiredacMemTable"
+      ],
+      "pacote": "RALDBFireDACPackage",
+      "pacote-lazarus": "raldbfiredacpackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o dataset FireDAC e precisa do pacote RALDBFireDACPackage do RAL 2.0.",
+        "en-US": "The migrated project uses o dataset FireDAC and needs the RAL 2.0 package RALDBFireDACPackage.",
+        "es-ES": "El proyecto migrado usa o dataset FireDAC y necesita el paquete RALDBFireDACPackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db-sqldb",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALDBBufDataset"
+      ],
+      "pacote": "raldbsqldbpackage",
+      "pacote-lazarus": "raldbsqldbpackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o dataset SQLdb e precisa do pacote raldbsqldbpackage do RAL 2.0.",
+        "en-US": "The migrated project uses o dataset SQLdb and needs the RAL 2.0 package raldbsqldbpackage.",
+        "es-ES": "El proyecto migrado usa o dataset SQLdb y necesita el paquete raldbsqldbpackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-metodos-desativar",
+      "topico": "rdw-residuo",
+      "acao": "metodo-desativar",
+      "onde": [
+        "pas"
+      ],
+      "trecho": "%trecho%",
+      "descricao": {
+        "pt-BR": "Métodos que tratam eventos do RDW (parâmetros de tipos do RDW) ficam entre {$IFDEF RALMIG_RDW}…{$ENDIF}: o código é guardado, mas não compila no RAL.",
+        "en-US": "Methods that handle RDW events (parameters of RDW types) are wrapped in {$IFDEF RALMIG_RDW}…{$ENDIF}: the code is kept but does not compile on RAL.",
+        "es-ES": "Los métodos que tratan eventos del RDW (parámetros de tipos del RDW) quedan entre {$IFDEF RALMIG_RDW}…{$ENDIF}: el código se guarda, pero no compila en RAL."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: o método %nome% trata um evento do RDW (usa tipos dele) e foi desativado com {$IFDEF RALMIG_RDW}; reescreva-o com o recurso equivalente do RAL (%trecho%).",
+        "en-US": "In %arquivo%: the method %nome% handles an RDW event (uses RDW types) and was disabled with {$IFDEF RALMIG_RDW}; rewrite it with the equivalent RAL feature (%trecho%).",
+        "es-ES": "En %arquivo%: el método %nome% trata un evento del RDW (usa tipos suyos) y fue desactivado con {$IFDEF RALMIG_RDW}; reescríbalo con el recurso equivalente de RAL (%trecho%)."
+      },
+      "tipos": [
+        "TDWParams",
+        "TRESTDWParams",
+        "TRALRESTDWParams",
+        "TConnStatus",
+        "TIdStatus",
+        "TWorkMode",
+        "TRDWAuthTokenParam",
+        "TRDWAuthOptionBasic",
+        "TRDWAuthOptionTokenServer",
+        "TRDWAuthOptionTokenClient",
+        "TRDWAuthOptionBearerServer",
+        "TRDWAuthOptionBearerClient",
+        "TRESTDWAuthOptionBasic",
+        "TRESTDWAuthOptionTokenServer",
+        "TRESTDWAuthOptionTokenClient",
+        "TRESTDWAuthOptionBearerServer",
+        "TRESTDWAuthOptionBearerClient",
+        "TRESTDWAuthTokenParam",
+        "TRESTDWAuthRequest",
+        "TUserBasicAuth",
+        "TUserTokenAuth",
+        "TRALRESTDWUserBasicAuth",
+        "TRDWServerContext",
+        "TDWContextRules",
+        "TJSONValue",
+        "TDWJSONObject",
+        "TDWJSONArray",
+        "TRESTDWJSONObject"
+      ],
+      "identificadores": [
+        "AuthenticationOptions",
+        "DWVERSAO",
+        "RESTDWVERSAO",
+        "RESTDWVersao",
+        "TRDWAuthOptionBasic",
+        "TRDWAuthOptionBearerClient",
+        "TRDWAuthOptionBearerServer",
+        "TRDWAuthOptionTokenClient",
+        "TRDWAuthOptionTokenServer",
+        "TRDWAuthTokenParam",
+        "TRESTDWAuthOptionBasic",
+        "TRESTDWAuthOptionBearerClient",
+        "TRESTDWAuthOptionBearerServer",
+        "TRESTDWAuthOptionTokenClient",
+        "TRESTDWAuthOptionTokenServer",
+        "rdwAOBasic",
+        "rdwAOBearer",
+        "rdwAONone",
+        "rdwAOToken",
+        "uDWConsts",
+        "uDWConstsData",
+        "uDWJSON",
+        "uDWJSONObject",
+        "uRESTDWBase",
+        "uRESTDWConsts"
+      ],
+      "classes-membros": [
+        "TRALClient",
+        "TRALDBConnection",
+        "TRALIndyServer",
+        "TRALSynopseServer",
+        "TRALfpHttpServer",
+        "TRALCGIServer",
+        "TRALServer",
+        "TRALModuleRoutes",
+        "TRALDBModule",
+        "TRALCORSPlugin"
+      ],
+      "classes-dados": [
+        "TRALDBFDMemTable",
+        "TRALDBBufDataset"
+      ],
+      "membros-rdw": [
+        "MassiveCount",
+        "MassiveToJSON",
+        "MassiveReset",
+        "MassiveCache",
+        "ApplyUpdates",
+        "DataBase",
+        "BinaryRequest",
+        "Datapacks",
+        "OnGetDataError",
+        "MassiveType",
+        "AutoCommitData",
+        "AutoRefreshAfterCommit",
+        "RaiseErrors",
+        "CacheUpdateRecords",
+        "UpdateTableName",
+        "MasterDataSet",
+        "MasterCascadeDelete",
+        "RelationFields",
+        "MassiveMode",
+        "InBlockEvents",
+        "OpenCursor"
+      ]
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo-2.1",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWIdServicePooler": "TRALIndyServer",
+        "TRESTServicePoolerBase": "TRALServer",
+        "TRESTDWServicePoolerBase": "TRALServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWIdServicePooler nas declarações do código passa a TRALIndyServer.",
+        "en-US": "The type TRESTDWIdServicePooler in the code declarations becomes TRALIndyServer.",
+        "es-ES": "El tipo TRESTDWIdServicePooler en las declaraciones del código pasa a TRALIndyServer."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-tipo-trestdwidclientrest-2.1",
+      "topico": "rdw-cliente",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWIdClientREST": "TRALClient"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWIdClientREST nas declarações do código passa a TRALClient.",
+        "en-US": "The type TRESTDWIdClientREST in the code declarations becomes TRALClient.",
+        "es-ES": "El tipo TRESTDWIdClientREST en las declaraciones del código pasa a TRALClient."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-datamodule-2.1",
+      "topico": "rdw-servidor",
+      "acao": "base-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": [
+        "TServerMethodDataModule",
+        "TRESTDWServerMethodDataModule"
+      ],
+      "para": "TDataModule",
+      "propriedades": [
+        "Encoding",
+        "QueuedRequest",
+        "ClientWelcomeMessage",
+        "OnReplyEvent",
+        "OnUserBasicAuth",
+        "OnMassiveProcess",
+        "OnAfterMassiveLineProcess",
+        "OnMassiveBegin",
+        "OnMassiveAfterStartTransaction",
+        "OnMassiveAfterBeforeCommit",
+        "OnMassiveAfterAfterCommit",
+        "OnMassiveEnd",
+        "OnWelcomeMessage"
+      ],
+      "prefixos": [
+        "ClientInfo"
+      ],
+      "descricao": {
+        "pt-BR": "O ancestral do DataModule do servidor (RDW) passa a TDataModule e saem do formulário as propriedades que só o ancestral antigo tinha (Encoding, QueuedRequest, ClientInfo, ganchos do massive).",
+        "en-US": "The ancestor of the server DataModule (RDW) becomes TDataModule and the properties only the old ancestor had (Encoding, QueuedRequest, ClientInfo, massive hooks) leave the form.",
+        "es-ES": "El ancestro del DataModule del servidor (RDW) pasa a TDataModule y salen del formulario las propiedades que solo el ancestro antiguo tenía (Encoding, QueuedRequest, ClientInfo, ganchos del massive)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: o DataModule do servidor deve descender de TDataModule; tire as propriedades do ancestral antigo.",
+        "en-US": "In %arquivo%: the server DataModule must descend from TDataModule; remove the old ancestor's properties.",
+        "es-ES": "En %arquivo%: el DataModule del servidor debe descender de TDataModule; quite las propiedades del ancestro antiguo."
+      }
+    },
+    {
+      "id": "2.0/rdw-eventos-tipo-2.1",
+      "topico": "rdw-eventos",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWServerEvents": "TRALModuleRoutes"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWServerEvents nas declarações do código passa a TRALModuleRoutes.",
+        "en-US": "The type TRESTDWServerEvents in the code declarations becomes TRALModuleRoutes.",
+        "es-ES": "El tipo TRESTDWServerEvents en las declaraciones del código pasa a TRALModuleRoutes."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwpoolerdb-2.1",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWPoolerDB": "TRALDBModule"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWPoolerDB nas declarações do código passa a TRALDBModule.",
+        "en-US": "The type TRESTDWPoolerDB in the code declarations becomes TRALDBModule.",
+        "es-ES": "El tipo TRESTDWPoolerDB en las declaraciones del código pasa a TRALDBModule."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwiddatabase-2.1",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWIdDatabase": "TRALDBConnection"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWIdDatabase nas declarações do código passa a TRALDBConnection.",
+        "en-US": "The type TRESTDWIdDatabase in the code declarations becomes TRALDBConnection.",
+        "es-ES": "El tipo TRESTDWIdDatabase en las declaraciones del código pasa a TRALDBConnection."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwclientsql-2.1",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWClientSQL": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWClientSQL nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TRESTDWClientSQL in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TRESTDWClientSQL en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTDWClientSQL": "TRALDBBufDataset"
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo-1.4",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTServicePooler": "TRALIndyServer",
+        "TRESTServicePoolerBase": "TRALServer",
+        "TRESTDWServicePoolerBase": "TRALServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTServicePooler nas declarações do código passa a TRALIndyServer.",
+        "en-US": "The type TRESTServicePooler in the code declarations becomes TRALIndyServer.",
+        "es-ES": "El tipo TRESTServicePooler en las declaraciones del código pasa a TRALIndyServer."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-datamodule-1.4",
+      "topico": "rdw-servidor",
+      "acao": "base-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": [
+        "TServerMethodDataModule"
+      ],
+      "para": "TDataModule",
+      "propriedades": [
+        "Encoding",
+        "QueuedRequest",
+        "ClientWelcomeMessage",
+        "OnReplyEvent",
+        "OnUserBasicAuth",
+        "OnMassiveProcess",
+        "OnAfterMassiveLineProcess",
+        "OnMassiveBegin",
+        "OnMassiveAfterStartTransaction",
+        "OnMassiveAfterBeforeCommit",
+        "OnMassiveAfterAfterCommit",
+        "OnMassiveEnd",
+        "OnWelcomeMessage"
+      ],
+      "prefixos": [
+        "ClientInfo"
+      ],
+      "descricao": {
+        "pt-BR": "O ancestral do DataModule do servidor (RDW) passa a TDataModule e saem do formulário as propriedades que só o ancestral antigo tinha (Encoding, QueuedRequest, ClientInfo, ganchos do massive).",
+        "en-US": "The ancestor of the server DataModule (RDW) becomes TDataModule and the properties only the old ancestor had (Encoding, QueuedRequest, ClientInfo, massive hooks) leave the form.",
+        "es-ES": "El ancestro del DataModule del servidor (RDW) pasa a TDataModule y salen del formulario las propiedades que solo el ancestro antiguo tenía (Encoding, QueuedRequest, ClientInfo, ganchos del massive)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: o DataModule do servidor deve descender de TDataModule; tire as propriedades do ancestral antigo.",
+        "en-US": "In %arquivo%: the server DataModule must descend from TDataModule; remove the old ancestor's properties.",
+        "es-ES": "En %arquivo%: el DataModule del servidor debe descender de TDataModule; quite las propiedades del ancestro antiguo."
+      }
+    },
+    {
+      "id": "2.0/rdw-eventos-tipo-1.4",
+      "topico": "rdw-eventos",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TDWServerEvents": "TRALModuleRoutes"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TDWServerEvents nas declarações do código passa a TRALModuleRoutes.",
+        "en-US": "The type TDWServerEvents in the code declarations becomes TRALModuleRoutes.",
+        "es-ES": "El tipo TDWServerEvents en las declaraciones del código pasa a TRALModuleRoutes."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-sem-equivalente",
+      "topico": "rdw-residuo",
+      "acao": "objeto-sem-equivalente",
+      "onde": [
+        "form",
+        "pas"
+      ],
+      "classes": [
+        "TRESTDWADODriver",
+        "TRESTDWADOPhysLink",
+        "TRESTDWAnyDACDriver",
+        "TRESTDWApolloDBDriver",
+        "TRESTDWBatchMove",
+        "TRESTDWBufferDB",
+        "TRESTDWClientEvents",
+        "TRESTDWContextRules",
+        "TRESTDWDBExpressDriver",
+        "TRESTDWDBExpressPhysLink",
+        "TRESTDWFireDACDriver",
+        "TRESTDWFireDACPhysLink",
+        "TRESTDWFpHttpFirebaseCloudMessaging",
+        "TRESTDWHttpDefFirebaseCloudMessaging",
+        "TRESTDWIBDACDriver",
+        "TRESTDWIcsFirebaseCloudMessaging",
+        "TRESTDWIdClientRoutes",
+        "TRESTDWIdFirebaseCloudMessaging",
+        "TRESTDWIdPoolerList",
+        "TRESTDWIdProxyRequest",
+        "TRESTDWIdServerRoutes",
+        "TRESTDWInterbaseDriver",
+        "TRESTDWLazarusDriver",
+        "TRESTDWMassiveCache",
+        "TRESTDWMassiveSQLCache",
+        "TRESTDWMyDACDriver",
+        "TRESTDWNativeDriver",
+        "TRESTDWNativeLinkADO",
+        "TRESTDWNativeLinkDBExpress",
+        "TRESTDWNativeLinkFD",
+        "TRESTDWNativeLinkSQLDB",
+        "TRESTDWNativeLinkZeos",
+        "TRESTDWResponseTranslator",
+        "TRESTDWSQLDBPhysLink",
+        "TRESTDWServerContext",
+        "TRESTDWServerVideoStream",
+        "TRESTDWShellService",
+        "TRESTDWUniDACDriver",
+        "TRESTDWVideoLiveBuffer",
+        "TRESTDWVideoPlayer",
+        "TRESTDWZeosDriver",
+        "TRESTDWZeosPhysLink",
+        "TRESTDWjClientLAMWClientPooler",
+        "TRESTDWjClientLAMWClientREST",
+        "TRESTDWjClientLAMWDatabase",
+        "TRESTDWjClientLAMWFirebaseCloudMessaging",
+        "TDWCGIRunner",
+        "TDWClientEvents",
+        "TDWContextRules",
+        "TDWISAPIRunner",
+        "TDWMassiveCache",
+        "TDWMassiveSQLCache",
+        "TDWResponseTranslator",
+        "TDWServerContext",
+        "TRESTDWClientNotification",
+        "TRESTDWDriverAD",
+        "TRESTDWDriverApolloDB",
+        "TRESTDWDriverFD",
+        "TRESTDWDriverMYDAC",
+        "TRESTDWDriverRDW",
+        "TRESTDWDriverUNIDAC",
+        "TRESTDWDriverUniDAC",
+        "TRESTDWDriverZEOS",
+        "TRESTDWDriverZeos",
+        "TRESTDWLazDriver",
+        "TRESTDWPoolerList",
+        "TRESTDWServiceNotification"
+      ],
+      "identificadores": [
+        "TRESTDWADODriver",
+        "TRESTDWADOPhysLink",
+        "TRESTDWAnyDACDriver",
+        "TRESTDWApolloDBDriver",
+        "TRESTDWBatchMove",
+        "TRESTDWBufferDB",
+        "TRESTDWClientEvents",
+        "TRESTDWContextRules",
+        "TRESTDWDBExpressDriver",
+        "TRESTDWDBExpressPhysLink",
+        "TRESTDWFireDACDriver",
+        "TRESTDWFireDACPhysLink",
+        "TRESTDWFpHttpFirebaseCloudMessaging",
+        "TRESTDWHttpDefFirebaseCloudMessaging",
+        "TRESTDWIBDACDriver",
+        "TRESTDWIcsFirebaseCloudMessaging",
+        "TRESTDWIdClientRoutes",
+        "TRESTDWIdFirebaseCloudMessaging",
+        "TRESTDWIdPoolerList",
+        "TRESTDWIdProxyRequest",
+        "TRESTDWIdServerRoutes",
+        "TRESTDWInterbaseDriver",
+        "TRESTDWLazarusDriver",
+        "TRESTDWMassiveCache",
+        "TRESTDWMassiveSQLCache",
+        "TRESTDWMyDACDriver",
+        "TRESTDWNativeDriver",
+        "TRESTDWNativeLinkADO",
+        "TRESTDWNativeLinkDBExpress",
+        "TRESTDWNativeLinkFD",
+        "TRESTDWNativeLinkSQLDB",
+        "TRESTDWNativeLinkZeos",
+        "TRESTDWResponseTranslator",
+        "TRESTDWSQLDBPhysLink",
+        "TRESTDWServerContext",
+        "TRESTDWServerVideoStream",
+        "TRESTDWShellService",
+        "TRESTDWUniDACDriver",
+        "TRESTDWVideoLiveBuffer",
+        "TRESTDWVideoPlayer",
+        "TRESTDWZeosDriver",
+        "TRESTDWZeosPhysLink",
+        "TRESTDWjClientLAMWClientPooler",
+        "TRESTDWjClientLAMWClientREST",
+        "TRESTDWjClientLAMWDatabase",
+        "TRESTDWjClientLAMWFirebaseCloudMessaging",
+        "TRESTDWParams",
+        "TDWCGIRunner",
+        "TDWClientEvents",
+        "TDWContextRules",
+        "TDWISAPIRunner",
+        "TDWMassiveCache",
+        "TDWMassiveSQLCache",
+        "TDWResponseTranslator",
+        "TDWServerContext",
+        "TRESTDWClientNotification",
+        "TRESTDWDriverAD",
+        "TRESTDWDriverApolloDB",
+        "TRESTDWDriverFD",
+        "TRESTDWDriverMYDAC",
+        "TRESTDWDriverRDW",
+        "TRESTDWDriverUNIDAC",
+        "TRESTDWDriverUniDAC",
+        "TRESTDWDriverZEOS",
+        "TRESTDWDriverZeos",
+        "TRESTDWLazDriver",
+        "TRESTDWPoolerList",
+        "TRESTDWServiceNotification",
+        "TDWParams"
+      ],
+      "alternativa": "o equivalente do RAL 2.0 (veja o relatório e a página migrar-do-rdw da wiki)",
+      "descricao": {
+        "pt-BR": "%nome% é do REST DataWare 2.1 e não tem conversão automática para o RAL 2.0. O migrador só aponta onde ele é usado: confira o inventário de lacunas.",
+        "en-US": "%nome% belongs to REST DataWare 2.1 and has no automatic conversion to RAL 2.0. The migrator only points out where it is used: check the gap inventory.",
+        "es-ES": "%nome% pertenece a REST DataWare 2.1 y no tiene conversión automática a RAL 2.0. El migrador solo señala dónde se usa: consulte el inventario de lagunas."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: %nome% é do RDW e não foi convertido. Substitua por %alternativa% ou remova o uso.",
+        "en-US": "In %arquivo%, line %linha%: %nome% belongs to RDW and was not converted. Replace it with %alternativa% or remove the use.",
+        "es-ES": "En %arquivo%, línea %linha%: %nome% pertenece a RDW y no se convirtió. Sustitúyalo por %alternativa% o elimine el uso."
       }
     }
   ]

@@ -49,7 +49,37 @@
         "uRESTDWBufferDb",
         "uRESTDWDataJSON",
         "uRESTDWDynamic",
-        "uRESTDWMasterDetailData"
+        "uRESTDWMasterDetailData",
+        "DWDCPbase64",
+        "DWDCPblockciphers",
+        "DWDCPcast256",
+        "DWDCPconst",
+        "DWDCPcrypt2",
+        "DWDCPrijndael",
+        "DWDCPsha256",
+        "DWDCPtypes",
+        "RDWCGIUNIT",
+        "RDWCGIWizard",
+        "RDWDmCGI",
+        "ServerUtils",
+        "SysTypes",
+        "URDWDm",
+        "URDWServer",
+        "dmdwcgiserver",
+        "restdwdrivermydac",
+        "restdwdriverrdw",
+        "restdwdriverunidac",
+        "restdwdriverzeos",
+        "restdwlazdriver",
+        "uDWConst404HTML",
+        "uDWFieldSourceEditor",
+        "uDWJSONViewer",
+        "uDWReqParamsEditor",
+        "uDWRequestDBG",
+        "uDWSqlEditor",
+        "uDWUpdSqlEditor",
+        "uSQLSave",
+        "uSystemEvents"
       ],
       "prefixos": [
         "uRESTDW"
@@ -237,7 +267,9 @@
         "pas"
       ],
       "mapa": {
-        "TRESTServicePooler": "TRALIndyServer"
+        "TRESTServicePooler": "TRALIndyServer",
+        "TRESTServicePoolerBase": "TRALServer",
+        "TRESTDWServicePoolerBase": "TRALServer"
       },
       "descricao": {
         "pt-BR": "O tipo TRESTServicePooler nas declarações do código passa a TRALIndyServer.",
@@ -249,6 +281,28 @@
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       }
+    },
+    {
+      "id": "2.0/rdw-uses-ralserver",
+      "acao": "uses-adicionar",
+      "onde": [
+        "pas"
+      ],
+      "unit": "RALServer",
+      "quando-identificador": [
+        "TRALServer"
+      ],
+      "descricao": {
+        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
+        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
+        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
+        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+      },
+      "topico": "rdw-servidor"
     },
     {
       "id": "2.0/rdw-cliente-trestclientpooler",
@@ -281,7 +335,8 @@
       ],
       "url-ssl": [
         "UseSSL"
-      ]
+      ],
+      "url-porta-padrao": "8082"
     },
     {
       "id": "2.0/rdw-cliente-tipo-trestclientpooler",
@@ -335,7 +390,8 @@
       ],
       "url-ssl": [
         "UseSSL"
-      ]
+      ],
+      "url-porta-padrao": "8082"
     },
     {
       "id": "2.0/rdw-cliente-tipo-tdwclientrest",
@@ -451,6 +507,68 @@
       }
     },
     {
+      "id": "2.0/rdw-datamodule",
+      "topico": "rdw-servidor",
+      "acao": "base-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": [
+        "TServerMethodDataModule"
+      ],
+      "para": "TDataModule",
+      "propriedades": [
+        "Encoding",
+        "QueuedRequest",
+        "ClientWelcomeMessage",
+        "OnReplyEvent",
+        "OnUserBasicAuth",
+        "OnMassiveProcess",
+        "OnAfterMassiveLineProcess",
+        "OnMassiveBegin",
+        "OnMassiveAfterStartTransaction",
+        "OnMassiveAfterBeforeCommit",
+        "OnMassiveAfterAfterCommit",
+        "OnMassiveEnd",
+        "OnWelcomeMessage"
+      ],
+      "prefixos": [
+        "ClientInfo"
+      ],
+      "descricao": {
+        "pt-BR": "O ancestral do DataModule do servidor (RDW) passa a TDataModule e saem do formulário as propriedades que só o ancestral antigo tinha (Encoding, QueuedRequest, ClientInfo, ganchos do massive).",
+        "en-US": "The ancestor of the server DataModule (RDW) becomes TDataModule and the properties only the old ancestor had (Encoding, QueuedRequest, ClientInfo, massive hooks) leave the form.",
+        "es-ES": "El ancestro del DataModule del servidor (RDW) pasa a TDataModule y salen del formulario las propiedades que solo el ancestro antiguo tenía (Encoding, QueuedRequest, ClientInfo, ganchos del massive)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: o DataModule do servidor deve descender de TDataModule; tire as propriedades do ancestral antigo.",
+        "en-US": "In %arquivo%: the server DataModule must descend from TDataModule; remove the old ancestor's properties.",
+        "es-ES": "En %arquivo%: el DataModule del servidor debe descender de TDataModule; quite las propiedades del ancestro antiguo."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-metodos",
+      "topico": "rdw-servidor",
+      "acao": "atribuicao-remover",
+      "onde": [
+        "pas"
+      ],
+      "propriedades": [
+        "ServerMethodClass"
+      ],
+      "trecho": "%trecho%",
+      "descricao": {
+        "pt-BR": "A atribuição de ServerMethodClass sai do código, porque o servidor do RAL não usa esse conceito.",
+        "en-US": "The ServerMethodClass assignment leaves the code, because the RAL server does not use that concept.",
+        "es-ES": "La asignación de ServerMethodClass sale del código, porque el servidor de RAL no usa ese concepto."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: a atribuição %nome% saiu (%trecho%). O RAL não recebe a classe do DataModule no servidor: crie o DataModule e chame o método CriarRotas… dele passando o servidor, que é onde as rotas dos eventos nascem.",
+        "en-US": "In %arquivo%: the assignment %nome% was removed (%trecho%). RAL does not take the DataModule class in the server: create the DataModule and call its CriarRotas… method passing the server, which is where the event routes are created.",
+        "es-ES": "En %arquivo%: la asignación %nome% salió (%trecho%). RAL no recibe la clase del DataModule en el servidor: cree el DataModule y llame su método CriarRotas… pasando el servidor, que es donde nacen las rutas de los eventos."
+      }
+    },
+    {
       "id": "2.0/rdw-handlers",
       "topico": "rdw-eventos",
       "acao": "handler-reescrever",
@@ -470,7 +588,54 @@
         "en-US": "In %arquivo%, line %linha%: rewrite %trecho% with the RAL API (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType).",
         "es-ES": "En %arquivo%, línea %linha%: reescriba %trecho% con la API de RAL (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType)."
       },
-      "trecho": "%trecho%"
+      "trecho": "%trecho%",
+      "identificadores": [
+        "AuthenticationOptions",
+        "DWVERSAO",
+        "RESTDWVERSAO",
+        "RESTDWVersao",
+        "TConnStatus",
+        "TDWContextRules",
+        "TDWJSONArray",
+        "TDWJSONObject",
+        "TDWParams",
+        "TIdStatus",
+        "TJSONValue",
+        "TRALRESTDWParams",
+        "TRALRESTDWUserBasicAuth",
+        "TRDWAuthOptionBasic",
+        "TRDWAuthOptionBearerClient",
+        "TRDWAuthOptionBearerServer",
+        "TRDWAuthOptionTokenClient",
+        "TRDWAuthOptionTokenServer",
+        "TRDWAuthTokenParam",
+        "TRDWServerContext",
+        "TRESTDWAuthOptionBasic",
+        "TRESTDWAuthOptionBearerClient",
+        "TRESTDWAuthOptionBearerServer",
+        "TRESTDWAuthOptionTokenClient",
+        "TRESTDWAuthOptionTokenServer",
+        "TRESTDWAuthRequest",
+        "TRESTDWAuthTokenParam",
+        "TRESTDWJSONObject",
+        "TUserBasicAuth",
+        "TUserTokenAuth",
+        "TWorkMode",
+        "jmDBWare",
+        "jmDataware",
+        "jmPureJSON",
+        "jmUniDAC",
+        "rdwAOBasic",
+        "rdwAOBearer",
+        "rdwAONone",
+        "rdwAOToken",
+        "uDWConsts",
+        "uDWConstsData",
+        "uDWJSON",
+        "uDWJSONObject",
+        "uRESTDWBase",
+        "uRESTDWConsts"
+      ]
     },
     {
       "id": "2.0/rdw-eventos-classe",
@@ -601,7 +766,8 @@
         "UseSSL"
       ],
       "url-cliente": "Client",
-      "url-ligacao": "Client"
+      "url-ligacao": "Client",
+      "url-porta-padrao": "8082"
     },
     {
       "id": "2.0/rdw-db-tipo-trestdwdatabase",
@@ -670,6 +836,9 @@
         "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTDWClientSQL": "TRALDBBufDataset"
       }
     },
     {
@@ -762,6 +931,9 @@
         "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTDWStoredProc": "TRALDBBufDataset"
       }
     },
     {
@@ -810,6 +982,9 @@
         "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTDWTable": "TRALDBBufDataset"
       }
     },
     {
@@ -855,7 +1030,523 @@
         "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TDWMemtable": "TRALDBBufDataset"
       }
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-core",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALServer",
+        "RALClient",
+        "RALRoutes",
+        "RALParams",
+        "RALTypes",
+        "RALRequest",
+        "RALResponse",
+        "RALDBPool",
+        "RALDBConnection",
+        "RALDBBase",
+        "RALContent",
+        "RALCORS",
+        "RALSecurity",
+        "RALPlugin"
+      ],
+      "pacote": "pascalral",
+      "descricao": {
+        "pt-BR": "No Lazarus, quem usa as units do núcleo precisa exigir o pacote pascalral explicitamente; os samples da 2.0 fazem isso até em projetos que só usam o pool de banco.",
+        "en-US": "In Lazarus, anyone who uses the core units must require the pascalral package explicitly; the 2.0 samples do so even in projects that only use the database pool.",
+        "es-ES": "En Lazarus, quien usa las units del núcleo debe requerir el paquete pascalral de forma explícita; los samples de la 2.0 lo hacen incluso en proyectos que solo usan el pool de base de datos."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-auth",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALAuthentication",
+        "RALDigest",
+        "RALOAuth2"
+      ],
+      "pacote": "RALPluginAuthPackage",
+      "pacote-lazarus": "ralpluginauthpackage",
+      "descricao": {
+        "pt-BR": "As autenticações (Basic, JWT, Digest, OAuth2) saíram do núcleo e foram para o pacote RALPluginAuthPackage. Um projeto que usa essas units e liga pacotes de runtime (Delphi) ou lista os pacotes exigidos (Lazarus) precisa exigi-lo.",
+        "en-US": "The authentications (Basic, JWT, Digest, OAuth2) left the core and moved to the RALPluginAuthPackage package. A project that uses these units and links runtime packages (Delphi) or lists required packages (Lazarus) must require it.",
+        "es-ES": "Las autenticaciones (Basic, JWT, Digest, OAuth2) salieron del núcleo y pasaron al paquete RALPluginAuthPackage. Un proyecto que usa esas units y enlaza paquetes de runtime (Delphi) o lista los paquetes requeridos (Lazarus) debe requerirlo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos (sem ele, 'Class TRALServerJWTAuth not found' ao abrir o formulário).",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages (without it: 'Class TRALServerJWTAuth not found' when opening the form).",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos (sin él: 'Class TRALServerJWTAuth not found' al abrir el formulario)."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-tls",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALSelfSigned"
+      ],
+      "pacote": "RALPluginTLSPackage",
+      "pacote-lazarus": "ralplugintlspackage",
+      "descricao": {
+        "pt-BR": "O certificado autoassinado (RALSelfSigned) saiu do núcleo e foi para o pacote RALPluginTLSPackage.",
+        "en-US": "The self-signed certificate (RALSelfSigned) left the core and moved to the RALPluginTLSPackage package.",
+        "es-ES": "El certificado autofirmado (RALSelfSigned) salió del núcleo y pasó al paquete RALPluginTLSPackage."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-storage",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALStorageBIN",
+        "RALStorageJSON",
+        "RALStorageCSV",
+        "RALStorage",
+        "RALStorageTypes",
+        "RALDBTypes"
+      ],
+      "pacote": "RALStoragePackage",
+      "pacote-lazarus": "ralstoragepackage",
+      "descricao": {
+        "pt-BR": "Os storages (BIN, JSON, CSV) e os tipos compartilhados (RALStorageTypes, antigo RALDBTypes) saíram do núcleo e foram para o pacote RALStoragePackage.",
+        "en-US": "The storages (BIN, JSON, CSV) and the shared types (RALStorageTypes, formerly RALDBTypes) left the core and moved to the RALStoragePackage package.",
+        "es-ES": "Los storages (BIN, JSON, CSV) y los tipos compartidos (RALStorageTypes, antes RALDBTypes) salieron del núcleo y pasaron al paquete RALStoragePackage."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-indy",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALIndyServer",
+        "RALIndyClient"
+      ],
+      "pacote": "IndyRAL",
+      "pacote-lazarus": "indyral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor ou cliente Indy e precisa do pacote IndyRAL do RAL 2.0.",
+        "en-US": "The migrated project uses o servidor ou cliente Indy and needs the RAL 2.0 package IndyRAL.",
+        "es-ES": "El proyecto migrado usa o servidor ou cliente Indy y necesita el paquete IndyRAL de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-indylaz",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "IdComponent",
+        "IdGlobal",
+        "IdHTTP",
+        "IdSSLOpenSSL",
+        "IdTCPClient",
+        "IdTCPConnection",
+        "IdStack",
+        "IdContext"
+      ],
+      "pacote": "indylaz",
+      "pacote-lazarus": "indylaz",
+      "descricao": {
+        "pt-BR": "O código usa units do Indy, que antes vinham junto do pacote do RDW: o projeto agora pede o Indy.",
+        "en-US": "The code uses Indy units, which came with the RDW package before: the project now requires Indy.",
+        "es-ES": "El código usa units de Indy, que antes venían con el paquete del RDW: el proyecto ahora pide Indy."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-zeos",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "ZConnection",
+        "ZDataset",
+        "ZAbstractRODataset",
+        "ZAbstractConnection",
+        "ZSqlProcessor",
+        "ZAbstractDataset",
+        "ZDbcIntfs"
+      ],
+      "pacote": "zcomponent",
+      "pacote-lazarus": "zcomponent",
+      "descricao": {
+        "pt-BR": "O código usa o Zeos, que antes vinha junto dos caminhos do RDW: o projeto agora pede o pacote do Zeos.",
+        "en-US": "The code uses Zeos, which came with the RDW paths before: the project now requires the Zeos package.",
+        "es-ES": "El código usa Zeos, que antes venía con las rutas del RDW: el proyecto ahora pide el paquete de Zeos."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-synopse",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALSynopseServer"
+      ],
+      "pacote": "SynopseRAL",
+      "pacote-lazarus": "synopseral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor Synopse e precisa do pacote SynopseRAL do RAL 2.0.",
+        "en-US": "The migrated project uses o servidor Synopse and needs the RAL 2.0 package SynopseRAL.",
+        "es-ES": "El proyecto migrado usa o servidor Synopse y necesita el paquete SynopseRAL de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-fphttp",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALfpHTTPServer"
+      ],
+      "pacote": "fphttpral",
+      "pacote-lazarus": "fphttpral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor fpHttp e precisa do pacote fphttpral do RAL 2.0.",
+        "en-US": "The migrated project uses o servidor fpHttp and needs the RAL 2.0 package fphttpral.",
+        "es-ES": "El proyecto migrado usa o servidor fpHttp y necesita el paquete fphttpral de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-cgi",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALCGIServer"
+      ],
+      "pacote": "cgiral",
+      "pacote-lazarus": "cgiral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor CGI e precisa do pacote cgiral do RAL 2.0.",
+        "en-US": "The migrated project uses o servidor CGI and needs the RAL 2.0 package cgiral.",
+        "es-ES": "El proyecto migrado usa o servidor CGI y necesita el paquete cgiral de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALDBModule",
+        "RALDBConnection",
+        "RALDBBase",
+        "RALDBPool"
+      ],
+      "pacote": "RALDBPackage",
+      "pacote-lazarus": "raldbpackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o módulo de banco e precisa do pacote RALDBPackage do RAL 2.0.",
+        "en-US": "The migrated project uses o módulo de banco and needs the RAL 2.0 package RALDBPackage.",
+        "es-ES": "El proyecto migrado usa o módulo de banco y necesita el paquete RALDBPackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db-fd",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "delphi",
+      "units": [
+        "RALDBFiredacMemTable"
+      ],
+      "pacote": "RALDBFireDACPackage",
+      "pacote-lazarus": "raldbfiredacpackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o dataset FireDAC e precisa do pacote RALDBFireDACPackage do RAL 2.0.",
+        "en-US": "The migrated project uses o dataset FireDAC and needs the RAL 2.0 package RALDBFireDACPackage.",
+        "es-ES": "El proyecto migrado usa o dataset FireDAC y necesita el paquete RALDBFireDACPackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db-sqldb",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALDBBufDataset"
+      ],
+      "pacote": "raldbsqldbpackage",
+      "pacote-lazarus": "raldbsqldbpackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o dataset SQLdb e precisa do pacote raldbsqldbpackage do RAL 2.0.",
+        "en-US": "The migrated project uses o dataset SQLdb and needs the RAL 2.0 package raldbsqldbpackage.",
+        "es-ES": "El proyecto migrado usa o dataset SQLdb y necesita el paquete raldbsqldbpackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-metodos-desativar",
+      "topico": "rdw-residuo",
+      "acao": "metodo-desativar",
+      "onde": [
+        "pas"
+      ],
+      "trecho": "%trecho%",
+      "descricao": {
+        "pt-BR": "Métodos que tratam eventos do RDW (parâmetros de tipos do RDW) ficam entre {$IFDEF RALMIG_RDW}…{$ENDIF}: o código é guardado, mas não compila no RAL.",
+        "en-US": "Methods that handle RDW events (parameters of RDW types) are wrapped in {$IFDEF RALMIG_RDW}…{$ENDIF}: the code is kept but does not compile on RAL.",
+        "es-ES": "Los métodos que tratan eventos del RDW (parámetros de tipos del RDW) quedan entre {$IFDEF RALMIG_RDW}…{$ENDIF}: el código se guarda, pero no compila en RAL."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: o método %nome% trata um evento do RDW (usa tipos dele) e foi desativado com {$IFDEF RALMIG_RDW}; reescreva-o com o recurso equivalente do RAL (%trecho%).",
+        "en-US": "In %arquivo%: the method %nome% handles an RDW event (uses RDW types) and was disabled with {$IFDEF RALMIG_RDW}; rewrite it with the equivalent RAL feature (%trecho%).",
+        "es-ES": "En %arquivo%: el método %nome% trata un evento del RDW (usa tipos suyos) y fue desactivado con {$IFDEF RALMIG_RDW}; reescríbalo con el recurso equivalente de RAL (%trecho%)."
+      },
+      "tipos": [
+        "TDWParams",
+        "TRESTDWParams",
+        "TRALRESTDWParams",
+        "TConnStatus",
+        "TIdStatus",
+        "TWorkMode",
+        "TRDWAuthTokenParam",
+        "TRDWAuthOptionBasic",
+        "TRDWAuthOptionTokenServer",
+        "TRDWAuthOptionTokenClient",
+        "TRDWAuthOptionBearerServer",
+        "TRDWAuthOptionBearerClient",
+        "TRESTDWAuthOptionBasic",
+        "TRESTDWAuthOptionTokenServer",
+        "TRESTDWAuthOptionTokenClient",
+        "TRESTDWAuthOptionBearerServer",
+        "TRESTDWAuthOptionBearerClient",
+        "TRESTDWAuthTokenParam",
+        "TRESTDWAuthRequest",
+        "TUserBasicAuth",
+        "TUserTokenAuth",
+        "TRALRESTDWUserBasicAuth",
+        "TRDWServerContext",
+        "TDWContextRules",
+        "TJSONValue",
+        "TDWJSONObject",
+        "TDWJSONArray",
+        "TRESTDWJSONObject"
+      ],
+      "identificadores": [
+        "AuthenticationOptions",
+        "DWVERSAO",
+        "RESTDWVERSAO",
+        "RESTDWVersao",
+        "TRDWAuthOptionBasic",
+        "TRDWAuthOptionBearerClient",
+        "TRDWAuthOptionBearerServer",
+        "TRDWAuthOptionTokenClient",
+        "TRDWAuthOptionTokenServer",
+        "TRDWAuthTokenParam",
+        "TRESTDWAuthOptionBasic",
+        "TRESTDWAuthOptionBearerClient",
+        "TRESTDWAuthOptionBearerServer",
+        "TRESTDWAuthOptionTokenClient",
+        "TRESTDWAuthOptionTokenServer",
+        "rdwAOBasic",
+        "rdwAOBearer",
+        "rdwAONone",
+        "rdwAOToken",
+        "uDWConsts",
+        "uDWConstsData",
+        "uDWJSON",
+        "uDWJSONObject",
+        "uRESTDWBase",
+        "uRESTDWConsts"
+      ],
+      "classes-membros": [
+        "TRALClient",
+        "TRALDBConnection",
+        "TRALIndyServer",
+        "TRALSynopseServer",
+        "TRALfpHttpServer",
+        "TRALCGIServer",
+        "TRALServer",
+        "TRALModuleRoutes",
+        "TRALDBModule",
+        "TRALCORSPlugin"
+      ],
+      "classes-dados": [
+        "TRALDBFDMemTable",
+        "TRALDBBufDataset"
+      ],
+      "membros-rdw": [
+        "MassiveCount",
+        "MassiveToJSON",
+        "MassiveReset",
+        "MassiveCache",
+        "ApplyUpdates",
+        "DataBase",
+        "BinaryRequest",
+        "Datapacks",
+        "OnGetDataError",
+        "MassiveType",
+        "AutoCommitData",
+        "AutoRefreshAfterCommit",
+        "RaiseErrors",
+        "CacheUpdateRecords",
+        "UpdateTableName",
+        "MasterDataSet",
+        "MasterCascadeDelete",
+        "RelationFields",
+        "MassiveMode",
+        "InBlockEvents",
+        "OpenCursor"
+      ]
     },
     {
       "id": "2.0/rdw-sem-equivalente",
@@ -915,8 +1606,7 @@
         "TRESTDWPoolerList",
         "TRESTDWServiceNotification",
         "TRESTDWParams",
-        "TDWParams",
-        "TServerMethodDataModule"
+        "TDWParams"
       ],
       "alternativa": "o equivalente do RAL 2.0 (veja o relatório e a página migrar-do-rdw da wiki)",
       "descricao": {

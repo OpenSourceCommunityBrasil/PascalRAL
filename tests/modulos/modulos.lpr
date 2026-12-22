@@ -254,7 +254,7 @@ begin
     Conferir(Pos('Options.AllowOrigin = ''*''', vTexto) > 0, 'Unit1.dfm: AllowOrigin = ''*''');
     Conferir(Pos('CORS_CustomHeaders', vTexto) = 0, 'Unit1.dfm: CORS_CustomHeaders saiu (item manual)');
     Conferir(vMotor.Resultado.ManualCount > 0, 'o CORS virou item manual');
-    Conferir(Pos('Lote: TRESTDWBatchMove', vTexto) > 0, 'o BatchMove (sem equivalente) fica como esta');
+    Conferir(Pos('Lote: TRESTDWBatchMove', vTexto) = 0, 'o BatchMove (sem equivalente) sai do formulario, com item manual');
     Conferir((Pos('Cliente: TRALClient', vTexto) > 0) and (Pos('RequestTimeout = 10000', vTexto) > 0) and
              (Pos('Host', vTexto) = 0) and (Pos('BaseURL = ''http://localhost:8082''', vTexto) > 0), 'Unit1.dfm: o cliente virou TRALClient com BaseURL');
     vTexto := LerTudo(vPasta + 'Unit1.pas');
@@ -277,8 +277,8 @@ begin
     vTexto := LerTudo(vPasta + 'app.lpi');
     Conferir(Pos('resteasyobjectscore', vTexto) = 0, 'app.lpi: pacote do RDW fora');
     Conferir(Pos('LCL', vTexto) > 0, 'app.lpi: LCL fica');
-    Conferir(Pos('Count="1"', vTexto) > 0, 'app.lpi: Count acompanha a lista');
-    Conferir(Pos('Item2', vTexto) = 0, 'app.lpi: sem item numerado sobrando');
+    Conferir((Pos('Count="3"', vTexto) > 0) and (Pos('Item4', vTexto) = 0) and (Pos('pascalral', vTexto) > 0) and (Pos('indyral', vTexto) > 0),
+      'app.lpi: o nucleo e o motor do RAL entram no lugar do pacote do RDW e o Count acompanha');
   finally
     vLista.Free;
     vMotor.Free;
@@ -391,24 +391,25 @@ begin
     Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
     Conferir(vMotor.Gravar(False), 'grava');
     vTexto := LerTudo(vPasta + 'uDM.pas');
-    Conferir(Pos('TRESTDWParams', vTexto) = 0, 'nenhuma assinatura do RDW sobra');
     Conferir(Pos('procedure OlaReplyEvent(ARequest: TRALRequest; AResponse: TRALResponse);', vTexto) > 0, 'declaracao reescrita');
     Conferir(Pos('procedure TDM.OlaReplyEvent(ARequest: TRALRequest; AResponse: TRALResponse);', vTexto) > 0, 'implementacao reescrita');
     Conferir(Pos('AResponse.ResponseText := ''{"ola":"'' + ARequest.Params.Get[''nome''].AsString', vTexto) > 0, 'Result := e ItemsString viram ResponseText e Params.Get');
     Conferir(Pos('ARequest.Params.Get[''n''].AsDouble > 1', vTexto) > 0, 'AsFloat vira AsDouble');
-    Conferir(Pos('AResponse.ResponseText := ARequest.Params.Get[''a''].AsString', vTexto) > 0, 'Result.Text e Value');
-    Conferir(Pos('AResponse.ContentType := ''text/plain''', vTexto) > 0, 'ContentType');
-    Conferir(Pos('AResponse.StatusCode := 201', vTexto) > 0, 'StatusCode');
+    // Lista (Result.Add) and Outro (Params.Count) have no equivalent: the
+    // original is kept under RALMIG_RDW and a stub with the new signature stays
+    Conferir(Pos('{$IFDEF RALMIG_RDW}', vTexto) > 0, 'o handler sem equivalente fica guardado sob o IFDEF');
+    Conferir(Pos('procedure TDM.ListaReplyEvent(ARequest: TRALRequest; AResponse: TRALResponse);' + #10 + 'begin', vTexto) > 0, 'o handler Lista virou um esqueleto com a assinatura nova');
+    Conferir(Pos('procedure TDM.OutroReplyEvent(ARequest: TRALRequest; AResponse: TRALResponse);' + #10 + 'begin', vTexto) > 0, 'o handler Outro virou um esqueleto com a assinatura nova');
     Conferir(Pos('RALRequest', vTexto) > 0, 'RALRequest no uses');
     Conferir(Pos('uRESTDWBase', vTexto) = 0, 'uses do RDW fora');
     vTexto := LerTudo(vPasta + 'uDM.dfm');
     Conferir(Pos('Eventos', vTexto) = 0, 'o objeto ServerEvents saiu do formulario');
     vTexto := LerTudo(vPasta + 'uDM.pas');
     Conferir(Pos('procedure CriarRotasEventos(AServidor: TRALServer);', vTexto) > 0, 'declaracao de CriarRotasEventos');
-    Conferir(Pos('Eventos.CreateRoute(''ola'', OlaReplyEvent);', vTexto) > 0, 'rota ola criada com o handler');
-    Conferir(Pos('Eventos.CreateRoute(''lista'', ListaReplyEvent);', vTexto) > 0, 'rota lista criada com o handler');
+    Conferir(Pos('Eventos.CreateRoute(''ola'', {$IFDEF FPC_OBJFPC}@{$ENDIF}OlaReplyEvent);', vTexto) > 0, 'rota ola criada com o handler');
+    Conferir(Pos('Eventos.CreateRoute(''lista'', {$IFDEF FPC_OBJFPC}@{$ENDIF}ListaReplyEvent);', vTexto) > 0, 'rota lista criada com o handler');
     Conferir(Pos('RALServer', vTexto) > 0, 'RALServer no uses');
-    Conferir(vMotor.Resultado.ManualCount >= 3, 'Result.Add, RequestType e Params.Count viram item manual');
+    Conferir(vMotor.Resultado.ManualCount >= 3, 'os handlers sem equivalente viram item manual');
   finally
     vMotor.Free;
   end;

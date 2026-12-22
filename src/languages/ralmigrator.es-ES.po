@@ -3054,3 +3054,11 @@ msgstr "Las rutas solo existen después de llamar a %s(<servidor RAL>), por ejem
 #: ralmig.acoes.formulario.sfeitobaseurl
 msgid "%s: o endereço do servidor virou BaseURL = %s"
 msgstr "%s: la dirección del servidor pasó a ser BaseURL = %s"
+
+#: ralmig.acoes.formulario.sfeitobase
+msgid "%s: o ancestral %s passou a %s"
+msgstr "%s: el ancestro %s pasó a %s"
+
+#: ralmig.acoes.formulario.sfeitobaseprops
+msgid "%s: saíram as propriedades do ancestral antigo: %s"
+msgstr "%s: salieron las propiedades del ancestro antiguo: %s"

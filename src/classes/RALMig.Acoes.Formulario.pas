@@ -14,7 +14,7 @@ unit RALMig.Acoes.Formulario;
 interface
 
 uses
-  Classes, SysUtils, Contnrs,
+  Classes, SysUtils, Contnrs, StrUtils,
   RALMig.Texto, RALMig.Tokens, RALMig.Regras, RALMig.API, RALMig.Tipos,
   RALMig.Formulario, RALMig.&Uses;
 
@@ -88,6 +88,14 @@ type
     procedure Executar; override;
   end;
 
+  /// base-substituir: the ancestor of a user form class (RDW's server
+  /// DataModule) becomes another one and the properties only the old
+  /// ancestor published leave the form
+  TAcaoBaseSubstituir = class(TAcaoFormBase)
+  protected
+    procedure Executar; override;
+  end;
+
   /// propriedade-remover
   TAcaoPropriedadeRemover = class(TAcaoFormBase)
   protected
@@ -103,6 +111,7 @@ type
   /// objeto-sem-equivalente
   TAcaoObjetoSemEquivalente = class(TAcaoFormBase)
   protected
+    procedure RemoverObjetoESeuCampo(AArq: TArquivoMigrado; AFrm: TFormulario; AObj: TNoFormulario);
     procedure Executar; override;
   end;
 
@@ -165,6 +174,8 @@ resourcestring
   SFeitoRotas = '%s: %d evento(s) viraram rotas, criadas em %s';
   SProbRotaPerde = 'Os eventos de %s (%s) declaravam parâmetros, modo JSON ou autorização que a rota do RAL não tem: confira as rotas e a validação dos parâmetros.';
   SProbRotasServidor = 'As rotas só existem depois que você chama %s(<servidor RAL>), por exemplo ao criar o DataModule ou o formulário principal: o RDW ligava os eventos pela classe do DataModule.';
+  SFeitoBase = '%s: o ancestral %s passou a %s';
+  SFeitoBaseProps = '%s: saíram as propriedades do ancestral antigo: %s';
   SFeitoBaseUrl = '%s: o endereço do servidor virou BaseURL = %s';
   SProbSemPropriedade = 'A propriedade %s de %s (valor %s) não tem equivalente em %s: foi removida do formulário.';
   SProbAnsi = 'O valor de %s tem caracteres fora do ASCII num arquivo ANSI: o plugin não foi criado.';
@@ -979,6 +990,56 @@ end;
 
 { objeto-sem-equivalente }
 
+procedure TAcaoObjetoSemEquivalente.RemoverObjetoESeuCampo(AArq: TArquivoMigrado;
+  AFrm: TFormulario; AObj: TNoFormulario);
+var
+  vPas: TArquivoMigrado;
+  vBytes, vBaixo, vAlvo: string;
+  vPos, vIni, vFim: integer;
+begin
+  AFrm.TirarObjeto(AObj);
+  vPas := FCtx.Conjunto.UnidadeDe(AArq);
+  if vPas = nil then
+    Exit;
+  vBytes := vPas.Texto.Bytes;
+  vBaixo := LowerCase(vBytes);
+  vAlvo := LowerCase(AObj.Nome);
+  vPos := 1;
+  while True do
+  begin
+    vPos := PosEx(vAlvo, vBaixo, vPos);
+    if vPos = 0 then
+      Exit;
+    // a whole line: `  Name: TClass;`
+    vIni := vPos;
+    while (vIni > 1) and (vBytes[vIni - 1] in [' ', #9]) do
+      Dec(vIni);
+    if ((vIni = 1) or (vBytes[vIni - 1] = #10)) and
+       (not (vBaixo[vPos + Length(vAlvo)] in ['a'..'z', '0'..'9', '_'])) then
+    begin
+      vFim := vPos + Length(vAlvo);
+      while (vFim <= Length(vBytes)) and (vBytes[vFim] in [' ', #9]) do
+        Inc(vFim);
+      if (vFim <= Length(vBytes)) and (vBytes[vFim] = ':') then
+      begin
+        while (vFim <= Length(vBytes)) and not (vBytes[vFim] in [#10, ';']) do
+          Inc(vFim);
+        if (vFim <= Length(vBytes)) and (vBytes[vFim] = ';') then
+        begin
+          Inc(vFim);
+          while (vFim <= Length(vBytes)) and (vBytes[vFim] in [' ', #9, #13]) do
+            Inc(vFim);
+          if (vFim <= Length(vBytes)) and (vBytes[vFim] = #10) then
+            Inc(vFim);
+          vPas.Texto.AdicionarEdicao(vIni, vFim - vIni, '');
+          Exit;
+        end;
+      end;
+    end;
+    Inc(vPos);
+  end;
+end;
+
 procedure TAcaoObjetoSemEquivalente.Executar;
 var
   vForms, vNos: TList;
@@ -988,9 +1049,12 @@ var
   vObj: TNoFormulario;
   vTok: TListaTokens;
   vIdx: integer;
+  vPai: TNoFormulario;
+  vRemovidos: TList;
 begin
   vForms := TList.Create;
   vNos := TList.Create;
+  vRemovidos := TList.Create;
   try
     ListarFormularios(vForms);
     for vInt := 0 to vForms.Count - 1 do
@@ -1004,9 +1068,21 @@ begin
       for vNo := 0 to vNos.Count - 1 do
       begin
         vObj := TNoFormulario(vNos[vNo]);
+        vPai := vObj.Pai;
+        while (vPai <> nil) and (vRemovidos.IndexOf(vPai) < 0) do
+          vPai := vPai.Pai;
+        if vPai <> nil then
+          Continue;  // it left the form with its parent
         for vC := 0 to FRegra.Lista('classes').Count - 1 do
           if GlobCasa(FRegra.Lista('classes')[vC], vObj.Classe) then
+          begin
             Manual(vArq, vObj.LinhaInicio, '', vObj.Classe, vObj.Classe, '', '', vObj.Nome, '');
+            // the class does not exist any more: the object leaves the form
+            // and its field the unit, or neither would open or compile
+            RemoverObjetoESeuCampo(vArq, vFrm, vObj);
+            vRemovidos.Add(vObj);
+            Break;
+          end;
       end;
     end;
     vForms.Clear;
@@ -1034,6 +1110,7 @@ begin
       end;
     end;
   finally
+    vRemovidos.Free;
     vNos.Free;
     vForms.Free;
   end;
@@ -1709,7 +1786,9 @@ begin
     vUrl := 'http://' + vUrl;
   vPorta := PrimeiraPresente(AObj, FRegra.Lista('url-porta'));
   if vPorta <> '' then
-    vUrl := vUrl + ':' + AObj.Valor(vPorta);
+    vUrl := vUrl + ':' + AObj.Valor(vPorta)
+  else if FRegra.Param('url-porta-padrao') <> '' then
+    vUrl := vUrl + ':' + FRegra.Param('url-porta-padrao');
   if FRegra.Param('url-cliente') = '' then
     AFrm.InserirPropriedade(AObj, 'BaseURL = ' + #39 + vUrl + #39)
   else
@@ -1773,7 +1852,7 @@ begin
           vEvento := vItem.Values[vEventos[vK]];
       if (vNome = '') or (vEvento = '') then
         Continue;
-      vCorpo := vCorpo + '  ' + AObj.Nome + '.CreateRoute(' + vNome + ', ' + vEvento + ');' + #10;
+      vCorpo := vCorpo + '  ' + AObj.Nome + '.CreateRoute(' + vNome + ', {$IFDEF FPC_OBJFPC}@{$ENDIF}' + vEvento + ');' + #10;
       Inc(vTotal);
     end;
     if (Pos('DWParams', AProp.ValorBruto) > 0) or (Pos('JsonMode', AProp.ValorBruto) > 0) then
@@ -1916,7 +1995,77 @@ begin
   end;
 end;
 
+procedure TAcaoBaseSubstituir.Executar;
+var
+  vForms: TList;
+  vInt, vK, vP, vIni, vFim, vLen: integer;
+  vArq, vPas: TArquivoMigrado;
+  vFrm: TFormulario;
+  vRaiz: TNoFormulario;
+  vProp: TPropriedadeForm;
+  vBytes, vBaixo, vHeranca, vNome, vAlvo, vTirou: string;
+  vDe: TStringList;
+  vRemover: boolean;
+begin
+  vForms := TList.Create;
+  try
+    vDe := FRegra.Lista('de');
+    ListarFormularios(vForms);
+    for vInt := 0 to vForms.Count - 1 do
+    begin
+      vArq := TArquivoMigrado(vForms[vInt]);
+      vFrm := Formulario(vArq);
+      vPas := FCtx.Conjunto.UnidadeDe(vArq);
+      if (vFrm = nil) or (vPas = nil) or (vFrm.RaizCount = 0) then
+        Continue;
+      vRaiz := vFrm.Raiz;
+      vBytes := vPas.Texto.Bytes;
+      vBaixo := LowerCase(vBytes);
+      // `TClasse = class(TAncestral...)`
+      vIni := Pos(LowerCase(vRaiz.Classe) + ' = class(', vBaixo);
+      if vIni = 0 then
+        Continue;
+      vIni := vIni + Length(vRaiz.Classe) + Length(' = class(');
+      vFim := vIni;
+      while (vFim <= Length(vBytes)) and not (vBytes[vFim] in [',', ')']) do
+        Inc(vFim);
+      vNome := Trim(Copy(vBytes, vIni, vFim - vIni));
+      vAlvo := '';
+      for vK := 0 to vDe.Count - 1 do
+        if SameText(vNome, vDe[vK]) then
+          vAlvo := vDe[vK];
+      if vAlvo = '' then
+        Continue;
+      vLen := vFim - vIni;
+      vPas.Texto.AdicionarEdicao(vIni, vLen, FRegra.Param('para'));
+      Feito(vArq, vRaiz.LinhaInicio, Format(SFeitoBase, [vRaiz.Classe, vNome, FRegra.Param('para')]));
+      vTirou := '';
+      for vP := vRaiz.PropriedadeCount - 1 downto 0 do
+      begin
+        vProp := vRaiz.Propriedades[vP];
+        vRemover := FRegra.Lista('propriedades').IndexOf(vProp.Nome) >= 0;
+        for vK := 0 to FRegra.Lista('prefixos').Count - 1 do
+          if SameText(Copy(vProp.Nome, 1, Length(FRegra.Lista('prefixos')[vK])),
+             FRegra.Lista('prefixos')[vK]) then
+            vRemover := True;
+        if vRemover then
+        begin
+          if vTirou <> '' then
+            vTirou := ', ' + vTirou;
+          vTirou := vProp.Nome + vTirou;
+          vFrm.TirarPropriedade(vProp);
+        end;
+      end;
+      if vTirou <> '' then
+        Feito(vArq, vRaiz.LinhaInicio, Format(SFeitoBaseProps, [vRaiz.Nome, vTirou]));
+    end;
+  finally
+    vForms.Free;
+  end;
+end;
+
 initialization
+  RegistrarAcao(arBaseSubstituir, TAcaoBaseSubstituir);
   RegistrarAcao(arClasseSubstituir, TAcaoClasseSubstituir);
   RegistrarAcao(arPropriedadeRenomear, TAcaoPropriedadeRenomear);
   RegistrarAcao(arPropriedadeParaComponente, TAcaoPropriedadeParaComponente);
