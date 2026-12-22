@@ -471,6 +471,186 @@
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       }
+    },
+    {
+      "id": "2.0/rdw-plugin-trestdwauthbasic",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWAuthBasic",
+      "para": "TRALServerBasicAuth",
+      "unit": "RALAuthentication",
+      "propriedades": {
+        "UserName": "UserName",
+        "Password": "Password"
+      },
+      "descricao": {
+        "pt-BR": "TRESTDWAuthBasic do REST DataWare 2.1 vira o plugin de autenticação Basic TRALServerBasicAuth. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
+        "en-US": "TRESTDWAuthBasic from REST DataWare 2.1 becomes the Basic authentication plugin TRALServerBasicAuth. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
+        "es-ES": "TRESTDWAuthBasic de REST DataWare 2.1 pasa a ser el plugin de autenticación Basic TRALServerBasicAuth. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-tipo-trestdwauthbasic",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWAuthBasic": "TRALServerBasicAuth"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWAuthBasic nas declarações do código passa a TRALServerBasicAuth.",
+        "en-US": "The type TRESTDWAuthBasic in the code declarations becomes TRALServerBasicAuth.",
+        "es-ES": "El tipo TRESTDWAuthBasic en las declaraciones del código pasa a TRALServerBasicAuth."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-trestdwauthtoken",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWAuthToken",
+      "para": "TRALServerJWTAuth",
+      "unit": "RALAuthentication",
+      "propriedades": {
+        "LifeCycle": "ExpirationSecs"
+      },
+      "descricao": {
+        "pt-BR": "TRESTDWAuthToken do REST DataWare 2.1 vira o plugin de autenticação por token (JWT) TRALServerJWTAuth. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
+        "en-US": "TRESTDWAuthToken from REST DataWare 2.1 becomes the token (JWT) authentication plugin TRALServerJWTAuth. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
+        "es-ES": "TRESTDWAuthToken de REST DataWare 2.1 pasa a ser el plugin de autenticación por token (JWT) TRALServerJWTAuth. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-tipo-trestdwauthtoken",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWAuthToken": "TRALServerJWTAuth"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWAuthToken nas declarações do código passa a TRALServerJWTAuth.",
+        "en-US": "The type TRESTDWAuthToken in the code declarations becomes TRALServerJWTAuth.",
+        "es-ES": "El tipo TRESTDWAuthToken en las declaraciones del código pasa a TRALServerJWTAuth."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-trestdwauthoauth",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWAuthOAuth",
+      "para": "TRALServerOAuth2",
+      "unit": "RALOAuth2",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "TRESTDWAuthOAuth do REST DataWare 2.1 vira o plugin OAuth2 TRALServerOAuth2. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
+        "en-US": "TRESTDWAuthOAuth from REST DataWare 2.1 becomes the OAuth2 plugin TRALServerOAuth2. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
+        "es-ES": "TRESTDWAuthOAuth de REST DataWare 2.1 pasa a ser el plugin OAuth2 TRALServerOAuth2. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-tipo-trestdwauthoauth",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWAuthOAuth": "TRALServerOAuth2"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWAuthOAuth nas declarações do código passa a TRALServerOAuth2.",
+        "en-US": "The type TRESTDWAuthOAuth in the code declarations becomes TRALServerOAuth2.",
+        "es-ES": "El tipo TRESTDWAuthOAuth en las declaraciones del código pasa a TRALServerOAuth2."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-trestdwselfsigned",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWSelfSigned",
+      "para": "TRALSelfSignedPlugin",
+      "unit": "RALSelfSigned",
+      "propriedades": {
+        "CommonName": "CommonName",
+        "ExpiresDays": "ValidDays"
+      },
+      "descricao": {
+        "pt-BR": "TRESTDWSelfSigned do REST DataWare 2.1 vira o plugin de certificado autoassinado TRALSelfSignedPlugin. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
+        "en-US": "TRESTDWSelfSigned from REST DataWare 2.1 becomes the self-signed certificate plugin TRALSelfSignedPlugin. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
+        "es-ES": "TRESTDWSelfSigned de REST DataWare 2.1 pasa a ser el plugin de certificado autofirmado TRALSelfSignedPlugin. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-tipo-trestdwselfsigned",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWSelfSigned": "TRALSelfSignedPlugin"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWSelfSigned nas declarações do código passa a TRALSelfSignedPlugin.",
+        "en-US": "The type TRESTDWSelfSigned in the code declarations becomes TRALSelfSignedPlugin.",
+        "es-ES": "El tipo TRESTDWSelfSigned en las declaraciones del código pasa a TRALSelfSignedPlugin."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
     }
   ]
 }

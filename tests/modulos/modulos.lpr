@@ -299,6 +299,46 @@ begin
   end;
 end;
 
+procedure TestarPlugins21(const ARaiz: string);
+var
+  vMotor: TMotorMigracao;
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw 2.1 -> RAL 2.0: motores e plugins do servidor');
+  vPasta := ARaiz + 'p21' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + LineEnding + 'uses Forms, Unit1 in ''Unit1.pas'';' + LineEnding + 'begin end.');
+  Gravar(vPasta + 'Unit1.pas',
+    'unit Unit1;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
+    '  Classes, uRESTDWBasic, uRESTDWAuthenticators;' + LineEnding + 'implementation' + LineEnding + 'end.');
+  Gravar(vPasta + 'Unit1.dfm',
+    'object Form1: TForm1' + LineEnding + '  object Fp: TRESTDWfpHttpServicePooler' + LineEnding +
+    '    ServicePort = 9000' + LineEnding + '  end' + LineEnding +
+    '  object Ics: TRESTDWIcsServicePooler' + LineEnding + '    ServicePort = 9001' + LineEnding + '  end' + LineEnding +
+    '  object Auth: TRESTDWAuthBasic' + LineEnding + '    UserName = ''u''' + LineEnding + '    Password = ''p''' + LineEnding + '  end' + LineEnding +
+    '  object Tok: TRESTDWAuthToken' + LineEnding + '    LifeCycle = 600' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
+  vMotor := TMotorMigracao.Create;
+  try
+    vMotor.Pasta := vPasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := '2.1';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    Conferir(vMotor.Resultado.Erros.Count = 0, 'a cadeia rdw 2.1 -> 2.0 simula sem erro');
+    Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'Unit1.dfm');
+    Conferir(Pos('Fp: TRALfpHttpServer', vTexto) > 0, 'fpHttp virou TRALfpHttpServer');
+    Conferir(Pos('Ics: TRALIndyServer', vTexto) > 0, 'ICS virou TRALIndyServer');
+    Conferir(Pos('Auth: TRALServerBasicAuth', vTexto) > 0, 'AuthBasic virou TRALServerBasicAuth');
+    Conferir(Pos('Tok: TRALServerJWTAuth', vTexto) > 0, 'AuthToken virou TRALServerJWTAuth');
+    Conferir(Pos('ExpirationSecs = 600', vTexto) > 0, 'LifeCycle virou ExpirationSecs');
+    vTexto := LerTudo(vPasta + 'Unit1.pas');
+    Conferir((Pos('uRESTDWAuthenticators', vTexto) = 0) and (Pos('RALAuthentication', vTexto) > 0), 'uses: RDW sai, RALAuthentication entra');
+  finally
+    vMotor.Free;
+  end;
+end;
+
 procedure Corpus(const APasta: string);
 var
   vDet: TDeteccaoFramework;
@@ -341,6 +381,7 @@ begin
   try
     TestarSintetico(vRaiz);
     TestarRemocao(vRaiz);
+    TestarPlugins21(vRaiz);
   finally
     DeleteDirectory(vRaiz, False);
   end;
