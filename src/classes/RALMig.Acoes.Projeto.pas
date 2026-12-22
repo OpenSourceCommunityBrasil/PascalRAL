@@ -124,6 +124,33 @@ type
     procedure ProcessarArquivo(AArq: TArquivoMigrado); override;
   end;
 
+  { TAcaoCaminhoRemover }
+
+  /// Takes out of the search paths (.dproj unit/include/resource paths,
+  /// .lpi/.lpk unit/include paths) every entry that has a folder named in
+  /// "segmentos" or starting with a "prefixos": the framework's source folders
+  TAcaoCaminhoRemover = class(TAcaoPorArquivo)
+  private
+    FArqAtual: TArquivoMigrado;
+    FLinhaAtual: integer;
+    function Filtrar(const ALista: string; out AMudou: boolean): string;
+  protected
+    procedure ProcessarArquivo(AArq: TArquivoMigrado); override;
+  end;
+
+  { TAcaoDefinirRemover }
+
+  /// Takes conditional defines out of the project (.dproj DCC_Define,
+  /// .lpi/.lpk -d options) and the {$DEFINE X} lines of the sources
+  TAcaoDefinirRemover = class(TAcaoPorArquivo)
+  private
+    FArqAtual: TArquivoMigrado;
+    FLinhaAtual: integer;
+    function Filtrar(const ALista: string; out AMudou: boolean): string;
+  protected
+    procedure ProcessarArquivo(AArq: TArquivoMigrado); override;
+  end;
+
 /// True when the name is in the list or starts with one of the prefixes (no
 /// case); a Delphi package suffix is not special here, write the prefix
 function NomeCasaComLista(const ANome: string; ANomes, APrefixos: TStrings): boolean;
@@ -150,6 +177,8 @@ resourcestring
   cmAcaoCaminhoDpk = 'Caminho de %s: %s -> %s';
   cmAcaoUnitTrocada = 'Unit %s trocada por %s no uses (%d vez(es))';
   cmAcaoUnitAcrescentada = 'Unit %s acrescentada ao uses (o código usa %s)';
+  cmAcaoCaminhoRemovido = 'Caminho de busca tirado: %s';
+  cmAcaoDefineRemovido = 'Define %s tirado';
   cmAcaoUnitRemovida = 'Unit %s tirada do uses';
   cmAcaoPacoteRemovido = 'Pacote %s tirado do projeto';
   cmAcaoDesignParaRuntime = 'Pacote %s trocado por %s (o pacote não registra componentes)';
@@ -1143,6 +1172,220 @@ begin
   end;
 end;
 
+{ TAcaoCaminhoRemover }
+
+function TAcaoCaminhoRemover.Filtrar(const ALista: string; out AMudou: boolean): string;
+var
+  vItens, vNovos, vSegs: TStringList;
+  vInt, vSeg: integer;
+  vFora: boolean;
+begin
+  vItens := TStringList.Create;
+  vNovos := TStringList.Create;
+  vSegs := TStringList.Create;
+  try
+    TItensLista.Dividir(ALista, vItens);
+    for vInt := 0 to vItens.Count - 1 do
+    begin
+      vSegs.Clear;
+      SegmentosDoCaminho(Trim(vItens[vInt]), vSegs);
+      vFora := False;
+      for vSeg := 0 to vSegs.Count - 1 do
+        if (vSegs[vSeg] <> '') and
+           NomeCasaComLista(vSegs[vSeg], FRegra.Lista('segmentos'), FRegra.Lista('prefixos')) then
+        begin
+          vFora := True;
+          Break;
+        end;
+      if vFora then
+        Feito(FArqAtual, FLinhaAtual, Format(cmAcaoCaminhoRemovido, [Trim(vItens[vInt])]))
+      else
+        vNovos.Add(vItens[vInt]);
+    end;
+    AMudou := vNovos.Count < vItens.Count;
+    if AMudou then
+      Result := TItensLista.Juntar(vNovos)
+    else
+      Result := ALista;
+  finally
+    vSegs.Free;
+    vNovos.Free;
+    vItens.Free;
+  end;
+end;
+
+procedure TAcaoCaminhoRemover.ProcessarArquivo(AArq: TArquivoMigrado);
+const
+  Dproj: array[0..2] of string = ('DCC_UnitSearchPath', 'DCC_IncludePath', 'DCC_ResourcePath');
+  Lazarus: array[0..1] of string = ('OtherUnitFiles', 'IncludeFiles');
+var
+  vXml: TProjetoXML;
+  vLista: TList;
+  vInt, vNome: integer;
+  vNovo: string;
+  vMudou: boolean;
+begin
+  if not (AArq.Tipo in [taDproj, taLpi, taLpk]) then
+    Exit;
+  if (AArq.Tipo = taDproj) and not IdeDelphi then
+    Exit;
+  if (AArq.Tipo <> taDproj) and not IdeLazarus then
+    Exit;
+  FArqAtual := AArq;
+  vXml := TProjetoXML.Create(AArq.Texto);
+  try
+    if AArq.Tipo = taDproj then
+      for vNome := Low(Dproj) to High(Dproj) do
+      begin
+        vLista := vXml.Buscar('//' + Dproj[vNome]);
+        try
+          for vInt := 0 to vLista.Count - 1 do
+          begin
+            FLinhaAtual := LinhaDoElemento(AArq, TElementoXML(vLista[vInt]));
+            vNovo := Filtrar(vXml.ValorTexto(TElementoXML(vLista[vInt])), vMudou);
+            if vMudou then
+              vXml.TrocarTexto(TElementoXML(vLista[vInt]), vNovo);
+          end;
+        finally
+          vLista.Free;
+        end;
+      end
+    else
+      for vNome := Low(Lazarus) to High(Lazarus) do
+      begin
+        vLista := vXml.Buscar('//SearchPaths/' + Lazarus[vNome]);
+        try
+          for vInt := 0 to vLista.Count - 1 do
+          begin
+            FLinhaAtual := LinhaDoElemento(AArq, TElementoXML(vLista[vInt]));
+            vNovo := Filtrar(vXml.ValorAtributo(TElementoXML(vLista[vInt]), 'Value'), vMudou);
+            if vMudou then
+              vXml.TrocarAtributo(TElementoXML(vLista[vInt]), 'Value', vNovo);
+          end;
+        finally
+          vLista.Free;
+        end;
+      end;
+  finally
+    vXml.Free;
+  end;
+end;
+
+{ TAcaoDefinirRemover }
+
+function TAcaoDefinirRemover.Filtrar(const ALista: string; out AMudou: boolean): string;
+var
+  vItens, vNovos: TStringList;
+  vInt: integer;
+begin
+  vItens := TStringList.Create;
+  vNovos := TStringList.Create;
+  try
+    TItensLista.Dividir(ALista, vItens);
+    for vInt := 0 to vItens.Count - 1 do
+      if NomeCasaComLista(Trim(vItens[vInt]), FRegra.Lista('definicoes'), nil) then
+        Feito(FArqAtual, FLinhaAtual, Format(cmAcaoDefineRemovido, [Trim(vItens[vInt])]))
+      else
+        vNovos.Add(vItens[vInt]);
+    AMudou := vNovos.Count < vItens.Count;
+    if AMudou then
+      Result := TItensLista.Juntar(vNovos)
+    else
+      Result := ALista;
+  finally
+    vNovos.Free;
+    vItens.Free;
+  end;
+end;
+
+procedure TAcaoDefinirRemover.ProcessarArquivo(AArq: TArquivoMigrado);
+var
+  vXml: TProjetoXML;
+  vLista: TList;
+  vInt, vOp: integer;
+  vNovo, vTexto: string;
+  vMudou: boolean;
+  vOpcoes: TStringList;
+  vNovas: TStringList;
+  vLinha: integer;
+begin
+  FArqAtual := AArq;
+  case AArq.Tipo of
+    taDproj:
+      if IdeDelphi then
+      begin
+        vXml := TProjetoXML.Create(AArq.Texto);
+        try
+          vLista := vXml.Buscar('//DCC_Define');
+          try
+            for vInt := 0 to vLista.Count - 1 do
+            begin
+              FLinhaAtual := LinhaDoElemento(AArq, TElementoXML(vLista[vInt]));
+              vNovo := Filtrar(vXml.ValorTexto(TElementoXML(vLista[vInt])), vMudou);
+              if vMudou then
+                vXml.TrocarTexto(TElementoXML(vLista[vInt]), vNovo);
+            end;
+          finally
+            vLista.Free;
+          end;
+        finally
+          vXml.Free;
+        end;
+      end;
+    taLpi, taLpk:
+      if IdeLazarus then
+      begin
+        vXml := TProjetoXML.Create(AArq.Texto);
+        vOpcoes := TStringList.Create;
+        vNovas := TStringList.Create;
+        try
+          vOpcoes.Delimiter := ' ';
+          vOpcoes.StrictDelimiter := True;
+          vLista := vXml.Buscar('//CustomOptions');
+          try
+            for vInt := 0 to vLista.Count - 1 do
+            begin
+              FLinhaAtual := LinhaDoElemento(AArq, TElementoXML(vLista[vInt]));
+              vOpcoes.DelimitedText := vXml.ValorAtributo(TElementoXML(vLista[vInt]), 'Value');
+              vNovas.Clear;
+              for vOp := 0 to vOpcoes.Count - 1 do
+                if (Copy(vOpcoes[vOp], 1, 2) = '-d') and
+                   NomeCasaComLista(Copy(vOpcoes[vOp], 3, MaxInt), FRegra.Lista('definicoes'), nil) then
+                  Feito(AArq, FLinhaAtual, Format(cmAcaoDefineRemovido, [Copy(vOpcoes[vOp], 3, MaxInt)]))
+                else
+                  vNovas.Add(vOpcoes[vOp]);
+              if vNovas.Count < vOpcoes.Count then
+                vXml.TrocarAtributo(TElementoXML(vLista[vInt]), 'Value', Trim(vNovas.DelimitedText));
+            end;
+          finally
+            vLista.Free;
+          end;
+        finally
+          vNovas.Free;
+          vOpcoes.Free;
+          vXml.Free;
+        end;
+      end;
+    taPas, taDpr, taLpr, taDpk:
+      begin
+        // {$DEFINE X} lines of the source: the whole line goes when it holds
+        // only the directive
+        for vLinha := 1 to AArq.Texto.LinhaCount do
+        begin
+          vTexto := Trim(AArq.Texto.TextoDaLinha(vLinha));
+          if (Copy(UpperCase(vTexto), 1, 9) <> '{$DEFINE ') or (vTexto[Length(vTexto)] <> '}') then
+            Continue;
+          vTexto := Trim(Copy(vTexto, 10, Length(vTexto) - 10));
+          if NomeCasaComLista(vTexto, FRegra.Lista('definicoes'), nil) then
+          begin
+            AArq.Texto.RemoverLinhas(vLinha, vLinha);
+            Feito(AArq, vLinha, Format(cmAcaoDefineRemovido, [vTexto]));
+          end;
+        end;
+      end;
+  end;
+end;
+
 { TAcaoUsesAdicionar }
 
 function PrimeiraPalavra(ATokens: TListaTokens; const APalavra: string): integer;
@@ -1351,5 +1594,7 @@ initialization
   RegistrarAcao(arPacoteDesignParaRuntime, TAcaoPacoteDesignParaRuntime);
   RegistrarAcao(arUnitRemover, TAcaoUnitRemover);
   RegistrarAcao(arPacoteRemover, TAcaoPacoteRemover);
+  RegistrarAcao(arCaminhoRemover, TAcaoCaminhoRemover);
+  RegistrarAcao(arDefinirRemover, TAcaoDefinirRemover);
 
 end.

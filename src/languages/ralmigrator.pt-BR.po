@@ -387,6 +387,14 @@ msgstr ""
 msgid "Unit %s trocada por %s no uses (%d vez(es))"
 msgstr ""
 
+#: ralmig.acoes.projeto.cmacaocaminhoremovido
+msgid "Caminho de busca tirado: %s"
+msgstr ""
+
+#: ralmig.acoes.projeto.cmacaodefineremovido
+msgid "Define %s tirado"
+msgstr ""
+
 #: ralmig.acoes.projeto.cmacaounitremovida
 msgid "Unit %s tirada do uses"
 msgstr ""

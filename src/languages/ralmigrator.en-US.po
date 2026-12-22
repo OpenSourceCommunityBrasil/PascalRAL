@@ -387,6 +387,14 @@ msgstr "Path of %s: %s -> %s"
 msgid "Unit %s trocada por %s no uses (%d vez(es))"
 msgstr "Unit %s replaced by %s in the uses clause (%d time(s))"
 
+#: ralmig.acoes.projeto.cmacaocaminhoremovido
+msgid "Caminho de busca tirado: %s"
+msgstr "Search path removed: %s"
+
+#: ralmig.acoes.projeto.cmacaodefineremovido
+msgid "Define %s tirado"
+msgstr "Define %s removed"
+
 #: ralmig.acoes.projeto.cmacaounitremovida
 msgid "Unit %s tirada do uses"
 msgstr "Unit %s removed from the uses clause"

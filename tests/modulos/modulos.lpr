@@ -201,10 +201,13 @@ begin
     '  Unit1 in ''Unit1.pas'';' + LineEnding + 'begin end.');
   Gravar(vPasta + 'Unit1.pas',
     'unit Unit1;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
-    '  Classes, uRESTDWBase, SysUtils, uDWConsts;' + LineEnding + 'implementation' + LineEnding + 'end.');
+    '  Classes, uRESTDWBase, SysUtils, uDWConsts;' + LineEnding + '{$DEFINE RDWSYNOPSE}' + LineEnding + '{$DEFINE MEUDEFINE}' + LineEnding +
+    'implementation' + LineEnding + 'end.');
   Gravar(vPasta + 'app.dproj',
     '<Project>' + LineEnding + '  <PropertyGroup>' + LineEnding +
     '    <DCC_UsePackage>vcl;RestDatawareCORE;RESTDWDriverFD;rtl;$(DCC_UsePackage)</DCC_UsePackage>' + LineEnding +
+    '    <DCC_UnitSearchPath>..\src;$(RDW)\CORE\Source;C:\libs\REST DataWare\Source;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>' + LineEnding +
+    '    <DCC_Define>DEBUG;RDWSYNOPSE;$(DCC_Define)</DCC_Define>' + LineEnding +
     '  </PropertyGroup>' + LineEnding + '</Project>');
   Gravar(vPasta + 'app.lpi',
     '<?xml version="1.0"?>' + LineEnding + '<CONFIG>' + LineEnding + '  <ProjectOptions>' + LineEnding +
@@ -232,6 +235,8 @@ begin
     vTexto := LerTudo(vPasta + 'Unit1.pas');
     Conferir((Pos('uRESTDWBase', vTexto) = 0) and (Pos('uDWConsts', vTexto) = 0),
       'Unit1.pas: units do RDW fora do uses');
+    Conferir((Pos('RDWSYNOPSE', vTexto) = 0) and (Pos('MEUDEFINE', vTexto) > 0),
+      'Unit1.pas: {$DEFINE} do RDW sai, o do usuario fica');
     Conferir((Pos('Classes', vTexto) > 0) and (Pos('SysUtils', vTexto) > 0),
       'Unit1.pas: units alheias ficam');
     vTexto := LerTudo(vPasta + 'app.dpr');
@@ -240,6 +245,12 @@ begin
     vTexto := LerTudo(vPasta + 'app.dproj');
     Conferir((Pos('RestDatawareCORE', vTexto) = 0) and (Pos('RESTDWDriverFD', vTexto) = 0),
       'app.dproj: pacotes do RDW fora');
+    Conferir((Pos('$(RDW)', vTexto) = 0) and (Pos('REST DataWare', vTexto) = 0),
+      'app.dproj: caminhos do RDW fora');
+    Conferir((Pos('..\src;', vTexto) > 0) and (Pos('$(DCC_UnitSearchPath)', vTexto) > 0),
+      'app.dproj: caminhos alheios e a macro ficam');
+    Conferir((Pos('RDWSYNOPSE', vTexto) = 0) and (Pos('DEBUG;', vTexto) > 0),
+      'app.dproj: define do RDW fora, os outros ficam');
     Conferir((Pos('vcl;', vTexto) > 0) and (Pos('rtl', vTexto) > 0) and (Pos('$(DCC_UsePackage)', vTexto) > 0),
       'app.dproj: pacotes alheios e a macro ficam');
     vTexto := LerTudo(vPasta + 'app.lpi');

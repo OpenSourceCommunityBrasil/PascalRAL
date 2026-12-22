@@ -34,7 +34,7 @@ type
     arUsesAdicionar, arIdentificadorRenomear, arPropriedadeRenomear,
     arPropriedadeParaComponente, arValorPadraoMaterializar, arPropriedadeRemover,
     arObjetoSemEquivalente, arPadraoAvisar, arPacoteDesignParaRuntime,
-    arUnitRemover, arPacoteRemover);
+    arUnitRemover, arPacoteRemover, arCaminhoRemover, arDefinirRemover);
 
   /// The closed vocabulary of conditions.
   TTipoCondicao = (
@@ -278,7 +278,8 @@ const
     'uses-adicionar', 'identificador-renomear', 'propriedade-renomear',
     'propriedade-para-componente', 'valor-padrao-materializar',
     'propriedade-remover', 'objeto-sem-equivalente', 'padrao-avisar',
-    'pacote-design-para-runtime', 'unit-remover', 'pacote-remover');
+    'pacote-design-para-runtime', 'unit-remover', 'pacote-remover', 'caminho-remover',
+    'definir-remover');
   CondicaoNomes: array[TTipoCondicao] of string = (
     'sempre', 'tem-propriedade', 'valor-igual', 'valor-diferente',
     'valor-nao-vazio', 'classe-descende-de', 'unit-no-uses', 'set-contem',
@@ -941,6 +942,10 @@ begin
       Result := 'units:l;prefixos:l';
     arPacoteRemover:
       Result := 'pacotes:l;prefixos:l;ide:' + SpecIdeTres + '!';
+    arCaminhoRemover:
+      Result := 'segmentos:l;prefixos:l';
+    arDefinirRemover:
+      Result := 'definicoes:l!';
   else
     Result := '';
   end;

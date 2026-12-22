@@ -89,6 +89,73 @@
         "en-US": "In %arquivo%: remove from the required packages any REST DataWare 2.1 package that is left.",
         "es-ES": "En %arquivo%: quite de los paquetes requeridos cualquier paquete de REST DataWare 2.1 que haya quedado."
       }
+    },
+    {
+      "id": "2.0/rdw-caminho-remover",
+      "topico": "rdw-projeto",
+      "acao": "caminho-remover",
+      "onde": [
+        "dproj",
+        "lpi",
+        "lpk"
+      ],
+      "segmentos": [
+        "REST DataWare",
+        "REST-DataWare",
+        "RestDW 1.4.3",
+        "RDW143GitHub",
+        "RESTDW",
+        "RestDataWare",
+        "RDW"
+      ],
+      "prefixos": [
+        "$(RDW",
+        "$(RESTDW",
+        "RESTDW",
+        "RestEasyObjects"
+      ],
+      "descricao": {
+        "pt-BR": "As pastas de código do REST DataWare 2.1 saem dos caminhos de busca do projeto.",
+        "en-US": "The REST DataWare 2.1 source folders leave the project's search paths.",
+        "es-ES": "Las carpetas de código de REST DataWare 2.1 salen de las rutas de búsqueda del proyecto."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: tire dos caminhos de busca toda pasta do REST DataWare 2.1.",
+        "en-US": "In %arquivo%: remove every REST DataWare 2.1 folder from the search paths.",
+        "es-ES": "En %arquivo%: quite de las rutas de búsqueda toda carpeta de REST DataWare 2.1."
+      }
+    },
+    {
+      "id": "2.0/rdw-define-remover",
+      "topico": "rdw-projeto",
+      "acao": "definir-remover",
+      "onde": [
+        "dproj",
+        "lpi",
+        "lpk",
+        "pas",
+        "dpr",
+        "lpr",
+        "dpk"
+      ],
+      "definicoes": [
+        "RESTDWLAZARUS",
+        "RESTDWFMX",
+        "RESTDWDEBUG",
+        "RDWSYNOPSE",
+        "RESTDWANDROID",
+        "RESTDWHTMLDESIGNER"
+      ],
+      "descricao": {
+        "pt-BR": "Os defines de compilação do REST DataWare 2.1 saem do projeto.",
+        "en-US": "The REST DataWare 2.1 compile defines leave the project.",
+        "es-ES": "Los defines de compilación de REST DataWare 2.1 salen del proyecto."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: tire os defines do REST DataWare 2.1 (RESTDWLAZARUS, RDWSYNOPSE...).",
+        "en-US": "In %arquivo%: remove the REST DataWare 2.1 defines (RESTDWLAZARUS, RDWSYNOPSE...).",
+        "es-ES": "En %arquivo%: quite los defines de REST DataWare 2.1 (RESTDWLAZARUS, RDWSYNOPSE...)."
+      }
     }
   ]
 }
