@@ -272,7 +272,16 @@
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
-      }
+      },
+      "url-host": [
+        "Host"
+      ],
+      "url-porta": [
+        "Port"
+      ],
+      "url-ssl": [
+        "UseSSL"
+      ]
     },
     {
       "id": "2.0/rdw-cliente-tipo-trestclientpooler",
@@ -317,7 +326,16 @@
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
-      }
+      },
+      "url-host": [
+        "Host"
+      ],
+      "url-porta": [
+        "Port"
+      ],
+      "url-ssl": [
+        "UseSSL"
+      ]
     },
     {
       "id": "2.0/rdw-cliente-tipo-tdwclientrest",
@@ -571,7 +589,19 @@
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "url-host": [
+        "PoolerService",
+        "PoolerURL"
+      ],
+      "url-porta": [
+        "PoolerPort"
+      ],
+      "url-ssl": [
+        "UseSSL"
+      ],
+      "url-cliente": "Client",
+      "url-ligacao": "Client"
     },
     {
       "id": "2.0/rdw-db-tipo-trestdwdatabase",
@@ -688,6 +718,146 @@
       }
     },
     {
+      "id": "2.0/rdw-db-trestdwstoredproc",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWStoredProc",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {
+        "DataBase": "RALConnection"
+      },
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRESTDWStoredProc do REST DataWare 1.4 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 1.4 TRESTDWStoredProc becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWStoredProc de REST DataWare 1.4 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwstoredproc",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWStoredProc": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWStoredProc nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TRESTDWStoredProc in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TRESTDWStoredProc en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwtable",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWTable",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {
+        "DataBase": "RALConnection",
+        "TableName": "UpdateTable"
+      },
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRESTDWTable do REST DataWare 1.4 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 1.4 TRESTDWTable becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRESTDWTable de REST DataWare 1.4 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwtable",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWTable": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWTable nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TRESTDWTable in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TRESTDWTable en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tdwmemtable",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TDWMemtable",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {},
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TDWMemtable do REST DataWare 1.4 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The REST DataWare 1.4 TDWMemtable becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TDWMemtable de REST DataWare 1.4 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-tdwmemtable",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TDWMemtable": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TDWMemtable nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TDWMemtable in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TDWMemtable en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
       "id": "2.0/rdw-sem-equivalente",
       "topico": "rdw-residuo",
       "acao": "objeto-sem-equivalente",
@@ -702,7 +872,6 @@
         "TDWISAPIRunner",
         "TDWMassiveCache",
         "TDWMassiveSQLCache",
-        "TDWMemtable",
         "TDWResponseTranslator",
         "TDWServerContext",
         "TRESTDWBatchMove",
@@ -719,9 +888,7 @@
         "TRESTDWDriverZeos",
         "TRESTDWLazDriver",
         "TRESTDWPoolerList",
-        "TRESTDWServiceNotification",
-        "TRESTDWStoredProc",
-        "TRESTDWTable"
+        "TRESTDWServiceNotification"
       ],
       "identificadores": [
         "TDWCGIRunner",
@@ -730,7 +897,6 @@
         "TDWISAPIRunner",
         "TDWMassiveCache",
         "TDWMassiveSQLCache",
-        "TDWMemtable",
         "TDWResponseTranslator",
         "TDWServerContext",
         "TRESTDWBatchMove",
@@ -748,8 +914,6 @@
         "TRESTDWLazDriver",
         "TRESTDWPoolerList",
         "TRESTDWServiceNotification",
-        "TRESTDWStoredProc",
-        "TRESTDWTable",
         "TRESTDWParams",
         "TDWParams",
         "TServerMethodDataModule"

@@ -220,7 +220,7 @@ begin
     '    ServicePort = 8082' + LineEnding + '    RootPath = ''/api''' + LineEnding +
     '    CORS = True' + LineEnding + '    CORS_CustomHeaders.Strings = (''X-A: 1'')' + LineEnding + '  end' + LineEnding +
     '  object Lote: TRESTDWBatchMove' + LineEnding + '  end' + LineEnding +
-    '  object Cliente: TRESTClientPooler' + LineEnding + '    Host = ''localhost''' + LineEnding +
+    '  object Cliente: TRESTClientPooler' + LineEnding + '    Host = ''localhost''' + LineEnding + '    Port = 8082' + LineEnding +
     '    RequestTimeOut = 10000' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
   vMotor := TMotorMigracao.Create;
   vLista := TList.Create;
@@ -256,7 +256,7 @@ begin
     Conferir(vMotor.Resultado.ManualCount > 0, 'o CORS virou item manual');
     Conferir(Pos('Lote: TRESTDWBatchMove', vTexto) > 0, 'o BatchMove (sem equivalente) fica como esta');
     Conferir((Pos('Cliente: TRALClient', vTexto) > 0) and (Pos('RequestTimeout = 10000', vTexto) > 0) and
-             (Pos('Host', vTexto) = 0), 'Unit1.dfm: o cliente virou TRALClient, Host saiu');
+             (Pos('Host', vTexto) = 0) and (Pos('BaseURL = ''http://localhost:8082''', vTexto) > 0), 'Unit1.dfm: o cliente virou TRALClient com BaseURL');
     vTexto := LerTudo(vPasta + 'Unit1.pas');
     Conferir(Pos('RALClient', vTexto) > 0, 'Unit1.pas: RALClient entrou no uses');
     Conferir(Pos('RALIndyServer', vTexto) > 0, 'Unit1.pas: RALIndyServer entrou no uses');
@@ -426,7 +426,7 @@ begin
     'unit Unit1;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
     '  Classes, uRESTDWPoolerDB;' + LineEnding + 'implementation' + LineEnding + 'end.');
   Gravar(vPasta + 'Unit1.dfm',
-    'object Form1: TForm1' + LineEnding + '  object Banco: TRESTDWDataBase' + LineEnding + '    PoolerPort = 8082' + LineEnding + '  end' + LineEnding +
+    'object Form1: TForm1' + LineEnding + '  object Banco: TRESTDWDataBase' + LineEnding + '    PoolerService = ''srv''' + LineEnding + '    PoolerPort = 8082' + LineEnding + '  end' + LineEnding +
     '  object Q: TRESTDWClientSQL' + LineEnding + '    DataBase = Banco' + LineEnding + '    UpdateTableName = ''t''' + LineEnding + '  end' + LineEnding +
     '  object U: TRESTDWUpdateSQL' + LineEnding + '    ModifySQL.Strings = (''update t'')' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
   Gravar(vPasta + 'Unit1.lfm',
@@ -443,7 +443,9 @@ begin
     Conferir(vMotor.Gravar(False), 'grava');
     vTexto := LerTudo(vPasta + 'Unit1.dfm');
     Conferir(Pos('Banco: TRALDBConnection', vTexto) > 0, 'DataBase virou TRALDBConnection');
-    Conferir(Pos('PoolerPort', vTexto) = 0, 'PoolerPort saiu (item manual)');
+    Conferir(Pos('PoolerPort', vTexto) = 0, 'PoolerPort saiu');
+    Conferir((Pos('BancoClient: TRALClient', vTexto) > 0) and (Pos('BaseURL = ''http://srv:8082''', vTexto) > 0) and
+             (Pos('Client = BancoClient', vTexto) > 0), 'o endereco virou um TRALClient ligado a conexao');
     Conferir(Pos('Q: TRALDBFDMemTable', vTexto) > 0, 'ClientSQL virou TRALDBFDMemTable no dfm');
     Conferir((Pos('RALConnection = Banco', vTexto) > 0) and (Pos('UpdateTable = ', vTexto) > 0), 'DataBase e UpdateTableName renomeados');
     Conferir(Pos('U: TRALDBUpdateSQL', vTexto) > 0, 'UpdateSQL virou TRALDBUpdateSQL');

@@ -81,6 +81,8 @@ type
   TAcaoClasseSubstituir = class(TAcaoFormBase)
   protected
     /// ServerEvents `Events` collection -> `Routes` of a TRALModuleRoutes
+    function EnderecoParaBaseUrl(AArq: TArquivoMigrado; AFrm: TFormulario;
+      AObj: TNoFormulario; const APara: string): boolean;
     function EventosParaRotas(AArq: TArquivoMigrado; AFrm: TFormulario;
       AObj: TNoFormulario; AProp: TPropriedadeForm): boolean;
     procedure Executar; override;
@@ -163,6 +165,7 @@ resourcestring
   SFeitoRotas = '%s: %d evento(s) viraram rotas, criadas em %s';
   SProbRotaPerde = 'Os eventos de %s (%s) declaravam parâmetros, modo JSON ou autorização que a rota do RAL não tem: confira as rotas e a validação dos parâmetros.';
   SProbRotasServidor = 'As rotas só existem depois que você chama %s(<servidor RAL>), por exemplo ao criar o DataModule ou o formulário principal: o RDW ligava os eventos pela classe do DataModule.';
+  SFeitoBaseUrl = '%s: o endereço do servidor virou BaseURL = %s';
   SProbSemPropriedade = 'A propriedade %s de %s (valor %s) não tem equivalente em %s: foi removida do formulário.';
   SProbAnsi = 'O valor de %s tem caracteres fora do ASCII num arquivo ANSI: o plugin não foi criado.';
   SProbSemClasse = 'A classe %s não foi achada na unit do formulário: acrescente o campo à mão.';
@@ -1674,6 +1677,55 @@ begin
   Result := vMenor;
 end;
 
+/// First of the property names that exists in the object; '' when none
+function PrimeiraPresente(AObj: TNoFormulario; ANomes: TStrings): string;
+var
+  vInt: integer;
+begin
+  Result := '';
+  for vInt := 0 to ANomes.Count - 1 do
+    if AObj.Propriedade(ANomes[vInt]) <> nil then
+      Exit(ANomes[vInt]);
+end;
+
+function TAcaoClasseSubstituir.EnderecoParaBaseUrl(AArq: TArquivoMigrado; AFrm: TFormulario;
+  AObj: TNoFormulario; const APara: string): boolean;
+var
+  vHost, vPorta, vSsl, vValor, vUrl, vNomeCli: string;
+  vPas: TArquivoMigrado;
+begin
+  Result := False;
+  vHost := PrimeiraPresente(AObj, FRegra.Lista('url-host'));
+  if vHost = '' then
+    Exit;
+  vValor := AObj.Valor(vHost);
+  if (Length(vValor) < 3) or (vValor[1] <> #39) or (vValor[Length(vValor)] <> #39) then
+    Exit;  // not a literal: stays as a manual item
+  vUrl := Copy(vValor, 2, Length(vValor) - 2);
+  vSsl := PrimeiraPresente(AObj, FRegra.Lista('url-ssl'));
+  if (vSsl <> '') and SameText(AObj.Valor(vSsl), 'True') then
+    vUrl := 'https://' + vUrl
+  else
+    vUrl := 'http://' + vUrl;
+  vPorta := PrimeiraPresente(AObj, FRegra.Lista('url-porta'));
+  if vPorta <> '' then
+    vUrl := vUrl + ':' + AObj.Valor(vPorta);
+  if FRegra.Param('url-cliente') = '' then
+    AFrm.InserirPropriedade(AObj, 'BaseURL = ' + #39 + vUrl + #39)
+  else
+  begin
+    vNomeCli := AObj.Nome + FRegra.Param('url-cliente');
+    AFrm.InserirObjeto(AObj.Pai, AObj, 'object ' + vNomeCli + ': TRALClient' + #10 +
+      '  BaseURL = ' + #39 + vUrl + #39 + #10 + 'end');
+    AFrm.InserirPropriedade(AObj, FRegra.Param('url-ligacao', 'Client') + ' = ' + vNomeCli);
+    vPas := FCtx.Conjunto.UnidadeDe(AArq);
+    if vPas <> nil then
+      AcrescentarUses(vPas, 'RALClient');
+  end;
+  Feito(AArq, AObj.LinhaInicio, Format(SFeitoBaseUrl, [AObj.Nome, vUrl]));
+  Result := True;
+end;
+
 function TAcaoClasseSubstituir.EventosParaRotas(AArq: TArquivoMigrado; AFrm: TFormulario;
   AObj: TNoFormulario; AProp: TPropriedadeForm): boolean;
 var
@@ -1759,6 +1811,7 @@ var
   vPonto: integer;
   vTem: boolean;
   vPara, vUnit: string;
+  vUrlFeito: boolean;
 begin
   vForms := TList.Create;
   vNos := TList.Create;
@@ -1803,6 +1856,7 @@ begin
         if (FRegra.Param('colecao-de') <> '') and (vObj.Propriedade(FRegra.Param('colecao-de')) <> nil) and
            EventosParaRotas(vArq, vFrm, vObj, vObj.Propriedade(FRegra.Param('colecao-de'))) then
           Continue;
+        vUrlFeito := (FRegra.Lista('url-host').Count > 0) and EnderecoParaBaseUrl(vArq, vFrm, vObj, vPara);
         vProps.Clear;
         for vP := 0 to vObj.PropriedadeCount - 1 do
           vProps.Add(vObj.Propriedades[vP]);
@@ -1812,6 +1866,14 @@ begin
         for vP := 0 to vProps.Count - 1 do
         begin
           vProp := TPropriedadeForm(vProps[vP]);
+          // the address properties became the BaseURL
+          if vUrlFeito and ((FRegra.Lista('url-host').IndexOf(vProp.Nome) >= 0) or
+             (FRegra.Lista('url-porta').IndexOf(vProp.Nome) >= 0) or
+             (FRegra.Lista('url-ssl').IndexOf(vProp.Nome) >= 0)) then
+          begin
+            vFrm.TirarPropriedade(vProp);
+            Continue;
+          end;
           if vMapa.IndexOfName(vProp.Nome) >= 0 then
           begin
             vNome := vMapa.Values[vProp.Nome];

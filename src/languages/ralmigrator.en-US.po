@@ -3050,3 +3050,7 @@ msgstr "The events of %s (%s) declared parameters, JSON mode or authorization th
 #: ralmig.acoes.formulario.sprobrotasservidor
 msgid "As rotas só existem depois que você chama %s(<servidor RAL>), por exemplo ao criar o DataModule ou o formulário principal: o RDW ligava os eventos pela classe do DataModule."
 msgstr "The routes only exist after you call %s(<RAL server>), for example when creating the DataModule or the main form: RDW linked the events through the DataModule class."
+
+#: ralmig.acoes.formulario.sfeitobaseurl
+msgid "%s: o endereço do servidor virou BaseURL = %s"
+msgstr "%s: the server address became BaseURL = %s"

@@ -950,7 +950,7 @@ begin
     arDefinirRemover:
       Result := 'definicoes:l!';
     arClasseSubstituir:
-      Result := 'de:s!;para:s!;unit:s!;propriedades:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s;para-lfm:s;unit-lfm:s';
+      Result := 'de:s!;para:s!;unit:s!;propriedades:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s;para-lfm:s;unit-lfm:s;url-host:l;url-porta:l;url-ssl:l;url-cliente:s;url-ligacao:s';
     arHandlerReescrever:
       Result := 'tipos:l!;trecho:s';
   else
