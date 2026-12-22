@@ -947,7 +947,7 @@ begin
     arDefinirRemover:
       Result := 'definicoes:l!';
     arClasseSubstituir:
-      Result := 'de:s!;para:s!;unit:s!;propriedades:m;descartar:l';
+      Result := 'de:s!;para:s!;unit:s!;propriedades:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s';
     arHandlerReescrever:
       Result := 'tipos:l!;trecho:s';
   else

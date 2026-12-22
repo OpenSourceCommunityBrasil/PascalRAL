@@ -673,6 +673,61 @@
         "es-ES": "En %arquivo%, línea %linha%: reescriba %trecho% con la API de RAL (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType)."
       },
       "trecho": "%trecho%"
+    },
+    {
+      "id": "2.0/rdw-eventos-classe",
+      "topico": "rdw-eventos",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWServerEvents",
+      "para": "TRALModuleRoutes",
+      "unit": "RALServer",
+      "propriedades": {},
+      "colecao-de": "Events",
+      "colecao-para": "Routes",
+      "item-nome": [
+        "EventName",
+        "Name"
+      ],
+      "item-evento": [
+        "OnReplyEvent",
+        "OnReplyEventByType",
+        "OnReplyEventStr"
+      ],
+      "item-evento-para": "OnReply",
+      "descricao": {
+        "pt-BR": "O TRESTDWServerEvents do REST DataWare 2.1 vira um TRALModuleRoutes: cada evento vira uma rota com o mesmo nome e o mesmo handler (OnReply). Parâmetros declarados, modo JSON e autorização do evento não existem na rota e aparecem como item para você; ligue o módulo ao servidor (propriedade Server).",
+        "en-US": "The REST DataWare 2.1 TRESTDWServerEvents becomes a TRALModuleRoutes: each event becomes a route with the same name and the same handler (OnReply). Declared parameters, JSON mode and authorization of the event do not exist on the route and show up as an item for you; link the module to the server (Server property).",
+        "es-ES": "El TRESTDWServerEvents de REST DataWare 2.1 pasa a ser un TRALModuleRoutes: cada evento pasa a ser una ruta con el mismo nombre y el mismo handler (OnReply). Los parámetros declarados, el modo JSON y la autorización del evento no existen en la ruta y aparecen como ítem para usted; enlace el módulo al servidor (propiedad Server)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-eventos-tipo",
+      "topico": "rdw-eventos",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTDWServerEvents": "TRALModuleRoutes"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWServerEvents nas declarações do código passa a TRALModuleRoutes.",
+        "en-US": "The type TRESTDWServerEvents in the code declarations becomes TRALModuleRoutes.",
+        "es-ES": "El tipo TRESTDWServerEvents en las declaraciones del código pasa a TRALModuleRoutes."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
     }
   ]
 }

@@ -367,6 +367,15 @@ begin
     'begin' + LineEnding +
     '  ContentType := ''text/plain'';' + LineEnding + '  StatusCode := 201;' + LineEnding +
     '  if RequestType = rtGet then Result := ''g'';' + LineEnding + '  Params.Count;' + LineEnding + 'end;' + LineEnding + 'end.');
+  Gravar(vPasta + 'uDM.dfm',
+      'object DM: TDM' + LineEnding + '  object Eventos: TDWServerEvents' + LineEnding +
+      '    IgnoreInvalidParams = False' + LineEnding + '    Events = <' + LineEnding +
+      '      item' + LineEnding + '        DWParams = <' + LineEnding + '          item' + LineEnding +
+      '            ParamName = ''x''' + LineEnding + '          end>' + LineEnding +
+      '        JsonMode = jmDataware' + LineEnding + '        Name = ''ola''' + LineEnding +
+      '        EventName = ''ola''' + LineEnding + '        OnReplyEvent = OlaReplyEvent' + LineEnding + '      end' + LineEnding +
+      '      item' + LineEnding + '        Name = ''lista''' + LineEnding + '        EventName = ''lista''' + LineEnding +
+      '        OnReplyEvent = ListaReplyEvent' + LineEnding + '      end>' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
   vMotor := TMotorMigracao.Create;
   try
     vMotor.Pasta := vPasta;
@@ -388,6 +397,12 @@ begin
     Conferir(Pos('AResponse.StatusCode := 201', vTexto) > 0, 'StatusCode');
     Conferir(Pos('RALRequest', vTexto) > 0, 'RALRequest no uses');
     Conferir(Pos('uRESTDWBase', vTexto) = 0, 'uses do RDW fora');
+    vTexto := LerTudo(vPasta + 'uDM.dfm');
+    Conferir(Pos('Eventos: TRALModuleRoutes', vTexto) > 0, 'ServerEvents virou TRALModuleRoutes');
+    Conferir((Pos('Routes = <', vTexto) > 0) and (Pos('Events = <', vTexto) = 0), 'Events virou Routes');
+    Conferir((Pos('Name = ''ola''', vTexto) > 0) and (Pos('OnReply = OlaReplyEvent', vTexto) > 0) and
+             (Pos('OnReply = ListaReplyEvent', vTexto) > 0), 'cada evento virou rota com o handler');
+    Conferir((Pos('DWParams', vTexto) = 0) and (Pos('IgnoreInvalidParams', vTexto) = 0), 'o que a rota nao tem saiu');
     Conferir(vMotor.Resultado.ManualCount >= 3, 'Result.Add, RequestType e Params.Count viram item manual');
   finally
     vMotor.Free;

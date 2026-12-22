@@ -14,7 +14,7 @@ unit RALMig.Acoes.Formulario;
 interface
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, Contnrs,
   RALMig.Texto, RALMig.Tokens, RALMig.Regras, RALMig.API, RALMig.Tipos,
   RALMig.Formulario, RALMig.&Uses;
 
@@ -80,6 +80,9 @@ type
   /// out and reported; the unit is added to the form's uses)
   TAcaoClasseSubstituir = class(TAcaoFormBase)
   protected
+    /// ServerEvents `Events` collection -> `Routes` of a TRALModuleRoutes
+    function EventosParaRotas(AArq: TArquivoMigrado; AFrm: TFormulario;
+      AObj: TNoFormulario; AProp: TPropriedadeForm): boolean;
     procedure Executar; override;
   end;
 
@@ -157,6 +160,9 @@ resourcestring
   SProbPluginExiste = 'O servidor %s já tem um plugin %s e ainda tem propriedades antigas: nada foi movido.';
   SProbClasseNaoProvada = 'Não foi possível provar que a classe %s de %s descende de um servidor RAL.';
   SFeitoClasse = '%s: classe %s trocada por %s';
+  SFeitoRotas = '%s: %d evento(s) viraram rotas de %s';
+  SProbRotaPerde = 'O evento %s de %s declarava parâmetros, modo JSON ou autorização que a rota do RAL não tem: confira a rota e a validação dos parâmetros.';
+  SProbRotasServidor = 'O módulo %s precisa de um servidor: defina a propriedade Server dele com o servidor do RAL (o RDW ligava os eventos pela classe do DataModule).';
   SProbSemPropriedade = 'A propriedade %s de %s (valor %s) não tem equivalente em %s: foi removida do formulário.';
   SProbAnsi = 'O valor de %s tem caracteres fora do ASCII num arquivo ANSI: o plugin não foi criado.';
   SProbSemClasse = 'A classe %s não foi achada na unit do formulário: acrescente o campo à mão.';
@@ -1576,6 +1582,93 @@ end;
 
 { TAcaoClasseSubstituir }
 
+/// Items of a collection value (`<` item ... end>): the properties at the
+/// first level of each item as Name=Value lines (nested collections skipped).
+procedure LerItensColecao(const AValor: string; AItens: TObjectList);
+var
+  vLinhas, vItem: TStringList;
+  i, vProf: integer;
+  vL: string;
+begin
+  vLinhas := TStringList.Create;
+  try
+    vLinhas.Text := StringReplace(AValor, #13#10, #10, [rfReplaceAll]);
+    vProf := 0;
+    vItem := nil;
+    for i := 0 to vLinhas.Count - 1 do
+    begin
+      vL := Trim(vLinhas[i]);
+      if SameText(vL, 'item') then
+      begin
+        Inc(vProf);
+        if vProf = 1 then
+        begin
+          vItem := TStringList.Create;
+          AItens.Add(vItem);
+        end;
+      end
+      else if (SameText(vL, 'end') or SameText(vL, 'end>')) and (vProf > 0) then
+        Dec(vProf)
+      else if (vProf = 1) and (vItem <> nil) and (Pos(' = ', vL) > 0) and
+              (Pos('.', Copy(vL, 1, Pos(' = ', vL))) = 0) then
+        vItem.Add(StringReplace(vL, ' = ', '=', []));
+    end;
+  finally
+    vLinhas.Free;
+  end;
+end;
+
+function TAcaoClasseSubstituir.EventosParaRotas(AArq: TArquivoMigrado; AFrm: TFormulario;
+  AObj: TNoFormulario; AProp: TPropriedadeForm): boolean;
+var
+  vItens: TObjectList;
+  vItem: TStringList;
+  vInt, vK, vTotal: integer;
+  vNome, vEvento, vNovo: string;
+  vNomes, vEventos: TStringList;
+begin
+  Result := False;
+  vItens := TObjectList.Create(True);
+  vNomes := FRegra.Lista('item-nome');
+  vEventos := FRegra.Lista('item-evento');
+  try
+    LerItensColecao(AProp.ValorBruto, vItens);
+    vNovo := '<';
+    vTotal := 0;
+    for vInt := 0 to vItens.Count - 1 do
+    begin
+      vItem := TStringList(vItens[vInt]);
+      vNome := '';
+      for vK := 0 to vNomes.Count - 1 do
+        if vNome = '' then
+          vNome := vItem.Values[vNomes[vK]];
+      vEvento := '';
+      for vK := 0 to vEventos.Count - 1 do
+        if vEvento = '' then
+          vEvento := vItem.Values[vEventos[vK]];
+      if vNome = '' then
+        Continue;
+      vNovo := vNovo + #10 + '  item' + #10 + '    Name = ' + vNome;
+      if vEvento <> '' then
+        vNovo := vNovo + #10 + '    ' + FRegra.Param('item-evento-para', 'OnReply') + ' = ' + vEvento;
+      vNovo := vNovo + #10 + '  end';
+      Inc(vTotal);
+      if (Pos('DWParams', AProp.ValorBruto) > 0) or (vItem.Values['JsonMode'] <> '') then
+        Manual(AArq, AProp.LinhaInicio, Format(SProbRotaPerde, [vNome, AObj.Nome]), AObj.Nome,
+          FRegra.Param('de'), 'Events', '', '', '');
+    end;
+    vNovo := vNovo + '>';
+    AFrm.TrocarValor(AProp, vNovo);
+    AFrm.RenomearPropriedade(AProp, FRegra.Param('colecao-para', 'Routes'));
+    Feito(AArq, AProp.LinhaInicio, Format(SFeitoRotas, [AObj.Nome, vTotal, FRegra.Param('para')]));
+    Manual(AArq, AObj.LinhaInicio, Format(SProbRotasServidor, [AObj.Nome]), AObj.Nome,
+      FRegra.Param('para'), 'Server', '', '', '');
+    Result := True;
+  finally
+    vItens.Free;
+  end;
+end;
+
 procedure TAcaoClasseSubstituir.Executar;
 var
   vForms, vNos, vProps: TList;
@@ -1624,6 +1717,9 @@ begin
         for vP := 0 to vProps.Count - 1 do
         begin
           vProp := TPropriedadeForm(vProps[vP]);
+          if (FRegra.Param('colecao-de') <> '') and SameText(vProp.Nome, FRegra.Param('colecao-de')) and
+             EventosParaRotas(vArq, vFrm, vObj, vProp) then
+            Continue;
           if vMapa.IndexOfName(vProp.Nome) >= 0 then
           begin
             vNome := vMapa.Values[vProp.Nome];
