@@ -33,7 +33,8 @@ type
     arPacoteRenomear, arPacoteExigirSeUnit, arCaminhoTrocar, arUnitRenomear,
     arUsesAdicionar, arIdentificadorRenomear, arPropriedadeRenomear,
     arPropriedadeParaComponente, arValorPadraoMaterializar, arPropriedadeRemover,
-    arObjetoSemEquivalente, arPadraoAvisar, arPacoteDesignParaRuntime);
+    arObjetoSemEquivalente, arPadraoAvisar, arPacoteDesignParaRuntime,
+    arUnitRemover, arPacoteRemover);
 
   /// The closed vocabulary of conditions.
   TTipoCondicao = (
@@ -220,7 +221,7 @@ type
     function CarregarArquivo(const AArquivo: string; AEstrito: boolean): boolean;
     /// Every *.json of the folder except cobertura.json and ralmigracao.json
     function CarregarDePasta(const APasta: string; AEstrito: boolean): boolean;
-    /// The three embedded files (RCDATA, see RecursoDoPasso), strict
+    /// The embedded files (RCDATA, see RecursoDoPasso and Embutidas), strict
     function CarregarEmbutidas: boolean;
     /// ralmigracao.json text: adds steps/rules, the same id replaces (not strict)
     function AplicarSobreposicaoTexto(const ATexto, ANome: string): boolean;
@@ -277,7 +278,7 @@ const
     'uses-adicionar', 'identificador-renomear', 'propriedade-renomear',
     'propriedade-para-componente', 'valor-padrao-materializar',
     'propriedade-remover', 'objeto-sem-equivalente', 'padrao-avisar',
-    'pacote-design-para-runtime');
+    'pacote-design-para-runtime', 'unit-remover', 'pacote-remover');
   CondicaoNomes: array[TTipoCondicao] of string = (
     'sempre', 'tem-propriedade', 'valor-igual', 'valor-diferente',
     'valor-nao-vazio', 'classe-descende-de', 'unit-no-uses', 'set-contem',
@@ -936,6 +937,10 @@ begin
       Result := 'padrao:m!;trecho:s;acrescentar:s;acrescentar-unit:s;feito:t';
     arPacoteDesignParaRuntime:
       Result := 'de:s!;para:s!;ide:' + SpecIdeTres + '!;manter-se:l';
+    arUnitRemover:
+      Result := 'units:l;prefixos:l';
+    arPacoteRemover:
+      Result := 'pacotes:l;prefixos:l;ide:' + SpecIdeTres + '!';
   else
     Result := '';
   end;
@@ -1490,7 +1495,8 @@ begin
     Falha(AOnde, '"origem" invalida')
   else if (vDe = '') or (vPara = '') then
     Falha(AOnde, '"de" e "para" devem ser versoes (1.1, 2.0...)')
-  else if CompararVersoes(vDe, vPara) >= 0 then
+  // only RAL steps walk one line; a framework's step jumps into a RAL version
+  else if SameText(vOrigem, OrigemRAL) and (CompararVersoes(vDe, vPara) >= 0) then
     Falha(AOnde, 'o passo tem de ir de uma versao para uma mais nova');
   if FErros.Count > vAntes then
     Exit;
@@ -1721,7 +1727,10 @@ end;
 const
   // RT_RCDATA: no Windows vem da unit Windows, nos outros do system
   RecursoDados = PChar(10);
-  Embutidas: array[0..2, 0..1] of string = (('1.0', '1.1'), ('1.1', '1.2'), ('1.2', '2.0'));
+  // RCDATA of the steps: the RAL ones are REGRAS_<de>__<para>, the ones of a
+  // framework module REGRAS_<ORIGEM>_<de>__<para>
+  Embutidas: array[0..4] of string = ('REGRAS_1_0__1_1', 'REGRAS_1_1__1_2',
+    'REGRAS_1_2__2_0', 'REGRAS_RDW_1_4__2_0', 'REGRAS_RDW_2_1__2_0');
 
 function TConjuntoRegras.CarregarEmbutidas: boolean;
 var
@@ -1732,7 +1741,7 @@ begin
   Result := True;
   for vInt := Low(Embutidas) to High(Embutidas) do
   begin
-    vNome := RecursoDoPasso(Embutidas[vInt, 0], Embutidas[vInt, 1]);
+    vNome := Embutidas[vInt];
     try
       vStream := TResourceStream.Create(HINSTANCE, vNome, RecursoDados);
       try
@@ -1875,6 +1884,20 @@ begin
   begin
     AErro := ceVersaoDesconhecida;
     AMensagem := Format(SMsgVersaoDesconhecida, [APara]);
+    Exit;
+  end;
+  // another framework's steps are one jump to a RAL version (rdw 2.1 -> RAL
+  // 2.0): the numbers of the two lines are not comparable
+  if not SameText(AOrigem, OrigemRAL) then
+  begin
+    vPasso := BuscarPasso(AOrigem, vDe, vPara);
+    if vPasso = nil then
+    begin
+      AErro := ceSemPasso;
+      AMensagem := Format(SMsgSemPasso, [vDe]);
+    end
+    else
+      Result.Add(vPasso);
     Exit;
   end;
   if CompararVersoes(vDe, vPara) > 0 then

@@ -387,6 +387,14 @@ msgstr ""
 msgid "Unit %s trocada por %s no uses (%d vez(es))"
 msgstr ""
 
+#: ralmig.acoes.projeto.cmacaounitremovida
+msgid "Unit %s tirada do uses"
+msgstr ""
+
+#: ralmig.acoes.projeto.cmacaopacoteremovido
+msgid "Pacote %s tirado do projeto"
+msgstr ""
+
 #: ralmig.acoes.projeto.cmacaounitacrescentada
 msgid "Unit %s acrescentada ao uses (o código usa %s)"
 msgstr ""

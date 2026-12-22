@@ -11,7 +11,8 @@ program modulos;
 
 uses
   Classes, SysUtils, FileUtil,
-  RALMig.Tipos, RALMig.Projeto, RALMig.Modulos, RALMig.Modulo.RDW;
+  RALMig.Tipos, RALMig.Projeto, RALMig.Modulos, RALMig.Modulo.RDW,
+  RALMig.Regras, RALMig.Motor, RALMig.Acoes.Projeto;
 
 var
   GFalhas: integer = 0;
@@ -171,6 +172,103 @@ begin
   end;
 end;
 
+function LerTudo(const ACaminho: string): string;
+var
+  vLista: TStringList;
+begin
+  vLista := TStringList.Create;
+  try
+    vLista.LoadFromFile(ACaminho);
+    Result := vLista.Text;
+  finally
+    vLista.Free;
+  end;
+end;
+
+procedure TestarRemocao(const ARaiz: string);
+var
+  vMotor: TMotorMigracao;
+  vPasta, vTexto: string;
+  vLista: TList;
+  vErro: boolean;
+  vInt: integer;
+begin
+  WriteLn('rdw 1.4 -> RAL 2.0: units e pacotes saem (R2)');
+  vPasta := ARaiz + 'r2' + PathDelim;
+  Gravar(vPasta + 'app.dpr',
+    'program app;' + LineEnding + 'uses' + LineEnding + '  Forms,' + LineEnding +
+    '  uDWDatamodule in ''uDWDatamodule.pas'',' + LineEnding +
+    '  Unit1 in ''Unit1.pas'';' + LineEnding + 'begin end.');
+  Gravar(vPasta + 'Unit1.pas',
+    'unit Unit1;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
+    '  Classes, uRESTDWBase, SysUtils, uDWConsts;' + LineEnding + 'implementation' + LineEnding + 'end.');
+  Gravar(vPasta + 'app.dproj',
+    '<Project>' + LineEnding + '  <PropertyGroup>' + LineEnding +
+    '    <DCC_UsePackage>vcl;RestDatawareCORE;RESTDWDriverFD;rtl;$(DCC_UsePackage)</DCC_UsePackage>' + LineEnding +
+    '  </PropertyGroup>' + LineEnding + '</Project>');
+  Gravar(vPasta + 'app.lpi',
+    '<?xml version="1.0"?>' + LineEnding + '<CONFIG>' + LineEnding + '  <ProjectOptions>' + LineEnding +
+    '    <RequiredPackages Count="2">' + LineEnding +
+    '      <Item1>' + LineEnding + '        <PackageName Value="LCL"/>' + LineEnding + '      </Item1>' + LineEnding +
+    '      <Item2>' + LineEnding + '        <PackageName Value="resteasyobjectscore"/>' + LineEnding + '      </Item2>' + LineEnding +
+    '    </RequiredPackages>' + LineEnding + '  </ProjectOptions>' + LineEnding + '</CONFIG>');
+  vMotor := TMotorMigracao.Create;
+  vLista := TList.Create;
+  try
+    vMotor.Pasta := vPasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := '1.4';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    vErro := False;
+    for vInt := 0 to vMotor.Resultado.Erros.Count - 1 do
+    begin
+      WriteLn('        erro: ', vMotor.Resultado.Erros[vInt]);
+      vErro := True;
+    end;
+    Conferir(not vErro, 'a cadeia rdw 1.4 -> 2.0 monta e simula sem erro');
+    Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'Unit1.pas');
+    Conferir((Pos('uRESTDWBase', vTexto) = 0) and (Pos('uDWConsts', vTexto) = 0),
+      'Unit1.pas: units do RDW fora do uses');
+    Conferir((Pos('Classes', vTexto) > 0) and (Pos('SysUtils', vTexto) > 0),
+      'Unit1.pas: units alheias ficam');
+    vTexto := LerTudo(vPasta + 'app.dpr');
+    Conferir(Pos('uDWDatamodule', vTexto) = 0, 'app.dpr: unit do RDW fora do uses');
+    Conferir(Pos('Unit1', vTexto) > 0, 'app.dpr: Unit1 fica');
+    vTexto := LerTudo(vPasta + 'app.dproj');
+    Conferir((Pos('RestDatawareCORE', vTexto) = 0) and (Pos('RESTDWDriverFD', vTexto) = 0),
+      'app.dproj: pacotes do RDW fora');
+    Conferir((Pos('vcl;', vTexto) > 0) and (Pos('rtl', vTexto) > 0) and (Pos('$(DCC_UsePackage)', vTexto) > 0),
+      'app.dproj: pacotes alheios e a macro ficam');
+    vTexto := LerTudo(vPasta + 'app.lpi');
+    Conferir(Pos('resteasyobjectscore', vTexto) = 0, 'app.lpi: pacote do RDW fora');
+    Conferir(Pos('LCL', vTexto) > 0, 'app.lpi: LCL fica');
+    Conferir(Pos('Count="1"', vTexto) > 0, 'app.lpi: Count acompanha a lista');
+    Conferir(Pos('Item2', vTexto) = 0, 'app.lpi: sem item numerado sobrando');
+  finally
+    vLista.Free;
+    vMotor.Free;
+  end;
+  // idempotencia
+  vMotor := TMotorMigracao.Create;
+  vLista := TList.Create;
+  try
+    vMotor.Pasta := vPasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := '1.4';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    vMotor.Conjunto.ListarAlterados(vLista);
+    Conferir(vLista.Count = 0, 'a segunda rodada nao muda arquivo nenhum');
+  finally
+    vLista.Free;
+    vMotor.Free;
+  end;
+end;
+
 procedure Corpus(const APasta: string);
 var
   vDet: TDeteccaoFramework;
@@ -212,6 +310,7 @@ begin
   vRaiz := IncludeTrailingPathDelimiter(GetTempDir) + 'ralmig-modulos-' + IntToStr(GetProcessID) + PathDelim;
   try
     TestarSintetico(vRaiz);
+    TestarRemocao(vRaiz);
   finally
     DeleteDirectory(vRaiz, False);
   end;

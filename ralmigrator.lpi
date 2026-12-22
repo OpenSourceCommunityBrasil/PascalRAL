@@ -11,7 +11,7 @@
       <XPManifest>
         <DpiAware Value="True"/>
       </XPManifest>
-      <Resources Count="16">
+      <Resources Count="18">
         <Resource_0 FileName="Assets\images\Background - Dark.png" Type="RCDATA" ResourceName="DARKBG"/>
         <Resource_1 FileName="Assets\images\Background - Light.png" Type="RCDATA" ResourceName="LIGHTBG"/>
         <Resource_2 FileName="Assets\images\Botão Verde.png" Type="RCDATA" ResourceName="LIGHTBTN"/>
@@ -21,13 +21,15 @@
         <Resource_6 FileName="src\regras\v1.0-1.1.json" Type="RCDATA" ResourceName="REGRAS_1_0__1_1"/>
         <Resource_7 FileName="src\regras\1.1-1.2.json" Type="RCDATA" ResourceName="REGRAS_1_1__1_2"/>
         <Resource_8 FileName="src\regras\1.2-2.0.json" Type="RCDATA" ResourceName="REGRAS_1_2__2_0"/>
-        <Resource_9 FileName="src\api\api-v1.0.json" Type="RCDATA" ResourceName="API_V1_0"/>
-        <Resource_10 FileName="src\api\api-1.1.json" Type="RCDATA" ResourceName="API_1_1"/>
-        <Resource_11 FileName="src\api\api-1.2.json" Type="RCDATA" ResourceName="API_1_2"/>
-        <Resource_12 FileName="src\api\api-2.0.json" Type="RCDATA" ResourceName="API_2_0"/>
-        <Resource_13 FileName="src\languages\ralmigrator.pt-BR.po" Type="RCDATA" ResourceName="PO_PT_BR"/>
-        <Resource_14 FileName="src\languages\ralmigrator.en-US.po" Type="RCDATA" ResourceName="PO_EN_US"/>
-        <Resource_15 FileName="src\languages\ralmigrator.es-ES.po" Type="RCDATA" ResourceName="PO_ES_ES"/>
+        <Resource_9 FileName="src\regras\rdw-1.4-2.0.json" Type="RCDATA" ResourceName="REGRAS_RDW_1_4__2_0"/>
+        <Resource_10 FileName="src\regras\rdw-2.1-2.0.json" Type="RCDATA" ResourceName="REGRAS_RDW_2_1__2_0"/>
+        <Resource_11 FileName="src\api\api-v1.0.json" Type="RCDATA" ResourceName="API_V1_0"/>
+        <Resource_12 FileName="src\api\api-1.1.json" Type="RCDATA" ResourceName="API_1_1"/>
+        <Resource_13 FileName="src\api\api-1.2.json" Type="RCDATA" ResourceName="API_1_2"/>
+        <Resource_14 FileName="src\api\api-2.0.json" Type="RCDATA" ResourceName="API_2_0"/>
+        <Resource_15 FileName="src\languages\ralmigrator.pt-BR.po" Type="RCDATA" ResourceName="PO_PT_BR"/>
+        <Resource_16 FileName="src\languages\ralmigrator.en-US.po" Type="RCDATA" ResourceName="PO_EN_US"/>
+        <Resource_17 FileName="src\languages\ralmigrator.es-ES.po" Type="RCDATA" ResourceName="PO_ES_ES"/>
       </Resources>
     </General>
     <VersionInfo>

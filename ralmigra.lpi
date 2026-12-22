@@ -13,17 +13,19 @@
       <Title Value="ralmigra"/>
       <UseAppBundle Value="False"/>
       <ResourceType Value="res"/>
-      <Resources Count="10">
+      <Resources Count="12">
         <Resource_0 FileName="src/regras/v1.0-1.1.json" Type="RCDATA" ResourceName="REGRAS_1_0__1_1"/>
         <Resource_1 FileName="src/regras/1.1-1.2.json" Type="RCDATA" ResourceName="REGRAS_1_1__1_2"/>
         <Resource_2 FileName="src/regras/1.2-2.0.json" Type="RCDATA" ResourceName="REGRAS_1_2__2_0"/>
-        <Resource_3 FileName="src/api/api-v1.0.json" Type="RCDATA" ResourceName="API_V1_0"/>
-        <Resource_4 FileName="src/api/api-1.1.json" Type="RCDATA" ResourceName="API_1_1"/>
-        <Resource_5 FileName="src/api/api-1.2.json" Type="RCDATA" ResourceName="API_1_2"/>
-        <Resource_6 FileName="src/api/api-2.0.json" Type="RCDATA" ResourceName="API_2_0"/>
-        <Resource_7 FileName="src/languages/ralmigrator.pt-BR.po" Type="RCDATA" ResourceName="PO_PT_BR"/>
-        <Resource_8 FileName="src/languages/ralmigrator.en-US.po" Type="RCDATA" ResourceName="PO_EN_US"/>
-        <Resource_9 FileName="src/languages/ralmigrator.es-ES.po" Type="RCDATA" ResourceName="PO_ES_ES"/>
+        <Resource_3 FileName="src/regras/rdw-1.4-2.0.json" Type="RCDATA" ResourceName="REGRAS_RDW_1_4__2_0"/>
+        <Resource_4 FileName="src/regras/rdw-2.1-2.0.json" Type="RCDATA" ResourceName="REGRAS_RDW_2_1__2_0"/>
+        <Resource_5 FileName="src/api/api-v1.0.json" Type="RCDATA" ResourceName="API_V1_0"/>
+        <Resource_6 FileName="src/api/api-1.1.json" Type="RCDATA" ResourceName="API_1_1"/>
+        <Resource_7 FileName="src/api/api-1.2.json" Type="RCDATA" ResourceName="API_1_2"/>
+        <Resource_8 FileName="src/api/api-2.0.json" Type="RCDATA" ResourceName="API_2_0"/>
+        <Resource_9 FileName="src/languages/ralmigrator.pt-BR.po" Type="RCDATA" ResourceName="PO_PT_BR"/>
+        <Resource_10 FileName="src/languages/ralmigrator.en-US.po" Type="RCDATA" ResourceName="PO_EN_US"/>
+        <Resource_11 FileName="src/languages/ralmigrator.es-ES.po" Type="RCDATA" ResourceName="PO_ES_ES"/>
       </Resources>
     </General>
     <VersionInfo>

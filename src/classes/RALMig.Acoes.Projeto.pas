@@ -102,6 +102,31 @@ type
     procedure ProcessarArquivo(AArq: TArquivoMigrado); override;
   end;
 
+  { TAcaoUnitRemover }
+
+  /// Takes units out of the uses/contains clauses (the names, or every unit
+  /// that starts with one of the prefixes): the framework a project leaves
+  TAcaoUnitRemover = class(TAcaoPorArquivo)
+  protected
+    procedure ProcessarArquivo(AArq: TArquivoMigrado); override;
+  end;
+
+  { TAcaoPacoteRemover }
+
+  /// Takes packages out of .dproj (DCC_UsePackage), .dpk (requires) and
+  /// .lpi/.lpk (RequiredPackages); same name/prefix matching as the units
+  TAcaoPacoteRemover = class(TAcaoPorArquivo)
+  private
+    procedure TirarDproj(AArq: TArquivoMigrado);
+    procedure TirarDpk(AArq: TArquivoMigrado);
+    procedure TirarLazarus(AArq: TArquivoMigrado);
+  protected
+    procedure ProcessarArquivo(AArq: TArquivoMigrado); override;
+  end;
+
+/// True when the name is in the list or starts with one of the prefixes (no
+/// case); a Delphi package suffix is not special here, write the prefix
+function NomeCasaComLista(const ANome: string; ANomes, APrefixos: TStrings): boolean;
 /// Replaces the item ADe of a ';' list by APara (APara = '' removes it); an
 /// APara that is already in the list is not repeated. AMudou tells if it changed
 function TrocarItemLista(const ALista, ADe, APara: string; out AMudou: boolean): string;
@@ -125,6 +150,8 @@ resourcestring
   cmAcaoCaminhoDpk = 'Caminho de %s: %s -> %s';
   cmAcaoUnitTrocada = 'Unit %s trocada por %s no uses (%d vez(es))';
   cmAcaoUnitAcrescentada = 'Unit %s acrescentada ao uses (o código usa %s)';
+  cmAcaoUnitRemovida = 'Unit %s tirada do uses';
+  cmAcaoPacoteRemovido = 'Pacote %s tirado do projeto';
   cmAcaoDesignParaRuntime = 'Pacote %s trocado por %s (o pacote não registra componentes)';
 
 type
@@ -923,6 +950,199 @@ begin
   end;
 end;
 
+{ TAcaoUnitRemover }
+
+function NomeCasaComLista(const ANome: string; ANomes, APrefixos: TStrings): boolean;
+var
+  vInt: integer;
+begin
+  Result := False;
+  if (ANomes <> nil) then
+    for vInt := 0 to ANomes.Count - 1 do
+      if SameText(ANome, ANomes[vInt]) then
+        Exit(True);
+  if APrefixos <> nil then
+    for vInt := 0 to APrefixos.Count - 1 do
+      if (APrefixos[vInt] <> '') and
+         SameText(Copy(ANome, 1, Length(APrefixos[vInt])), APrefixos[vInt]) then
+        Exit(True);
+end;
+
+procedure TAcaoUnitRemover.ProcessarArquivo(AArq: TArquivoMigrado);
+var
+  vEd: TEditorUses;
+  vNomes: TStringList;
+  vCl, vIt, vLinha: integer;
+  vItem: TItemUses;
+begin
+  if not (AArq.Tipo in [taPas, taDpr, taLpr, taDpk]) then
+    Exit;
+  vEd := TEditorUses.Create(AArq.Texto);
+  vNomes := TStringList.Create;
+  try
+    vNomes.CaseSensitive := False;
+    for vCl := 0 to vEd.Count - 1 do
+    begin
+      if vEd.Clausulas[vCl].Secao = suRequires then
+        Continue;
+      for vIt := 0 to vEd.Clausulas[vCl].Count - 1 do
+      begin
+        vItem := vEd.Clausulas[vCl].Item(vIt);
+        if NomeCasaComLista(vItem.Nome, FRegra.Lista('units'), FRegra.Lista('prefixos')) and
+           (vNomes.IndexOf(vItem.Nome) < 0) then
+        begin
+          vNomes.AddObject(vItem.Nome, TObject(PtrInt(vItem.Linha)));
+        end;
+      end;
+    end;
+    if vNomes.Count = 0 then
+      Exit;
+    vEd.TirarVarias(vNomes);
+    for vIt := 0 to vNomes.Count - 1 do
+    begin
+      vLinha := integer(PtrInt(vNomes.Objects[vIt]));
+      Feito(AArq, vLinha, Format(cmAcaoUnitRemovida, [vNomes[vIt]]));
+    end;
+  finally
+    vNomes.Free;
+    vEd.Free;
+  end;
+end;
+
+{ TAcaoPacoteRemover }
+
+procedure TAcaoPacoteRemover.TirarDproj(AArq: TArquivoMigrado);
+var
+  vXml: TProjetoXML;
+  vLista: TList;
+  vItens, vNovos, vTirados: TStringList;
+  vInt, vIt, vLinha: integer;
+  vTexto: string;
+begin
+  vLinha := 0;
+  vXml := TProjetoXML.Create(AArq.Texto);
+  vItens := TStringList.Create;
+  vNovos := TStringList.Create;
+  vTirados := TStringList.Create;
+  try
+    vTirados.CaseSensitive := False;
+    vLista := vXml.Buscar('//DCC_UsePackage');
+    try
+      for vInt := 0 to vLista.Count - 1 do
+      begin
+        vTexto := vXml.ValorTexto(TElementoXML(vLista[vInt]));
+        vItens.Clear;
+        vNovos.Clear;
+        TItensLista.Dividir(vTexto, vItens);
+        for vIt := 0 to vItens.Count - 1 do
+          if NomeCasaComLista(Trim(vItens[vIt]), FRegra.Lista('pacotes'),
+                              FRegra.Lista('prefixos')) then
+          begin
+            if vTirados.IndexOf(Trim(vItens[vIt])) < 0 then
+              vTirados.Add(Trim(vItens[vIt]));
+          end
+          else
+            vNovos.Add(vItens[vIt]);
+        if vNovos.Count = vItens.Count then
+          Continue;
+        vXml.TrocarTexto(TElementoXML(vLista[vInt]), TItensLista.Juntar(vNovos));
+        if vLinha = 0 then
+          vLinha := LinhaDoElemento(AArq, TElementoXML(vLista[vInt]));
+      end;
+    finally
+      vLista.Free;
+    end;
+  finally
+    vItens.Free;
+    vNovos.Free;
+    vXml.Free;
+    if vLinha > 0 then
+      for vInt := 0 to vTirados.Count - 1 do
+        Feito(AArq, vLinha, Format(cmAcaoPacoteRemovido, [vTirados[vInt]]));
+    vTirados.Free;
+  end;
+end;
+
+procedure TAcaoPacoteRemover.TirarDpk(AArq: TArquivoMigrado);
+var
+  vEd: TEditorUses;
+  vNomes: TStringList;
+  vIt: integer;
+  vCl: TClausulaUses;
+begin
+  vEd := TEditorUses.Create(AArq.Texto);
+  vNomes := TStringList.Create;
+  try
+    vCl := vEd.Clausula(suRequires);
+    if vCl = nil then
+      Exit;
+    for vIt := 0 to vCl.Count - 1 do
+      if NomeCasaComLista(vCl.Item(vIt).Nome, FRegra.Lista('pacotes'), FRegra.Lista('prefixos')) then
+        vNomes.AddObject(vCl.Item(vIt).Nome, TObject(PtrInt(vCl.Item(vIt).Linha)));
+    if vNomes.Count = 0 then
+      Exit;
+    vEd.TirarVarias(vNomes);
+    for vIt := 0 to vNomes.Count - 1 do
+      Feito(AArq, integer(PtrInt(vNomes.Objects[vIt])),
+            Format(cmAcaoPacoteRemovido, [vNomes[vIt]]));
+  finally
+    vNomes.Free;
+    vEd.Free;
+  end;
+end;
+
+procedure TAcaoPacoteRemover.TirarLazarus(AArq: TArquivoMigrado);
+var
+  vXml: TProjetoXML;
+  vCont, vItem, vNome: TElementoXML;
+  vInt, vLinha: integer;
+  vPacote: string;
+  vRemover: TList;
+  vNomes: TStringList;
+begin
+  vXml := TProjetoXML.Create(AArq.Texto);
+  vRemover := TList.Create;
+  vNomes := TStringList.Create;
+  try
+    vCont := vXml.ContainerDePacotes;
+    if vCont = nil then
+      Exit;
+    for vInt := 0 to vCont.FilhoCount - 1 do
+    begin
+      vItem := vCont.Filhos[vInt];
+      vNome := vItem.Filho('PackageName');
+      if vNome = nil then
+        Continue;
+      vPacote := vXml.ValorAtributo(vNome, 'Value');
+      if NomeCasaComLista(vPacote, FRegra.Lista('pacotes'), FRegra.Lista('prefixos')) then
+      begin
+        vRemover.Add(vItem);
+        vNomes.AddObject(vPacote, TObject(PtrInt(LinhaDoElemento(AArq, vItem))));
+      end;
+    end;
+    if vRemover.Count > 0 then
+      vXml.RemoverPacotes(vCont, vRemover);
+    for vInt := 0 to vNomes.Count - 1 do
+    begin
+      vLinha := integer(PtrInt(vNomes.Objects[vInt]));
+      Feito(AArq, vLinha, Format(cmAcaoPacoteRemovido, [vNomes[vInt]]));
+    end;
+  finally
+    vNomes.Free;
+    vRemover.Free;
+    vXml.Free;
+  end;
+end;
+
+procedure TAcaoPacoteRemover.ProcessarArquivo(AArq: TArquivoMigrado);
+begin
+  case AArq.Tipo of
+    taDproj: if IdeDelphi then TirarDproj(AArq);
+    taDpk: if IdeDelphi then TirarDpk(AArq);
+    taLpi, taLpk: if IdeLazarus then TirarLazarus(AArq);
+  end;
+end;
+
 { TAcaoUsesAdicionar }
 
 function PrimeiraPalavra(ATokens: TListaTokens; const APalavra: string): integer;
@@ -1129,5 +1349,7 @@ initialization
   RegistrarAcao(arUnitRenomear, TAcaoUnitRenomear);
   RegistrarAcao(arUsesAdicionar, TAcaoUsesAdicionar);
   RegistrarAcao(arPacoteDesignParaRuntime, TAcaoPacoteDesignParaRuntime);
+  RegistrarAcao(arUnitRemover, TAcaoUnitRemover);
+  RegistrarAcao(arPacoteRemover, TAcaoPacoteRemover);
 
 end.

@@ -105,6 +105,11 @@ type
     procedure InserirIrmaoDepois(AElemento: TElementoXML; const AXml: string);
     /// Inserts the XML text as the last child of the element
     procedure InserirFilho(APai: TElementoXML; const AXml: string);
+    /// Removes the element; when it fills its lines the lines go with it
+    procedure RemoverElemento(AElemento: TElementoXML);
+    /// Removes the items of a package container (AItens: its children) and
+    /// keeps the list valid: Item1..ItemN renumbered without gaps, Count updated
+    procedure RemoverPacotes(AContainer: TElementoXML; AItens: TList);
     /// Packages of a RequiredPackages (.lpi) or RequiredPkgs (.lpk) list
     procedure ListarPacotes(AContainer: TElementoXML; AResultado: TStrings);
     /// Appends ItemN+1/PackageName (or a plain Item when the list has no Count)
@@ -745,6 +750,48 @@ begin
   else
     FTexto.AdicionarEdicao(APai.FimTag, APai.FechaInicio - APai.FimTag,
       vEol + vIndent + Indentar(AXml, vIndent, vEol) + vEol + APai.Indentacao);
+end;
+
+procedure TProjetoXML.RemoverElemento(AElemento: TElementoXML);
+var
+  vIni, vFim: integer;
+begin
+  vIni := FTexto.LinhaDoOffset(AElemento.InicioTag);
+  vFim := FTexto.LinhaDoOffset(AElemento.Fim - 1);
+  if (Trim(Copy(FTexto.TextoDaLinha(vIni), 1, FTexto.ColunaDoOffset(AElemento.InicioTag) - 1)) = '') and
+     (Trim(Copy(FTexto.TextoDaLinha(vFim), FTexto.ColunaDoOffset(AElemento.Fim - 1) + 1, MaxInt)) = '') then
+    FTexto.RemoverLinhas(vIni, vFim)
+  else
+    FTexto.AdicionarEdicao(AElemento.InicioTag, AElemento.Fim - AElemento.InicioTag, '');
+end;
+
+procedure TProjetoXML.RemoverPacotes(AContainer: TElementoXML; AItens: TList);
+var
+  vInt, vNovo: integer;
+  vItem: TElementoXML;
+  vNome: string;
+begin
+  for vInt := 0 to AItens.Count - 1 do
+    RemoverElemento(TElementoXML(AItens[vInt]));
+  vNovo := 0;
+  for vInt := 0 to AContainer.FilhoCount - 1 do
+  begin
+    vItem := AContainer.Filhos[vInt];
+    if AItens.IndexOf(vItem) >= 0 then
+      Continue;
+    Inc(vNovo);
+    if PassoDoItem(vItem) = 0 then
+      Continue;
+    vNome := 'Item' + IntToStr(vNovo);
+    if vNome = vItem.Nome then
+      Continue;
+    // the start tag and, when there is one, the end tag
+    FTexto.AdicionarEdicao(vItem.InicioTag + 1, Length(vItem.Nome), vNome);
+    if not vItem.AutoFechado then
+      FTexto.AdicionarEdicao(vItem.FechaInicio + 2, Length(vItem.Nome), vNome);
+  end;
+  if AContainer.Atributo('Count') <> nil then
+    TrocarAtributo(AContainer, 'Count', IntToStr(vNovo));
 end;
 
 { packages }

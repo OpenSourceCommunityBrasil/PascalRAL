@@ -34,6 +34,7 @@ type
     FConjunto: TConjuntoArquivos;
     FConverterBinarios: boolean;
     FDe: string;
+    FOrigem: string;
     FErroGravacao: string;
     FExtras: TStringList;
     FIdioma: string;
@@ -97,6 +98,8 @@ type
     /// Folder (or project file) being migrated
     property Pasta: string read FPasta write FPasta;
     property De: string read FDe write FDe;
+    /// Whose steps run: 'RAL' (the default) or a framework module's origin ('RDW')
+    property Origem: string read FOrigem write FOrigem;
     property Para: string read FPara write FPara;
     /// Applies every step from De even when the detection proves (high
     /// confidence) that the project is already newer; by default those steps
@@ -169,6 +172,7 @@ resourcestring
 constructor TMotorMigracao.Create;
 begin
   inherited Create;
+  FOrigem := OrigemRAL;
   FApis := TStringList.Create;
   FApis.OwnsObjects := True;
   FApis.CaseSensitive := False;
@@ -371,7 +375,7 @@ begin
   // nao pode reaplicar os passos antigos (a regra de CORS da 1.2 escreveria
   // de novo o que o passo da 2.0 levou para o plugin). So a confianca alta
   // pula: pular por engano um passo de um projeto 1.x seria pior
-  if FForcarDe then
+  if FForcarDe or not SameText(FOrigem, OrigemRAL) then
     Exit;
   vVersao := DetectarVersaoEx(FConjunto, vEvid, vConf);
   try
@@ -421,7 +425,7 @@ begin
   end;
   if FRegras.PassoCount = 0 then
     Exit;
-  vCadeia := FRegras.Cadeia(OrigemRAL, FDe, FPara, vErro, vMsg);
+  vCadeia := FRegras.Cadeia(FOrigem, FDe, FPara, vErro, vMsg);
   try
     if vErro <> ceNenhum then
     begin

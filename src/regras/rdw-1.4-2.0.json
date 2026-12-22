@@ -1,0 +1,100 @@
+{
+  "formato": 1,
+  "origem": "RDW",
+  "de": "1.4",
+  "para": "2.0",
+  "regras": [
+    {
+      "id": "2.0/rdw-unit-remover",
+      "topico": "rdw-projeto",
+      "acao": "unit-remover",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr",
+        "dpk"
+      ],
+      "units": [
+        "uRESTDWBase",
+        "uRESTDWPoolerDB",
+        "uRESTDWReg",
+        "uRESTDWSynBase",
+        "uRESTDWHTTPServer",
+        "uRESTDWBaseIDQX",
+        "uRESTDWQuickX",
+        "uRESTDWProcessThread",
+        "uRESTDWAssets",
+        "uDWDatamodule",
+        "uDWConsts",
+        "uDWConstsData",
+        "uDWConstsCharset",
+        "uDWJSONObject",
+        "uDWJSON",
+        "uDWJSONInterface",
+        "uDWJSONTools",
+        "uDWMassiveBuffer",
+        "uDWPoolerMethod",
+        "uDWDataset",
+        "uDWDataSync",
+        "uDWResponseTranslator",
+        "uDWAbout",
+        "uDWExprParser",
+        "uRESTDWDriverFD",
+        "uRESTDWDriverRDW",
+        "uRESTDWDriverZEOS",
+        "dwCGIRunner",
+        "dwISAPIRunner",
+        "uRESTDWServerEvents",
+        "uRESTDWServerContext",
+        "uRESTDWBufferDb",
+        "uRESTDWDataJSON",
+        "uRESTDWDynamic",
+        "uRESTDWMasterDetailData"
+      ],
+      "prefixos": [
+        "uRESTDW"
+      ],
+      "descricao": {
+        "pt-BR": "As units do REST DataWare 1.4 saem do uses: o projeto deixa de depender dele. O código que ainda usa os tipos delas é tratado pelas regras de formulário e de código; o que sobrar aparece como item para você.",
+        "en-US": "The REST DataWare 1.4 units leave the uses clauses: the project stops depending on it. Code that still uses their types is handled by the form and code rules; whatever is left shows up as an item for you.",
+        "es-ES": "Las units de REST DataWare 1.4 salen del uses: el proyecto deja de depender de él. El código que aún usa sus tipos lo tratan las reglas de formulario y de código; lo que quede aparece como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: tire do uses toda unit do REST DataWare 1.4 (uRESTDW*, uDW*) que o migrador não tirou.",
+        "en-US": "In %arquivo%: remove from the uses clause every REST DataWare 1.4 unit (uRESTDW*, uDW*) the migrator did not remove.",
+        "es-ES": "En %arquivo%: quite del uses toda unit de REST DataWare 1.4 (uRESTDW*, uDW*) que el migrador no quitó."
+      }
+    },
+    {
+      "id": "2.0/rdw-pacote-remover",
+      "topico": "rdw-projeto",
+      "acao": "pacote-remover",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "pacotes": [],
+      "prefixos": [
+        "RestDatawareCORE",
+        "RestEasyObjectsCORE",
+        "RESTDWDriver",
+        "RESTDWLazDriver",
+        "DWhtmlEditor",
+        "RESTDWWizards"
+      ],
+      "descricao": {
+        "pt-BR": "Os pacotes do REST DataWare 1.4 saem das dependências do projeto (DCC_UsePackage, requires, RequiredPackages).",
+        "en-US": "The REST DataWare 1.4 packages leave the project's dependencies (DCC_UsePackage, requires, RequiredPackages).",
+        "es-ES": "Los paquetes de REST DataWare 1.4 salen de las dependencias del proyecto (DCC_UsePackage, requires, RequiredPackages)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: tire dos pacotes requeridos qualquer pacote do REST DataWare 1.4 que sobrou.",
+        "en-US": "In %arquivo%: remove from the required packages any REST DataWare 1.4 package that is left.",
+        "es-ES": "En %arquivo%: quite de los paquetes requeridos cualquier paquete de REST DataWare 1.4 que haya quedado."
+      }
+    }
+  ]
+}
