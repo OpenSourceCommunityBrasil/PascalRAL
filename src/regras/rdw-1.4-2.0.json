@@ -208,6 +208,96 @@
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       }
+    },
+    {
+      "id": "2.0/rdw-cliente-trestclientpooler",
+      "topico": "rdw-cliente",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTClientPooler",
+      "para": "TRALClient",
+      "unit": "RALClient",
+      "propriedades": {
+        "RequestTimeOut": "RequestTimeout"
+      },
+      "descricao": {
+        "pt-BR": "O cliente TRESTClientPooler do REST DataWare 1.4 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 1.4 client TRESTClientPooler becomes a TRALClient. RequestTimeOut becomes RequestTimeout; Host and Port become BaseURL and authentication becomes a client plugin, and what has no equivalent leaves the form and shows up as an item for you.",
+        "es-ES": "El cliente TRESTClientPooler de REST DataWare 1.4 pasa a ser un TRALClient. RequestTimeOut pasa a RequestTimeout; Host y Puerto pasan a BaseURL y la autenticación pasa a ser un plugin de cliente, y lo que no tiene equivalente sale del formulario y aparece como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-tipo-trestclientpooler",
+      "topico": "rdw-cliente",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRESTClientPooler": "TRALClient"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTClientPooler nas declarações do código passa a TRALClient.",
+        "en-US": "The type TRESTClientPooler in the code declarations becomes TRALClient.",
+        "es-ES": "El tipo TRESTClientPooler en las declaraciones del código pasa a TRALClient."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-tdwclientrest",
+      "topico": "rdw-cliente",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TDWClientREST",
+      "para": "TRALClient",
+      "unit": "RALClient",
+      "propriedades": {
+        "RequestTimeOut": "RequestTimeout"
+      },
+      "descricao": {
+        "pt-BR": "O cliente TDWClientREST do REST DataWare 1.4 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 1.4 client TDWClientREST becomes a TRALClient. RequestTimeOut becomes RequestTimeout; Host and Port become BaseURL and authentication becomes a client plugin, and what has no equivalent leaves the form and shows up as an item for you.",
+        "es-ES": "El cliente TDWClientREST de REST DataWare 1.4 pasa a ser un TRALClient. RequestTimeOut pasa a RequestTimeout; Host y Puerto pasan a BaseURL y la autenticación pasa a ser un plugin de cliente, y lo que no tiene equivalente sale del formulario y aparece como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-tipo-tdwclientrest",
+      "topico": "rdw-cliente",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TDWClientREST": "TRALClient"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TDWClientREST nas declarações do código passa a TRALClient.",
+        "en-US": "The type TDWClientREST in the code declarations becomes TRALClient.",
+        "es-ES": "El tipo TDWClientREST en las declaraciones del código pasa a TRALClient."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
     }
   ]
 }
