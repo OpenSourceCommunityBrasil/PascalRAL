@@ -269,7 +269,8 @@
       "topico": "rdw-dados",
       "acao": "identificador-renomear",
       "onde": [
-        "pas"
+        "pas",
+        "form"
       ],
       "mapa": {
         "TStringFieldRESTDW": "TStringField",
@@ -2688,6 +2689,7 @@
         "TRESTDWBatchMove",
         "TRESTDWBufferDB",
         "TRESTDWClientEvents",
+        "TRESTDWClientRoutes",
         "TRESTDWContextRules",
         "TRESTDWDBExpressDriver",
         "TRESTDWDBExpressPhysLink",
@@ -2716,6 +2718,7 @@
         "TRESTDWResponseTranslator",
         "TRESTDWSQLDBPhysLink",
         "TRESTDWServerContext",
+        "TRESTDWServerRoutes",
         "TRESTDWServerVideoStream",
         "TRESTDWShellService",
         "TRESTDWUniDACDriver",
