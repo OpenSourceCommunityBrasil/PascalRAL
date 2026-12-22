@@ -45,7 +45,7 @@ uses
   RALMig.Previa, RALMig.Copia, RALMig.Motor, RALMig.Deteccao, RALMig.Projeto,
   RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo,
   RALMig.Mensagens, RALMig.Console.Mensagens, RALMig.Relatorio,
-  RALMig.Validacao, RALMig.Conferir;
+  RALMig.Validacao, RALMig.Conferir, RALMig.Versao;
 
 var
   GPosicionais: TStringList;
@@ -609,7 +609,12 @@ begin
       GIdioma := IdiomaDoSistema;
     TraduzirMensagens(GIdioma);
     ExitCode := SAIDA_ERRO;
-    if TemOpcao('ajuda') or TemOpcao('help') or
+    if TemOpcao('versao') or TemOpcao('version') then
+    begin
+      WriteLn('ralmigra ', VersaoMigrador);
+      ExitCode := SAIDA_OK;
+    end
+    else if TemOpcao('ajuda') or TemOpcao('help') or
        ((GPosicionais.Count > 0) and (LowerCase(GPosicionais[0]) = 'ajuda')) then
     begin
       CmdAjuda;

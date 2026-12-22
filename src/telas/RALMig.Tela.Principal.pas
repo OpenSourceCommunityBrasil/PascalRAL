@@ -96,13 +96,10 @@ implementation
 
 uses
   RALInst.Processo, RALInst.Traducao, RALInst.Versao, RALInst.Tela.Captura, RALInst.Tela.Traducao,
-  RALMig.Regras, RALMig.Tela.GeradorPO, RALMig.Tela.Mensagens;
+  RALMig.Regras, RALMig.Versao, RALMig.Tela.GeradorPO, RALMig.Tela.Mensagens;
 
 const
   // a ordem das paginas
-  /// Version of the migrator (its own, independent of the installer's)
-  VersaoMigrador = '1.0.0';
-
   PG_IDIOMA = 0;
   PG_PROJETO = 1;
   PG_VERSOES = 2;
