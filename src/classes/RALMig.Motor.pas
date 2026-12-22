@@ -751,10 +751,13 @@ begin
         vDet.Linhas(AEvidencias);
       vVersao := vDet.Versao;
       // 'rdw-1.4' -> origin RDW, version 1.4 (the rules of the module)
-      if (not Result) and (Pos('-', vVersao) > 0) and not SameText(vVersao, OrigemRESTDW2RAL) then
+      if (not Result) and (vVersao <> '') then
       begin
         FOrigem := UpperCase(vDet.ModuloId);
-        FDe := Copy(vVersao, Pos('-', vVersao) + 1, MaxInt);
+        if Pos('-', vVersao) > 0 then
+          FDe := Copy(vVersao, Pos('-', vVersao) + 1, MaxInt)
+        else
+          FDe := vVersao;  // restdw2ral
         Result := True;
       end;
     end;

@@ -452,6 +452,52 @@ begin
   end;
 end;
 
+procedure TestarRestdw2ral(const ARaiz: string);
+var
+  vMotor: TMotorMigracao;
+  vPasta, vTexto: string;
+  vEvid: TStringList;
+begin
+  WriteLn('restdw2ral -> RAL 2.0');
+  vPasta := ARaiz + 'sh' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + LineEnding + 'uses Forms, RALRESTDWModule in ''RALRESTDWModule.pas'', Unit1 in ''Unit1.pas'';' + LineEnding + 'begin end.');
+  Gravar(vPasta + 'Unit1.pas',
+    'unit Unit1;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
+    '  Classes, RALRESTDWCompat, RALRESTDWIndyPooler;' + LineEnding + 'type' + LineEnding + '  TF = class(TForm)' + LineEnding +
+    '    procedure OlaReplyEvent(var Params: TRESTDWParams; var Result: string);' + LineEnding + '  end;' + LineEnding +
+    'implementation' + LineEnding +
+    'procedure TF.OlaReplyEvent(var Params: TRESTDWParams; var Result: string);' + LineEnding + 'begin' + LineEnding +
+    '  Result := Params.ItemsString[''a''].AsString;' + LineEnding + 'end;' + LineEnding + 'end.');
+  Gravar(vPasta + 'Unit1.dfm',
+    'object F: TF' + LineEnding + '  object Srv: TRALRESTDWIndyServicePooler' + LineEnding + '    ServicePort = 8082' + LineEnding + '  end' + LineEnding +
+    '  object Cli: TRALRESTDWClient' + LineEnding + '    RequestTimeOut = 5000' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
+  vMotor := TMotorMigracao.Create;
+  vEvid := TStringList.Create;
+  try
+    vMotor.Pasta := vPasta;
+    Conferir(vMotor.DetectarFramework(vEvid), 'detecta o framework');
+    Conferir((vMotor.Origem = 'RDW') and (vMotor.De = 'restdw2ral'), 'origem RDW, geracao restdw2ral (' + vMotor.Origem + ' ' + vMotor.De + ')');
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    if vMotor.Resultado.Erros.Count > 0 then
+      WriteLn('        erro: ', vMotor.Resultado.Erros[0]);
+    Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+    Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'Unit1.dfm');
+    Conferir(Pos('Srv: TRALIndyServer', vTexto) > 0, 'a casca do servidor virou TRALIndyServer');
+    Conferir(Pos('Cli: TRALClient', vTexto) > 0, 'a casca do cliente virou TRALClient');
+    vTexto := LerTudo(vPasta + 'Unit1.pas');
+    Conferir(Pos('RALRESTDW', vTexto) = 0, 'units da casca fora do uses');
+    Conferir(Pos('AResponse.ResponseText := ARequest.Params.Get[''a''].AsString', vTexto) > 0, 'handler reescrito');
+    vTexto := LerTudo(vPasta + 'app.dpr');
+    Conferir(Pos('RALRESTDWModule', vTexto) = 0, 'app.dpr: unit da casca fora');
+  finally
+    vEvid.Free;
+    vMotor.Free;
+  end;
+end;
+
 procedure Corpus(const APasta: string);
 var
   vDet: TDeteccaoFramework;
@@ -497,6 +543,7 @@ begin
     TestarPlugins21(vRaiz);
     TestarHandlers(vRaiz);
     TestarBanco(vRaiz);
+    TestarRestdw2ral(vRaiz);
   finally
     DeleteDirectory(vRaiz, False);
   end;

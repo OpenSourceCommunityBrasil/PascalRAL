@@ -337,6 +337,9 @@ begin
   vTexto := LowerCase(Trim(AVersao));
   if vTexto = 'dev' then
     Exit('1.2');
+  // the generation of RESTDW2RAL (a framework module's step, not a number)
+  if vTexto = 'restdw2ral' then
+    Exit(vTexto);
   if (vTexto <> '') and (vTexto[1] = 'v') then
     Delete(vTexto, 1, 1);
   vPos := 1;
@@ -1738,8 +1741,8 @@ const
   RecursoDados = PChar(10);
   // RCDATA of the steps: the RAL ones are REGRAS_<de>__<para>, the ones of a
   // framework module REGRAS_<ORIGEM>_<de>__<para>
-  Embutidas: array[0..4] of string = ('REGRAS_1_0__1_1', 'REGRAS_1_1__1_2',
-    'REGRAS_1_2__2_0', 'REGRAS_RDW_1_4__2_0', 'REGRAS_RDW_2_1__2_0');
+  Embutidas: array[0..5] of string = ('REGRAS_1_0__1_1', 'REGRAS_1_1__1_2',
+    'REGRAS_1_2__2_0', 'REGRAS_RDW_1_4__2_0', 'REGRAS_RDW_2_1__2_0', 'REGRAS_RDW_RESTDW2RAL__2_0');
 
 function TConjuntoRegras.CarregarEmbutidas: boolean;
 var

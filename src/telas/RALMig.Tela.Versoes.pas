@@ -83,6 +83,7 @@ begin
     cbPara.Items.Clear;
     cbDe.Items.Add('1.4');
     cbDe.Items.Add('2.1');
+    cbDe.Items.Add('restdw2ral');
     cbPara.Items.Add('2.0');
     if Estado.Para = '' then
       Estado.Para := '2.0';

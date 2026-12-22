@@ -1,0 +1,402 @@
+{
+  "formato": 1,
+  "origem": "RDW",
+  "de": "restdw2ral",
+  "para": "2.0",
+  "regras": [
+    {
+      "id": "2.0/rdw-unit-remover",
+      "topico": "rdw-projeto",
+      "acao": "unit-remover",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr",
+        "dpk"
+      ],
+      "units": [],
+      "prefixos": [
+        "RALRESTDW"
+      ],
+      "descricao": {
+        "pt-BR": "As units do RESTDW2RAL saem do uses: o projeto deixa de depender dele. O código que ainda usa os tipos delas é tratado pelas regras de formulário e de código; o que sobrar aparece como item para você.",
+        "en-US": "The RESTDW2RAL units leave the uses clauses: the project stops depending on it. Code that still uses their types is handled by the form and code rules; whatever is left shows up as an item for you.",
+        "es-ES": "Las units de RESTDW2RAL salen del uses: el proyecto deja de depender de él. El código que aún usa sus tipos lo tratan las reglas de formulario y de código; lo que quede aparece como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: tire do uses toda unit do RESTDW2RAL (uRESTDW*, uDW*) que o migrador não tirou.",
+        "en-US": "In %arquivo%: remove from the uses clause every RESTDW2RAL unit (uRESTDW*, uDW*) the migrator did not remove.",
+        "es-ES": "En %arquivo%: quite del uses toda unit de RESTDW2RAL (uRESTDW*, uDW*) que el migrador no quitó."
+      }
+    },
+    {
+      "id": "2.0/rdw-pacote-remover",
+      "topico": "rdw-projeto",
+      "acao": "pacote-remover",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "pacotes": [],
+      "prefixos": [
+        "RALRESTDW"
+      ],
+      "descricao": {
+        "pt-BR": "Os pacotes do RESTDW2RAL saem das dependências do projeto (DCC_UsePackage, requires, RequiredPackages).",
+        "en-US": "The RESTDW2RAL packages leave the project's dependencies (DCC_UsePackage, requires, RequiredPackages).",
+        "es-ES": "Los paquetes de RESTDW2RAL salen de las dependencias del proyecto (DCC_UsePackage, requires, RequiredPackages)."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: tire dos pacotes requeridos qualquer pacote do RESTDW2RAL que sobrou.",
+        "en-US": "In %arquivo%: remove from the required packages any RESTDW2RAL package that is left.",
+        "es-ES": "En %arquivo%: quite de los paquetes requeridos cualquier paquete de RESTDW2RAL que haya quedado."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-cors",
+      "topico": "rdw-servidor",
+      "acao": "propriedade-para-componente",
+      "onde": [
+        "form"
+      ],
+      "classe-dona": "TRALRESTDWIndyServicePooler",
+      "propriedades": [
+        "CORS"
+      ],
+      "mapeamento": {},
+      "fixos": {
+        "Options.AllowOrigin": "'*'"
+      },
+      "componente": "TRALCORSPlugin",
+      "unit": "RALCORS",
+      "nome-base": "RALCORSPlugin",
+      "ligacao": "Server",
+      "criar-quando": {
+        "tipo": "valor-igual",
+        "propriedade": "CORS",
+        "valor": "True"
+      },
+      "descartar": [],
+      "descricao": {
+        "pt-BR": "CORS = True do servidor do RESTDW2RAL virou um TRALCORSPlugin com AllowOrigin = '*', que é o que o RDW mandava (Access-Control-Allow-Origin: *). Cabeçalhos próprios (CORS_CustomHeaders) não têm par direto e ficam como item para você.",
+        "en-US": "CORS = True on the RESTDW2RAL server became a TRALCORSPlugin with AllowOrigin = '*', which is what RDW sent (Access-Control-Allow-Origin: *). Custom headers (CORS_CustomHeaders) have no direct counterpart and are left as an item for you.",
+        "es-ES": "CORS = True del servidor de RESTDW2RAL pasó a ser un TRALCORSPlugin con AllowOrigin = '*', que es lo que enviaba RDW (Access-Control-Allow-Origin: *). Los encabezados propios (CORS_CustomHeaders) no tienen par directo y quedan como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "No servidor %nome% de %arquivo%: solte um TRALCORSPlugin, defina Server = %nome% e Options.AllowOrigin = '*'. Acrescente RALCORS ao uses.",
+        "en-US": "On the server %nome% in %arquivo%: drop a TRALCORSPlugin, set Server = %nome% and Options.AllowOrigin = '*'. Add RALCORS to the uses clause.",
+        "es-ES": "En el servidor %nome% de %arquivo%: suelte un TRALCORSPlugin, defina Server = %nome% y Options.AllowOrigin = '*'. Agregue RALCORS al uses."
+      },
+      "comportamento": {
+        "pt-BR": "O servidor %nome% ganhou o plugin de CORS %componente% (origem '*', como o CORS = True do RDW).",
+        "en-US": "The server %nome% got the CORS plugin %componente% (origin '*', like RDW's CORS = True).",
+        "es-ES": "El servidor %nome% recibió el plugin de CORS %componente% (origen '*', como el CORS = True de RDW)."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRALRESTDWIndyServicePooler",
+      "para": "TRALIndyServer",
+      "unit": "RALIndyServer",
+      "propriedades": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRALRESTDWIndyServicePooler do RESTDW2RAL vira um TRALIndyServer. ServicePort passa a Port e RootPath a PathBase; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
+        "en-US": "The RESTDW2RAL server TRALRESTDWIndyServicePooler becomes a TRALIndyServer. ServicePort becomes Port and RootPath becomes PathBase; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
+        "es-ES": "El servidor TRALRESTDWIndyServicePooler de RESTDW2RAL pasa a ser un TRALIndyServer. ServicePort pasa a Port y RootPath a PathBase; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRALRESTDWIndyServicePooler": "TRALIndyServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRALRESTDWIndyServicePooler nas declarações do código passa a TRALIndyServer.",
+        "en-US": "The type TRALRESTDWIndyServicePooler in the code declarations becomes TRALIndyServer.",
+        "es-ES": "El tipo TRALRESTDWIndyServicePooler en las declaraciones del código pasa a TRALIndyServer."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-trestdwidclientrest",
+      "topico": "rdw-cliente",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRALRESTDWClient",
+      "para": "TRALClient",
+      "unit": "RALClient",
+      "propriedades": {
+        "RequestTimeOut": "RequestTimeout"
+      },
+      "descricao": {
+        "pt-BR": "O cliente TRALRESTDWClient do RESTDW2RAL vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
+        "en-US": "The RESTDW2RAL client TRALRESTDWClient becomes a TRALClient. RequestTimeOut becomes RequestTimeout; Host and Port become BaseURL and authentication becomes a client plugin, and what has no equivalent leaves the form and shows up as an item for you.",
+        "es-ES": "El cliente TRALRESTDWClient de RESTDW2RAL pasa a ser un TRALClient. RequestTimeOut pasa a RequestTimeout; Host y Puerto pasan a BaseURL y la autenticación pasa a ser un plugin de cliente, y lo que no tiene equivalente sale del formulario y aparece como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-tipo-trestdwidclientrest",
+      "topico": "rdw-cliente",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRALRESTDWClient": "TRALClient"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRALRESTDWClient nas declarações do código passa a TRALClient.",
+        "en-US": "The type TRALRESTDWClient in the code declarations becomes TRALClient.",
+        "es-ES": "El tipo TRALRESTDWClient en las declaraciones del código pasa a TRALClient."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-handlers",
+      "topico": "rdw-eventos",
+      "acao": "handler-reescrever",
+      "onde": [
+        "pas"
+      ],
+      "tipos": [
+        "TRESTDWParams",
+        "TRALRESTDWParams"
+      ],
+      "descricao": {
+        "pt-BR": "O código do handler de evento do RESTDW2RAL usa o que só o RDW tem (%nome%): trecho %trecho%.",
+        "en-US": "The RESTDW2RAL event handler code uses something only RDW has (%nome%): snippet %trecho%.",
+        "es-ES": "El código del handler de evento de RESTDW2RAL usa algo que solo RDW tiene (%nome%): fragmento %trecho%."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: reescreva %trecho% com a API do RAL (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType).",
+        "en-US": "In %arquivo%, line %linha%: rewrite %trecho% with the RAL API (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType).",
+        "es-ES": "En %arquivo%, línea %linha%: reescriba %trecho% con la API de RAL (ARequest.Params, AResponse.ResponseText, AResponse.StatusCode, AResponse.ContentType)."
+      },
+      "trecho": "%trecho%"
+    },
+    {
+      "id": "2.0/rdw-eventos-classe",
+      "topico": "rdw-eventos",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRALRESTDWServerEvents",
+      "para": "TRALModuleRoutes",
+      "unit": "RALServer",
+      "propriedades": {},
+      "colecao-de": "Events",
+      "item-nome": [
+        "EventName",
+        "Name"
+      ],
+      "item-evento": [
+        "OnReplyEvent",
+        "OnReplyEventByType",
+        "OnReplyEventStr"
+      ],
+      "item-evento-para": "OnReply",
+      "descricao": {
+        "pt-BR": "O TRALRESTDWServerEvents do RESTDW2RAL sai do formulário: o RAL cria as rotas em código. Cada evento vira uma rota (CreateRoute) com o mesmo nome e o mesmo handler, num método CriarRotas<nome> do DataModule que você chama passando o servidor RAL. Parâmetros declarados, modo JSON e autorização do evento não existem na rota e aparecem como item para você.",
+        "en-US": "The RESTDW2RAL TRALRESTDWServerEvents leaves the form: RAL creates the routes in code. Each event becomes a route (CreateRoute) with the same name and the same handler, in a CriarRotas<name> method of the DataModule that you call passing the RAL server. Declared parameters, JSON mode and authorization of the event do not exist on the route and show up as an item for you.",
+        "es-ES": "El TRALRESTDWServerEvents de RESTDW2RAL sale del formulario: RAL crea las rutas en código. Cada evento pasa a ser una ruta (CreateRoute) con el mismo nombre y el mismo handler, en un método CriarRotas<nombre> del DataModule al que usted llama pasando el servidor RAL. Los parámetros declarados, el modo JSON y la autorización del evento no existen en la ruta y aparecen como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-eventos-tipo",
+      "topico": "rdw-eventos",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRALRESTDWServerEvents": "TRALModuleRoutes"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRALRESTDWServerEvents nas declarações do código passa a TRALModuleRoutes.",
+        "en-US": "The type TRALRESTDWServerEvents in the code declarations becomes TRALModuleRoutes.",
+        "es-ES": "El tipo TRALRESTDWServerEvents en las declaraciones del código pasa a TRALModuleRoutes."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwpoolerdb",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRALRESTDWPoolerDB",
+      "para": "TRALDBModule",
+      "unit": "RALDBModule",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "O TRALRESTDWPoolerDB do RESTDW2RAL vira o módulo de banco do servidor: TRALDBModule. O que não tem par direto sai do formulário e aparece como item para você. Ligue o módulo ao servidor (Server) e configure a conexão do banco nele (Database, Hostname, Username...); o driver do RDW (RESTDriver) não existe no RAL.",
+        "en-US": "The RESTDW2RAL TRALRESTDWPoolerDB becomes the server database module: TRALDBModule. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRALRESTDWPoolerDB de RESTDW2RAL pasa a ser el módulo de base de datos del servidor: TRALDBModule. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwpoolerdb",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRALRESTDWPoolerDB": "TRALDBModule"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRALRESTDWPoolerDB nas declarações do código passa a TRALDBModule.",
+        "en-US": "The type TRALRESTDWPoolerDB in the code declarations becomes TRALDBModule.",
+        "es-ES": "El tipo TRALRESTDWPoolerDB en las declaraciones del código pasa a TRALDBModule."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwiddatabase",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRALRESTDWDatabase",
+      "para": "TRALDBConnection",
+      "unit": "RALDBConnection",
+      "propriedades": {},
+      "descricao": {
+        "pt-BR": "O TRALRESTDWDatabase do RESTDW2RAL vira a conexão do cliente com o módulo de banco: TRALDBConnection. O que não tem par direto sai do formulário e aparece como item para você. Crie um TRALClient com a URL e a porta do servidor e ligue-o à conexão (Client); PoolerURL, PoolerPort, proxy e autenticação do RDW passam para o TRALClient.",
+        "en-US": "The RESTDW2RAL TRALRESTDWDatabase becomes the client connection to the database module: TRALDBConnection. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRALRESTDWDatabase de RESTDW2RAL pasa a ser la conexión del cliente con el módulo de base de datos: TRALDBConnection. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwiddatabase",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRALRESTDWDatabase": "TRALDBConnection"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRALRESTDWDatabase nas declarações do código passa a TRALDBConnection.",
+        "en-US": "The type TRALRESTDWDatabase in the code declarations becomes TRALDBConnection.",
+        "es-ES": "El tipo TRALRESTDWDatabase en las declaraciones del código pasa a TRALDBConnection."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-trestdwclientsql",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRALRESTDWClientSQL",
+      "para": "TRALDBFDMemTable",
+      "unit": "RALDBFiredacMemTable",
+      "propriedades": {
+        "DataBase": "RALConnection",
+        "UpdateTableName": "UpdateTable"
+      },
+      "para-lfm": "TRALDBBufDataset",
+      "unit-lfm": "RALDBBufDataset",
+      "descricao": {
+        "pt-BR": "O TRALRESTDWClientSQL do RESTDW2RAL vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
+        "en-US": "The RESTDW2RAL TRALRESTDWClientSQL becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
+        "es-ES": "El TRALRESTDWClientSQL de RESTDW2RAL pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      }
+    },
+    {
+      "id": "2.0/rdw-db-tipo-trestdwclientsql",
+      "topico": "rdw-banco",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas"
+      ],
+      "mapa": {
+        "TRALRESTDWClientSQL": "TRALDBFDMemTable"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRALRESTDWClientSQL nas declarações do código passa a TRALDBFDMemTable.",
+        "en-US": "The type TRALRESTDWClientSQL in the code declarations becomes TRALDBFDMemTable.",
+        "es-ES": "El tipo TRALRESTDWClientSQL en las declaraciones del código pasa a TRALDBFDMemTable."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    }
+  ]
+}

@@ -11,7 +11,7 @@
       <XPManifest>
         <DpiAware Value="True"/>
       </XPManifest>
-      <Resources Count="18">
+      <Resources Count="19">
         <Resource_0 FileName="Assets\images\Background - Dark.png" Type="RCDATA" ResourceName="DARKBG"/>
         <Resource_1 FileName="Assets\images\Background - Light.png" Type="RCDATA" ResourceName="LIGHTBG"/>
         <Resource_2 FileName="Assets\images\Botão Verde.png" Type="RCDATA" ResourceName="LIGHTBTN"/>
@@ -30,6 +30,7 @@
         <Resource_15 FileName="src\languages\ralmigrator.pt-BR.po" Type="RCDATA" ResourceName="PO_PT_BR"/>
         <Resource_16 FileName="src\languages\ralmigrator.en-US.po" Type="RCDATA" ResourceName="PO_EN_US"/>
         <Resource_17 FileName="src\languages\ralmigrator.es-ES.po" Type="RCDATA" ResourceName="PO_ES_ES"/>
+        <Resource_18 FileName="src\regras\rdw-restdw2ral-2.0.json" Type="RCDATA" ResourceName="REGRAS_RDW_RESTDW2RAL__2_0"/>
       </Resources>
     </General>
     <VersionInfo>
