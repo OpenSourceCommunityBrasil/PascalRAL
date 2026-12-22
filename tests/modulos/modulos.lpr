@@ -218,7 +218,7 @@ begin
   Gravar(vPasta + 'Unit1.dfm',
     'object Form1: TForm1' + LineEnding + '  object Servidor: TRESTServicePooler' + LineEnding +
     '    ServicePort = 8082' + LineEnding + '    RootPath = ''/api''' + LineEnding +
-    '    CORS = True' + LineEnding + '  end' + LineEnding +
+    '    CORS = True' + LineEnding + '    CORS_CustomHeaders.Strings = (''X-A: 1'')' + LineEnding + '  end' + LineEnding +
     '  object Cliente: TRESTClientPooler' + LineEnding + '    Host = ''localhost''' + LineEnding +
     '    RequestTimeOut = 10000' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
   vMotor := TMotorMigracao.Create;
@@ -249,7 +249,9 @@ begin
     Conferir(Pos('Servidor: TRALIndyServer', vTexto) > 0, 'Unit1.dfm: o servidor virou TRALIndyServer');
     Conferir((Pos('Port = 8082', vTexto) > 0) and (Pos('PathBase = ', vTexto) > 0) and
              (Pos('ServicePort', vTexto) = 0), 'Unit1.dfm: ServicePort e RootPath renomeados');
-    Conferir(Pos('CORS', vTexto) = 0, 'Unit1.dfm: CORS (sem equivalente na classe) saiu');
+    Conferir(Pos('TRALCORSPlugin', vTexto) > 0, 'Unit1.dfm: CORS = True virou TRALCORSPlugin');
+    Conferir(Pos('Options.AllowOrigin = ''*''', vTexto) > 0, 'Unit1.dfm: AllowOrigin = ''*''');
+    Conferir(Pos('CORS_CustomHeaders', vTexto) = 0, 'Unit1.dfm: CORS_CustomHeaders saiu (item manual)');
     Conferir(vMotor.Resultado.ManualCount > 0, 'o CORS virou item manual');
     Conferir((Pos('Cliente: TRALClient', vTexto) > 0) and (Pos('RequestTimeout = 10000', vTexto) > 0) and
              (Pos('Host', vTexto) = 0), 'Unit1.dfm: o cliente virou TRALClient, Host saiu');

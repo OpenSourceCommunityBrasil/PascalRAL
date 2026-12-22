@@ -158,6 +158,47 @@
       }
     },
     {
+      "id": "2.0/rdw-plugin-cors",
+      "topico": "rdw-servidor",
+      "acao": "propriedade-para-componente",
+      "onde": [
+        "form"
+      ],
+      "classe-dona": "TRESTDWIdServicePooler",
+      "propriedades": [
+        "CORS"
+      ],
+      "mapeamento": {},
+      "fixos": {
+        "Options.AllowOrigin": "'*'"
+      },
+      "componente": "TRALCORSPlugin",
+      "unit": "RALCORS",
+      "nome-base": "RALCORSPlugin",
+      "ligacao": "Server",
+      "criar-quando": {
+        "tipo": "valor-igual",
+        "propriedade": "CORS",
+        "valor": "True"
+      },
+      "descartar": [],
+      "descricao": {
+        "pt-BR": "CORS = True do servidor do REST DataWare 2.1 virou um TRALCORSPlugin com AllowOrigin = '*', que é o que o RDW mandava (Access-Control-Allow-Origin: *). Cabeçalhos próprios (CORS_CustomHeaders) não têm par direto e ficam como item para você.",
+        "en-US": "CORS = True on the REST DataWare 2.1 server became a TRALCORSPlugin with AllowOrigin = '*', which is what RDW sent (Access-Control-Allow-Origin: *). Custom headers (CORS_CustomHeaders) have no direct counterpart and are left as an item for you.",
+        "es-ES": "CORS = True del servidor de REST DataWare 2.1 pasó a ser un TRALCORSPlugin con AllowOrigin = '*', que es lo que enviaba RDW (Access-Control-Allow-Origin: *). Los encabezados propios (CORS_CustomHeaders) no tienen par directo y quedan como un ítem para usted."
+      },
+      "manual": {
+        "pt-BR": "No servidor %nome% de %arquivo%: solte um TRALCORSPlugin, defina Server = %nome% e Options.AllowOrigin = '*'. Acrescente RALCORS ao uses.",
+        "en-US": "On the server %nome% in %arquivo%: drop a TRALCORSPlugin, set Server = %nome% and Options.AllowOrigin = '*'. Add RALCORS to the uses clause.",
+        "es-ES": "En el servidor %nome% de %arquivo%: suelte un TRALCORSPlugin, defina Server = %nome% y Options.AllowOrigin = '*'. Agregue RALCORS al uses."
+      },
+      "comportamento": {
+        "pt-BR": "O servidor %nome% ganhou o plugin de CORS %componente% (origem '*', como o CORS = True do RDW).",
+        "en-US": "The server %nome% got the CORS plugin %componente% (origin '*', like RDW's CORS = True).",
+        "es-ES": "El servidor %nome% recibió el plugin de CORS %componente% (origen '*', como el CORS = True de RDW)."
+      }
+    },
+    {
       "id": "2.0/rdw-servidor-classe",
       "topico": "rdw-servidor",
       "acao": "classe-substituir",

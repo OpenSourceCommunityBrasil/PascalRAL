@@ -1265,6 +1265,10 @@ begin
       vLin.Free;
     end;
   end;
+  // values the plugin needs that no old property carried (rule "fixos")
+  for vInt := 0 to FRegra.Mapa('fixos').Count - 1 do
+    Result := Result + #10 + '  ' + FRegra.Mapa('fixos').Names[vInt] + ' = ' +
+      FRegra.Mapa('fixos').ValueFromIndex[vInt];
   Result := Result + #10 + '  Left = ' + IntToStr(AX) + #10 + '  Top = ' + IntToStr(AY) +
             #10 + 'end';
 end;

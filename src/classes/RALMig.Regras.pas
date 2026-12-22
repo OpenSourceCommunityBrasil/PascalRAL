@@ -926,7 +926,7 @@ begin
       Result := 'classe:s!;propriedade:s!;para:s!';
     arPropriedadeParaComponente:
       Result := 'classe-dona:s!;propriedades:l!;mapeamento:m!;componente:s!;unit:s!;' +
-        'nome-base:s!;ligacao:s!;criar-quando:c!;descartar:l;omitir-valores:m';
+        'nome-base:s!;ligacao:s!;criar-quando:c!;descartar:l;omitir-valores:m;fixos:m';
     arValorPadraoMaterializar:
       Result := 'classe:s!;propriedade:s!;valor:s!;quando:e(ausente);' +
         'modo:e(escrever|so-relatar|perguntar);ja-migrado:s';
