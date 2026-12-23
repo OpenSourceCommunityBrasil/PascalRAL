@@ -2434,6 +2434,320 @@ begin
     Result := ')';
 end;
 
+var
+  /// token ranges a JSON conversion already took in the handler being read
+  GJsonIni: array of integer;
+  GJsonFim: array of integer;
+
+function JsonConsumido(k: integer): boolean;
+var
+  q: integer;
+begin
+  Result := False;
+  for q := 0 to High(GJsonIni) do
+    if (k >= GJsonIni[q]) and (k <= GJsonFim[q]) then
+      Exit(True);
+end;
+
+procedure JsonConsumir(AIni, AFim: integer);
+var
+  n: integer;
+begin
+  n := Length(GJsonIni);
+  SetLength(GJsonIni, n + 1);
+  SetLength(GJsonFim, n + 1);
+  GJsonIni[n] := AIni;
+  GJsonFim[n] := AFim;
+end;
+
+/// A routine that fills the other framework's JSON object from a dataset in the
+/// plain (RAW) mode and reads it back as text (`J.LoadFromDataset(t, ds, False,
+/// dmRAW, fmt, '.')`, `J.ToJson`) becomes RAL's RAW JSON storage: the same array
+/// of records, dates by the same custom format. All or nothing: any other use of
+/// the object, the framework's own document mode or an encoded value leaves the
+/// routine to the caller (which disables it). True when converted (or, in a dry
+/// run, convertible).
+procedure DbgJson(const AMsg: string; AAn: TAnalise; ATok: integer);
+begin
+  if GetEnvironmentVariable('RALMIG_DEBUG') <> '' then
+    Writeln(ErrOutput, 'JSON-FALHA ', AMsg, ' L', AAn.Linha(ATok));
+end;
+
+function ConverterJsonRaw(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
+  AAn: TAnalise; AArq: TArquivoMigrado; AIni, AFim: integer): boolean;
+type
+  TEdt = record
+    Pos, Len: integer;
+    Txt: string;
+  end;
+var
+  vEd: array of TEdt;
+  vFeitos: TStringList;
+  vNomeJ, vDsExpr, vFmt, vDsTxt, vFmtTxt: string;
+  vTipoTok, vNomeTok, vCreateStmt, vCreateTipo: integer;
+  vCons: array of array[0..1] of integer;
+  k, j, vFim, vAbre, vFecha, vN, vD, vPonto, vMem, t: integer;
+  vArgIni, vArgFim: array[0..9] of integer;
+  vOk, vTemLoad: boolean;
+  vAnt: integer;
+  vNomeMem: string;
+
+  procedure Edita(APos, ALen: integer; const ATxt: string);
+  var
+    n: integer;
+  begin
+    n := Length(vEd);
+    SetLength(vEd, n + 1);
+    vEd[n].Pos := APos;
+    vEd[n].Len := ALen;
+    vEd[n].Txt := ATxt;
+  end;
+
+  procedure Cons(AIni2, AFim2: integer);
+  var
+    n: integer;
+  begin
+    n := Length(vCons);
+    SetLength(vCons, n + 1);
+    vCons[n][0] := AIni2;
+    vCons[n][1] := AFim2;
+  end;
+
+  /// the whole statement starting at token a goes away
+  procedure TiraComando(a, b: integer);
+  var
+    vAte, vAntes: integer;
+  begin
+    vAte := b;
+    if AAn.EhSimb(AAn.Toks.Proximo(b), ';') then
+      vAte := AAn.Toks.Proximo(b);
+    vAntes := AAn.Toks.Anterior(a);
+    if (vAntes >= 0) and (AAn.EhSimb(vAntes, ';') or AAn.EhPal(vAntes, 'begin') or
+       AAn.EhPal(vAntes, 'try') or AAn.EhPal(vAntes, 'finally') or AAn.EhPal(vAntes, 'except')) then
+      Edita(AAn.Toks[a].Inicio, AAn.Toks[vAte].Fim - AAn.Toks[a].Inicio, '')
+    else
+      Edita(AAn.Toks[a].Inicio, AAn.Toks[b].Fim - AAn.Toks[a].Inicio, 'begin end');
+    Cons(a, vAte);
+  end;
+
+  /// the top-level arguments of the call whose '(' is AAbre
+  function Args(AAbre2, AFecha2: integer): integer;
+  var
+    q, d2: integer;
+  begin
+    Result := 0;
+    vArgIni[0] := AAn.Toks.Proximo(AAbre2);
+    d2 := 0;
+    q := vArgIni[0];
+    while (q >= 0) and (q < AFecha2) do
+    begin
+      if AAn.EhSimb(q, '(') or AAn.EhSimb(q, '[') then
+        Inc(d2)
+      else if AAn.EhSimb(q, ')') or AAn.EhSimb(q, ']') then
+        Dec(d2)
+      else if (d2 = 0) and AAn.EhSimb(q, ',') then
+      begin
+        vArgFim[Result] := AAn.Toks.Anterior(q);
+        Inc(Result);
+        if Result > 9 then
+          Exit(100);
+        vArgIni[Result] := AAn.Toks.Proximo(q);
+      end;
+      q := AAn.Toks.Proximo(q);
+    end;
+    vArgFim[Result] := AAn.Toks.Anterior(AFecha2);
+    Inc(Result);
+  end;
+
+begin
+  Result := False;
+  vNomeJ := '';
+  vDsTxt := '';
+  vFmtTxt := '';
+  vTemLoad := False;
+  vCreateStmt := -1;
+  vOk := True;
+  vFeitos := TStringList.Create;
+  try
+    // the declaration `J: TRALRESTDWJSONParam;`
+    vTipoTok := -1;
+    for k := AIni to AFim do
+      if AAn.EhId(k) and (SameText(AAn.N(k), 'TRALRESTDWJSONParam') or SameText(AAn.N(k), 'TRESTDWJSONParam') or SameText(AAn.N(k), 'TJSONValue')) and
+         AAn.EhSimb(AAn.Toks.Anterior(k), ':') and AAn.EhId(AAn.Toks.Anterior(AAn.Toks.Anterior(k))) then
+      begin
+        if vTipoTok >= 0 then
+          Exit;  // two objects: not this shape
+        vTipoTok := k;
+      end;
+    if vTipoTok < 0 then
+      Exit;
+    vNomeTok := AAn.Toks.Anterior(AAn.Toks.Anterior(vTipoTok));
+    // a single name in the declaration (`A, B: T` is not handled)
+    if AAn.EhSimb(AAn.Toks.Anterior(vNomeTok), ',') then
+      Exit;
+    vNomeJ := AAn.N(vNomeTok);
+    if not AAn.EhSimb(AAn.Toks.Proximo(vTipoTok), ';') then
+      Exit;
+    Edita(AAn.Toks[vTipoTok].Inicio, AAn.Toks[vTipoTok].Tamanho, 'TRALStorageJSON_RAW');
+    Cons(vNomeTok, vTipoTok);
+    // the body
+    k := AAn.Toks.Proximo(vTipoTok);
+    while (k >= 0) and (k <= AFim) and vOk do
+    begin
+      if AAn.EhId(k) and SameText(AAn.N(k), vNomeJ) and not AAn.EhSimb(AAn.Toks.Anterior(k), '.') and
+         (k > vTipoTok) then
+      begin
+        t := AAn.Toks.Proximo(k);
+        // J := TRALRESTDWJSONParam.Create;
+        if AAn.EhSimb(t, ':=') then
+        begin
+          vD := AAn.Toks.Proximo(t);
+          if AAn.EhId(vD) and (SameText(AAn.N(vD), 'TRALRESTDWJSONParam') or SameText(AAn.N(vD), 'TRESTDWJSONParam') or SameText(AAn.N(vD), 'TJSONValue')) and
+             AAn.EhSimb(AAn.Toks.Proximo(vD), '.') and AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(vD)), 'Create') and
+             (vCreateStmt < 0) then
+          begin
+            vFim := AAn.FimDoComando(k);
+            vCreateStmt := k;
+            vCreateTipo := vD;
+            Edita(AAn.Toks[vD].Inicio, AAn.Toks[vD].Tamanho, 'TRALStorageJSON_RAW');
+            Cons(k, vFim);
+            k := AAn.Toks.Proximo(vFim);
+            Continue;
+          end;
+          vOk := False;
+          DbgJson('JSON-1', AAn, k);
+          Break;
+        end;
+        // J.Member ...
+        if AAn.EhSimb(t, '.') then
+        begin
+          vMem := AAn.Toks.Proximo(t);
+          vNomeMem := AAn.N(vMem);
+          if AAn.EhSimb(AAn.Toks.Proximo(vMem), ':=') and
+             (SameText(vNomeMem, 'Encoding') or SameText(vNomeMem, 'Utf8SpecialChars') or SameText(vNomeMem, 'DataMode') or SameText(vNomeMem, 'JsonMode')) then
+          begin
+            vFim := AAn.FimDoComando(k);
+            if (SameText(vNomeMem, 'DataMode') or SameText(vNomeMem, 'JsonMode')) and
+               (AAn.Fatia(AAn.Toks.Proximo(AAn.Toks.Proximo(vMem)), vFim) <> 'dmRAW') and
+               (AAn.Fatia(AAn.Toks.Proximo(AAn.Toks.Proximo(vMem)), vFim) <> 'jmPureJSON') then
+            begin
+              vOk := False;
+              DbgJson('JSON-2', AAn, k);
+              Break;
+            end;
+            TiraComando(k, vFim);
+            k := AAn.Toks.Proximo(vFim);
+            Continue;
+          end;
+          if SameText(vNomeMem, 'ToJson') and not AAn.EhSimb(AAn.Toks.Proximo(vMem), '(') then
+          begin
+            // replaced once the dataset is known
+            vOk := vTemLoad or True;
+            Edita(AAn.Toks[k].Inicio, AAn.Toks[vMem].Fim - AAn.Toks[k].Inicio, '@@TOJSON@@');
+            Cons(k, vMem);
+            k := AAn.Toks.Proximo(vMem);
+            Continue;
+          end;
+          if SameText(vNomeMem, 'Free') then
+          begin
+            k := AAn.Toks.Proximo(vMem);
+            Continue;
+          end;
+          if SameText(vNomeMem, 'LoadFromDataset') and AAn.EhSimb(AAn.Toks.Proximo(vMem), '(') then
+          begin
+            vAbre := AAn.Toks.Proximo(vMem);
+            vFecha := AAn.Fecha(vAbre);
+            vN := Args(vAbre, vFecha);
+            if (vN < 4) or (vN > 6) then
+            begin
+              vOk := False;
+              DbgJson('JSON-3', AAn, k);
+              Break;
+            end;
+            // not encoded, and the plain mode
+            if not SameText(AAn.Fatia(vArgIni[2], vArgFim[2]), 'False') then
+            begin
+              vOk := False;
+              DbgJson('JSON-4', AAn, k);
+              Break;
+            end;
+            if not (SameText(AAn.Fatia(vArgIni[3], vArgFim[3]), 'dmRAW') or SameText(AAn.Fatia(vArgIni[3], vArgFim[3]), 'jmPureJSON') or
+                    SameText(AAn.Fatia(vArgIni[3], vArgFim[3]), vNomeJ + '.DataMode') or
+                    SameText(AAn.Fatia(vArgIni[3], vArgFim[3]), vNomeJ + '.JsonMode')) then
+            begin
+              vOk := False;
+              DbgJson('JSON-5', AAn, k);
+              Break;
+            end;
+            // a date format is needed (without it the other framework writes a quoted Unix time)
+            if (vN < 5) or (Length(AAn.Fatia(vArgIni[4], vArgFim[4])) < 3) or
+               (AAn.Fatia(vArgIni[4], vArgFim[4])[1] <> #39) then
+            begin
+              vOk := False;
+              DbgJson('JSON-6', AAn, k);
+              Break;
+            end;
+            if (vN = 6) and (AAn.Fatia(vArgIni[5], vArgFim[5]) <> #39 + '.' + #39) and
+               (AAn.Fatia(vArgIni[5], vArgFim[5]) <> #39#39) then
+            begin
+              vOk := False;
+              DbgJson('JSON-7', AAn, k);
+              Break;
+            end;
+            if vTemLoad and ((vDsTxt <> AAn.Fatia(vArgIni[1], vArgFim[1])) or (vFmtTxt <> AAn.Fatia(vArgIni[4], vArgFim[4]))) then
+            begin
+              vOk := False;
+              DbgJson('JSON-8', AAn, k);
+              Break;
+            end;
+            vTemLoad := True;
+            vDsTxt := AAn.Fatia(vArgIni[1], vArgFim[1]);
+            vFmtTxt := AAn.Fatia(vArgIni[4], vArgFim[4]);
+            vFim := AAn.FimDoComando(k);
+            TiraComando(k, vFim);
+            k := AAn.Toks.Proximo(vFim);
+            Continue;
+          end;
+        end;
+        vOk := False;
+        DbgJson('JSON-9', AAn, k);
+        Break;
+      end;
+      k := AAn.Toks.Proximo(k);
+    end;
+    if not vOk or not vTemLoad or (vCreateStmt < 0) then
+      Exit;
+    // the format options go right after the creation
+    vFim := AAn.FimDoComando(vCreateStmt);
+    vAnt := vFim;
+    if AAn.EhSimb(AAn.Toks.Proximo(vFim), ';') then
+      vAnt := AAn.Toks.Proximo(vFim);
+    Edita(AAn.Toks[vAnt].Fim, 0, #10 + '  ' + vNomeJ + '.FormatOptions.DateTimeFormat := dtfCustom;' + #10 + '  ' + vNomeJ +
+      '.FormatOptions.CustomDateTimeFormat := ' + vFmtTxt + ';');
+    // the ToJson reads
+    for k := 0 to High(vEd) do
+      if vEd[k].Txt = '@@TOJSON@@' then
+        vEd[k].Txt := vNomeJ + '.DataSetToJSON(' + vDsTxt + ')';
+    Result := True;
+    if GHandlerSeco then
+    begin
+      for k := 0 to High(vCons) do
+        JsonConsumir(vCons[k][0], vCons[k][1]);
+      Exit;
+    end;
+    for k := 0 to High(vEd) do
+      AArq.Texto.AdicionarEdicao(vEd[k].Pos, vEd[k].Len, vEd[k].Txt);
+    for k := 0 to High(vCons) do
+      JsonConsumir(vCons[k][0], vCons[k][1]);
+    UsesUmaVez(AArq.Texto, 'RALStorageJSON', suImplementation);
+    AddFeito(AContexto, ARegra, AAn, vTipoTok, PreencherMarcas(rsCodRenomeado,
+      ['de', 'TRALRESTDWJSONParam.LoadFromDataset(..., dmRAW, ' + vFmtTxt + ')',
+       'para', 'TRALStorageJSON_RAW.DataSetToJSON']));
+  finally
+    vFeitos.Free;
+  end;
+end;
+
 procedure CorpoDoHandler(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
   AAn: TAnalise; AArq: TArquivoMigrado; AIni, AFim: integer; const AInfo: THandlerInfo);
 var
@@ -2442,9 +2756,17 @@ var
   vAnt, vDepois: boolean;
   vAs, vDepois2: integer;
 begin
+  SetLength(GJsonIni, 0);
+  SetLength(GJsonFim, 0);
+  ConverterJsonRaw(ARegra, AContexto, AAn, AArq, AIni, AFim);
   i := AIni;
   while (i < AFim) and (i >= 0) do
   begin
+    if JsonConsumido(i) then
+    begin
+      i := AAn.Toks.Proximo(i);
+      Continue;
+    end;
     if not AAn.EhId(i) then
     begin
       i := AAn.Toks.Proximo(i);
@@ -2455,6 +2777,23 @@ begin
     if vAnt then
     begin
       i := AAn.Toks.Proximo(i);
+      Continue;
+    end;
+    // the other framework's MIME table: GetMIMEType(file) has the same answer in RAL
+    if (SameText(vNome, 'TRALRESTDWMIMEType') or SameText(vNome, 'TRESTDWMIMEType') or
+        SameText(vNome, 'TDWMIMEType')) and AAn.EhSimb(AAn.Toks.Proximo(i), '.') and
+       AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(i)), 'GetMIMEType') then
+    begin
+      vMembro := AAn.Toks.Proximo(AAn.Toks.Proximo(i));
+      if not GHandlerSeco then
+      begin
+        AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio,
+          'TRALMIMEType.GetInstance.GetMIMEType');
+        UsesUmaVez(AArq.Texto, 'RALMIMETypes', suInterface);
+        AddFeito(AContexto, ARegra, AAn, i,
+          PreencherMarcas(rsCodRenomeado, ['de', vNome + '.GetMIMEType', 'para', 'TRALMIMEType.GetInstance.GetMIMEType']));
+      end;
+      i := AAn.Toks.Proximo(vMembro);
       Continue;
     end;
     // something only the other framework has (a type, a constant)
@@ -2566,6 +2905,48 @@ begin
         if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
           PreencherMarcas(rsCodRenomeado, ['de', vNome + '.Text', 'para', 'AResponse.ResponseText']));
         i := AAn.Toks.Proximo(vMembro);
+        Continue;
+      end
+      else if (AInfo.ResultTipo = 'stream') and vDepois and
+              AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(i)), 'LoadFromFile') and
+              AAn.EhSimb(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(i))), '(') then
+      begin
+        // the body is the file: the response takes it and types it by its extension
+        vMembro := AAn.Toks.Proximo(AAn.Toks.Proximo(i));
+        if not GHandlerSeco then
+        begin
+          AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio,
+            'AResponse.Answer');
+          AddFeito(AContexto, ARegra, AAn, i,
+            PreencherMarcas(rsCodRenomeado, ['de', vNome + '.LoadFromFile', 'para', 'AResponse.Answer']));
+        end;
+        i := AAn.Toks.Proximo(vMembro);
+        Continue;
+      end
+      else if (AInfo.ResultTipo = 'stream') and vDepois and
+              AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(i)), 'Position') and
+              AAn.EhSimb(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(i))), ':=') and
+              (AAn.Fatia(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(i)))),
+                 AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(i))))) = '0') then
+      begin
+        // rewinding the stream: the response reads its own body from the start
+        vFimExpr := AAn.FimDoComando(i);
+        if not GHandlerSeco then
+        begin
+          vPos := AAn.Toks.Anterior(i);
+          if (vPos >= 0) and (AAn.EhSimb(vPos, ';') or AAn.EhPal(vPos, 'begin')) then
+          begin
+            vDepois2 := vFimExpr;
+            if AAn.EhSimb(AAn.Toks.Proximo(vFimExpr), ';') then
+              vDepois2 := AAn.Toks.Proximo(vFimExpr);
+            AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vDepois2].Fim - AAn.Toks[i].Inicio, '');
+          end
+          else
+            AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(i))))].Fim - AAn.Toks[i].Inicio, 'begin end');
+          AddFeito(AContexto, ARegra, AAn, i,
+            PreencherMarcas(rsCodRenomeado, ['de', vNome + '.Position := 0', 'para', '(removido)']));
+        end;
+        i := AAn.Toks.Proximo(vFimExpr);
         Continue;
       end
       else
