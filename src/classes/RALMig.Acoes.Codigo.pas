@@ -4831,6 +4831,39 @@ begin
     Writeln(ErrOutput, 'INSTR-FALHA ', AN, ' ', AAn.Fatia(AIni, AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(AIni)))), ' L', AAn.Linha(AIni));
 end;
 
+{ `if not Conn.Active then begin ... end` with nothing after the end but the next statement:
+  the guard only protects the setup. An `else` (disconnect, ...) or anything but a begin block
+  leaves the method as it is. K is the `not` token. }
+function ProtegeSoConfiguracao(AAn: TAnalise; K, AFim: integer): boolean;
+var
+  vIf, vThen, p, vProf: integer;
+begin
+  Result := False;
+  vIf := AAn.Toks.Anterior(K);
+  if (vIf < 0) or not AAn.EhPal(vIf, 'if') then Exit;
+  vThen := AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(K))));
+  if (vThen < 0) or not AAn.EhPal(vThen, 'then') then Exit;
+  p := AAn.Toks.Proximo(vThen);
+  if (p < 0) or not AAn.EhPal(p, 'begin') then Exit;
+  vProf := 0;
+  while (p >= 0) and (p < AAn.Toks.Count) and (p <= AFim) do
+  begin
+    if AAn.EhPal(p, 'begin') or AAn.EhPal(p, 'try') or AAn.EhPal(p, 'case') then
+      Inc(vProf)
+    else if AAn.EhPal(p, 'end') then
+    begin
+      Dec(vProf);
+      if vProf = 0 then
+      begin
+        p := AAn.Toks.Proximo(p);
+        Result := (p >= 0) and (p < AAn.Toks.Count) and not AAn.EhPal(p, 'else');
+        Exit;
+      end;
+    end;
+    p := AAn.Toks.Proximo(p);
+  end;
+end;
+
 function DesativarInstrucoes(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
   AAn: TAnalise; AArq: TArquivoMigrado; AIni, AFimRot: integer): boolean;
 var
@@ -4965,7 +4998,8 @@ begin
            AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(k))), 'Active') then
         begin
           vDecl2 := AAn.CampoDe(AAn.DonoDaRotina(AIni), AAn.Fatia(AAn.Toks.Proximo(k), AAn.Toks.Proximo(k)));
-          if (vDecl2 <> nil) and SameText(vDecl2.Tipo, 'TRALDBConnection') and not JaDesativado(AArq, AAn.Toks[k].Inicio) then
+          if (vDecl2 <> nil) and SameText(vDecl2.Tipo, 'TRALDBConnection') and not JaDesativado(AArq, AAn.Toks[k].Inicio) and
+             ProtegeSoConfiguracao(AAn, k, AFimRot) then
           begin
             vEcoM := AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(k)));
             PlanejarEdicao(AAn.Toks[k].Inicio, AAn.Toks[vEcoM].Fim - AAn.Toks[k].Inicio, 'True');

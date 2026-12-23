@@ -425,7 +425,15 @@ begin
   Gravar(vPasta + 'app.dpr', 'program app;' + LineEnding + 'uses Forms, Unit1 in ''Unit1.pas'';' + LineEnding + 'begin end.');
   Gravar(vPasta + 'Unit1.pas',
     'unit Unit1;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
-    '  Classes, uRESTDWPoolerDB;' + LineEnding + 'implementation' + LineEnding + 'end.');
+    '  Classes, uRESTDWPoolerDB;' + LineEnding +
+    'type' + LineEnding + '  TForm1 = class(TForm)' + LineEnding + '    Banco: TRESTDWDataBase;' + LineEnding +
+    '    procedure Liga;' + LineEnding + '    procedure LigaOuDesliga;' + LineEnding + '  end;' + LineEnding +
+    'implementation' + LineEnding +
+    'procedure TForm1.Liga;' + LineEnding + 'begin' + LineEnding + '  if not Banco.Active then' + LineEnding + '  begin' + LineEnding +
+    '    Banco.PoolerService := ''h'';' + LineEnding + '    Banco.PoolerPort := 80;' + LineEnding + '  end;' + LineEnding + 'end;' + LineEnding +
+    'procedure TForm1.LigaOuDesliga;' + LineEnding + 'begin' + LineEnding + '  if not Banco.Active then' + LineEnding + '  begin' + LineEnding +
+    '    Banco.PoolerService := ''h'';' + LineEnding + '    Banco.PoolerPort := 80;' + LineEnding + '  end' + LineEnding + '  else' + LineEnding + '    Banco.Close;' + LineEnding + 'end;' + LineEnding +
+    'end.');
   Gravar(vPasta + 'Unit1.dfm',
     'object Form1: TForm1' + LineEnding + '  object Banco: TRESTDWDataBase' + LineEnding + '    PoolerService = ''srv''' + LineEnding + '    PoolerPort = 8082' + LineEnding + '  end' + LineEnding +
     '  object Q: TRESTDWClientSQL' + LineEnding + '    DataBase = Banco' + LineEnding + '    UpdateTableName = ''t''' + LineEnding + '  end' + LineEnding +
@@ -442,6 +450,10 @@ begin
     vMotor.Simular;
     Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
     Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'Unit1.pas');
+    Conferir(Pos('if True then', vTexto) > 0, 'Not Conn.Active que so protege a configuracao virou True');
+    Conferir(Pos('Banco.Client.BaseURL.Text', vTexto) > 0, 'host e porta viraram BaseURL');
+    Conferir(Pos('if not Banco.Active then', vTexto) > 0, 'com else o Not Conn.Active fica como estava');
     vTexto := LerTudo(vPasta + 'Unit1.dfm');
     Conferir(Pos('Banco: TRALDBConnection', vTexto) > 0, 'DataBase virou TRALDBConnection');
     Conferir(Pos('PoolerPort', vTexto) = 0, 'PoolerPort saiu');
