@@ -8,6 +8,9 @@ uses
   LResources,
   {$ENDIF}
   Classes,
+  {$IFDEF FPC}
+  RALWebModuleServer,
+  {$ENDIF}
   RALWebBrokerServer;
 
 /// Registers the WebBroker components.
@@ -20,7 +23,7 @@ uses
 
 procedure Register;
 begin
-  RegisterComponents(cRALTabServer, [TRALWebBrokerServer]);
+  RegisterComponents(cRALTabServer, [TRALWebBrokerServer{$IFDEF FPC}, TRALWebModuleServer{$ENDIF}]);
 end;
 
 {$IFDEF FPC}

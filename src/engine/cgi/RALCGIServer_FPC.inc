@@ -3,7 +3,8 @@ uses
   Classes, SysUtils, DateUtils,
   custcgi, custweb, fpweb, httpDefs, iostream,
   RALServer, RALRequest, RALResponse, RALTools, RALCompress, RALTypes,
-  RALParams, RALConsts, RALNetwork, RALResponseStream, RALCustomObjects;
+  RALParams, RALConsts, RALNetwork, RALResponseStream, RALCustomObjects,
+  RALResponsePages;
 
 type
 
@@ -97,6 +98,7 @@ procedure TRALCGIStreamWriter.WriteHead(AResponse: TRALHTTPHeaderInfo; AStatusCo
 begin
   FContext.Handler.FillHeaders(FContext.Server, TRALResponse(AResponse), FContext.CGIResponse);
   FContext.CGIResponse.Code := AStatusCode;
+  FContext.CGIResponse.CodeText := RALHTTPReason(AStatusCode);
   // no ContentStream: fcl-web writes no Content-Length, and the web server frames the
   // body
   FContext.CGIResponse.SendHeaders;
@@ -261,6 +263,7 @@ begin
   ACGIResponse.ContentType := AResponse.ContentType;
   ACGIResponse.ContentEncoding := AResponse.ContentEncoding;
   ACGIResponse.Code := AResponse.StatusCode;
+  ACGIResponse.CodeText := RALHTTPReason(AResponse.StatusCode);
 end;
 
 { TRALCGIServerApp }

@@ -4,7 +4,6 @@
     <PathDelim Value="\"/>
     <Name Value="WebBrokerRAL"/>
     <Type Value="RunAndDesignTime"/>
-    <AddToProjectUsesSection Value="True"/>
     <Author Value="OpenSourceCommunityBrasil"/>
     <CompilerOptions>
       <Version Value="11"/>
@@ -24,9 +23,9 @@
         </Verbosity>
       </Other>
     </CompilerOptions>
-    <Description Value="PascalRAL | ISAPI and Apache module engine"/>
+    <Description Value="PascalRAL | Web module (CGI, Apache) engine"/>
     <Version Major="2"/>
-    <Files Count="3">
+    <Files Count="4">
       <Item1>
         <Filename Value="..\..\..\src\engine\webbroker\RALWebBrokerServer.pas"/>
         <UnitName Value="RALWebBrokerServer"/>
@@ -40,6 +39,10 @@
         <Filename Value="webbrokerral.lrs"/>
         <Type Value="LRS"/>
       </Item3>
+      <Item4>
+        <Filename Value="..\..\..\src\engine\webbroker\RALWebModuleServer.pas"/>
+        <UnitName Value="RALWebModuleServer"/>
+      </Item4>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

@@ -29,6 +29,7 @@ The engine is the `TRALServer` descendant; the routes and handlers are the same 
 | `TRALSCGIServer` (`RALSCGIServer`) | yes | yes | behind nginx/Apache over SCGI (package `SCGIRAL`); needs `RALNetPackage` |
 | `TRALUwsgiServer` (`RALUwsgiServer`) | yes | yes | behind nginx over uwsgi (package `UwsgiRAL`, requires `SCGIRAL`) |
 | `TRALWebBrokerServer` (`RALWebBrokerServer`) | yes | yes | a library: ISAPI (IIS) or Apache 2.4 module on Delphi, Apache 2.4 on Lazarus |
+| `TRALWebModuleServer` (`RALWebModuleServer`) | no | yes | inside the program's own fcl-web module (CGI, fpHTTPApp, Apache): `HandleWebRequest`; its Delphi counterpart is `TRALWebBrokerServer.HandleWebRequest` |
 | `TRALInProcServer` (`RALInProc`) | yes | yes | no socket: tests with a `TRALClient` on `inproc://name` |
 | `TRALUniGUIServer` | yes | no | inside a UniGUI application |
 

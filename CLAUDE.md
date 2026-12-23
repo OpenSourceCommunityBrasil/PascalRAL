@@ -385,7 +385,9 @@ active; the `InProc` client engine hands `inproc://name/path` straight to it, th
 `BaseURL` with a scheme of its own keeps it (`TRALClient` adds `http://` only where no
 `://` is). An unknown name is a transport error (`rteConnect`).
 
-**WebBroker** (`src/engine/webbroker`): one `TRALWebBrokerServer` per library, active
+**WebBroker** (`src/engine/webbroker`; FPC's `TRALWebModuleServer`, the ancestor, is the
+part without Apache: a CGI or fpHTTPApp hands its requests to `HandleWebRequest`, and no
+`httpd24` is linked): one `TRALWebBrokerServer` per library, active
 from load to unload (the lifecycle runs once); `TRALWebBrokerModule` is the web module
 class. Delphi reads the headers from `ExtractAllHeaders` (13), IIS's `ALL_RAW`, else
 known names plus `ExtraHeaders` (Apache before 13); the body is `ReadTotalContent`

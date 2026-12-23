@@ -8,7 +8,7 @@ unit WebBrokerRAL;
 interface
 
 uses
-  RALWebBrokerServer, RALWebBrokerReg, LazarusPackageIntf;
+  RALWebBrokerServer, RALWebBrokerReg, RALWebModuleServer, LazarusPackageIntf;
 
 implementation
 

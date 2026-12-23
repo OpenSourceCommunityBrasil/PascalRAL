@@ -232,7 +232,8 @@ bcrypt core), `RALSalsa20` (the Salsa20 core), `RALOTP` (HOTP/TOTP, base32, otpa
   `InProc` client engine (`inproc://name`), for integration tests without a port
 - `webbroker/` - `RALWebBrokerServer` (+ `_Delphi.inc`, `_FPC.inc`), `RALWebBrokerReg`
   (`WebBrokerRAL`; Delphi requires `inet`): ISAPI and Apache 2.4 modules over WebBroker
-  (Delphi), Apache 2.4 module over fcl-web's `custapache24` (FPC)
+  (Delphi), Apache 2.4 module over fcl-web's `custapache24` (FPC); `RALWebModuleServer`
+  (FPC): the server a program's own web module hands its requests to, without Apache
 - `fpHTTP/` - `RALfpHTTPServer`, `RALfpHTTPClient`, `RALfpHTTPReg` (Lazarus)
 - `indy/` - `RALIndyServer`, `RALIndyClient`, `RALIndyReg`
 - `kwik/` - `RALKwikClient`, `RALKwikReg`, `java/` (JNI bridge + jars): Android QUIC
