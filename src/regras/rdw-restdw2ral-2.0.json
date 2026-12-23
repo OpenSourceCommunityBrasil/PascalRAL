@@ -6252,7 +6252,17 @@
         "RelationFields",
         "SendEvent",
         "UpdateTableName"
-      ]
+      ],
+      "descricao-instrucao": {
+        "pt-BR": "Atribuição a uma propriedade que o RAL não tem fica entre {$IFDEF RALMIG_RDW}…{$ENDIF}; o resto do método continua ativo.",
+        "en-US": "An assignment to a property RAL does not have is wrapped in {$IFDEF RALMIG_RDW}…{$ENDIF}; the rest of the method stays active.",
+        "es-ES": "La asignación a una propiedad que RAL no tiene queda entre {$IFDEF RALMIG_RDW}…{$ENDIF}; el resto del método sigue activo."
+      },
+      "manual-instrucao": {
+        "pt-BR": "Em %arquivo%: a instrução que começa em %nome% (%trecho%) usa uma propriedade que o RAL não tem e foi desativada com {$IFDEF RALMIG_RDW}; o resto do método continua ativo. Configure o equivalente no RAL (por exemplo no componente ou no plugin).",
+        "en-US": "In %arquivo%: the statement that starts at %nome% (%trecho%) uses a property RAL does not have and was disabled with {$IFDEF RALMIG_RDW}; the rest of the method stays active. Set the RAL equivalent (for instance on the component or the plugin).",
+        "es-ES": "En %arquivo%: la instrucción que empieza en %nome% (%trecho%) usa una propiedad que RAL no tiene y fue desactivada con {$IFDEF RALMIG_RDW}; el resto del método sigue activo. Configure el equivalente de RAL (por ejemplo en el componente o en el plugin)."
+      }
     }
   ]
 }

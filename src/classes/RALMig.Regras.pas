@@ -956,7 +956,7 @@ begin
     arHandlerReescrever:
       Result := 'tipos:l!;trecho:s;identificadores:l';
     arMetodoDesativar:
-      Result := 'tipos:l!;trecho:s;identificadores:l;classes-membros:l;classes-dados:l;membros-rdw:l';
+      Result := 'tipos:l!;trecho:s;identificadores:l;classes-membros:l;classes-dados:l;membros-rdw:l;descricao-instrucao:t;manual-instrucao:t';
     arAtribuicaoRemover:
       Result := 'propriedades:l!;trecho:s';
     arBaseSubstituir:

@@ -1641,7 +1641,7 @@ end;
 
 procedure AddManual(AContexto: TContextoMigracao; ARegra: TRegraMigracao;
   AAnalise: TAnalise; ATok: integer; var AMarcas: TMarcas; const ATrechoModelo: string;
-  const AFazerPadrao: string; AFazerFixo: boolean = False);
+  const AFazerPadrao: string; AFazerFixo: boolean = False; const AChave: string = '');
 var
   vTrecho, vProblema, vFazer: string;
   vLinha, vInt: integer;
@@ -1656,8 +1656,8 @@ begin
   AcrescentarMarca(AMarcas, 'linha', IntToStr(vLinha));
   vTrecho := PreencherMarcas(ATrechoModelo, AMarcas);
   AcrescentarMarca(AMarcas, 'trecho', vTrecho);
-  vProblema := TextoRegra(ARegra, 'descricao', AContexto, AMarcas);
-  vFazer := TextoRegra(ARegra, 'manual', AContexto, AMarcas);
+  vProblema := TextoRegra(ARegra, 'descricao' + AChave, AContexto, AMarcas);
+  vFazer := TextoRegra(ARegra, 'manual' + AChave, AContexto, AMarcas);
   if AFazerFixo or (vFazer = '') then
     vFazer := PreencherMarcas(AFazerPadrao, AMarcas);
   AContexto.Resultado.AdicionarManual(ARegra.Id, AAnalise.Arq.Relativo, vLinha,
@@ -4064,7 +4064,7 @@ end;
 /// field is declared with one of the rule's classes and the new RAL class (or
 /// its ancestors, as far as the API knows them) has no such member
 function UsaMembroAusente(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
-  AAn: TAnalise; AIni, AFim: integer): boolean;
+  AAn: TAnalise; AIni, AFim: integer; AColetar: TList = nil): boolean;
 const
   CBase = ',name,tag,owner,free,classname,components,componentcount,destroy,create,' +
     'findcomponent,componentindex,assign,inheritsfrom,tostring,gethashcode,classtype,' +
@@ -4104,8 +4104,16 @@ begin
     if ARegra.Lista('classes-dados').IndexOf(vTipo) >= 0 then
     begin
       if ARegra.Lista('membros-rdw').IndexOf(vMembro) >= 0 then
-        Exit(True);
-      Continue;
+      begin
+        if AColetar = nil then
+          Exit(True);
+        Result := True;
+        AColetar.Add(Pointer(PtrInt(k)));
+        Continue;
+      end;
+      // a class in both lists is also checked against the API
+      if ARegra.Lista('classes-membros').IndexOf(vTipo) < 0 then
+        Continue;
     end;
     if ARegra.Lista('classes-membros').IndexOf(vTipo) < 0 then
       Continue;
@@ -4123,7 +4131,509 @@ begin
       Inc(vProf);
     end;
     if (not vAchou) and (Pos(',' + LowerCase(vMembro) + ',', CBase) = 0) then
-      Exit(True);
+    begin
+      if AColetar = nil then
+        Exit(True);
+      Result := True;
+      AColetar.Add(Pointer(PtrInt(k)));
+    end;
+  end;
+end;
+
+function ComparaPos(A, B: Pointer): integer;
+begin
+  Result := PtrInt(A) - PtrInt(B);
+end;
+
+/// `Id {. Id} :=` at token s: the end token of the assignment statement
+function InstrucaoAtribuicao(AAn: TAnalise; s: integer; out AFim: integer): boolean;
+var
+  p: integer;
+begin
+  Result := False;
+  p := s;
+  if (p < 0) or not AAn.EhId(p) then
+    Exit;
+  p := AAn.Toks.Proximo(p);
+  while (p >= 0) and (p < AAn.Toks.Count) and AAn.EhSimb(p, '.') do
+  begin
+    p := AAn.Toks.Proximo(p);
+    if (p < 0) or (p >= AAn.Toks.Count) or not AAn.EhId(p) then
+      Exit;
+    p := AAn.Toks.Proximo(p);
+  end;
+  if (p < 0) or (p >= AAn.Toks.Count) or not AAn.EhSimb(p, ':=') then
+    Exit;
+  AFim := AAn.FimDoComando(s);
+  Result := AFim >= s;
+end;
+
+/// A statement that is one assignment, or `if c then <assign> [else <assign>]`:
+/// its end, and the start of each assignment
+function InstrucaoIsolada(AAn: TAnalise; s: integer; out AFim: integer; AAtribs: TList): boolean;
+var
+  p, vThen, vF1, vEl, vB: integer;
+  vDepth: integer;
+begin
+  Result := False;
+  AAtribs.Clear;
+  if InstrucaoAtribuicao(AAn, s, AFim) then
+  begin
+    AAtribs.Add(Pointer(PtrInt(s)));
+    Exit(True);
+  end;
+  if not AAn.EhPal(s, 'if') then
+    Exit;
+  vDepth := 0;
+  vThen := -1;
+  p := AAn.Toks.Proximo(s);
+  while (p >= 0) and (p < AAn.Toks.Count) do
+  begin
+    if AAn.EhSimb(p, '(') or AAn.EhSimb(p, '[') then
+      Inc(vDepth)
+    else if AAn.EhSimb(p, ')') or AAn.EhSimb(p, ']') then
+      Dec(vDepth)
+    else if (vDepth <= 0) and AAn.EhPal(p, 'then') then
+    begin
+      vThen := p;
+      Break;
+    end
+    else if AAn.EhSimb(p, ';') or AAn.EhPal(p, 'begin') or AAn.EhPal(p, 'end') then
+      Exit;
+    p := AAn.Toks.Proximo(p);
+  end;
+  if vThen < 0 then
+    Exit;
+  vB := AAn.Toks.Proximo(vThen);
+  if (vB < 0) or not InstrucaoAtribuicao(AAn, vB, vF1) then
+    Exit;
+  AAtribs.Add(Pointer(PtrInt(vB)));
+  AFim := vF1;
+  vEl := AAn.Toks.Proximo(vF1);
+  if (vEl >= 0) and (vEl < AAn.Toks.Count) and AAn.EhPal(vEl, 'else') then
+  begin
+    vB := AAn.Toks.Proximo(vEl);
+    if (vB < 0) or not InstrucaoAtribuicao(AAn, vB, AFim) then
+      Exit;
+    AAtribs.Add(Pointer(PtrInt(vB)));
+  end;
+  Result := True;
+end;
+
+type
+  /// One `Dono.Membro := expr` statement, for the Host/Port -> BaseURL merge
+  TAtribSimples = record
+    Ini, FimStmt, ExprIni, ExprFim: integer;
+    Dono, Membro: string;
+    Ok: boolean;
+  end;
+
+function LerAtribSimples(AAn: TAnalise; s: integer): TAtribSimples;
+var
+  p, vFim: integer;
+begin
+  Result.Ok := False;
+  Result.Ini := s;
+  if (s < 0) or (s >= AAn.Toks.Count) or not AAn.EhId(s) then
+    Exit;
+  p := AAn.Toks.Proximo(s);
+  if (p < 0) or (p >= AAn.Toks.Count) or not AAn.EhSimb(p, '.') then
+    Exit;
+  p := AAn.Toks.Proximo(p);
+  if (p < 0) or (p >= AAn.Toks.Count) or not AAn.EhId(p) then
+    Exit;
+  Result.Dono := LowerCase(AAn.Fatia(s, s));
+  Result.Membro := LowerCase(AAn.Fatia(p, p));
+  p := AAn.Toks.Proximo(p);
+  if (p < 0) or (p >= AAn.Toks.Count) or not AAn.EhSimb(p, ':=') then
+    Exit;
+  vFim := AAn.FimDoComando(s);
+  if vFim <= p then
+    Exit;
+  Result.ExprIni := AAn.Toks.Proximo(p);
+  Result.ExprFim := vFim;
+  Result.FimStmt := vFim;
+  Result.Ok := True;
+end;
+
+/// the https/http of an assignment value (`trHttps`, `TTyperequest.trHttps`): 'https', 'http' or ''
+function EsquemaDe(AAn: TAnalise; const A: TAtribSimples): string;
+var
+  vTxt: string;
+begin
+  Result := '';
+  vTxt := LowerCase(StringReplace(AAn.Fatia(A.ExprIni, A.ExprFim), ' ', '', [rfReplaceAll]));
+  if (vTxt = 'trhttps') or (vTxt = 'ttyperequest.trhttps') then
+    Result := 'https'
+  else if (vTxt = 'trhttp') or (vTxt = 'ttyperequest.trhttp') then
+    Result := 'http';
+end;
+
+/// Disables, one by one, the isolated assignments that carry what RAL lacks
+/// (a property it has no equivalent for), when that is all the routine has of
+/// the other framework and the assigned value is not read afterwards. False
+/// (nothing written) when anything else is in the way: the caller disables the
+/// whole routine then.
+procedure DbgInstr(AN: integer; AAn: TAnalise; AIni: integer);
+begin
+  if GetEnvironmentVariable('RALMIG_DEBUG') <> '' then
+    Writeln(ErrOutput, 'INSTR-FALHA ', AN, ' ', AAn.Fatia(AIni, AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(AIni)))), ' L', AAn.Linha(AIni));
+end;
+
+function DesativarInstrucoes(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
+  AAn: TAnalise; AArq: TArquivoMigrado; AIni, AFimRot: integer): boolean;
+var
+  vTrig, vStarts, vAtr, vOk, vSeen: TList;
+  k, q, vFimStmt, vPv, vA, vB, vLinhaAt, vFimTok: integer;
+  vId: integer;
+  vNome, vDes, vTexto: string;
+  vTemEnd: boolean;
+  vMarcas: TMarcas;
+  vIniStmt: array of integer;
+  vFimStmts: array of integer;
+  vTot: integer;
+  vTodas: TList;
+  vEdPos, vEdLen: array of integer;
+  vEdTxt: array of string;
+  vMesclas: integer;
+  vJaFeito: boolean;
+  vDonos: TStringList;
+  vH, vP: TAtribSimples;
+  vTRs: array of TAtribSimples;
+  vNH, vNP, vNT, vMM: integer;
+  vCond, vEsq1, vEsq2, vHostTxt, vPortTxt, vNovo, vDonoTxt: string;
+  vIfTok, vElseTok, vThenTok: integer;
+  vCons: TList;
+  vLidoFora, vDono2: boolean;
+  vCand: TAtribSimples;
+  vDecl2: TDecl;
+
+  procedure PlanejarEdicao(APos, ALen: integer; const ATxt: string);
+  var
+    n: integer;
+  begin
+    n := Length(vEdPos);
+    SetLength(vEdPos, n + 1);
+    SetLength(vEdLen, n + 1);
+    SetLength(vEdTxt, n + 1);
+    vEdPos[n] := APos;
+    vEdLen[n] := ALen;
+    vEdTxt[n] := ATxt;
+  end;
+
+begin
+  Result := False;
+  vMesclas := 0;
+  vJaFeito := False;
+  if ARegra.Texto('manual-instrucao', 'pt-BR') = '' then
+    begin DbgInstr(1, AAn, AIni); Exit; end;
+  vTrig := TList.Create;
+  vStarts := TList.Create;
+  vAtr := TList.Create;
+  vOk := TList.Create;
+  vSeen := TList.Create;
+  vTodas := TList.Create;
+  try
+    // everything the routine has of the other framework, as token positions
+    for k := AIni to AFimRot do
+      if AAn.EhId(k) and (TemNaLista(ARegra.Lista('identificadores'), AAn.Fatia(k, k)) or
+         TemNaLista(ARegra.Lista('tipos'), AAn.Fatia(k, k)) or
+         TemNaLista(GObjetosRemovidos, AAn.Fatia(k, k))) then
+        vTrig.Add(Pointer(PtrInt(k)));
+    UsaMembroAusente(ARegra, AContexto, AAn, AIni, AFimRot, vTrig);
+    if vTrig.Count = 0 then
+      begin DbgInstr(2, AAn, AIni); Exit; end;
+    // what an earlier run already disabled stays as it is
+    for q := vTrig.Count - 1 downto 0 do
+      if JaDesativado(AArq, AAn.Toks[PtrInt(vTrig[q])].Inicio) then
+      begin
+        vTrig.Delete(q);
+        vJaFeito := True;
+      end;
+    // insertion sort by position
+    for q := 1 to vTrig.Count - 1 do
+    begin
+      vA := PtrInt(vTrig[q]);
+      vB := q - 1;
+      while (vB >= 0) and (PtrInt(vTrig[vB]) > vA) do
+      begin
+        vTrig[vB + 1] := vTrig[vB];
+        Dec(vB);
+      end;
+      vTrig[vB + 1] := Pointer(PtrInt(vA));
+    end;
+    // Host + Port (and TypeRequest) of a TRALClient -> one BaseURL assignment
+    vDonos := TStringList.Create;
+    vCons := TList.Create;
+    try
+      for q := 0 to vTrig.Count - 1 do
+      begin
+        vCand := LerAtribSimples(AAn, PtrInt(vTrig[q]));
+        if vCand.Ok and AAn.ComandoSimples(vCand.Ini) and
+           ((vCand.Membro = 'host') or (vCand.Membro = 'poolerservice')) and
+           (vDonos.IndexOf(vCand.Dono) < 0) then
+          vDonos.Add(vCand.Dono);
+      end;
+      for vNH := 0 to vDonos.Count - 1 do
+      begin
+        vDonoTxt := vDonos[vNH];
+        vDecl2 := AAn.CampoDe(AAn.DonoDaRotina(AIni), vDonoTxt);
+        if (vDecl2 = nil) or not SameText(vDecl2.Tipo, 'TRALClient') then
+          Continue;
+        vH.Ok := False;
+        vP.Ok := False;
+        SetLength(vTRs, 0);
+        vNP := 0;
+        // every assignment `dono.membro :=` of this component, in the routine
+        for k := AIni to AFimRot do
+        begin
+          vCand := LerAtribSimples(AAn, k);
+          if not vCand.Ok or (vCand.Dono <> vDonoTxt) then
+            Continue;
+          if (AAn.Toks.Anterior(k) >= 0) and AAn.EhSimb(AAn.Toks.Anterior(k), '.') then
+            Continue;
+          if (vCand.Membro = 'host') or (vCand.Membro = 'poolerservice') then
+          begin
+            if vH.Ok then
+              vNP := -1;
+            vH := vCand;
+          end
+          else if (vCand.Membro = 'port') or (vCand.Membro = 'poolerport') then
+          begin
+            if vP.Ok then
+              vNP := -1;
+            vP := vCand;
+          end
+          else if vCand.Membro = 'typerequest' then
+          begin
+            SetLength(vTRs, Length(vTRs) + 1);
+            vTRs[High(vTRs)] := vCand;
+          end;
+        end;
+        if (vNP < 0) or not vH.Ok or not vP.Ok or not AAn.ComandoSimples(vH.Ini) or
+           not AAn.ComandoSimples(vP.Ini) or (Length(vTRs) > 2) then
+          Continue;
+        vHostTxt := AAn.Fatia(vH.ExprIni, vH.ExprFim);
+        vPortTxt := AAn.Fatia(vP.ExprIni, vP.ExprFim);
+        vEsq1 := 'http';
+        vEsq2 := '';
+        vCond := '';
+        vIfTok := -1;
+        vNovo := '';
+        if Length(vTRs) = 1 then
+        begin
+          if not AAn.ComandoSimples(vTRs[0].Ini) or (EsquemaDe(AAn, vTRs[0]) = '') then
+            Continue;
+          vEsq1 := EsquemaDe(AAn, vTRs[0]);
+        end
+        else if Length(vTRs) = 2 then
+        begin
+          // if <cond> then dono.TypeRequest := a else dono.TypeRequest := b
+          vThenTok := AAn.Toks.Anterior(vTRs[0].Ini);
+          vElseTok := AAn.Toks.Anterior(vTRs[1].Ini);
+          if (vThenTok < 0) or (vElseTok < 0) or not AAn.EhPal(vThenTok, 'then') or
+             not AAn.EhPal(vElseTok, 'else') or (EsquemaDe(AAn, vTRs[0]) = '') or
+             (EsquemaDe(AAn, vTRs[1]) = '') or (AAn.Toks.Proximo(vTRs[0].FimStmt) <> vElseTok) then
+            Continue;
+          vIfTok := vThenTok;
+          while (vIfTok > AIni) and not (AAn.EhPal(vIfTok, 'if') and AAn.ComandoSimples(vIfTok)) do
+            vIfTok := AAn.Toks.Anterior(vIfTok);
+          if not AAn.EhPal(vIfTok, 'if') then
+            Continue;
+          vCond := AAn.Fatia(AAn.Toks.Proximo(vIfTok), AAn.Toks.Anterior(vThenTok));
+          vEsq1 := EsquemaDe(AAn, vTRs[0]);
+          vEsq2 := EsquemaDe(AAn, vTRs[1]);
+        end;
+        // the members must not be read anywhere else
+        vLidoFora := False;
+        for k := AIni to AFimRot do
+          if AAn.EhId(k) and SameText(AAn.Fatia(k, k), vDonoTxt) and
+             not ((AAn.Toks.Anterior(k) >= 0) and AAn.EhSimb(AAn.Toks.Anterior(k), '.')) and
+             (AAn.EhSimb(AAn.Toks.Proximo(k), '.')) then
+          begin
+            vMM := AAn.Toks.Proximo(AAn.Toks.Proximo(k));
+            if (vMM >= 0) and (vMM < AAn.Toks.Count) and AAn.EhId(vMM) and
+               (Pos(',' + LowerCase(AAn.Fatia(vMM, vMM)) + ',', ',host,poolerservice,port,poolerport,typerequest,') > 0) then
+            begin
+              vDono2 := (k = vH.Ini) or (k = vP.Ini);
+              for vNT := 0 to High(vTRs) do
+                if k = vTRs[vNT].Ini then
+                  vDono2 := True;
+              if not vDono2 then
+                vLidoFora := True;
+            end;
+          end;
+        if vLidoFora then
+          Continue;
+        // build it (written with the owner's own spelling of the component)
+        vDonoTxt := AAn.Fatia(vH.Ini, vH.Ini);
+        if vCond = '' then
+          vNovo := vDonoTxt + '.BaseURL.Text := ''' + vEsq1 + '://'' + ' + vHostTxt + ' + '':'' + IntToStr(' + vPortTxt + ');'
+        else
+          vNovo := 'if ' + vCond + ' then ' + vDonoTxt + '.BaseURL.Text := ''' + vEsq1 + '://'' + ' + vHostTxt +
+            ' + '':'' + IntToStr(' + vPortTxt + ') else ' + vDonoTxt + '.BaseURL.Text := ''' + vEsq2 +
+            '://'' + ' + vHostTxt + ' + '':'' + IntToStr(' + vPortTxt + ');';
+        // Host is replaced by it; Port and TypeRequest go (with their `;`)
+        vFimStmt := AAn.Toks.Proximo(vH.FimStmt);
+        if (vFimStmt >= 0) and AAn.EhSimb(vFimStmt, ';') then
+          PlanejarEdicao(AAn.Toks[vH.Ini].Inicio, AAn.Toks[vFimStmt].Fim - AAn.Toks[vH.Ini].Inicio, vNovo)
+        else
+          PlanejarEdicao(AAn.Toks[vH.Ini].Inicio, AAn.Toks[vH.FimStmt].Fim - AAn.Toks[vH.Ini].Inicio, vNovo);
+        vFimStmt := AAn.Toks.Proximo(vP.FimStmt);
+        if (vFimStmt >= 0) and AAn.EhSimb(vFimStmt, ';') then
+          PlanejarEdicao(AAn.Toks[vP.Ini].Inicio, AAn.Toks[vFimStmt].Fim - AAn.Toks[vP.Ini].Inicio, '')
+        else
+          PlanejarEdicao(AAn.Toks[vP.Ini].Inicio, AAn.Toks[vP.FimStmt].Fim - AAn.Toks[vP.Ini].Inicio, '');
+        if Length(vTRs) = 1 then
+        begin
+          vFimStmt := AAn.Toks.Proximo(vTRs[0].FimStmt);
+          if (vFimStmt >= 0) and AAn.EhSimb(vFimStmt, ';') then
+            PlanejarEdicao(AAn.Toks[vTRs[0].Ini].Inicio, AAn.Toks[vFimStmt].Fim - AAn.Toks[vTRs[0].Ini].Inicio, '')
+          else
+            PlanejarEdicao(AAn.Toks[vTRs[0].Ini].Inicio, AAn.Toks[vTRs[0].FimStmt].Fim - AAn.Toks[vTRs[0].Ini].Inicio, '');
+        end
+        else if Length(vTRs) = 2 then
+        begin
+          vFimStmt := AAn.Toks.Proximo(vTRs[1].FimStmt);
+          if (vFimStmt >= 0) and AAn.EhSimb(vFimStmt, ';') then
+            PlanejarEdicao(AAn.Toks[vIfTok].Inicio, AAn.Toks[vFimStmt].Fim - AAn.Toks[vIfTok].Inicio, '')
+          else
+            PlanejarEdicao(AAn.Toks[vIfTok].Inicio, AAn.Toks[vTRs[1].FimStmt].Fim - AAn.Toks[vIfTok].Inicio, '');
+        end;
+        // the triggers in the statements consumed are not to be disabled any more
+        if Length(vTRs) = 2 then
+          for k := vIfTok to vTRs[1].FimStmt do
+            vCons.Add(Pointer(PtrInt(k)));
+        for k := vH.Ini to vH.FimStmt do
+          vCons.Add(Pointer(PtrInt(k)));
+        for k := vP.Ini to vP.FimStmt do
+          vCons.Add(Pointer(PtrInt(k)));
+        for vNT := 0 to High(vTRs) do
+          for k := vTRs[vNT].Ini to vTRs[vNT].FimStmt do
+            vCons.Add(Pointer(PtrInt(k)));
+        Inc(vMesclas);
+        AddFeito(AContexto, ARegra, AAn, vH.Ini,
+          PreencherMarcas(rsCodRenomeado, ['de', vDonoTxt + '.Host/Port/TypeRequest',
+            'para', vDonoTxt + '.BaseURL']));
+      end;
+      for q := vTrig.Count - 1 downto 0 do
+        if vCons.IndexOf(vTrig[q]) >= 0 then
+          vTrig.Delete(q);
+    finally
+      vCons.Free;
+      vDonos.Free;
+    end;
+    SetLength(vIniStmt, 0);
+    SetLength(vFimStmts, 0);
+    for q := 0 to vTrig.Count - 1 do
+    begin
+      k := PtrInt(vTrig[q]);
+      // already inside a statement taken: it goes with it
+      vB := 0;
+      while vB < Length(vIniStmt) do
+      begin
+        if (k >= vIniStmt[vB]) and (k <= vFimStmts[vB]) then
+          Break;
+        Inc(vB);
+      end;
+      if vB < Length(vIniStmt) then
+        Continue;
+      // the statement that starts at k (a trigger is the head of an assignment target)
+      vA := k;
+      // k may sit in the head of the statement or in the head of an `if` branch
+      vPv := AAn.Toks.Anterior(k);
+      vB := -1;
+      if (vPv >= 0) and (AAn.EhPal(vPv, 'then') or AAn.EhPal(vPv, 'else')) then
+      begin
+        // climb to the `if` statement
+        vB := vPv;
+        while (vB > AIni) and not (AAn.EhPal(vB, 'if') and AAn.ComandoSimples(vB)) do
+          vB := AAn.Toks.Anterior(vB);
+        if not AAn.EhPal(vB, 'if') then
+          begin DbgInstr(3, AAn, AIni); Exit; end;
+        vA := vB;
+      end
+      else if not AAn.ComandoSimples(k) then
+        begin DbgInstr(4, AAn, k); Exit; end;
+      if (vA <= AIni) or (vA > AFimRot) then
+        begin DbgInstr(5, AAn, AIni); Exit; end;
+      if vTodas.IndexOf(Pointer(PtrInt(vA))) >= 0 then
+        Continue;
+      if JaDesativado(AArq, AAn.Toks[vA].Inicio) then
+      begin
+        vJaFeito := True;
+        Continue;
+      end;
+      if not InstrucaoIsolada(AAn, vA, vFimStmt, vAtr) then
+        begin DbgInstr(6, AAn, vA); Exit; end;
+      // every assignment of the statement must be one of the triggers
+      for vB := 0 to vAtr.Count - 1 do
+        if vTrig.IndexOf(vAtr[vB]) < 0 then
+          begin DbgInstr(7, AAn, vA); Exit; end;
+      vTodas.Add(Pointer(PtrInt(vA)));
+      vTot := Length(vIniStmt);
+      SetLength(vIniStmt, vTot + 1);
+      SetLength(vFimStmts, vTot + 1);
+      vIniStmt[vTot] := vA;
+      vFimStmts[vTot] := vFimStmt;
+      // the assigned value must not be read in the rest of the routine
+      for vB := 0 to vAtr.Count - 1 do
+      begin
+        vId := PtrInt(vAtr[vB]);
+        vDes := '';
+        vFimTok := vId;
+        while (vFimTok >= 0) and (vFimTok < AAn.Toks.Count) and (AAn.EhId(vFimTok) or AAn.EhSimb(vFimTok, '.')) do
+        begin
+          vDes := vDes + LowerCase(AAn.Fatia(vFimTok, vFimTok));
+          vFimTok := AAn.Toks.Proximo(vFimTok);
+        end;
+        // occurrences of the same designator outside this statement
+        for k := AIni to AFimRot do
+        begin
+          if (k >= vId) and (k <= vFimStmt) then
+            Continue;
+          if not AAn.EhId(k) then
+            Continue;
+          if (AAn.Toks.Anterior(k) >= 0) and AAn.EhSimb(AAn.Toks.Anterior(k), '.') then
+            Continue;
+          vTexto := '';
+          vFimTok := k;
+          while (vFimTok >= 0) and (vFimTok < AAn.Toks.Count) and (AAn.EhId(vFimTok) or AAn.EhSimb(vFimTok, '.')) do
+          begin
+            vTexto := vTexto + LowerCase(AAn.Fatia(vFimTok, vFimTok));
+            vFimTok := AAn.Toks.Proximo(vFimTok);
+            if (vFimTok < 0) or (vFimTok >= AAn.Toks.Count) then
+              Break;
+          end;
+          if (vTexto = vDes) and not ((vFimTok >= 0) and (vFimTok < AAn.Toks.Count) and AAn.EhSimb(vFimTok, ':=')) then
+            begin DbgInstr(9, AAn, AIni); Exit; end; // the value is read afterwards
+        end;
+      end;
+    end;
+    // all clear: write the edits
+    for q := 0 to Length(vIniStmt) - 1 do
+    begin
+      vA := vIniStmt[q];
+      vFimStmt := vFimStmts[q];
+      vPv := AAn.Toks.Proximo(vFimStmt);
+      if (vPv >= 0) and (vPv < AAn.Toks.Count) and AAn.EhSimb(vPv, ';') then
+        vFimStmt := vPv;
+      vMarcas := Marcas(['nome', AAn.Fatia(vA, vA),
+        'trecho', AAn.Fatia(vA, AAn.FimDoComando(vA))]);
+      AArq.Texto.AdicionarEdicao(AAn.Toks[vA].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
+      AArq.Texto.AdicionarEdicao(AAn.Toks[vFimStmt].Fim, 0, #10 + '{$ENDIF}');
+      AddManual(AContexto, ARegra, AAn, vA, vMarcas, ARegra.Param('trecho'), rsCodSemTexto, False, '-instrucao');
+    end;
+    for q := 0 to High(vEdPos) do
+      AArq.Texto.AdicionarEdicao(vEdPos[q], vEdLen[q], vEdTxt[q]);
+    Result := (Length(vIniStmt) > 0) or (vMesclas > 0) or vJaFeito;
+  finally
+    vTodas.Free;
+    vSeen.Free;
+    vOk.Free;
+    vAtr.Free;
+    vStarts.Free;
+    vTrig.Free;
   end;
 end;
 
@@ -4259,6 +4769,12 @@ begin
             if (not vAchou) and (vFimRot >= 0) and
                ((ARegra.Lista('classes-membros').Count > 0) or (ARegra.Lista('classes-dados').Count > 0)) then
               vAchou := UsaMembroAusente(ARegra, AContexto, vAn, i, vFimRot);
+            if vAchou and (not vPorTipo) and (vFimRot >= 0) and
+               DesativarInstrucoes(ARegra, AContexto, vAn, vArq, i, vFimRot) then
+            begin
+              i := vFimRot;
+              vAchou := False;
+            end;
             if vAchou then
             begin
               if vFimRot >= 0 then
