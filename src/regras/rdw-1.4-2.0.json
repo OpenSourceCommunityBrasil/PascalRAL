@@ -3194,6 +3194,69 @@
         "en-US": "In %arquivo%: the statement that starts at %nome% (%trecho%) uses a property RAL does not have and was disabled with {$IFDEF RALMIG_RDW}; the rest of the method stays active. Set the RAL equivalent (for instance on the component or the plugin).",
         "es-ES": "En %arquivo%: la instrucción que empieza en %nome% (%trecho%) usa una propiedad que RAL no tiene y fue desactivada con {$IFDEF RALMIG_RDW}; el resto del método sigue activo. Configure el equivalente de RAL (por ejemplo en el componente o en el plugin)."
       }
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-auth-depois",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALAuthentication",
+        "RALDigest",
+        "RALOAuth2"
+      ],
+      "pacote": "RALPluginAuthPackage",
+      "pacote-lazarus": "ralpluginauthpackage",
+      "descricao": {
+        "pt-BR": "As autenticações (Basic, JWT, Digest, OAuth2) saíram do núcleo e foram para o pacote RALPluginAuthPackage. Um projeto que usa essas units e liga pacotes de runtime (Delphi) ou lista os pacotes exigidos (Lazarus) precisa exigi-lo.",
+        "en-US": "The authentications (Basic, JWT, Digest, OAuth2) left the core and moved to the RALPluginAuthPackage package. A project that uses these units and links runtime packages (Delphi) or lists required packages (Lazarus) must require it.",
+        "es-ES": "Las autenticaciones (Basic, JWT, Digest, OAuth2) salieron del núcleo y pasaron al paquete RALPluginAuthPackage. Un proyecto que usa esas units y enlaza paquetes de runtime (Delphi) o lista los paquetes requeridos (Lazarus) debe requerirlo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos (sem ele, 'Class TRALServerJWTAuth not found' ao abrir o formulário).",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages (without it: 'Class TRALServerJWTAuth not found' when opening the form).",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos (sin él: 'Class TRALServerJWTAuth not found' al abrir el formulario)."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-storage-depois",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALStorageBIN",
+        "RALStorageJSON",
+        "RALStorageCSV",
+        "RALStorage",
+        "RALStorageTypes",
+        "RALDBTypes"
+      ],
+      "pacote": "RALStoragePackage",
+      "pacote-lazarus": "ralstoragepackage",
+      "descricao": {
+        "pt-BR": "Os storages (BIN, JSON, CSV) e os tipos compartilhados (RALStorageTypes, antigo RALDBTypes) saíram do núcleo e foram para o pacote RALStoragePackage.",
+        "en-US": "The storages (BIN, JSON, CSV) and the shared types (RALStorageTypes, formerly RALDBTypes) left the core and moved to the RALStoragePackage package.",
+        "es-ES": "Los storages (BIN, JSON, CSV) y los tipos compartidos (RALStorageTypes, antes RALDBTypes) salieron del núcleo y pasaron al paquete RALStoragePackage."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
     }
   ]
 }
