@@ -4718,6 +4718,8 @@
         "AutoRefreshAfterCommit",
         "BinaryRequest",
         "CacheUpdateRecords",
+        "BinaryCompatibleMode",
+        "Datapacks",
         "ConnectionStatus",
         "DataBase",
         "Datapacks",
@@ -4741,6 +4743,7 @@
         "RaiseErrors",
         "RelationFields",
         "SendEvent",
+        "ThreadRequest",
         "UpdateTableName"
       ],
       "descricao-instrucao": {

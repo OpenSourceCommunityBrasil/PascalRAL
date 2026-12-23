@@ -2474,6 +2474,9 @@ begin
 end;
 
 { Result.CopyFrom(S, S.Size) with S a plain identifier: the response answers a copy of S. }
+var
+  GEcoLidos: TList;
+
 function ConverterCopyFrom(ARegra: TRegraMigracao; AContexto: TContextoMigracao; AAn: TAnalise;
   AArq: TArquivoMigrado; AIni: integer; const ANome: string): boolean;
 var
@@ -4855,6 +4858,8 @@ var
   vLidoFora, vDono2: boolean;
   vCand: TAtribSimples;
   vDecl2: TDecl;
+  vEco: TList;
+  vEcoJ, vEcoM: integer;
 
   procedure PlanejarEdicao(APos, ALen: integer; const ATxt: string);
   var
@@ -4873,6 +4878,7 @@ begin
   Result := False;
   vMesclas := 0;
   vJaFeito := False;
+  GEcoLidos.Clear;
   if ARegra.Texto('manual-instrucao', 'pt-BR') = '' then
     begin DbgInstr(1, AAn, AIni); Exit; end;
   vTrig := TList.Create;
@@ -4898,6 +4904,43 @@ begin
         vTrig.Delete(q);
         vJaFeito := True;
       end;
+    // echo of the connection settings back into the screen (`Edit.Text := Conn.PoolerService`):
+    // the screen already holds what was set, so the statement goes (disabled, listed)
+    vEco := TList.Create;
+    try
+      for k := AIni to AFimRot do
+        if AAn.EhId(k) and not ((AAn.Toks.Anterior(k) >= 0) and AAn.EhSimb(AAn.Toks.Anterior(k), '.')) and
+           AAn.EhSimb(AAn.Toks.Proximo(k), '.') then
+        begin
+          vEcoM := AAn.Toks.Proximo(AAn.Toks.Proximo(k));
+          if (vEcoM < 0) or (vEcoM >= AAn.Toks.Count) or not AAn.EhId(vEcoM) or
+             (Pos(',' + LowerCase(AAn.Fatia(vEcoM, vEcoM)) + ',', ',poolerservice,poolerport,compression,accesstag,welcomemessage,') = 0) then
+            Continue;
+          vDecl2 := AAn.CampoDe(AAn.DonoDaRotina(AIni), AAn.Fatia(k, k));
+          if (vDecl2 = nil) or not (SameText(vDecl2.Tipo, 'TRALClient') or SameText(vDecl2.Tipo, 'TRALDBConnection')) then
+            Continue;
+          // head of the statement it belongs to
+          vEcoJ := k;
+          while (AAn.Toks.Anterior(vEcoJ) > AIni) and not (AAn.EhSimb(AAn.Toks.Anterior(vEcoJ), ';') or
+                AAn.EhPal(AAn.Toks.Anterior(vEcoJ), 'begin') or AAn.EhPal(AAn.Toks.Anterior(vEcoJ), 'then') or
+                AAn.EhPal(AAn.Toks.Anterior(vEcoJ), 'else') or AAn.EhPal(AAn.Toks.Anterior(vEcoJ), 'do')) do
+            vEcoJ := AAn.Toks.Anterior(vEcoJ);
+          if (vEcoJ = k) or not AAn.EhId(vEcoJ) then
+            Continue;
+          vCand := LerAtribSimples(AAn, vEcoJ);
+          if not vCand.Ok or (vCand.Ini <> vEcoJ) then
+            Continue;
+          // the reads inside it are the echo; the statement is one more thing to disable
+          if vEco.IndexOf(Pointer(PtrInt(k))) < 0 then
+            vEco.Add(Pointer(PtrInt(k)));
+          if vTrig.IndexOf(Pointer(PtrInt(vEcoJ))) < 0 then
+            vTrig.Add(Pointer(PtrInt(vEcoJ)));
+        end;
+      for q := 0 to vEco.Count - 1 do
+        GEcoLidos.Add(vEco[q]);
+    finally
+      vEco.Free;
+    end;
     // insertion sort by position
     for q := 1 to vTrig.Count - 1 do
     begin
@@ -4914,6 +4957,28 @@ begin
     vDonos := TStringList.Create;
     vCons := TList.Create;
     try
+      // a database connection has no connected state: `Not Conn.Active` is always the branch
+      // that configures it, and configuring is idempotent
+      for k := AIni to AFimRot - 3 do
+        if AAn.EhPal(k, 'not') and AAn.EhId(AAn.Toks.Proximo(k)) and
+           AAn.EhSimb(AAn.Toks.Proximo(AAn.Toks.Proximo(k)), '.') and
+           AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(k))), 'Active') then
+        begin
+          vDecl2 := AAn.CampoDe(AAn.DonoDaRotina(AIni), AAn.Fatia(AAn.Toks.Proximo(k), AAn.Toks.Proximo(k)));
+          if (vDecl2 <> nil) and SameText(vDecl2.Tipo, 'TRALDBConnection') and not JaDesativado(AArq, AAn.Toks[k].Inicio) then
+          begin
+            vEcoM := AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(k)));
+            PlanejarEdicao(AAn.Toks[k].Inicio, AAn.Toks[vEcoM].Fim - AAn.Toks[k].Inicio, 'True');
+            for vEcoJ := k to vEcoM do
+            begin
+              vCons.Add(Pointer(PtrInt(vEcoJ)));
+              GEcoLidos.Add(Pointer(PtrInt(vEcoJ)));
+            end;
+            Inc(vMesclas);
+            AddFeito(AContexto, ARegra, AAn, k,
+              PreencherMarcas(rsCodRenomeado, ['de', 'Not ' + AAn.Fatia(AAn.Toks.Proximo(k), AAn.Toks.Proximo(k)) + '.Active', 'para', 'True']));
+          end;
+        end;
       for q := 0 to vTrig.Count - 1 do
       begin
         vCand := LerAtribSimples(AAn, PtrInt(vTrig[q]));
@@ -5011,7 +5076,7 @@ begin
               for vNT := 0 to High(vTRs) do
                 if k = vTRs[vNT].Ini then
                   vDono2 := True;
-              if not vDono2 then
+              if not vDono2 and (GEcoLidos.IndexOf(Pointer(PtrInt(k))) < 0) then
                 vLidoFora := True;
             end;
           end;
@@ -5068,6 +5133,8 @@ begin
           PreencherMarcas(rsCodRenomeado, ['de', vDonoTxt + '.Host/Port/TypeRequest',
             'para', vDonoTxt + '.BaseURL']));
       end;
+      for q := 0 to vCons.Count - 1 do
+        GEcoLidos.Add(vCons[q]);
       for q := vTrig.Count - 1 downto 0 do
         if vCons.IndexOf(vTrig[q]) >= 0 then
           vTrig.Delete(q);
@@ -5147,7 +5214,7 @@ begin
         begin
           if (k >= vId) and (k <= vFimStmt) then
             Continue;
-          if EmConsumido(k) then
+          if EmConsumido(k) or (GEcoLidos.IndexOf(Pointer(PtrInt(k))) >= 0) then
             Continue;
           if not AAn.EhId(k) then
             Continue;
@@ -5163,7 +5230,18 @@ begin
               Break;
           end;
           if (vTexto = vDes) and not ((vFimTok >= 0) and (vFimTok < AAn.Toks.Count) and AAn.EhSimb(vFimTok, ':=')) then
-            begin DbgInstr(9, AAn, AIni); Exit; end; // the value is read afterwards
+          begin
+            // a read inside a statement that is itself being disabled needs no protection
+            vEcoJ := k;
+            while (AAn.Toks.Anterior(vEcoJ) > AIni) and not (AAn.EhSimb(AAn.Toks.Anterior(vEcoJ), ';') or
+                  AAn.EhPal(AAn.Toks.Anterior(vEcoJ), 'begin') or AAn.EhPal(AAn.Toks.Anterior(vEcoJ), 'then') or
+                  AAn.EhPal(AAn.Toks.Anterior(vEcoJ), 'else') or AAn.EhPal(AAn.Toks.Anterior(vEcoJ), 'do')) do
+              vEcoJ := AAn.Toks.Anterior(vEcoJ);
+            if vTrig.IndexOf(Pointer(PtrInt(vEcoJ))) >= 0 then
+              Continue;
+          end;
+          if (vTexto = vDes) and not ((vFimTok >= 0) and (vFimTok < AAn.Toks.Count) and AAn.EhSimb(vFimTok, ':=')) then
+            begin DbgInstr(9, AAn, k); if GetEnvironmentVariable('RALMIG_DEBUG') <> '' then Writeln(ErrOutput, '  LIDO-DEPOIS ', vDes, ' L', AAn.Linha(vId)); Exit; end; // the value is read afterwards
         end;
       end;
     end;
@@ -5908,6 +5986,7 @@ begin
 end;
 
 initialization
+  GEcoLidos := TList.Create;
   RegistrarAcao(arMetodoDesativar, TAcaoMetodoDesativar);
   RegistrarAcao(arAtribuicaoRemover, TAcaoAtribuicaoRemover);
   RegistrarAcao(arIdentificadorRenomear, TAcaoIdentificadorRenomear);
@@ -5915,6 +5994,7 @@ initialization
   RegistrarAcao(arHandlerReescrever, TAcaoHandlerReescrever);
 
 finalization
+  FreeAndNil(GEcoLidos);
   FreeAndNil(GUsesPedidas);
 
 end.
