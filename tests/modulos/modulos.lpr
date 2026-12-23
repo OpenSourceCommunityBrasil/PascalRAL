@@ -427,12 +427,14 @@ begin
     'unit Unit1;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
     '  Classes, uRESTDWPoolerDB;' + LineEnding +
     'type' + LineEnding + '  TForm1 = class(TForm)' + LineEnding + '    Banco: TRESTDWDataBase;' + LineEnding +
-    '    procedure Liga;' + LineEnding + '    procedure LigaOuDesliga;' + LineEnding + '  end;' + LineEnding +
+    '    procedure Liga;' + LineEnding + '    procedure LigaOuDesliga;' + LineEnding + '    procedure LeFora;' + LineEnding + '  end;' + LineEnding +
     'implementation' + LineEnding +
     'procedure TForm1.Liga;' + LineEnding + 'begin' + LineEnding + '  if not Banco.Active then' + LineEnding + '  begin' + LineEnding +
     '    Banco.PoolerService := ''h'';' + LineEnding + '    Banco.PoolerPort := 80;' + LineEnding + '  end;' + LineEnding + 'end;' + LineEnding +
     'procedure TForm1.LigaOuDesliga;' + LineEnding + 'begin' + LineEnding + '  if not Banco.Active then' + LineEnding + '  begin' + LineEnding +
     '    Banco.PoolerService := ''h'';' + LineEnding + '    Banco.PoolerPort := 80;' + LineEnding + '  end' + LineEnding + '  else' + LineEnding + '    Banco.Close;' + LineEnding + 'end;' + LineEnding +
+    'procedure TForm1.LeFora;' + LineEnding + 'begin' + LineEnding + '  if not Banco.Active then' + LineEnding + '  begin' + LineEnding +
+    '    Banco.PoolerService := ''h'';' + LineEnding + '    Banco.PoolerPort := 80;' + LineEnding + '  end;' + LineEnding + '  if Banco.Active then' + LineEnding + '    Banco.Close;' + LineEnding + 'end;' + LineEnding +
     'end.');
   Gravar(vPasta + 'Unit1.dfm',
     'object Form1: TForm1' + LineEnding + '  object Banco: TRESTDWDataBase' + LineEnding + '    PoolerService = ''srv''' + LineEnding + '    PoolerPort = 8082' + LineEnding + '  end' + LineEnding +
@@ -454,6 +456,9 @@ begin
     Conferir(Pos('if True then', vTexto) > 0, 'Not Conn.Active que so protege a configuracao virou True');
     Conferir(Pos('Banco.Client.BaseURL.Text', vTexto) > 0, 'host e porta viraram BaseURL');
     Conferir(Pos('if not Banco.Active then', vTexto) > 0, 'com else o Not Conn.Active fica como estava');
+    Conferir(Pos('if Banco.Active then', vTexto) > 0, 'Active lido fora da guarda: o metodo fica como estava');
+    Conferir(Pos('{$IFDEF RALMIG_RDW}' + LineEnding + 'procedure TForm1.LeFora', StringReplace(vTexto, #10, LineEnding, [rfReplaceAll])) > 0,
+      'e esse metodo inteiro fica desativado');
     vTexto := LerTudo(vPasta + 'Unit1.dfm');
     Conferir(Pos('Banco: TRALDBConnection', vTexto) > 0, 'DataBase virou TRALDBConnection');
     Conferir(Pos('PoolerPort', vTexto) = 0, 'PoolerPort saiu');
