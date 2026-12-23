@@ -1753,7 +1753,8 @@ begin
       else if (SameText(vL, 'end') or SameText(vL, 'end>')) and (vProf > 0) then
         Dec(vProf)
       else if (vProf = 1) and (vItem <> nil) and (Pos(' = ', vL) > 0) and
-              (Pos('.', Copy(vL, 1, Pos(' = ', vL))) = 0) then
+              ((Pos('.', Copy(vL, 1, Pos(' = ', vL))) = 0) or
+               (Pos('Routes.All.NeedAuthorization = ', vL) = 1)) then
         vItem.Add(StringReplace(vL, ' = ', '=', []));
     end;
   finally
@@ -1967,9 +1968,10 @@ var
   vPas: TArquivoMigrado;
   vFimDecl, vPonto: integer;
   vBytes, vCampo: string;
-  vPerde: boolean;
+  vPerde, vPublicas: boolean;
 begin
   Result := False;
+  vPublicas := False;
   vPas := FCtx.Conjunto.UnidadeDe(AArq);
   if (vPas = nil) or (AFrm.RaizCount = 0) then
     Exit;
@@ -2003,7 +2005,16 @@ begin
           vEvento := vItem.Values[vEventos[vK]];
       if (vNome = '') or (vEvento = '') then
         Continue;
-      vCorpo := vCorpo + '  ' + AObj.Nome + '.CreateRoute(' + vNome + ', {$IFDEF FPC_OBJFPC}@{$ENDIF}' + vEvento + ');' + #10;
+      vCorpo := vCorpo + '  ' + AObj.Nome + '.CreateRoute(' + vNome + ', {$IFDEF FPC_OBJFPC}@{$ENDIF}' + vEvento + ')';
+      // only an event that was public in RDW (NeedAuthorization = False) stays public; the rest
+      // keeps the server's authentication
+      if SameText(Trim(vItem.Values['NeedAuthorization']), 'False') or
+         SameText(Trim(vItem.Values['Routes.All.NeedAuthorization']), 'False') then
+      begin
+        vCorpo := vCorpo + '.SkipAuth([amALL])';
+        vPublicas := True;
+      end;
+      vCorpo := vCorpo + ';' + #10;
       Inc(vTotal);
     end;
     if (Pos('DWParams', AProp.ValorBruto) > 0) or (Pos('JsonMode', AProp.ValorBruto) > 0) then
@@ -2019,6 +2030,8 @@ begin
       'public' + #10 + vCampo + '  procedure ' + vMetodo + '(AServidor: TRALServer);' + #10));
     vPas.Texto.AdicionarEdicao(vPonto, 0, vPas.Texto.NormalizarFimDeLinha(vCorpo));
     AcrescentarUses(vPas, 'RALServer');
+    if vPublicas then
+      AcrescentarUses(vPas, 'RALTypes');
     AFrm.TirarObjeto(AObj);
     Feito(AArq, AProp.LinhaInicio, Format(SFeitoRotas, [AObj.Nome, vTotal, vClasseForm + '.' + vMetodo]));
     if vPerde then

@@ -377,7 +377,7 @@ begin
       '        JsonMode = jmDataware' + LineEnding + '        Name = ''ola''' + LineEnding +
       '        EventName = ''ola''' + LineEnding + '        OnReplyEvent = OlaReplyEvent' + LineEnding + '      end' + LineEnding +
       '      item' + LineEnding + '        Name = ''lista''' + LineEnding + '        EventName = ''lista''' + LineEnding +
-      '        OnReplyEvent = ListaReplyEvent' + LineEnding + '      end>' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
+      '        OnReplyEvent = ListaReplyEvent' + LineEnding + '        Routes.All.NeedAuthorization = False' + LineEnding + '      end>' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
   vMotor := TMotorMigracao.Create;
   try
     vMotor.Pasta := vPasta;
@@ -407,7 +407,9 @@ begin
     vTexto := LerTudo(vPasta + 'uDM.pas');
     Conferir(Pos('procedure CriarRotasEventos(AServidor: TRALServer);', vTexto) > 0, 'declaracao de CriarRotasEventos');
     Conferir(Pos('Eventos.CreateRoute(''ola'', {$IFDEF FPC_OBJFPC}@{$ENDIF}OlaReplyEvent);', vTexto) > 0, 'rota ola criada com o handler');
-    Conferir(Pos('Eventos.CreateRoute(''lista'', {$IFDEF FPC_OBJFPC}@{$ENDIF}ListaReplyEvent);', vTexto) > 0, 'rota lista criada com o handler');
+    Conferir(Pos('Eventos.CreateRoute(''lista'', {$IFDEF FPC_OBJFPC}@{$ENDIF}ListaReplyEvent).SkipAuth([amALL]);', vTexto) > 0, 'rota lista (publica no original) ganha SkipAuth');
+    Conferir(Pos('OlaReplyEvent).SkipAuth', vTexto) = 0, 'rota ola (autenticada no original) nao e liberada');
+    Conferir(Pos('RALTypes', vTexto) > 0, 'RALTypes no uses por causa do amALL');
     Conferir(Pos('RALServer', vTexto) > 0, 'RALServer no uses');
     Conferir(vMotor.Resultado.ManualCount >= 3, 'os handlers sem equivalente viram item manual');
   finally
