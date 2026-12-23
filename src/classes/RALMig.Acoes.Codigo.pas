@@ -381,6 +381,15 @@ begin
       Exit(True);
 end;
 
+/// True when the text just before the offset is already `{$IFDEF RALMIG_RDW}`
+function JaDesativado(AArq: TArquivoMigrado; AOffset: integer): boolean;
+var
+  vAntes: string;
+begin
+  vAntes := TrimRight(Copy(AArq.Texto.Bytes, 1, AOffset - 1));
+  Result := (Length(vAntes) >= 19) and SameText(Copy(vAntes, Length(vAntes) - 18, 19), '{$IFDEF RALMIG_RDW}');
+end;
+
 function TemNaLista(ALista: TStrings; const ANome: string): boolean;
 var
   i: integer;
@@ -2548,7 +2557,7 @@ begin
     i := 0;
     while i < vAn.Toks.Count do
     begin
-      if vAn.EhPal(i, 'procedure') then
+      if vAn.EhPal(i, 'procedure') and not JaDesativado(AArq, vAn.Toks[i].Inicio) then
       begin
         j := vAn.Toks.Proximo(i);
         while (j >= 0) and (j < vAn.Toks.Count) and
@@ -4042,15 +4051,6 @@ begin
     if (not vAchou) and (Pos(',' + LowerCase(vMembro) + ',', CBase) = 0) then
       Exit(True);
   end;
-end;
-
-/// True when the text just before the offset is already `{$IFDEF RALMIG_RDW}`
-function JaDesativado(AArq: TArquivoMigrado; AOffset: integer): boolean;
-var
-  vAntes: string;
-begin
-  vAntes := TrimRight(Copy(AArq.Texto.Bytes, 1, AOffset - 1));
-  Result := (Length(vAntes) >= 19) and SameText(Copy(vAntes, Length(vAntes) - 18, 19), '{$IFDEF RALMIG_RDW}');
 end;
 
 function TAcaoMetodoDesativar.Aplicar(ARegra: TRegraMigracao;

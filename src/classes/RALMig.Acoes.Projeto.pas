@@ -1373,6 +1373,22 @@ begin
         for vLinha := 1 to AArq.Texto.LinhaCount do
         begin
           vTexto := Trim(AArq.Texto.TextoDaLinha(vLinha));
+          if vTexto = '' then
+            Continue;
+          // {$I name.inc} / {$INCLUDE name.inc}: an include of the other framework
+          // is listed as `name.inc` among the definitions
+          if (vTexto[Length(vTexto)] = '}') and
+             ((Copy(UpperCase(vTexto), 1, 4) = '{$I ') or (Copy(UpperCase(vTexto), 1, 10) = '{$INCLUDE ')) then
+          begin
+            vTexto := Trim(Copy(vTexto, Pos(' ', vTexto) + 1, Length(vTexto)));
+            vTexto := Trim(Copy(vTexto, 1, Length(vTexto) - 1));
+            if (Pos('.', vTexto) > 0) and NomeCasaComLista(vTexto, FRegra.Lista('definicoes'), nil) then
+            begin
+              AArq.Texto.RemoverLinhas(vLinha, vLinha);
+              Feito(AArq, vLinha, Format(cmAcaoDefineRemovido, [vTexto]));
+            end;
+            Continue;
+          end;
           if (Copy(UpperCase(vTexto), 1, 9) <> '{$DEFINE ') or (vTexto[Length(vTexto)] <> '}') then
             Continue;
           vTexto := Trim(Copy(vTexto, 10, Length(vTexto) - 10));

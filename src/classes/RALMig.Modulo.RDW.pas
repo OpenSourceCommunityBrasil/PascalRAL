@@ -373,6 +373,10 @@ begin
     Result.Versoes(vVers);
     if vVers.Count > 0 then
       Result.Versao := vVers[0];
+    // a RESTDW2RAL shell may wrap a project whose forms are still 1.4 or 2.1:
+    // the restdw2ral rules hold both generations, so that one wins
+    if vVers.IndexOf(OrigemRESTDW2RAL) >= 0 then
+      Result.Versao := OrigemRESTDW2RAL;
     Result.Misto := vVers.Count > 1;
   finally
     vVers.Free;
