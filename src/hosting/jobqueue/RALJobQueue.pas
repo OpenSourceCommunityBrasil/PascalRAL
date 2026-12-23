@@ -133,6 +133,8 @@ type
     function JobStore: TRALJobStore;
     /// Fills AIds with the identifiers of the jobs in AState.
     procedure List(AState: TRALJobState; AIds: TStrings);
+    /// The jobs still to finish: ready, waiting for their time or running.
+    function Pending: IntegerRAL;
     /// Removes every dead job.
     procedure PurgeDead;
     /// Fills AJob with the job AId; False when there is none.
@@ -440,6 +442,11 @@ end;
 function TRALJobQueue.Phases: TRALPluginPhases;
 begin
   Result := [];
+end;
+
+function TRALJobQueue.Pending: IntegerRAL;
+begin
+  Result := JobStore.Pending;
 end;
 
 procedure TRALJobQueue.PurgeDead;

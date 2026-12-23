@@ -487,7 +487,7 @@ end;
 
 function TRALMailQueue.Pending: IntegerRAL;
 begin
-  Result := JobQueue.Count(jsReady) + JobQueue.Count(jsLeased);
+  Result := JobQueue.Pending;
 end;
 
 procedure TRALMailQueue.ExecuteJob(Sender: TObject; AJob: TRALJob);

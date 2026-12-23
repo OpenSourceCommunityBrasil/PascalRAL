@@ -53,6 +53,7 @@ type
     procedure List(AState: TRALJobState; AIds: TStrings); override;
     function NextDue: Int64RAL; override;
     procedure Open(AExclusive: boolean); override;
+    function Pending: IntegerRAL; override;
     procedure Purge(AState: TRALJobState); override;
     function Read(const AId: StringRAL; AJob: TRALJob): boolean; override;
     function Renew(AJob: TRALJob; ALease: Int64RAL): boolean; override;
@@ -526,6 +527,23 @@ begin
     finally
       vParams.Free;
     end;
+  end;
+end;
+
+function TRALJobDBStore.Pending: IntegerRAL;
+var
+  vIds: TStringList;
+begin
+  vIds := TStringList.Create;
+  try
+    // one statement, so a job that changes state meanwhile is still counted once
+    Query('select count(*) from ' + FTableName + ' where state in (0, 1)', nil, vIds, nil);
+    if vIds.Count > 0 then
+      Result := StrToIntDef(vIds[0], 0)
+    else
+      Result := 0;
+  finally
+    vIds.Free;
   end;
 end;
 

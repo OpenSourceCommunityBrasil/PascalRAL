@@ -117,6 +117,9 @@ type
       written and, with AExclusive (no other process uses it), makes every leased
       job ready again. }
     procedure Open(AExclusive: boolean); virtual;
+    { The jobs still to finish, ready or leased. Count(jsReady) + Count(jsLeased) can
+      miss a job that changes state between the two calls; this does not. }
+    function Pending: IntegerRAL; virtual;
     /// Removes every job in AState.
     procedure Purge(AState: TRALJobState); virtual; abstract;
     /// Fills AJob with the job AId, in any state; False when there is none.
@@ -177,6 +180,7 @@ type
     procedure List(AState: TRALJobState; AIds: TStrings); override;
     function NextDue: Int64RAL; override;
     procedure Open(AExclusive: boolean); override;
+    function Pending: IntegerRAL; override;
     procedure Purge(AState: TRALJobState); override;
     function Read(const AId: StringRAL; AJob: TRALJob): boolean; override;
     function Renew(AJob: TRALJob; ALease: Int64RAL): boolean; override;
@@ -232,6 +236,7 @@ type
     procedure List(AState: TRALJobState; AIds: TStrings); override;
     function NextDue: Int64RAL; override;
     procedure Open(AExclusive: boolean); override;
+    function Pending: IntegerRAL; override;
     procedure Purge(AState: TRALJobState); override;
     function Read(const AId: StringRAL; AJob: TRALJob): boolean; override;
     function Renew(AJob: TRALJob; ALease: Int64RAL): boolean; override;
@@ -459,6 +464,36 @@ end;
 procedure TRALJobStore.Open(AExclusive: boolean);
 begin
   // nothing to prepare by default
+end;
+
+function TRALJobStore.Pending: IntegerRAL;
+var
+  vFound, vIds: TStringList;
+
+  procedure Collect(AState: TRALJobState);
+  var
+    vInt: IntegerRAL;
+  begin
+    List(AState, vIds);
+    for vInt := 0 to vIds.Count - 1 do
+      vFound.Add(vIds[vInt]);
+  end;
+
+begin
+  vFound := TStringList.Create;
+  vIds := TStringList.Create;
+  try
+    vFound.Sorted := True;
+    vFound.Duplicates := dupIgnore;
+    // ready twice: a leased job may become ready between the first two lists
+    Collect(jsReady);
+    Collect(jsLeased);
+    Collect(jsReady);
+    Result := vFound.Count;
+  finally
+    vIds.Free;
+    vFound.Free;
+  end;
 end;
 
 { TRALMemoryJob }
@@ -833,6 +868,16 @@ begin
       vJob.Tag := '';
       Place(vJob, jsReady, Current);
     end;
+  finally
+    FLock.Release;
+  end;
+end;
+
+function TRALJobMemoryStore.Pending: IntegerRAL;
+begin
+  FLock.Acquire;
+  try
+    Result := FCounts[jsReady] + FCounts[jsLeased];
   finally
     FLock.Release;
   end;
@@ -1388,6 +1433,17 @@ begin
   end;
 end;
 
+function TRALJobFileStore.Pending: IntegerRAL;
+begin
+  // no worker of this process moves a job to or from ready/ meanwhile
+  FLock.Acquire;
+  try
+    Result := inherited Pending;
+  finally
+    FLock.Release;
+  end;
+end;
+
 procedure TRALJobFileStore.Purge(AState: TRALJobState);
 var
   vIds, vNames: TStringList;
@@ -1519,17 +1575,18 @@ var
 begin
   WriteData(AJob);
   vTarget := TimeHex(AJob.Due) + '-' + string(AJob.Id) + '-' + IntToStr(AJob.Attempts);
-  Result := RenameFile(Root + 'leased' + PathDelim + AJob.Tag, Root + 'ready' + PathDelim + vTarget);
-  if Result then
-  begin
-    AJob.State := jsReady;
-    AJob.Tag := vTarget;
-    FLock.Acquire;
-    try
+  FLock.Acquire;
+  try
+    Result := RenameFile(Root + 'leased' + PathDelim + AJob.Tag,
+      Root + 'ready' + PathDelim + vTarget);
+    if Result then
+    begin
+      AJob.State := jsReady;
+      AJob.Tag := vTarget;
       FCache.Add(vTarget);
-    finally
-      FLock.Release;
     end;
+  finally
+    FLock.Release;
   end;
 end;
 
