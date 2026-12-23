@@ -25,7 +25,7 @@ unit RALMigRDW;
 interface
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, SyncObjs,
   RALServer, RALRoutes, RALRequest, RALResponse, RALParams, RALTypes, RALMIMETypes;
 
 type
@@ -76,6 +76,8 @@ type
     procedure AddEvent(const AName, AHandler: string; const AParams: array of string;
       AMethods: TRALMethods = [amALL]; AOptions: TRALMigRDWOptions = [];
       APublic: TRALMethods = []);
+    /// Class of the data module that answers.
+    property ModuleClass: TComponentClass read FClass;
   end;
 
 
@@ -85,6 +87,10 @@ type
 function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;
   const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;
 
+{ The data module of AClass that serves ARequest: made on the first call, the same one
+  in the login and in the event, and freed when the request ends }
+function RALMigRDWModule(ARequest: TRALRequest; AClass: TComponentClass): TComponent;
+
 { Whether the event that is running in this thread was declared to answer plain
   JSON (jmPureJSON) }
 function RALMigRDWPureJSON: Boolean;
@@ -93,6 +99,131 @@ implementation
 
 threadvar
   GPureJSON: Boolean;
+
+type
+  /// A data module kept for a request between its login and its event.
+  TRALMigRDWKept = class
+    Module: TComponent;
+    Request: TRALRequest;
+  end;
+
+  TRALMigRDWKeeper = class
+  private
+    FKept: TList;
+    FLock: TCriticalSection;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Add(ARequest: TRALRequest; AModule: TComponent);
+    /// The module of ARequest, or nil; with ATake it leaves the list.
+    function Find(ARequest: TRALRequest; AClass: TComponentClass; ATake: Boolean): TComponent;
+    /// The request ended: frees what is left of it.
+    procedure Finish(ARequest: TRALRequest);
+  end;
+
+var
+  GKeeper: TRALMigRDWKeeper;
+
+constructor TRALMigRDWKeeper.Create;
+begin
+  inherited Create;
+  FKept := TList.Create;
+  FLock := TCriticalSection.Create;
+end;
+
+destructor TRALMigRDWKeeper.Destroy;
+var
+  vInt: Integer;
+begin
+  for vInt := 0 to FKept.Count - 1 do
+    TObject(FKept[vInt]).Free;
+  FreeAndNil(FKept);
+  FreeAndNil(FLock);
+  inherited;
+end;
+
+procedure TRALMigRDWKeeper.Add(ARequest: TRALRequest; AModule: TComponent);
+var
+  vKept: TRALMigRDWKept;
+begin
+  vKept := TRALMigRDWKept.Create;
+  vKept.Module := AModule;
+  vKept.Request := ARequest;
+  FLock.Enter;
+  try
+    FKept.Add(vKept);
+  finally
+    FLock.Leave;
+  end;
+  ARequest.AddFinishHandler(Finish);
+end;
+
+function TRALMigRDWKeeper.Find(ARequest: TRALRequest; AClass: TComponentClass;
+  ATake: Boolean): TComponent;
+var
+  vInt: Integer;
+  vKept: TRALMigRDWKept;
+begin
+  Result := nil;
+  FLock.Enter;
+  try
+    for vInt := FKept.Count - 1 downto 0 do
+    begin
+      vKept := TRALMigRDWKept(FKept[vInt]);
+      if (vKept.Request <> ARequest) or (vKept.Module.ClassType <> TClass(AClass)) then
+        Continue;
+      Result := vKept.Module;
+      if ATake then
+      begin
+        FKept.Delete(vInt);
+        vKept.Free;
+      end;
+      Exit;
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TRALMigRDWKeeper.Finish(ARequest: TRALRequest);
+var
+  vInt: Integer;
+  vKept: TRALMigRDWKept;
+  vModules: TList;
+begin
+  vModules := TList.Create;
+  try
+    FLock.Enter;
+    try
+      for vInt := FKept.Count - 1 downto 0 do
+      begin
+        vKept := TRALMigRDWKept(FKept[vInt]);
+        if vKept.Request <> ARequest then
+          Continue;
+        vModules.Add(vKept.Module);
+        FKept.Delete(vInt);
+        vKept.Free;
+      end;
+    finally
+      FLock.Leave;
+    end;
+    // outside the lock: a module may take its time to close a connection
+    for vInt := 0 to vModules.Count - 1 do
+      TObject(vModules[vInt]).Free;
+  finally
+    vModules.Free;
+  end;
+end;
+
+function RALMigRDWModule(ARequest: TRALRequest; AClass: TComponentClass): TComponent;
+begin
+  Result := GKeeper.Find(ARequest, AClass, False);
+  if Result = nil then
+  begin
+    Result := AClass.Create(nil);
+    GKeeper.Add(ARequest, Result);
+  end;
+end;
 
 function RALMigRDWPureJSON: Boolean;
 begin
@@ -152,6 +283,27 @@ destructor TRALMigRDWEvent.Destroy;
 begin
   FreeAndNil(FParams);
   inherited;
+end;
+
+{ An answer with one param is that param alone, without its name: the name goes in a
+  header, for the client that asks for another one }
+procedure NameLoneParam(AResponse: TRALResponse);
+var
+  vInt: Integer;
+  vParam: TRALParam;
+begin
+  if AResponse.Params.Count(rpkBODY) <> 1 then
+    Exit;
+  for vInt := 0 to AResponse.Params.Count - 1 do
+  begin
+    vParam := AResponse.Params.Index[vInt];
+    // ral_*: the text of the answer, which is of no param
+    if (vParam.Kind = rpkBODY) and (Pos('ral_', LowerCase(string(vParam.ParamName))) <> 1) then
+    begin
+      AResponse.Params.AddParam('X-RDW-Param', vParam.ParamName, rpkHEADER);
+      Exit;
+    end;
+  end;
 end;
 
 procedure TRALMigRDWEvent.CreateMissingParams(ARequest: TRALRequest);
@@ -223,7 +375,10 @@ begin
   CreateMissingParams(ARequest);
   vPure := GPureJSON;
   GPureJSON := mroPureJSON in FOptions;
-  vModule := FRoutes.FClass.Create(nil);
+  // the login of the request may have made it
+  vModule := GKeeper.Find(ARequest, FRoutes.FClass, True);
+  if vModule = nil then
+    vModule := FRoutes.FClass.Create(nil);
   try
     // the component left the form: code that names it finds these routes
     vField := vModule.FieldAddress(FRoutes.FComponent);
@@ -232,6 +387,7 @@ begin
     vMethod.Data := vModule;
     vMethod.Code := vModule.MethodAddress(FHandler);
     TRALOnReply(vMethod)(ARequest, AResponse);
+    NameLoneParam(AResponse);
     if (mroPureJSON in FOptions) and (AResponse.StatusCode = 200) and
        (AResponse.Params.Count(rpkBODY) = 0) then
       AResponse.ResponseText := '{}';
@@ -310,5 +466,11 @@ begin
     FreeAndNil(vPrefixes);
   end;
 end;
+
+initialization
+  GKeeper := TRALMigRDWKeeper.Create;
+
+finalization
+  FreeAndNil(GKeeper);
 
 end.

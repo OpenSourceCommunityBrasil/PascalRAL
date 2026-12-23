@@ -21,18 +21,22 @@ interface
 uses
   Classes, SysUtils, DB,
   RALTypes, RALAuthentication, RALClient, RALIndyClient, RALResponse, RALDBConnection, RALStorage, RALStorageBIN,
-  RALStorageTypes, RALDBSQLCache,
+  RALStorageTypes, RALDBSQLCache, RALJson, RALMigRDWAddress,
   {$IFDEF FPC}
   RALDBBufDataset;
   {$ELSE}
   RALDBFiredacMemTable;
   {$ENDIF}
 
+const
+  trHttp = RALMigRDWAddress.trHttp;
+  trHttps = RALMigRDWAddress.trHttps;
+
 type
   /// The remote dataset of the compiler: over the FireDAC memtable or TBufDataset.
   TRALMigRDWDataSet = {$IFDEF FPC}TRALDBBufDataset{$ELSE}TRALDBFDMemTable{$ENDIF};
 
-  TTypeRequest = (trHttp, trHttps);
+  TTypeRequest = RALMigRDWAddress.TTypeRequest;
 
   TMassiveType = (mtMassiveCache, mtMassiveObject);
 
@@ -297,6 +301,9 @@ type
     function InsertMySQLReturnID: Integer;
     procedure Open; overload;
     procedure Open(ASQL: string); overload;
+    { Opens the rows of a JSON text, an array of objects or one object, without asking the
+      server. The fields it does not have yet are text }
+    procedure OpenJson(const AJson: string);
     /// Gives up the changes that were not sent.
     procedure ClearMassive;
     /// Records changed and not sent yet.
@@ -352,31 +359,6 @@ begin
       Exit;
     end;
   Result := TRALMigRDWState.Create(AComponent);
-end;
-
-{ splits 'http://host:port/path' }
-procedure SplitURL(AURL: string; out AHost: string; out APort: Integer; out ASSL: Boolean);
-var
-  vPos: Integer;
-begin
-  AURL := Trim(AURL);
-  ASSL := Pos('https://', LowerCase(AURL)) = 1;
-  vPos := Pos('://', AURL);
-  if vPos > 0 then
-    Delete(AURL, 1, vPos + 2);
-  vPos := Pos('/', AURL);
-  if vPos > 0 then
-    AURL := Copy(AURL, 1, vPos - 1);
-  APort := 8082;
-  vPos := LastDelimiter(':', AURL);
-  if (vPos > 0) and (Pos(']', Copy(AURL, vPos, MaxInt)) = 0) then
-  begin
-    APort := StrToIntDef(Copy(AURL, vPos + 1, MaxInt), APort);
-    AURL := Copy(AURL, 1, vPos - 1);
-  end;
-  AHost := AURL;
-  if AHost = '' then
-    AHost := '127.0.0.1';
 end;
 
 { why AResponse is not an answer of the server, '' when it is one }
@@ -819,6 +801,134 @@ begin
   Result := AField.DataType in [ftString, ftFixedChar, ftWideString, ftFixedWideChar, ftMemo,
     ftFmtMemo, ftWideMemo];
 end;
+
+type
+  /// Fills a dataset from the text of a JSON.
+  TRALMigRDWJsonLoader = class(TRALStorage)
+  private
+    FJson: string;
+  public
+    procedure LoadFromStream(ADataset: TDataSet; AStream: TStream); override;
+    procedure SaveToStream(ADataset: TDataSet; AStream: TStream); override;
+  end;
+
+  TRALMigRDWJsonLoaderLink = class(TRALStorageLink)
+  private
+    FJson: string;
+  public
+    function GetStorage: TRALStorage; override;
+  end;
+
+function TRALMigRDWJsonLoaderLink.GetStorage: TRALStorage;
+begin
+  Result := TRALMigRDWJsonLoader.Create;
+  TRALMigRDWJsonLoader(Result).FJson := FJson;
+end;
+
+procedure TRALMigRDWJsonLoader.LoadFromStream(ADataset: TDataSet; AStream: TStream);
+var
+  vDef: TFieldDef;
+  vField: TField;
+  vJson: TRALJSON;
+  vNames: TStringList;
+  vObject: TRALJSONObject;
+  vRow, vRows, vInt, vPos: Integer;
+  vText: string;
+
+  function RowOf(AIndex: Integer): TRALJSONObject;
+  begin
+    Result := nil;
+    if vJson is TRALJSONObject then
+      Result := TRALJSONObject(vJson)
+    else if vJson.AsArray.Get(AIndex) is TRALJSONObject then
+      Result := TRALJSONObject(vJson.AsArray.Get(AIndex));
+  end;
+
+  function TextOf(AValue: TRALJSON): string;
+  begin
+    if (AValue is TRALJSONObject) or (AValue is TRALJSONArray) then
+      Result := string(AValue.ToJSON)
+    else
+      Result := string(AValue.AsString);
+  end;
+
+begin
+  if ADataset.Active then
+    ADataset.Close;
+  vJson := TRALJSON.ParseJSON(StringRAL(FJson));
+  vNames := TStringList.Create;
+  try
+    vRows := 1;
+    if vJson is TRALJSONArray then
+      vRows := vJson.AsArray.Count
+    else if not (vJson is TRALJSONObject) then
+      raise Exception.Create('OpenJson: the text is not a JSON array nor an object');
+    // the size of each text field: the longest value
+    for vRow := 0 to vRows - 1 do
+    begin
+      vObject := RowOf(vRow);
+      if vObject = nil then
+        Continue;
+      for vInt := 0 to vObject.Count - 1 do
+      begin
+        vPos := vNames.IndexOf(string(vObject.Names[vInt]));
+        if vPos < 0 then
+          vPos := vNames.Add(string(vObject.Names[vInt]));
+        vText := TextOf(vObject.Get(vInt));
+        if Length(vText) > Integer({$IFDEF FPC}PtrInt{$ELSE}NativeInt{$ENDIF}(vNames.Objects[vPos])) then
+          vNames.Objects[vPos] := TObject({$IFDEF FPC}PtrInt{$ELSE}NativeInt{$ENDIF}(Length(vText)));
+      end;
+    end;
+    if ADataset.Fields.Count = 0 then
+    begin
+      ADataset.FieldDefs.Clear;
+      for vInt := 0 to vNames.Count - 1 do
+      begin
+        vDef := ADataset.FieldDefs.AddFieldDef;
+        vDef.Name := vNames[vInt];
+        vPos := Integer({$IFDEF FPC}PtrInt{$ELSE}NativeInt{$ENDIF}(vNames.Objects[vInt]));
+        if vPos > 4000 then
+          vDef.DataType := ftMemo
+        else
+        begin
+          vDef.DataType := ftString;
+          vDef.Size := vPos + 1;
+        end;
+      end;
+    end
+    else
+      for vInt := 0 to ADataset.Fields.Count - 1 do
+        ADataset.Fields[vInt].Required := False;
+    RALStorageOpen(ADataset);
+    for vRow := 0 to vRows - 1 do
+    begin
+      vObject := RowOf(vRow);
+      if vObject = nil then
+        Continue;
+      ADataset.Append;
+      for vInt := 0 to vObject.Count - 1 do
+      begin
+        vField := ADataset.FindField(string(vObject.Names[vInt]));
+        if (vField <> nil) and (vField.FieldKind = fkData) and not vObject.Get(vInt).IsNull then
+          if IsText(vField) or not (vField is TNumericField) then
+            vField.AsString := TextOf(vObject.Get(vInt))
+          else
+            vField.AsFloat := vObject.Get(vInt).AsNumber;
+      end;
+      ADataset.Post;
+      RALStoragePosted(ADataset);
+    end;
+  finally
+    vNames.Free;
+    vJson.Free;
+  end;
+end;
+
+procedure TRALMigRDWJsonLoader.SaveToStream(ADataset: TDataSet; AStream: TStream);
+begin
+  raise Exception.Create('RALMigRDWClient: this storage only loads');
+end;
+
 
 procedure CopyValue(AFrom, ATo: TField);
 var
@@ -1852,6 +1962,39 @@ begin
       vField.ProviderFlags := [pfInUpdate, pfInWhere, pfInKey];
       UpdateMode := upWhereKeyOnly;
     end;
+  end;
+end;
+
+procedure TRALMigRDWDataSetHelper.OpenJson(const AJson: string);
+var
+  vLink: TRALMigRDWJsonLoaderLink;
+  vResponse: TRALDBSQLResponse;
+  vStorage: TRALStorageLink;
+  vFiltered: Boolean;
+begin
+  if Active then
+    Close;
+  // the rows are of nobody's table
+  if UpdateTableName = '' then
+    SetLocal(True);
+  vStorage := Storage;
+  vFiltered := Filtered;
+  vResponse := nil;
+  vLink := TRALMigRDWJsonLoaderLink.Create(nil);
+  try
+    vLink.FJson := AJson;
+    vResponse := TRALDBSQLResponse.Create;
+    // an answer needs something in it; the loader reads the text instead
+    vResponse.Stream.Size := 1;
+    Storage := vLink;
+    Filtered := False;
+    LoadProcResultSet(vResponse, 0);
+    Filtered := vFiltered;
+    First;
+  finally
+    Storage := vStorage;
+    vResponse.Free;
+    vLink.Free;
   end;
 end;
 

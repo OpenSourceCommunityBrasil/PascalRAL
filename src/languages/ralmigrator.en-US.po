@@ -484,43 +484,43 @@ msgid "O formulário %s não tem a unit par no conjunto: acrescente o campo e a 
 msgstr "The form %s has no paired unit in the set: add the field and the unit by hand."
 
 #: ralmig.acoes.codigo.rscodrenomeado
-msgid "%de% is now %para%."
+msgid "%de% agora é %para%."
 msgstr "%de% is now %para%."
 
 #: ralmig.acoes.codigo.rscodclasseform
-msgid "The class of %nome% changed from %de% to %para%."
+msgid "A classe de %nome% passou de %de% para %para%."
 msgstr "The class of %nome% changed from %de% to %para%."
 
 #: ralmig.acoes.codigo.rscodmovido
-msgid "%de% is now %para%."
+msgid "%de% agora é %para%."
 msgstr "%de% is now %para%."
 
 #: ralmig.acoes.codigo.rscodremovido
-msgid "%nome% no longer exists on the server; the line was removed."
+msgid "%nome% não existe mais no servidor; a linha foi removida."
 msgstr "%nome% no longer exists on the server; the line was removed."
 
 #: ralmig.acoes.codigo.rscodfazerplugin
-msgid "In %arquivo%, line %linha%: %variavel% no longer has these properties; create %componente% (unit %unit%) next to where the server is created, set its Server to %variavel% and move the values to it, then delete the old lines."
+msgid "Em %arquivo%, linha %linha%: %variavel% não tem mais estas propriedades; crie %componente% (unit %unit%) perto de onde o servidor é criado, defina o Server dele como %variavel%, passe os valores para ele e apague as linhas antigas."
 msgstr "In %arquivo%, line %linha%: %variavel% no longer has these properties; create %componente% (unit %unit%) next to where the server is created, set its Server to %variavel% and move the values to it, then delete the old lines."
 
 #: ralmig.acoes.codigo.rscodfazerremover
-msgid "In %arquivo%, line %linha%: %nome% no longer exists on the server; delete this use."
+msgid "Em %arquivo%, linha %linha%: %nome% não existe mais no servidor; apague este uso."
 msgstr "In %arquivo%, line %linha%: %nome% no longer exists on the server; delete this use."
 
 #: ralmig.acoes.codigo.rscodfazerrenomear
-msgid "In %arquivo%, line %linha%: rename %de% to %para% if %variavel% is a %classe%."
+msgid "Em %arquivo%, linha %linha%: troque %de% por %para% se %variavel% for um %classe%."
 msgstr "In %arquivo%, line %linha%: rename %de% to %para% if %variavel% is a %classe%."
 
 #: ralmig.acoes.codigo.rscodescrito
-msgid "Written right after the object is created: %trecho%"
+msgid "Escrito logo depois da criação do objeto: %trecho%"
 msgstr "Written right after the object is created: %trecho%"
 
 #: ralmig.acoes.codigo.rscodsemtexto
-msgid "See the migration notes of the RAL."
+msgid "Veja as notas de migração do RAL."
 msgstr "See the migration notes of the RAL."
 
 #: ralmig.acoes.codigo.rscodsomenterelatorio
-msgid "See the report."
+msgid "Veja o relatório."
 msgstr "See the report."
 
 #: ralmig.tela.mensagens.cmtitulojanela
@@ -884,15 +884,15 @@ msgid "A versão %s não é o fim de nenhum passo de migração (o passo %s vai 
 msgstr "Version %s is not the end of any migration step (step %s goes up to %s)."
 
 #: ralmig.texto.sedicaoforadotexto
-msgid "Edit outside of the text (offset %d, size %d, text of %d bytes)"
+msgid "Edição fora do texto (posição %d, tamanho %d, texto de %d bytes)"
 msgstr "Edit outside of the text (offset %d, size %d, text of %d bytes)"
 
 #: ralmig.texto.sedicaosobreposta
-msgid "Overlapping edits: offset %d (line %d) with size %d overlaps an edit already made"
+msgid "Edições sobrepostas: a posição %d (linha %d), com tamanho %d, cai sobre uma edição já feita"
 msgstr "Overlapping edits: offset %d (line %d) with size %d overlaps an edit already made"
 
 #: ralmig.texto.slinhainvalida
-msgid "Line %d does not exist (the text has %d lines)"
+msgid "A linha %d não existe (o texto tem %d linhas)"
 msgstr "Line %d does not exist (the text has %d lines)"
 
 #: ralinst.mensagens.cmorigemdisco
@@ -2504,7 +2504,7 @@ msgid "fpc-variante desconhecida: %s (use oficial ou unleashed)"
 msgstr "unknown fpc-variante: %s (use oficial or unleashed)"
 
 #: ralmig.uses.ssemsecao
-msgid "The section of the file where the unit would go was not found"
+msgid "A seção do arquivo onde a unit entraria não foi encontrada"
 msgstr "The section of the file where the unit would go was not found"
 
 #: ralmig.uses.ssempontoevirgula
@@ -2512,11 +2512,11 @@ msgid "The uses clause at line %d has no semicolon"
 msgstr "The uses clause at line %d has no semicolon"
 
 #: ralmig.projetoxml.sxmlsemfim
-msgid "XML: the element \"%s\" (line %d) is never closed"
+msgid "XML: o elemento \"%s\" (linha %d) não é fechado"
 msgstr "XML: the element \"%s\" (line %d) is never closed"
 
 #: ralmig.projetoxml.sxmltagerrada
-msgid "XML: line %d closes \"%s\" but \"%s\" was open"
+msgid "XML: a linha %d fecha \"%s\", mas \"%s\" estava aberto"
 msgstr "XML: line %d closes \"%s\" but \"%s\" was open"
 
 #: ralmig.projetoxml.sxmlmalformado
@@ -2524,7 +2524,7 @@ msgid "XML: malformed text at line %d"
 msgstr "XML: malformed text at line %d"
 
 #: ralmig.projetoxml.sxmlconteudo
-msgid "XML: the element \"%s\" has content that is not text"
+msgid "XML: o elemento \"%s\" tem conteúdo que não é texto"
 msgstr "XML: the element \"%s\" has content that is not text"
 
 #: ralmig.projeto.emprojsemcaminho
@@ -2544,19 +2544,19 @@ msgid "Formulário que não pode ser lido (linha %d): %s. Corrija na IDE e rode 
 msgstr "Form that cannot be read (line %d): %s. Fix it in the IDE and run the migrator again."
 
 #: ralmig.formulario.ssemfim
-msgid "Form line %d: the object \"%s\" has no matching \"end\""
+msgid "Formulário, linha %d: o objeto \"%s\" não tem o \"end\" correspondente"
 msgstr "Form line %d: the object \"%s\" has no matching \"end\""
 
 #: ralmig.formulario.snaoehpropriedade
-msgid "Form line %d: this is not a property (no \"=\")"
+msgid "Formulário, linha %d: isto não é uma propriedade (falta o \"=\")"
 msgstr "Form line %d: this is not a property (no \"=\")"
 
 #: ralmig.formulario.svalorsemfim
-msgid "Form line %d: the value of the property \"%s\" never ends"
+msgid "Formulário, linha %d: o valor da propriedade \"%s\" não termina"
 msgstr "Form line %d: the value of the property \"%s\" never ends"
 
 #: ralmig.formulario.scabecalhoinvalido
-msgid "Form line %d: unexpected text outside of an object"
+msgid "Formulário, linha %d: texto inesperado fora de um objeto"
 msgstr "Form line %d: unexpected text outside of an object"
 
 #: ralmig.motor.emmotorsemclasse
@@ -2620,8 +2620,8 @@ msgid "nenhuma"
 msgstr "none"
 
 #: ralmig.relatorio.rmtitulo
-msgid "Migração do RAL %s para %s"
-msgstr "Migration from RAL %s to %s"
+msgid "Migração do %s para o RAL %s"
+msgstr "Migration from %s to RAL %s"
 
 #: ralmig.relatorio.rmpasta
 msgid "Pasta"
@@ -2636,8 +2636,8 @@ msgid "Versões"
 msgstr "Versions"
 
 #: ralmig.relatorio.rmversoesvalor
-msgid "RAL %s → RAL %s"
-msgstr "RAL %s → RAL %s"
+msgid "%s → RAL %s"
+msgstr "%s → RAL %s"
 
 #: ralmig.relatorio.rmarquivos
 msgid "Arquivos alterados"
@@ -3064,7 +3064,7 @@ msgid "SEGURANÇA: o servidor %s usava autenticação do REST DataWare que não 
 msgstr "SECURITY: the server %s used REST DataWare authentication that could not be converted. It now refuses every request (TRALServerJWTAuth with no key). Configure authentication before using it."
 
 #: ralmig.acoes.codigo.rscodresturl
-msgid "The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client."
+msgid "A chamada com a URL completa (%de%) agora passa por %para% (unit RALMigRest, criada no seu projeto), que separa a URL no BaseURL e na rota do cliente do RAL."
 msgstr "The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client."
 
 #: ralmig.acoes.apoio.sapoiopropriedade
@@ -3180,7 +3180,7 @@ msgid "Escreva em Params de %s as configurações dessa definição (DriverID, D
 msgstr "Write in Params of %s the settings of that definition (DriverID, Database, Server, User_Name, Password)."
 
 #: ralmig.acoes.codigo.rscodsemefeito
-msgid "Removed: %nome% (RAL does not need it)."
+msgid "Removido: %nome% (o RAL não precisa dele)."
 msgstr "Removed: %nome% (RAL does not need it)."
 
 #: ralmig.acoes.formulario.sfeitosemefeito
@@ -3202,3 +3202,27 @@ msgstr "The form has no matching unit in the set: these lines were not written: 
 #: ralmig.acoes.formulario.sfazercodigosemunit
 msgid "Escreva as linhas no Loaded da classe do formulário, com a unit %s no uses."
 msgstr "Write the lines in the Loaded of the form class, with the unit %s in the uses."
+
+#: ralmig.acoes.formulario.sfeitoautenticador
+msgid "%s: %s = %s virou a propriedade Server de %s"
+msgstr "%s: %s = %s became the Server property of %s"
+
+#: ralmig.acoes.formulario.sfeitoeventoscliente
+msgid "%s saiu do formulário: as chamadas de evento passam pelo cliente %s"
+msgstr "%s left the form: the event calls go through the client %s"
+
+#: ralmig.acoes.servidor.sligarlogin
+msgid "Os eventos de login de %s (OnUserBasicAuth, OnGetToken, OnUserTokenAuth) decidem quem entra, pela unit RALMigRDWAuth"
+msgstr "The login events of %s (OnUserBasicAuth, OnGetToken, OnUserTokenAuth) decide who enters, through the unit RALMigRDWAuth"
+
+#: ralmig.acoes.codigo.sprobloginvazio
+msgid "O evento de login usa %s, que chega sempre vazio: o cliente do RAL não manda a mensagem de boas-vindas nem o AccessTag."
+msgstr "The login event uses %s, which always comes empty: the RAL client sends neither the welcome message nor the AccessTag."
+
+#: ralmig.acoes.codigo.sfazerloginvazio
+msgid "Confira o que o evento decide sem %s; se ele precisa do valor, mande-o do cliente como parâmetro do pedido e leia com ARequest.Params."
+msgstr "Check what the event decides without %s; if it needs the value, send it from the client as a param of the request and read it with ARequest.Params."
+
+#: ralmig.acoes.formulario.sprobchavecgi
+msgid "O servidor %s atende dentro de um módulo web. Num CGI o programa começa de novo a cada pedido, e a chave que o plugin %s cria sozinho se perde: escreva um segredo seu em SignSecretKey, senão o token dado num pedido é recusado no seguinte."
+msgstr "The server %s answers inside a web module. In a CGI the program starts again for each request, and the key the plugin %s makes by itself is lost: write a secret of yours in SignSecretKey, or the token given in one request is refused in the next."

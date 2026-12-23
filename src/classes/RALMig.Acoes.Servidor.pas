@@ -45,6 +45,7 @@ uses
 resourcestring
   SLigarFeito = '%s virou %s: as rotas dos eventos nascem no servidor e cada requisição usa um DataModule próprio, como no RDW';
   SLigarGerado = 'Método %s.LigarAoServidor criado: liga ao servidor RAL o que o DataModule publica';
+  SLigarLogin = 'Os eventos de login de %s (OnUserBasicAuth, OnGetToken, OnUserTokenAuth) decidem quem entra, pela unit RALMigRDWAuth';
   SLigarContexto = 'As rotas respondem com e sem o contexto %s';
   SLigarFalta = 'Nada no código liga %s a um servidor RAL, então as rotas dele não existem.';
   SLigarFaltaFazer = 'Chame %s.LigarAoServidor(<servidor RAL>) antes de ativar o servidor.';
@@ -62,6 +63,8 @@ type
     Linha: integer;
     /// Names of the CriarRotas methods the class has
     Rotas: TStringList;
+    /// The login events of the root object, as the arguments of RDWLogin
+    Login: string;
     /// LigarAoServidor is already there (an earlier run)
     Tem: boolean;
     /// Something in the code calls it
@@ -87,6 +90,7 @@ end;
 procedure TAcaoServidorClasseLigar.ColetarModulos;
 const
   CMarca = 'class procedure criarrotas';
+  CLogin: array[0..2] of string = ('OnUserBasicAuth', 'OnGetToken', 'OnUserTokenAuth');
 var
   vForms: TList;
   vInt, vPos, vFim, vFimDecl: integer;
@@ -131,7 +135,15 @@ begin
           vPos := PosEx(CMarca, vBaixo, vPos + 1);
         end;
         vMod.Tem := Pos('class procedure ligaraoservidor(', Copy(vBaixo, 1, vFimDecl)) > 0;
-        if vMod.Rotas.Count > 0 then
+        for vPos := 0 to High(CLogin) do
+        begin
+          if vPos > 0 then
+            vMod.Login := vMod.Login + ', ';
+          vMod.Login := vMod.Login + #39 + Trim(vFrm.Raiz.Valor(CLogin[vPos])) + #39;
+        end;
+        if vMod.Login = #39#39', '#39#39', '#39#39 then
+          vMod.Login := '';
+        if (vMod.Rotas.Count > 0) or (vMod.Login <> '') then
           FModulos.AddObject(vMod.Classe, vMod)
         else
           vMod.Free;
@@ -159,10 +171,20 @@ begin
       '.LigarAoServidor(AServidor: TRALServer; const APrefixos: string);' + #10 + 'begin' + #10;
     for vK := 0 to vMod.Rotas.Count - 1 do
       vCorpo := vCorpo + '  ' + vMod.Rotas[vK] + '(AServidor, APrefixos);' + #10;
+    if vMod.Login <> '' then
+      vCorpo := vCorpo + '  RDWLogin(AServidor, Self, ' + vMod.Login + ');' + #10;
     vCorpo := vCorpo + 'end;' + #10;
     if AcrescentarMetodo(vMod.Pas, vMod.Classe,
        'class procedure LigarAoServidor(AServidor: TRALServer; const APrefixos: string = ''/'');', vCorpo) then
       FCtx.Resultado.AdicionarFeito(FRegra.Id, vMod.Pas.Relativo, 1, Format(SLigarGerado, [vMod.Classe]));
+    if vMod.Login <> '' then
+    begin
+      UsesUmaVez(vMod.Pas.Texto, 'RALServer', suInterface);
+      // the class of AuthOptions, in the declaration of the events
+      UsesUmaVez(vMod.Pas.Texto, 'RALMigRDWAuth', suInterface);
+      GerarUnitDeApoio(FCtx, 'RALMigRDWAuth', vMod.Pas);
+      FCtx.Resultado.AdicionarFeito(FRegra.Id, vMod.Pas.Relativo, 1, Format(SLigarLogin, [vMod.Classe]));
+    end;
   end;
 end;
 

@@ -146,9 +146,9 @@ function LerBytes(const ACaminho: string): AnsiString;
 implementation
 
 resourcestring
-  SEdicaoForaDoTexto = 'Edit outside of the text (offset %d, size %d, text of %d bytes)';
-  SEdicaoSobreposta = 'Overlapping edits: offset %d (line %d) with size %d overlaps an edit already made';
-  SLinhaInvalida = 'Line %d does not exist (the text has %d lines)';
+  SEdicaoForaDoTexto = 'Edição fora do texto (posição %d, tamanho %d, texto de %d bytes)';
+  SEdicaoSobreposta = 'Edições sobrepostas: a posição %d (linha %d), com tamanho %d, cai sobre uma edição já feita';
+  SLinhaInvalida = 'A linha %d não existe (o texto tem %d linhas)';
 
 function LerBytes(const ACaminho: string): AnsiString;
 var
@@ -435,7 +435,8 @@ begin
   vEd := TEdicao.Create;
   vEd.Offset := AOffset;
   vEd.Tamanho := ATamanho;
-  vEd.Novo := ParaCodificacao(ANovo);
+  // a file keeps one kind of line break
+  vEd.Novo := ParaCodificacao(NormalizarFimDeLinha(ANovo));
   vEd.Ordem := FProximaOrdem;
   Inc(FProximaOrdem);
   FEdicoes.Add(vEd);

@@ -426,6 +426,7 @@ var
 begin
   Reiniciar;
   Result := FResultado;
+  FResultado.Origem := FOrigem;
   FResultado.De := NormalizarVersao(FDe);
   FResultado.Para := NormalizarVersao(FPara);
   FResultado.Idioma := IdiomaEfetivo;

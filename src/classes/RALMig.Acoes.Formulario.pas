@@ -85,6 +85,8 @@ type
   protected
     /// True when the client's Basic authentication became a plugin object
     FAutenticacaoFeita: boolean;
+    /// The authentication components already linked to a server, `file|name`
+    FAutenticadores: TStringList;
     /// Lines the form runs when it finished loading: what the new class only has
     /// in code, through the support unit of the rule
     FCodigo: TStringList;
@@ -108,7 +110,16 @@ type
     /// or '' when there is nothing to convert
     function AutenticacaoParaPlugin(AArq: TArquivoMigrado; AFrm: TFormulario;
       AObj: TNoFormulario): string;
+    { The token login of a client (Bearer, Token, or OnBeforeGetToken): a
+      TRALClientJWTAuth named after the TRALClient, where RALMigRDWClientAuth looks
+      for it; '' when the client has none }
+    function TokenParaPlugin(AArq: TArquivoMigrado; AFrm: TFormulario;
+      AObj: TNoFormulario): string;
     /// ServerEvents `Events` collection -> `Routes` of a TRALModuleRoutes
+    /// The authentication component the server names (`Authenticator = X`): the RAL
+    /// plugin X gets `Server`. False when the property is not that one
+    function LigarAutenticador(AArq: TArquivoMigrado; AFrm: TFormulario;
+      AObj: TNoFormulario; AProp: TPropriedadeForm): boolean;
     function EnderecoParaBaseUrl(AArq: TArquivoMigrado; AFrm: TFormulario;
       AObj: TNoFormulario; const APara: string): boolean;
     function EventosParaRotas(AArq: TArquivoMigrado; AFrm: TFormulario;
@@ -199,6 +210,8 @@ resourcestring
   SErroForm = 'Formulário %s não pôde ser lido (linha %d): %s';
   SFeitoCriado = 'Criado %s (%s) ligado a %s';
   SFeitoRemovidas = '%s: removidas %s';
+  SFeitoAutenticador = '%s: %s = %s virou a propriedade Server de %s';
+  SFeitoEventosCliente = '%s saiu do formulário: as chamadas de evento passam pelo cliente %s';
   SFeitoRenomeada = '%s: propriedade %s renomeada para %s';
   SFeitoMaterializada = '%s: %s = %s escrito explicitamente';
   SFeitoCampo = 'Campo %s: %s acrescentado à classe do formulário';
@@ -207,6 +220,7 @@ resourcestring
   SProbDescartavel = 'A propriedade %s de %s tem o valor %s, que não é o padrão: não foi removida.';
   SProbSemAncestral = 'O formulário ancestral de %s não está no conjunto: a propriedade não foi tocada.';
   SProbValorDiferente = 'Em %s a propriedade %s (%s) difere da do formulário ancestral e foi removida.';
+  SProbChaveCGI = 'O servidor %s atende dentro de um módulo web. Num CGI o programa começa de novo a cada pedido, e a chave que o plugin %s cria sozinho se perde: escreva um segredo seu em SignSecretKey, senão o token dado num pedido é recusado no seguinte.';
   SProbSemAutenticacao = 'SEGURANÇA: o servidor %s usava autenticação do REST DataWare que não pôde ser convertida. Ele agora recusa todos os pedidos (TRALServerJWTAuth sem chave). Configure a autenticação antes de usá-lo.';
   SProbPluginExiste = 'O servidor %s já tem um plugin %s e ainda tem propriedades antigas: nada foi movido.';
   SProbClasseNaoProvada = 'Não foi possível provar que a classe %s de %s descende de um servidor RAL.';
@@ -247,6 +261,43 @@ end;
 procedure CodigoPluginEmCodigo(ARegra: TRegraMigracao; AContexto: TContextoMigracao);
 begin
   PluginEmCodigo(ARegra, AContexto);
+end;
+
+{ Whether AClasse is a server inside a web module, whose program (a CGI) may be started
+  again for each request }
+function ServidorDeModuloWeb(const AClasse: string): boolean;
+begin
+  Result := SameText(AClasse, 'TRESTServiceCGI') or SameText(AClasse, 'TRESTDWShellService') or
+    SameText(AClasse, 'TRALWebBrokerServer') or SameText(AClasse, 'TRALWebModuleServer');
+end;
+
+{ Whether a DataModule of the project decides who gets a token (OnGetToken) }
+function TemLoginDeToken(AContexto: TContextoMigracao): boolean;
+var
+  vForms: TList;
+  vFrm: TFormulario;
+  vInt: integer;
+begin
+  Result := False;
+  vForms := TList.Create;
+  try
+    AContexto.Conjunto.Listar([taForm], vForms);
+    for vInt := 0 to vForms.Count - 1 do
+      try
+        vFrm := TFormulario.Create(TArquivoMigrado(vForms[vInt]).Texto);
+        try
+          if (vFrm.RaizCount > 0) and (Trim(vFrm.Raiz.Valor('OnGetToken')) <> '') then
+            Exit(True);
+        finally
+          vFrm.Free;
+        end;
+      except
+        on EFormularioInvalido do
+          ;
+      end;
+  finally
+    vForms.Free;
+  end;
 end;
 
 function RotuloDoPasso(AContexto: TContextoMigracao): string;
@@ -1147,10 +1198,16 @@ begin
         for vC := 0 to FRegra.Lista('classes').Count - 1 do
           if GlobCasa(FRegra.Lista('classes')[vC], vObj.Classe) then
           begin
-            Manual(vArq, vObj.LinhaInicio, '', vObj.Classe, vObj.Classe, '', '', vObj.Nome, '');
             // the class does not exist any more: the object leaves the form
             // and its field the unit, or neither would open or compile
             RemoverObjetoESeuCampo(vArq, vFrm, vObj);
+            // the calls of a client events component go to the RAL client; the ones
+            // that could not are listed where they are
+            if GEventosCliente.IndexOfName(vObj.Nome) >= 0 then
+              Feito(vArq, vObj.LinhaInicio, Format(SFeitoEventosCliente, [vObj.Nome,
+                GEventosCliente.Values[vObj.Nome]]))
+            else
+              Manual(vArq, vObj.LinhaInicio, '', vObj.Classe, vObj.Classe, '', '', vObj.Nome, '');
             vRemovidos.Add(vObj);
             Break;
           end;
@@ -1170,8 +1227,10 @@ begin
             vIdx := vTok.AcharIdentificador(FRegra.Lista('identificadores')[vC]);
             while vIdx >= 0 do
             begin
-              Manual(vArq, vArq.Texto.LinhaDoOffset(vTok[vIdx].Inicio), '',
-                FRegra.Lista('identificadores')[vC], '', '', '', '', '');
+              // what is disabled was listed by who disabled it
+              if not DentroDeDesativado(vArq, vTok[vIdx].Inicio) then
+                Manual(vArq, vArq.Texto.LinhaDoOffset(vTok[vIdx].Inicio), '',
+                  FRegra.Lista('identificadores')[vC], '', '', '', '', '');
               vIdx := vTok.AcharIdentificador(FRegra.Lista('identificadores')[vC], vIdx + 1);
             end;
           end;
@@ -1557,6 +1616,7 @@ begin
   AcrescentarUses(vPas, FRegra.Param('unit'));
 end;
 
+/// Whether a data module of the project has OnGetToken, which RALMigRDWAuth links
 procedure TAcaoPropriedadeParaComponente.Criar(AArq: TArquivoMigrado; AForm: TFormulario;
   ASrv: TNoFormulario; ANomesRemover: TStringList);
 var
@@ -1589,8 +1649,11 @@ begin
   if vTxt <> '' then
     FCtx.Resultado.AdicionarComportamento(FRegra.Id, RotuloDoPasso(FCtx), vTxt, '', FRegra.Wiki,
       FRegra.Topico);
-  if SameText(FRegra.Param('componente'), 'TRALServerJWTAuth') then
+  if SameText(FRegra.Param('componente'), 'TRALServerJWTAuth') and not TemLoginDeToken(FCtx) then
     Manual(AArq, ASrv.LinhaInicio, Format(SProbSemAutenticacao, [ASrv.Nome]), ASrv.Nome, ASrv.Classe, '', '', vNome, '');
+  if SameText(FRegra.Param('componente'), 'TRALServerJWTAuth') and ServidorDeModuloWeb(ASrv.Classe) and
+     (Pos('SignSecretKey = ', vTexto) = 0) then
+    Manual(AArq, ASrv.LinhaInicio, Format(SProbChaveCGI, [ASrv.Nome, vNome]), ASrv.Nome, ASrv.Classe, '', '', vNome, '');
   if taPas in TiposDaRegra(FRegra) then
     EditarPas(AArq, ASrv, vAnc, vNome);
 end;
@@ -1715,6 +1778,7 @@ begin
         begin
           vPres := Presentes(vObj, FRegra.Lista('propriedades'));
           vTemProp := (vPres.Count > 0) and not ClasseConhecida(vObj.Classe) and
+                      (Pos('client', LowerCase(vObj.Classe)) = 0) and (Pos('database', LowerCase(vObj.Classe)) = 0) and
                       (Indice.Ancestral(vObj.Classe) = '');
           vPres.Free;
           if vTemProp then
@@ -2052,12 +2116,50 @@ begin
     vRecuo + 'published' + #10 + vRecuo + '  ' + ANome + ': ' + ATipo + ';' + #10));
 end;
 
+function TAcaoClasseSubstituir.TokenParaPlugin(AArq: TArquivoMigrado; AFrm: TFormulario;
+  AObj: TNoFormulario): string;
+const
+  COpcoes = 'AuthenticationOptions.OptionParams.';
+var
+  vEvento, vOpcao, vRota, vTexto: string;
+  vPas: TArquivoMigrado;
+begin
+  Result := '';
+  vOpcao := AObj.Valor('AuthenticationOptions.AuthorizationOption');
+  vEvento := Trim(AObj.Valor('OnBeforeGetToken'));
+  if (vEvento = '') and not SameText(vOpcao, 'rdwAOBearer') and not SameText(vOpcao, 'rdwAOToken') then
+    Exit;
+  vRota := AObj.Valor(COpcoes + 'GetTokenEvent');
+  if (vRota = '') or (vRota = #39#39) then
+    vRota := #39 + 'GetToken' + #39;
+  Result := AObj.Nome + FRegra.Param('url-cliente') + 'Token';
+  vTexto := 'object ' + Result + ': TRALClientJWTAuth' + #10 + '  Route = ' + vRota + #10;
+  if SameText(AObj.Valor(COpcoes + 'AutoGetToken'), 'False') then
+    vTexto := vTexto + '  AutoGetToken = False' + #10;
+  if vEvento <> '' then
+    vTexto := vTexto + '  OnBeforeGetToken = ' + vEvento + #10;
+  AFrm.InserirObjeto(AObj.Pai, AObj, vTexto + 'end');
+  vPas := FCtx.Conjunto.UnidadeDe(AArq);
+  if vPas <> nil then
+    AcrescentarUses(vPas, 'RALAuthentication');
+  DeclararCampoNoForm(AArq, AFrm, Result, 'TRALClientJWTAuth');
+  Feito(AArq, AObj.LinhaInicio, Format(SFeitoAutenticacao, [AObj.Nome, Result, 'TRALClientJWTAuth']));
+end;
+
 function TAcaoClasseSubstituir.AutenticacaoParaPlugin(AArq: TArquivoMigrado; AFrm: TFormulario;
   AObj: TNoFormulario): string;
 var
   vUser, vSenha, vNome, vTexto: string;
   vPas: TArquivoMigrado;
 begin
+  // it stays on the form even when another login is on: the code may choose it later
+  Result := TokenParaPlugin(AArq, AFrm, AObj);
+  if SameText(AObj.Valor('AuthenticationOptions.AuthorizationOption'), 'rdwAOBearer') or
+     SameText(AObj.Valor('AuthenticationOptions.AuthorizationOption'), 'rdwAOToken') then
+  begin
+    FAutenticacaoFeita := True;
+    Exit;
+  end;
   Result := '';
   if SameText(AObj.Valor('AuthenticationOptions.AuthorizationOption'), 'rdwAOBasic') then
   begin
@@ -2325,6 +2427,58 @@ begin
   end;
 end;
 
+function TAcaoClasseSubstituir.LigarAutenticador(AArq: TArquivoMigrado; AFrm: TFormulario;
+  AObj: TNoFormulario; AProp: TPropriedadeForm): boolean;
+var
+  vPlugin: TNoFormulario;
+  vNome, vChave: string;
+  vPas: TArquivoMigrado;
+begin
+  Result := (FRegra.Param('autenticador') <> '') and SameText(AProp.Nome, FRegra.Param('autenticador')) and
+    (Trim(AProp.ValorBruto) <> '') and not SameText(Trim(AProp.ValorBruto), 'nil');
+  if not Result then
+    Exit;
+  AFrm.TirarPropriedade(AProp);
+  vNome := Trim(AProp.ValorBruto);
+  vPlugin := AFrm.AcharObjeto(vNome);
+  // in RAL the link is on the plugin, and a plugin serves one server
+  if (vPlugin <> nil) and (TemNaLista(FRegra.Lista('autenticador-classes'), vPlugin.Classe)) and
+     (FAutenticadores.IndexOf(AArq.Relativo + '|' + LowerCase(vNome)) < 0) then
+  begin
+    FAutenticadores.Add(AArq.Relativo + '|' + LowerCase(vNome));
+    AFrm.InserirPropriedade(vPlugin, 'Server = ' + AObj.Nome);
+    Feito(AArq, AProp.LinhaInicio, Format(SFeitoAutenticador, [AObj.Nome, AProp.Nome, vNome, vNome]));
+    // the login events give the tokens; with nobody to give them it refuses all
+    if SameText(vPlugin.Classe, 'TRESTDWAuthToken') or SameText(vPlugin.Classe, 'TRALServerJWTAuth') then
+    begin
+      if TemLoginDeToken(FCtx) then
+        FCtx.Resultado.AdicionarComportamento(FRegra.Id, RotuloDoPasso(FCtx),
+          TextoRegra(FRegra, 'comportamento', FCtx, ['nome', AObj.Nome, 'componente', vNome]), '',
+          FRegra.Wiki, FRegra.Topico)
+      else
+        Manual(AArq, AProp.LinhaInicio, Format(SProbSemAutenticacao, [AObj.Nome]), AObj.Nome,
+          FRegra.Param('de'), AProp.Nome, AProp.ValorBruto, vNome, '');
+      vChave := vPlugin.Valor('SignSecretKey');
+      if vChave = '' then
+        vChave := vPlugin.Valor('TokenHash');
+      if ServidorDeModuloWeb(FRegra.Param('de')) and ((vChave = '') or SameText(vChave, QuotedStr('RDWTS_HASH0011'))) then
+        Manual(AArq, AProp.LinhaInicio, Format(SProbChaveCGI, [AObj.Nome, vNome]), AObj.Nome,
+          FRegra.Param('de'), AProp.Nome, '', vNome, '');
+    end;
+    Exit;
+  end;
+  // nothing to link: the server must not open what was closed
+  vNome := AObj.Nome + 'JWTAuth';
+  AFrm.InserirObjeto(AObj.Pai, AObj, 'object ' + vNome + ': TRALServerJWTAuth' + #10 +
+    '  Server = ' + AObj.Nome + #10 + 'end');
+  DeclararCampoNoForm(AArq, AFrm, vNome, 'TRALServerJWTAuth');
+  vPas := FCtx.Conjunto.UnidadeDe(AArq);
+  if vPas <> nil then
+    AcrescentarUses(vPas, 'RALAuthentication');
+  Manual(AArq, AProp.LinhaInicio, Format(SProbSemAutenticacao, [AObj.Nome]), AObj.Nome,
+    FRegra.Param('de'), AProp.Nome, AProp.ValorBruto, vNome, '');
+end;
+
 procedure TAcaoClasseSubstituir.LigarArmazenamento(AArq: TArquivoMigrado; AFrm: TFormulario; AObj: TNoFormulario);
 var
   vNome: string;
@@ -2568,7 +2722,7 @@ var
   vNome, vPrimeiro: string;
   vPonto: integer;
   vTem: boolean;
-  vPara, vUnit, vRota, vTirou, vTabela: string;
+  vPara, vUnit, vRota, vTirou, vTabela, vTxtOmitir: string;
   vUrlFeito: boolean;
   vK: integer;
 begin
@@ -2577,6 +2731,7 @@ begin
   vProps := TList.Create;
   vPublicadas := CriarListaMembros;
   FCodigo := TStringList.Create;
+  FAutenticadores := TStringList.Create;
   try
     vMapa := FRegra.Mapa('propriedades');
     vClasse := nil;
@@ -2656,6 +2811,8 @@ begin
         for vP := 0 to vProps.Count - 1 do
         begin
           vProp := TPropriedadeForm(vProps[vP]);
+          if LigarAutenticador(vArq, vFrm, vObj, vProp) then
+            Continue;
           // the address properties became the BaseURL
           if vUrlFeito and ((FRegra.Lista('url-host').IndexOf(vProp.Nome) >= 0) or
              (FRegra.Lista('url-porta').IndexOf(vProp.Nome) >= 0) or
@@ -2689,6 +2846,13 @@ begin
           if vMapa.IndexOfName(vProp.Nome) >= 0 then
           begin
             vNome := vMapa.Values[vProp.Nome];
+            // a value that must not be carried over
+            vTxtOmitir := FRegra.Mapa('omitir-valores').Values[vNome];
+            if (vTxtOmitir <> '') and MesmoValor(vTxtOmitir, vProp.ValorBruto) then
+            begin
+              vFrm.TirarPropriedade(vProp);
+              Continue;
+            end;
             vFrm.RenomearPropriedade(vProp, vNome);
             Feito(vArq, vProp.LinhaInicio, Format(SFeitoRenomeada,
               [vObj.Nome, vProp.Nome, vNome]));
@@ -2749,6 +2913,7 @@ begin
     end;
   finally
     FreeAndNil(FCodigo);
+    FreeAndNil(FAutenticadores);
     vPublicadas.Free;
     vProps.Free;
     vNos.Free;

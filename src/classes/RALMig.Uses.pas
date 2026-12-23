@@ -138,7 +138,7 @@ type
 implementation
 
 resourcestring
-  SSemSecao = 'The section of the file where the unit would go was not found';
+  SSemSecao = 'A seção do arquivo onde a unit entraria não foi encontrada';
   SSemPontoEVirgula = 'The uses clause at line %d has no semicolon';
 
 const

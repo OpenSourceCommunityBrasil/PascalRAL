@@ -171,10 +171,10 @@ function ValorComoTexto(const AValor: string; out ATexto: string): boolean;
 implementation
 
 resourcestring
-  SSemFim = 'Form line %d: the object "%s" has no matching "end"';
-  SNaoEhPropriedade = 'Form line %d: this is not a property (no "=")';
-  SValorSemFim = 'Form line %d: the value of the property "%s" never ends';
-  SCabecalhoInvalido = 'Form line %d: unexpected text outside of an object';
+  SSemFim = 'Formulário, linha %d: o objeto "%s" não tem o "end" correspondente';
+  SNaoEhPropriedade = 'Formulário, linha %d: isto não é uma propriedade (falta o "=")';
+  SValorSemFim = 'Formulário, linha %d: o valor da propriedade "%s" não termina';
+  SCabecalhoInvalido = 'Formulário, linha %d: texto inesperado fora de um objeto';
 
 { EFormularioInvalido }
 

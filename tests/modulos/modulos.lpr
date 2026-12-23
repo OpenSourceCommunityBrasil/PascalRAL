@@ -645,9 +645,11 @@ begin
     Conferir(Pos('Banco.Client.Authentication := nil;', vTexto) > 0, 'rdwAONone virou Authentication := nil');
     Conferir(Pos('Banco.Client.Authentication is TRALClientBasicAuth) then Banco.Client.Authentication := TRALClientBasicAuth.Create(Self)', vTexto) > 0,
       'rdwAOBasic cria o TRALClientBasicAuth quando falta');
-    Conferir(Pos('if False then', vTexto) > 0, 'a condicao de Bearer/Token virou False');
+    Conferir(Pos('if (Banco.Client.Authentication is TRALClientJWTAuth) then', vTexto) > 0, 'a condicao de Bearer/Token virou o plugin do token');
+    Conferir(Pos('RDWUseToken(Banco.Client);', vTexto) > 0, 'rdwAOBearer liga o token no cliente');
     Conferir(Pos('TRALClientBasicAuth(Banco.Client.Authentication).Username := Edit1.Text', vTexto) > 0, 'o cast do Basic virou o plugin do cliente');
-    Conferir(Pos('TRDWAuthOptionBearerClient', vTexto) > Pos('{$IFDEF RALMIG_RDW}', vTexto), 'o ramo Bearer/Token fica desativado');
+    Conferir((Pos('TRALClientJWTAuth(Banco.Client.Authentication).Token := Edit1.Text', vTexto) > 0) and
+      (Pos('RALMIG_RDW}', vTexto) = 0), 'o ramo Bearer/Token continua ativo');
     Conferir(Pos('{$IFDEF RALMIG_RDW}' + LineEnding + 'procedure TForm1.Login', StringReplace(vTexto, #10, LineEnding, [rfReplaceAll])) = 0, 'o metodo Login nao foi desativado inteiro');
     Conferir(Pos('{$IFDEF RALMIG_RDW}' + LineEnding + 'procedure TForm1.LeFora', StringReplace(vTexto, #10, LineEnding, [rfReplaceAll])) = 0,
       'nenhum metodo que liga e desliga a conexao foi desativado');
@@ -666,8 +668,8 @@ begin
   end;
 end;
 
-{ migrates the RDW 1.4 project of APasta }
-procedure MigrarRDW14(const APasta: string);
+{ migrates the RDW project of APasta, from the version ADe }
+procedure MigrarRDW(const APasta, ADe: string);
 var
   vMotor: TMotorMigracao;
 begin
@@ -675,7 +677,7 @@ begin
   try
     vMotor.Pasta := APasta;
     vMotor.Origem := 'RDW';
-    vMotor.De := '1.4';
+    vMotor.De := ADe;
     vMotor.Para := '2.0';
     vMotor.Idioma := 'pt-BR';
     vMotor.Simular;
@@ -688,9 +690,14 @@ begin
   end;
 end;
 
+procedure MigrarRDW14(const APasta: string);
+begin
+  MigrarRDW(APasta, '1.4');
+end;
+
 { A migracao rodada de novo sobre o projeto ja migrado nao muda arquivo nenhum:
   nem os do projeto, nem as units de apoio que ela mesma escreveu }
-procedure MigrarDeNovo(const APasta, AProjeto: string);
+procedure MigrarDeNovo(const APasta, AProjeto: string; const ADe: string = '1.4');
 var
   vAntes, vDepois: TStringList;
 
@@ -714,7 +721,7 @@ begin
   vDepois := TStringList.Create;
   try
     Ler(vAntes);
-    MigrarRDW14(APasta);
+    MigrarRDW(APasta, ADe);
     Ler(vDepois);
     Conferir((vAntes.Count > 0) and (vAntes.Text = vDepois.Text), AProjeto + ': rodar de novo nao muda nada');
   finally
@@ -726,7 +733,7 @@ end;
 { A marca no comeco de cada modelo e o que faz a segunda migracao deixa-lo em paz }
 procedure TestarModelos;
 const
-  CModelos: array[0..8] of string = ('RALMigRDW', 'RALMigRDWAuth', 'RALMigRDWClient', 'RALMigRDWData',
+  CModelos: array[0..10] of string = ('RALMigRDW', 'RALMigRDWAddress', 'RALMigRDWAuth', 'RALMigRDWClient', 'RALMigRDWClientAuth', 'RALMigRDWData',
     'RALMigRDWDatabase', 'RALMigRDWFiles', 'RALMigRDWJSON', 'RALMigRDWTLS', 'RALMigRest');
 var
   vInt: integer;
@@ -789,6 +796,319 @@ begin
   Conferir((Pos('MasterDataSet', vTexto) = 0) and (Pos('RelationFields', vTexto) = 0) and (Pos('Sequence', vTexto) = 0) and
     (Pos('MassiveCache', vTexto) = 0), 'nada disso fica no dfm');
   MigrarDeNovo(vPasta, 'cliente de banco');
+end;
+
+{ O login por codigo da 1.4 (OnGetToken no servidor, OnBeforeGetToken e as opcoes no cliente) e o que o RAL
+  tem com outro nome dentro de um evento }
+procedure TestarLogin(const ARaiz: string);
+const
+  NL = LineEnding;
+var
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw: login por codigo');
+  vPasta := ARaiz + 'login14' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + NL + 'uses Forms, uDM in ''uDM.pas'' {DM: TDataModule}, uCli in ''uCli.pas'' {Cli};' + NL + 'begin end.');
+  Gravar(vPasta + 'uDM.pas',
+    'unit uDM;' + NL + 'interface' + NL + 'uses' + NL + '  Classes, uDWDatamodule, uDWJSONObject, uDWConsts, uDWJSONTools, ServerUtils, uRESTDWServerEvents;' + NL +
+    'type' + NL + '  TDM = class(TServerMethodDataModule)' + NL +
+    '    procedure DMGetToken(Welcomemsg, AccessTag: string; Params: TDWParams; AuthOptions: TRDWAuthTokenParam;' + NL +
+    '      var ErrorCode: Integer; var ErrorMessage: string; var TokenID: string; var Accept: Boolean);' + NL +
+    '    procedure Arquivo(const Params: TDWParams; var ContentType: string; var Result: TMemoryStream; const RequestType: TRequestType);' + NL +
+    '    procedure Resposta(const RequestID, SourceSession: string; const Params: TDWParams);' + NL + '  end;' + NL +
+    'implementation' + NL + '{$R *.dfm}' + NL +
+    'procedure TDM.DMGetToken(Welcomemsg, AccessTag: string; Params: TDWParams; AuthOptions: TRDWAuthTokenParam;' + NL +
+    '  var ErrorCode: Integer; var ErrorMessage: string; var TokenID: string; var Accept: Boolean);' + NL +
+    'begin' + NL + '  Accept := DecodeStrings(Params.ItemsString[''s''].AsString, csUndefined) = ''x'';' + NL +
+    '  if Accept then' + NL + '    TokenID := AuthOptions.GetToken(''{"id":1}'')' + NL + '  else' + NL +
+    '    ErrorMessage := cInvalidAuth;' + NL + 'end;' + NL +
+    'procedure TDM.Arquivo(const Params: TDWParams; var ContentType: string; var Result: TMemoryStream; const RequestType: TRequestType);' + NL +
+    'var' + NL + '  vValor: DWLongDouble;' + NL +
+    'begin' + NL + '  Result := TMemoryStream.Create;' + NL + '  Result.LoadFromFile(Params.ItemsString[''n''].AsString);' + NL + 'end;' + NL +
+    'procedure TDM.Resposta(const RequestID, SourceSession: string; const Params: TDWParams);' + NL +
+    'begin' + NL + '  WriteLn(RequestID + SourceSession);' + NL + 'end;' + NL + 'end.');
+  Gravar(vPasta + 'uDM.dfm', 'object DM: TDM' + NL + '  OnGetToken = DMGetToken' + NL + 'end' + NL);
+  Gravar(vPasta + 'uCli.pas',
+    'unit uCli;' + NL + 'interface' + NL + 'uses' + NL + '  Classes, Forms, uDWConsts, uDWJSONObject, uRESTDWBase, ServerUtils;' + NL +
+    'type' + NL + '  TCli = class(TForm)' + NL + '    Pooler: TRESTClientPooler;' + NL +
+    '    procedure PoolerBeforeGetToken(Welcomemsg, AccessTag: string; Params: TDWParams);' + NL +
+    '    procedure Troca;' + NL + '  end;' + NL + 'implementation' + NL + '{$R *.dfm}' + NL +
+    'procedure TCli.PoolerBeforeGetToken(Welcomemsg, AccessTag: string; Params: TDWParams);' + NL +
+    'begin' + NL + '  Params.CreateParam(''usuario'', ''ana'');' + NL + 'end;' + NL +
+    'procedure TCli.Troca;' + NL + 'begin' + NL +
+    '  if Pooler.AuthenticationOptions.AuthorizationOption in [rdwAOBasic, rdwAOBearer, rdwAOToken] then' + NL +
+    '    Pooler.AuthenticationOptions.AuthorizationOption := rdwAOToken;' + NL +
+    '  TRDWAuthOptionTokenClient(Pooler.AuthenticationOptions.OptionParams).TokenRequestType := rdwtRequest;' + NL +
+    '  Caption := TRDWAuthOptionTokenClient(Pooler.AuthenticationOptions.OptionParams).Secrets;' + NL +
+    'end;' + NL + 'end.');
+  Gravar(vPasta + 'uCli.dfm',
+    'object Cli: TCli' + NL + '  object Pooler: TRESTClientPooler' + NL + '    Host = ''srv''' + NL + '    Port = 8082' + NL +
+    '    AuthenticationOptions.AuthorizationOption = rdwAOBearer' + NL +
+    '    AuthenticationOptions.OptionParams.GetTokenEvent = ''Entra''' + NL +
+    '    AuthenticationOptions.OptionParams.AutoGetToken = False' + NL +
+    '    OnBeforeGetToken = PoolerBeforeGetToken' + NL + '  end' + NL + 'end' + NL);
+  MigrarRDW14(vPasta);
+  vTexto := LerTudo(vPasta + 'uDM.pas');
+  Conferir(Pos('ARequest: TRALRequest; AResponse: TRALResponse; AuthOptions: TRALMigRDWToken;', vTexto) > 0, 'a assinatura do OnGetToken');
+  Conferir((Pos('RALMigRDWAuth', vTexto) > 0) and FileExists(vPasta + 'RALMigRDWAuth.pas'), 'com a unit do tipo');
+  Conferir(Pos('RDWDecode(ARequest.Params.Get[''s''].AsString)', vTexto) > 0, 'DecodeStrings perde o charset');
+  Conferir(Pos('ErrorMessage := cRDWInvalidAuth;', vTexto) > 0, 'a mensagem da recusa');
+  Conferir(Pos('TMemoryStream.Create', vTexto) = 0, 'Result := TMemoryStream.Create sai');
+  Conferir(Pos('AResponse.Answer(ARequest.Params.Get[''n''].AsString)', vTexto) > 0, 'e o arquivo e a resposta');
+  Conferir(Pos('vValor: Extended;', vTexto) > 0, 'DWLongDouble virou Extended');
+  Conferir(Pos('procedure TDM.Resposta(ARequest', vTexto) = 0, 'evento com dois textos e Params nao e um OnBeforeGetToken');
+  vTexto := LerTudo(vPasta + 'uCli.pas');
+  Conferir(Pos('PoolerBeforeGetToken(ARequest: TRALRequest);', vTexto) > 0, 'a assinatura do OnBeforeGetToken');
+  Conferir(Pos('ARequest.Params.AddParam(''usuario'', ''ana'', rpkFIELD);', vTexto) > 0, 'CreateParam virou campo do pedido');
+  Conferir(Pos('if (Pooler.Authentication is TRALClientBasicAuth) or (Pooler.Authentication is TRALClientJWTAuth) then', vTexto) > 0,
+    'o conjunto de logins virou um teste para cada plugin');
+  Conferir(Pos('RDWUseToken(Pooler)', vTexto) > 0, 'rdwAOToken liga o token');
+  Conferir((Pos('TRALClientJWTAuth(Pooler.Authentication).Secrets', vTexto) > 0) and
+    (Pos('TRALClientJWTAuth(Pooler.Authentication).TokenRequestType := rdwtRequest', vTexto) > 0), 'as opcoes do token');
+  Conferir(Pos('RALMIG_RDW}', vTexto) = 0, 'nada do cliente foi desativado');
+  vTexto := LerTudo(vPasta + 'uCli.dfm');
+  Conferir((Pos('object PoolerToken: TRALClientJWTAuth', vTexto) > 0) and (Pos('Authentication = PoolerToken', vTexto) > 0),
+    'o plugin do token no formulario');
+  Conferir((Pos('Route = ''Entra''', vTexto) > 0) and (Pos('AutoGetToken = False', vTexto) > 0) and
+    (Pos('OnBeforeGetToken = PoolerBeforeGetToken', vTexto) > 0), 'com a rota, o AutoGetToken e o evento');
+  MigrarDeNovo(vPasta, 'login por codigo');
+end;
+
+{ O que a 2.1 tem de seu: o Authenticator, Host e Port do cliente, streams nos parametros e o SendEvent curto }
+procedure Testar21(const ARaiz: string);
+const
+  NL = LineEnding;
+var
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw 2.1: Authenticator, endereco e streams');
+  vPasta := ARaiz + 'dois1' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + NL + 'uses Forms, uF in ''uF.pas'' {F};' + NL + 'begin end.');
+  Gravar(vPasta + 'uF.pas',
+    'unit uF;' + NL + 'interface' + NL + 'uses' + NL + '  Classes, Forms, uRESTDWBasic, uRESTDWIdBase, uRESTDWServerEvents, uRESTDWParams, uRESTDWAuthenticators;' + NL +
+    'type' + NL + '  TF = class(TForm)' + NL + '    Srv: TRESTDWIdServicePooler;' + NL + '    Auth: TRESTDWAuthBasic;' + NL +
+    '    Cli: TRESTDWIdClientPooler;' + NL + '    Ev: TRESTDWClientEvents;' + NL + '    procedure Liga;' + NL + '    procedure Porta;' + NL + '    procedure Baixa(AStream: TStream);' + NL + '  end;' + NL +
+    'implementation' + NL + '{$R *.dfm}' + NL +
+    'procedure TF.Liga;' + NL + 'begin' + NL + '  Srv.Authenticator := nil;' + NL + '  Srv.Authenticator := Auth;' + NL +
+    '  Cli.Host := ''h'';' + NL + 'end;' + NL +
+    'procedure TF.Porta;' + NL + 'begin' + NL + '  Cli.Port := 99;' + NL + 'end;' + NL +
+    'procedure TF.Baixa(AStream: TStream);' + NL + 'var' + NL + '  vParams: TRESTDWParams;' + NL + '  vErro: string;' + NL + 'begin' + NL +
+    '  Ev.CreateDWParams(''Baixa'', vParams);' + NL + '  Ev.SendEvent(''Baixa'', vParams, vErro);' + NL +
+    '  if vErro = '''' then' + NL + '    vParams.ItemsString[''result''].SaveToStream(AStream);' + NL + '  vParams.Free;' + NL + 'end;' + NL + 'end.');
+  Gravar(vPasta + 'uF.dfm',
+    'object F: TF' + NL + '  object Srv: TRESTDWIdServicePooler' + NL + '    Authenticator = Auth' + NL + '    ServicePort = 8082' + NL + '  end' + NL +
+    '  object Auth: TRESTDWAuthBasic' + NL + '    UserName = ''u''' + NL + '    Password = ''p''' + NL + '  end' + NL +
+    '  object Cli: TRESTDWIdClientPooler' + NL + '    Host = ''srv''' + NL + '    Port = 8082' + NL + '  end' + NL +
+    '  object Ev: TRESTDWClientEvents' + NL + '    ServerEventName = ''TDM.Ev''' + NL + '    RESTClientPooler = Cli' + NL + '    Events = <>' + NL + '  end' + NL + 'end' + NL);
+  MigrarRDW(vPasta, '2.1');
+  vTexto := LerTudo(vPasta + 'uF.dfm');
+  Conferir((Pos('object Auth: TRALServerBasicAuth', vTexto) > 0) and (Pos('Server = Srv', vTexto) > 0), 'o Authenticator virou o plugin ligado ao servidor');
+  vTexto := LerTudo(vPasta + 'uF.pas');
+  Conferir(Pos('Srv.Authenticator', vTexto) = 0, 'Authenticator trocado no codigo');
+  Conferir((Pos('Cli.Host := ''h'';', vTexto) > 0) and (Pos('RALMigRDWAddress', vTexto) > 0) and
+    FileExists(vPasta + 'RALMigRDWAddress.pas'), 'Host e Port continuam, pela unit RALMigRDWAddress');
+  Conferir(Pos('RDWSendEvent(Cli, ''Baixa'',', vTexto) > 0, 'SendEvent de tres argumentos');
+  Conferir(Pos('SaveToStream(', vTexto) > 0, 'o stream do parametro');
+  Conferir(Pos('RALMIG_RDW}', vTexto) = 0, 'nada foi desativado');
+  MigrarDeNovo(vPasta, 'projeto da 2.1', '2.1');
+end;
+
+/// The text only when the condition holds
+function TextoSe(ACondicao: boolean; const ATexto: string): string;
+begin
+  Result := '';
+  if ACondicao then
+    Result := ATexto;
+end;
+
+{ O relatorio do login por token da 2.1: com OnGetToken no projeto o servidor atende, e nada fica para fazer;
+  sem ele ninguem recebe token, e o aviso de seguranca tem de sair }
+{ the text as it is, line breaks included }
+procedure GravarBytes(const ACaminho, ATexto: string);
+var
+  vArq: TFileStream;
+begin
+  ForceDirectories(ExtractFilePath(ACaminho));
+  vArq := TFileStream.Create(ACaminho, fmCreate);
+  try
+    vArq.WriteBuffer(ATexto[1], Length(ATexto));
+  finally
+    vArq.Free;
+  end;
+end;
+
+function LerBytes(const ACaminho: string): string;
+var
+  vArq: TFileStream;
+begin
+  Result := '';
+  vArq := TFileStream.Create(ACaminho, fmOpenRead);
+  try
+    SetLength(Result, vArq.Size);
+    vArq.ReadBuffer(Result[1], vArq.Size);
+  finally
+    vArq.Free;
+  end;
+end;
+
+{ A server inside a web module: Command stays, a CGI needs a written key; the first unit of
+  a Lazarus program becomes cthreads; a disabled declaration goes with its directives }
+procedure TestarModuloWeb(const ARaiz: string);
+const
+  NL = #13#10;
+var
+  vMotor: TMotorMigracao;
+  vPasta, vPas, vPrg, vExt, vClasse: string;
+  vLaz, vAviso: boolean;
+  vInt: integer;
+begin
+  WriteLn('rdw: servidor dentro de um modulo web');
+  for vLaz := False to True do
+  begin
+    vPasta := ARaiz + 'web' + BoolToStr(vLaz, 'l', 'd') + PathDelim;
+    vExt := TextoSe(not vLaz, 'dfm') + TextoSe(vLaz, 'lfm');
+    vPrg := vPasta + 'app.' + TextoSe(not vLaz, 'dpr') + TextoSe(vLaz, 'lpr');
+    vClasse := TextoSe(not vLaz, 'TRALWebBrokerServer') + TextoSe(vLaz, 'TRALWebModuleServer');
+    GravarBytes(vPrg, 'program app;' + NL + 'uses' + NL + '  uW in ''uW.pas'';' + NL + 'begin' + NL + 'end.' + NL);
+    GravarBytes(vPasta + 'uW.pas', 'unit uW;' + NL + 'interface' + NL + 'uses' + NL +
+      '  Classes, SysUtils, HTTPApp, uRESTDWBase, uDWJSONObject;' + NL +
+      'type' + NL + '  TW = class(TWebModule)' + NL + '    Srv: TRESTServiceCGI;' + NL +
+      '    procedure Atende(Sender: TObject; Request: TWebRequest; Response: TWebResponse; var Handled: Boolean);' + NL +
+      '    function Conta(var Params: TDWParams): string; Overload; virtual;' + NL + '  end;' + NL +
+      'implementation' + NL + '{$R *.' + vExt + '}' + NL +
+      'procedure TW.Atende(Sender: TObject; Request: TWebRequest; Response: TWebResponse; var Handled: Boolean);' + NL +
+      'begin' + NL + '  Srv.Command(Request, Response, Handled);' + NL + 'end;' + NL +
+      'function TW.Conta(var Params: TDWParams): string;' + NL + 'begin' + NL + '  Result := Params.ToJSON;' + NL +
+      'end;' + NL + 'end.' + NL);
+    GravarBytes(vPasta + 'uW.' + vExt, 'object W: TW' + NL + '  object Srv: TRESTServiceCGI' + NL +
+      '    AuthenticationOptions.AuthorizationOption = rdwAOToken' + NL +
+      '    AuthenticationOptions.OptionParams.TokenHash = ''RDWTS_HASH0011''' + NL +
+      '    RootPath = ''/''' + NL + '  end' + NL + 'end' + NL);
+    vMotor := TMotorMigracao.Create;
+    try
+      vMotor.Pasta := vPasta;
+      vMotor.Origem := 'RDW';
+      vMotor.De := '1.4';
+      vMotor.Para := '2.0';
+      vMotor.Idioma := 'pt-BR';
+      vMotor.Simular;
+      Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+      vAviso := False;
+      for vInt := 0 to vMotor.Resultado.ManualCount - 1 do
+        vAviso := vAviso or (Pos('em SignSecretKey, sen', vMotor.Resultado.Manuais[vInt].Problema) > 0);
+      Conferir(vAviso, 'a chave que cada processo do CGI perde e avisada');
+      Conferir(vMotor.Gravar(False), 'grava');
+      vPas := LerBytes(vPasta + 'uW.pas');
+      Conferir(Pos('Srv: ' + vClasse + ';', vPas) > 0, 'o servidor vira ' + vClasse);
+      Conferir(Pos('begin' + NL + '  Srv.Command(Request, Response, Handled);', vPas) > 0, 'o Command continua ativo');
+      Conferir((Pos('RALMigRDWWeb', vPas) > 0) and FileExists(vPasta + 'RALMigRDWWeb.pas'), 'com a unit RALMigRDWWeb');
+      Conferir(Pos('Overload; virtual;' + NL + '{$ENDIF}', vPas) > 0, 'a declaracao desativada sai com as diretivas');
+      Conferir(Pos(#10, StringReplace(vPas, NL, '', [rfReplaceAll])) = 0, 'o arquivo fica com um so fim de linha');
+      Conferir((Pos('uses' + NL + '  {$IFDEF UNIX}cthreads,{$ENDIF}', LerBytes(vPrg)) > 0) = vLaz,
+        'cthreads so no programa do Lazarus');
+    finally
+      vMotor.Free;
+    end;
+  end;
+end;
+
+{ The names of the RESTDW2RAL bridge in the login of the client }
+procedure TestarLoginDaPonte(const ARaiz: string);
+const
+  NL = LineEnding;
+var
+  vMotor: TMotorMigracao;
+  vPasta, vPas: string;
+begin
+  WriteLn('restdw2ral: login do cliente');
+  vPasta := ARaiz + 'ponte' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + NL + 'uses Forms, uC in ''uC.pas'' {C};' + NL + 'begin end.');
+  Gravar(vPasta + 'uC.pas', 'unit uC;' + NL + 'interface' + NL + 'uses' + NL +
+    '  Classes, Forms, uRESTDWAbout, uRESTDWBasic, uRESTDWIdBase;' + NL + 'type' + NL + '  TC = class(TForm)' + NL +
+    '    Cli: TRESTDWIdClientPooler;' + NL + '    procedure Entrar;' + NL + '  end;' + NL +
+    'implementation' + NL + '{$R *.dfm}' + NL + 'procedure TC.Entrar;' + NL + 'begin' + NL +
+    '  Cli.AuthenticationOptions.AuthorizationOption := rdwAOBasic;' + NL +
+    '  TRALRESTDWAuthOptionBasic(Cli.AuthenticationOptions.OptionParams).Username := ''ana'';' + NL +
+    'end;' + NL + 'end.');
+  Gravar(vPasta + 'uC.dfm', 'object C: TC' + NL + '  object Cli: TRESTDWIdClientPooler' + NL +
+    '    Host = ''127.0.0.1''' + NL + '    Port = 8082' + NL + '  end' + NL + 'end' + NL);
+  vMotor := TMotorMigracao.Create;
+  try
+    vMotor.Pasta := vPasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := 'restdw2ral';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    Conferir((vMotor.Resultado.Erros.Count = 0) and vMotor.Gravar(False), 'migra sem erro');
+    vPas := LerTudo(vPasta + 'uC.pas');
+    Conferir((Pos('TRALClientBasicAuth(Cli.Authentication).Username := ''ana'';', vPas) > 0) and
+      (Pos('RALMIG_RDW', vPas) = 0), 'TRALRESTDWAuthOptionBasic vira TRALClientBasicAuth');
+  finally
+    vMotor.Free;
+  end;
+end;
+
+procedure TestarToken21(const ARaiz: string);
+const
+  NL = LineEnding;
+var
+  vMotor: TMotorMigracao;
+  vPasta, vEvento: string;
+  vCom, vAviso: boolean;
+  vInt: integer;
+begin
+  WriteLn('rdw 2.1: relatorio do login por token');
+  for vCom := False to True do
+  begin
+    vPasta := ARaiz + 'tok21' + BoolToStr(vCom, 'c', 's') + PathDelim;
+    vEvento := '';
+    if vCom then
+      vEvento := '  OnGetToken = DataModuleGetToken' + NL;
+    Gravar(vPasta + 'app.dpr', 'program app;' + NL + 'uses Forms, uF in ''uF.pas'' {F}, uD in ''uD.pas'' {D: TServerMethodDataModule};' + NL + 'begin end.');
+    Gravar(vPasta + 'uF.pas', 'unit uF;' + NL + 'interface' + NL + 'uses' + NL +
+      '  Classes, Forms, uRESTDWIdBase, uRESTDWAuthenticators, uD;' + NL + 'type' + NL + '  TF = class(TForm)' + NL +
+      '    Srv: TRESTDWIdServicePooler;' + NL + '    Tok: TRESTDWAuthToken;' + NL + '    procedure FormCreate(Sender: TObject);' + NL + '  end;' + NL +
+      'implementation' + NL + '{$R *.dfm}' + NL + 'procedure TF.FormCreate(Sender: TObject);' + NL + 'begin' + NL +
+      '  Srv.ServerMethodClass := TD;' + NL + 'end;' + NL + 'end.');
+    Gravar(vPasta + 'uF.dfm', 'object F: TF' + NL + '  OnCreate = FormCreate' + NL + '  object Tok: TRESTDWAuthToken' + NL +
+      '    AuthDialog = True' + NL + '    TokenRequestType = rdwtHeader' + NL + '    LifeCycle = 30' + NL + '  end' + NL +
+      '  object Srv: TRESTDWIdServicePooler' + NL + '    Authenticator = Tok' + NL + '    ServicePort = 8082' + NL + '  end' + NL + 'end' + NL);
+    Gravar(vPasta + 'uD.pas', 'unit uD;' + NL + 'interface' + NL + 'uses' + NL +
+      '  Classes, SysUtils, uRESTDWDatamodule, uRESTDWParams, uRESTDWAuthenticators;' + NL + 'type' + NL +
+      '  TD = class(TServerMethodDataModule)' + NL + TextoSe(vCom,
+      '    procedure DataModuleGetToken(Welcomemsg, AccessTag: string; Params: TRESTDWParams; AuthOptions: TRESTDWAuthToken;' + NL +
+      '      var ErrorCode: Integer; var ErrorMessage: string; var TokenID: string; var Accept: Boolean);' + NL) + '  end;' + NL +
+      'implementation' + NL + '{$R *.dfm}' + NL + TextoSe(vCom,
+      'procedure TD.DataModuleGetToken(Welcomemsg, AccessTag: string; Params: TRESTDWParams; AuthOptions: TRESTDWAuthToken;' + NL +
+      '  var ErrorCode: Integer; var ErrorMessage: string; var TokenID: string; var Accept: Boolean);' + NL + 'begin' + NL +
+      '  Accept := True;' + NL + '  TokenID := AuthOptions.GetToken(''{"id":1}'');' + NL + 'end;' + NL) + 'end.');
+    Gravar(vPasta + 'uD.dfm', 'object D: TD' + NL + vEvento + 'end' + NL);
+    vMotor := TMotorMigracao.Create;
+    try
+      vMotor.Pasta := vPasta;
+      vMotor.Origem := 'RDW';
+      vMotor.De := '2.1';
+      vMotor.Para := '2.0';
+      vMotor.Idioma := 'pt-BR';
+      vMotor.Simular;
+      Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+      if vCom then
+      begin
+        Conferir(vMotor.Resultado.ManualCount = 0, 'com OnGetToken nada fica para fazer a mao');
+        Conferir(vMotor.Resultado.ComportamentoCount = 1, 'e o que mudou nos tokens e dito uma vez');
+      end
+      else
+      begin
+        vAviso := False;
+        for vInt := 0 to vMotor.Resultado.ManualCount - 1 do
+          vAviso := vAviso or (Pos('recusa todos os pedidos', vMotor.Resultado.Manuais[vInt].Problema) > 0);
+        Conferir(vAviso, 'sem OnGetToken sai o aviso de seguranca');
+      end;
+    finally
+      vMotor.Free;
+    end;
+  end;
 end;
 
 procedure TestarPooler(const ARaiz: string);
@@ -865,11 +1185,11 @@ begin
     '        Name = ''servertime''' + NL + '      end>' + NL + '  end' + NL + 'end' + NL);
   MigrarRDW14(vPasta);
   vTexto := LerTudo(vPasta + 'Unit1.pas');
-  Conferir(Pos('vErro := RDWError(', vTexto) > 0, 'o erro vem de RDWError');
+  Conferir(Pos('RDWSendEvent(', vTexto) > 0, 'o erro vem de RDWSendEvent');
   Conferir(Pos('RDWParam(', vTexto) > 0, 'o retorno vem de RDWParam');
   Conferir((Pos('RALMigRDWJSON', vTexto) > 0) and FileExists(vPasta + 'RALMigRDWJSON.pas'),
     'com a unit de apoio no uses e na pasta');
-  Conferir(Pos('SendEvent', vTexto) = 0, 'SendEvent virou chamada do TRALClient');
+  Conferir(Pos('.SendEvent', vTexto) = 0, 'SendEvent virou chamada pelo TRALClient');
   MigrarDeNovo(vPasta, 'cliente de eventos');
 end;
 
@@ -1003,6 +1323,11 @@ begin
     TestarBanco(vRaiz);
     TestarDataset(vRaiz);
     TestarPooler(vRaiz);
+    TestarLogin(vRaiz);
+    Testar21(vRaiz);
+    TestarToken21(vRaiz);
+    TestarModuloWeb(vRaiz);
+    TestarLoginDaPonte(vRaiz);
     TestarEventosCliente(vRaiz);
     TestarDoisProjetos(vRaiz);
     TestarServidorCodigo(vRaiz);

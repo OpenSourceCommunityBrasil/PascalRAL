@@ -147,6 +147,7 @@ type
     FFeitos: TList;
     FIdioma: string;
     FManuais: TList;
+    FOrigem: string;
     FPara: string;
     function GetComportamento(AIndex: integer): TItemComportamento;
     function GetComportamentoCount: integer;
@@ -166,6 +167,8 @@ type
       AWiki: string; const ATopico: string = ''): TItemComportamento;
 
     property De: string read FDe write FDe;
+    /// Framework the project comes from ('' = RAL itself)
+    property Origem: string read FOrigem write FOrigem;
     property Para: string read FPara write FPara;
     property Idioma: string read FIdioma write FIdioma;
     /// Errors that stopped part of the migration (file that could not be read...)

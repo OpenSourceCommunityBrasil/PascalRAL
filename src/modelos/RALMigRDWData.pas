@@ -32,12 +32,18 @@ type
   /// The records of a dataset as the JSON text of RDW's TJSONValue.
   TRALMigRDWDataValue = class
   private
+    FAsWritten: string;
     FEncoded: Boolean;
     FJsonMode: TRALMigRDWJsonMode;
     FName: string;
     FText: string;
     function FieldHeader(AField: TField): string;
     function FieldValue(AField: TField; const ADateFormat, ADecimalSeparator: string): string;
+  protected
+    /// A date when no format was asked for.
+    function PlainDate(ADate: TDateTime): string; virtual;
+    /// The name of the records in jmPureJSON.
+    function PureName: string; virtual;
   public
     { Reads every record of ADataSet, opening it when it is closed, and leaves it at
       the first one. AName is the name the records get in the text; AEncoded sends
@@ -52,6 +58,15 @@ type
     property DataMode: TRALMigRDWJsonMode read FJsonMode write FJsonMode;
   end;
 
+  { The same for the text of RDW 2.1 (TRESTDWJSONValue): without ADateFormat a date
+    is a count of seconds since 1970, and the name keeps its capital letters in
+    jmPureJSON. }
+  TRALMigRDW21DataValue = class(TRALMigRDWDataValue)
+  protected
+    function PlainDate(ADate: TDateTime): string; override;
+    function PureName: string; override;
+  end;
+
 { How the event that is running answers, as set in the event: jmPureJSON or
   jmDataware. }
 function RDWJsonMode: TRALMigRDWJsonMode;
@@ -59,7 +74,7 @@ function RDWJsonMode: TRALMigRDWJsonMode;
 implementation
 
 uses
-  TypInfo, RALBase64, RALTypes, RALMigRDW;
+  DateUtils, TypInfo, RALBase64, RALTypes, RALMigRDW;
 
 function RDWJsonMode: TRALMigRDWJsonMode;
 begin
@@ -213,7 +228,7 @@ begin
     if vFormat <> '' then
       Result := '"' + FormatDateTime(vFormat, AField.AsDateTime) + '"'
     else
-      Result := '"' + IntToStr(Round(Double(AField.AsDateTime) * 86400000)) + '"';
+      Result := '"' + PlainDate(AField.AsDateTime) + '"';
   end
   else if FEncoded and (AField is TStringField) then
     Result := '"' + string(TRALBase64.Encode(StringRAL(AField.AsString))) + '"'
@@ -231,6 +246,7 @@ var
 begin
   FEncoded := AEncoded;
   FJsonMode := AMode;
+  FAsWritten := AName;
   FName := LowerCase(Trim(AName));
   if (FName = '') and (AMode <> jmPureJSON) then
     FName := 'rdwtable';
@@ -300,6 +316,16 @@ begin
   end;
 end;
 
+function TRALMigRDWDataValue.PlainDate(ADate: TDateTime): string;
+begin
+  Result := IntToStr(Round(Double(ADate) * 86400000));
+end;
+
+function TRALMigRDWDataValue.PureName: string;
+begin
+  Result := FName;
+end;
+
 function TRALMigRDWDataValue.ToJSON: string;
 const
   CEncoded: array[Boolean] of string = ('false', 'true');
@@ -309,11 +335,23 @@ begin
     if FName = '' then
       Result := FText
     else
-      Result := '{"' + FName + '": ' + FText + '}';
+      Result := '{"' + PureName + '": ' + FText + '}';
   end
   else
     Result := '{"ObjectType":"toDataset", "Direction":"odINOUT", "Encoded":"' + CEncoded[FEncoded] +
       '", "ValueType":"ovDataSet", "' + FName + '":[' + FText + ']}';
+end;
+
+{ TRALMigRDW21DataValue }
+
+function TRALMigRDW21DataValue.PlainDate(ADate: TDateTime): string;
+begin
+  Result := IntToStr(DateTimeToUnix(ADate));
+end;
+
+function TRALMigRDW21DataValue.PureName: string;
+begin
+  Result := FAsWritten;
 end;
 
 end.

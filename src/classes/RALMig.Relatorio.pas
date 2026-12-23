@@ -99,11 +99,11 @@ function GravarRelatorio(const APasta: string; const ADados: TDadosRelatorio;
 implementation
 
 resourcestring
-  rmTitulo = 'Migração do RAL %s para %s';
+  rmTitulo = 'Migração do %s para o RAL %s';
   rmPasta = 'Pasta';
   rmData = 'Data';
   rmVersoes = 'Versões';
-  rmVersoesValor = 'RAL %s → RAL %s';
+  rmVersoesValor = '%s → RAL %s';
   rmArquivos = 'Arquivos alterados';
   rmContagens = 'Contagens';
   rmCopia = 'Cópia de segurança';
@@ -664,6 +664,17 @@ end;
 
 { Sections }
 
+/// 'RAL 1.1', 'RDW 2.1' or 'RESTDW2RAL': where the project comes from
+function NomeDaOrigem(AResultado: TResultadoMigracao): string;
+begin
+  if SameText(AResultado.De, 'restdw2ral') then
+    Result := 'RESTDW2RAL'
+  else if AResultado.Origem = '' then
+    Result := 'RAL ' + AResultado.De
+  else
+    Result := AResultado.Origem + ' ' + AResultado.De;
+end;
+
 procedure SecaoCabecalho(const ADados: TDadosRelatorio; E: TEscritor);
 var
   vRes: TResultadoMigracao;
@@ -673,7 +684,7 @@ begin
   vRes := ADados.Resultado;
   vPasta := PastaDoRelatorio(ADados);
   vAlterados := ContarAlterados(ADados);
-  E.ItemRotulado(rmVersoes, Format(rmVersoesValor, [vRes.De, vRes.Para]), False);
+  E.ItemRotulado(rmVersoes, Format(rmVersoesValor, [NomeDaOrigem(vRes), vRes.Para]), False);
   E.ItemRotulado(rmData, FormatDateTime('yyyy-mm-dd hh:nn', ADados.Data), False);
   E.ItemRotulado(rmPasta, vPasta, True);
   E.ItemRotulado(rmArquivos, IntToStr(vAlterados), False);
@@ -1147,7 +1158,7 @@ end;
 
 procedure MontarRelatorio(const ADados: TDadosRelatorio; E: TEscritor);
 begin
-  E.Inicio(Format(rmTitulo, [ADados.Resultado.De, ADados.Resultado.Para]),
+  E.Inicio(Format(rmTitulo, [NomeDaOrigem(ADados.Resultado), ADados.Resultado.Para]),
            ADados.Resultado.Idioma);
   SecaoErros(ADados, E);
   SecaoCabecalho(ADados, E);

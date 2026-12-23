@@ -959,7 +959,7 @@ begin
       Result := 'de:s!;para:s!;unit:s!;propriedades:m;padroes:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s;para-lfm:s;unit-lfm:s;url-host:l;url-porta:l;url-ssl:l;url-cliente:s;url-porta-padrao:s;url-ligacao:s;' +
         'url-host-padrao:s;fixas:m;cliente-fixas:m;cliente-propriedades:m;unidades:l;rota-partes:l;rota-para:s;' +
         'armazenamento-classe:s;armazenamento-unit:s;armazenamento-de:s;por-codigo:l;apoio:s;sem-efeito:l;' +
-        'manter:l;herdadas:l;sql-da-tabela:s;auth-usuario:l;auth-senha:l;em-codigo:b;ligacoes:l';
+        'manter:l;herdadas:l;sql-da-tabela:s;auth-usuario:l;auth-senha:l;em-codigo:b;ligacoes:l;autenticador:s;autenticador-classes:l;omitir-valores:m';
     arHandlerReescrever:
       Result := 'tipos:l!;trecho:s;identificadores:l';
     arMetodoDesativar:

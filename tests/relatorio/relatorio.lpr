@@ -289,7 +289,7 @@ end;
 procedure TesteMarkdown(const AMd: string);
 begin
   WriteLn('markdown');
-  Conferir(Tem(AMd, '# Migração do RAL 1.1 para 2.0'), 'titulo');
+  Conferir(Tem(AMd, '# Migração do RAL 1.1 para o RAL 2.0'), 'titulo');
   Conferir(Tem(AMd, '## Erros') and Tem(AMd, 'acesso negado'), 'bloco de erros');
   Conferir(Antes(AMd, '## Erros', '## Feito'), 'erros no topo, antes do feito');
   Conferir(Antes(AMd, '## Feito', '## Precisa de você') and
@@ -370,6 +370,14 @@ begin
     Conferir(Tem(vMd, '`_ral-migracao/1.1-2.0-20261019-101500.zip`'), 'zip relativo a pasta');
     Conferir(Tem(vMd, 'ralmigra desfazer "' + vPasta), 'como desfazer');
     Conferir(GerarMarkdown(vDados) = vMd, 'mesmo resultado = mesmo relatorio');
+    // the name of the framework the project comes from
+    vRes.Origem := 'RDW';
+    vRes.De := '2.1';
+    Conferir(Tem(GerarMarkdown(vDados), 'RDW 2.1 → RAL 2.0'), 'origem RDW');
+    vRes.De := 'restdw2ral';
+    Conferir(Tem(GerarMarkdown(vDados), 'RESTDW2RAL → RAL 2.0'), 'origem RESTDW2RAL');
+    vRes.Origem := '';
+    vRes.De := '1.1';
     Conferir(Tem(LinhaResumo(vDados), '2 arquivo(s) alterado(s)'), 'LinhaResumo');
 
     vDados.ZipCopia := '';

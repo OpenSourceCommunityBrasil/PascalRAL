@@ -35,7 +35,6 @@
         "SysTypes",
         "URDWDm",
         "URDWServer",
-        "dmdwcgiserver",
         "dwCGIRunner",
         "dwISAPIRunner",
         "restdwdrivermydac",
@@ -343,7 +342,8 @@
       ],
       "mapa": {
         "AuthenticationOptions": "RDWAuth(%s)",
-        "ServerParams": "RDWAuth(%s)"
+        "ServerParams": "RDWAuth(%s)",
+        "Authenticator": "RDWAuth(%s).Authenticator"
       },
       "receptores": [
         "TRALRESTDWIndyServicePooler",
@@ -351,13 +351,16 @@
         "TRESTDWfpHttpServicePooler",
         "TRESTDWIcsServicePooler",
         "TRESTDWHttpDefServicePooler",
+        "TRESTDWShellService",
         "TRESTServicePooler",
         "TRESTDWServiceSynPooler",
         "TRESTServiceCGI",
         "TRALIndyServer",
         "TRALSynopseServer",
         "TRALCGIServer",
-        "TRALfpHttpServer"
+        "TRALfpHttpServer",
+        "TRALWebBrokerServer",
+        "TRALWebModuleServer"
       ],
       "unit": "RALMigRDWAuth",
       "descricao": {
@@ -366,9 +369,9 @@
         "es-ES": "El código que elige la autenticación del servidor en ejecución sigue igual, por medio de la unit RALMigRDWAuth creada en su proyecto: enciende y apaga los plugins de autenticación de RAL (TRALServerBasicAuth y TRALServerJWTAuth)."
       },
       "comportamento": {
-        "pt-BR": "Com Bearer ou Token, o servidor recusa toda requisição até você definir a chave (TokenHash) e escrever o OnGetToken do TRALServerJWTAuth, que decide quem recebe um token. Os tokens do RAL são JWT: os emitidos pelo RDW não valem mais.",
-        "en-US": "With Bearer or Token the server refuses every request until you set the key (TokenHash) and write OnGetToken of the TRALServerJWTAuth, which decides who gets a token. RAL tokens are JWT: the ones RDW issued are no longer valid.",
-        "es-ES": "Con Bearer o Token el servidor rechaza toda petición hasta que usted defina la clave (TokenHash) y escriba el OnGetToken del TRALServerJWTAuth, que decide quién recibe un token. Los tokens de RAL son JWT: los emitidos por RDW ya no valen."
+        "pt-BR": "Com Bearer ou Token, quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens do RAL são JWT: os emitidos pelo RDW não valem mais. Sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar.",
+        "en-US": "With Bearer or Token the events OnGetToken and OnUserTokenAuth of the DataModule give and check the token; without OnGetToken nobody gets a token and the server refuses every request. RAL tokens are JWT: the ones RDW issued are no longer valid. Without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops.",
+        "es-ES": "Con Bearer o Token, los eventos OnGetToken y OnUserTokenAuth del DataModule dan y revisan el token; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens de RAL son JWT: los emitidos por RDW ya no valen. Sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, use RDWAuth(<servidor>) da unit RALMigRDWAuth no lugar de AuthenticationOptions, ou o plugin de autenticação do RAL direto.",
@@ -395,13 +398,16 @@
         "TRESTDWfpHttpServicePooler",
         "TRESTDWIcsServicePooler",
         "TRESTDWHttpDefServicePooler",
+        "TRESTDWShellService",
         "TRESTServicePooler",
         "TRESTDWServiceSynPooler",
         "TRESTServiceCGI",
         "TRALIndyServer",
         "TRALSynopseServer",
         "TRALCGIServer",
-        "TRALfpHttpServer"
+        "TRALfpHttpServer",
+        "TRALWebBrokerServer",
+        "TRALWebModuleServer"
       ],
       "unit": "RALMigRDWFiles",
       "descricao": {
@@ -443,13 +449,16 @@
         "TRESTDWfpHttpServicePooler",
         "TRESTDWIcsServicePooler",
         "TRESTDWHttpDefServicePooler",
+        "TRESTDWShellService",
         "TRESTServicePooler",
         "TRESTDWServiceSynPooler",
         "TRESTServiceCGI",
         "TRALIndyServer",
         "TRALSynopseServer",
         "TRALCGIServer",
-        "TRALfpHttpServer"
+        "TRALfpHttpServer",
+        "TRALWebBrokerServer",
+        "TRALWebModuleServer"
       ],
       "unit": "RALMigRDWTLS",
       "descricao": {
@@ -472,7 +481,7 @@
         "form",
         "pas"
       ],
-      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
+      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTDWShellService;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
       "propriedades": [
         "CORS"
       ],
@@ -514,7 +523,7 @@
         "form",
         "pas"
       ],
-      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
+      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTDWShellService;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
       "propriedades": [
         "AuthenticationOptions.AuthorizationOption",
         "AuthenticationOptions.OptionParams.Username",
@@ -561,7 +570,7 @@
         "form",
         "pas"
       ],
-      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
+      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTDWShellService;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
       "propriedades": [
         "ServerParams.HasAuthentication",
         "ServerParams.UserName",
@@ -610,11 +619,20 @@
         "form",
         "pas"
       ],
-      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
+      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTDWShellService;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
       "propriedades": [
-        "AuthenticationOptions.AuthorizationOption"
+        "AuthenticationOptions.AuthorizationOption",
+        "AuthenticationOptions.OptionParams.GetTokenEvent",
+        "AuthenticationOptions.OptionParams.LifeCycle",
+        "AuthenticationOptions.OptionParams.ServerSignature",
+        "AuthenticationOptions.OptionParams.TokenHash"
       ],
-      "mapeamento": {},
+      "mapeamento": {
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "AuthRoute.Route",
+        "AuthenticationOptions.OptionParams.LifeCycle": "ExpirationSecs",
+        "AuthenticationOptions.OptionParams.ServerSignature": "Issuer",
+        "AuthenticationOptions.OptionParams.TokenHash": "SignSecretKey"
+      },
       "fixos": {},
       "componente": "TRALServerJWTAuth",
       "unit": "RALAuthentication",
@@ -627,19 +645,22 @@
       },
       "descartar": [],
       "descricao": {
-        "pt-BR": "SEGURANÇA: o servidor usava autenticação Bearer do REST DataWare, que não tem conversão automática. O servidor ganhou um TRALServerJWTAuth sem chave de assinatura e sem eventos: ele recusa todos os pedidos até você configurar a autenticação. Nada fica aberto.",
-        "en-US": "SECURITY: the server used REST DataWare Bearer authentication, which has no automatic conversion. The server got a TRALServerJWTAuth with no signing key and no events: it refuses every request until you configure authentication. Nothing is left open.",
-        "es-ES": "SEGURIDAD: el servidor usaba autenticación Bearer de REST DataWare, que no tiene conversión automática. El servidor recibió un TRALServerJWTAuth sin clave de firma y sin eventos: rechaza todas las solicitudes hasta que configure la autenticación. Nada queda abierto."
+        "pt-BR": "A autenticação por token do REST DataWare virou um TRALServerJWTAuth ligado ao servidor, com a rota, a chave, a validade e a assinatura do formulário. Os tokens passam a ser JWT do RAL, no cabeçalho Authorization: Bearer.",
+        "en-US": "The token authentication of REST DataWare became a TRALServerJWTAuth linked to the server, with the route, the key, the lifetime and the signature of the form. The tokens are now RAL's JWT, in the header Authorization: Bearer.",
+        "es-ES": "La autenticación por token de REST DataWare pasó a ser un TRALServerJWTAuth enlazado al servidor, con la ruta, la clave, la validez y la firma del formulario. Los tokens pasan a ser JWT de RAL, en la cabecera Authorization: Bearer."
       },
       "manual": {
-        "pt-BR": "SEGURANÇA: o servidor %nome% de %arquivo% usava autenticação Bearer e agora recusa todos os pedidos (TRALServerJWTAuth sem SignSecretKey). Defina SignSecretKey e escreva OnGetToken e OnValidate (a validação original do evento GetToken do RDW está no código desativado).",
-        "en-US": "SECURITY: the server %nome% in %arquivo% used Bearer authentication and now refuses every request (TRALServerJWTAuth without SignSecretKey). Set SignSecretKey and write OnGetToken and OnValidate (the original validation of RDW's GetToken event is in the disabled code).",
-        "es-ES": "SEGURIDAD: el servidor %nome% de %arquivo% usaba autenticación Bearer y ahora rechaza todas las solicitudes (TRALServerJWTAuth sin SignSecretKey). Defina SignSecretKey y escriba OnGetToken y OnValidate (la validación original del evento GetToken de RDW está en el código desactivado)."
+        "pt-BR": "No servidor %nome% de %arquivo%: solte um TRALServerJWTAuth, defina Server = %nome%, SignSecretKey e OnGetToken. Acrescente RALAuthentication ao uses.",
+        "en-US": "On the server %nome% in %arquivo%: drop a TRALServerJWTAuth, set Server = %nome%, SignSecretKey and OnGetToken. Add RALAuthentication to the uses clause.",
+        "es-ES": "En el servidor %nome% de %arquivo%: suelte un TRALServerJWTAuth, defina Server = %nome%, SignSecretKey y OnGetToken. Agregue RALAuthentication al uses."
       },
       "comportamento": {
-        "pt-BR": "SEGURANÇA: O servidor %nome% recusa todos os pedidos até a autenticação ser configurada (plugin %componente% sem chave).",
-        "en-US": "SECURITY: The server %nome% refuses every request until authentication is configured (plugin %componente% with no key).",
-        "es-ES": "SEGURIDAD: El servidor %nome% rechaza todas las solicitudes hasta que se configure la autenticación (plugin %componente% sin clave)."
+        "pt-BR": "O servidor %nome% exige um token (plugin %componente%, JWT). Quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule, pela unit RALMigRDWAuth; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens emitidos pelo RDW não valem mais: os clientes precisam entrar de novo. O TokenHash padrão do RDW é igual em todos os programas e não é aproveitado: sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar; para mantê-los, defina SignSecretKey.",
+        "en-US": "The server %nome% requires a token (plugin %componente%, JWT). The events OnGetToken and OnUserTokenAuth of the DataModule give and check it, through the unit RALMigRDWAuth; without OnGetToken nobody gets a token and the server refuses every request. The tokens RDW issued no longer count: the clients have to log in again. The default TokenHash of RDW is the same in every program and is not carried over: without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops; to keep them, set SignSecretKey.",
+        "es-ES": "El servidor %nome% exige un token (plugin %componente%, JWT). Lo dan y lo revisan los eventos OnGetToken y OnUserTokenAuth del DataModule, por la unit RALMigRDWAuth; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens que emitió RDW ya no valen: los clientes tienen que entrar de nuevo. El TokenHash por defecto de RDW es igual en todos los programas y no se aprovecha: sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene; para conservarlos, defina SignSecretKey."
+      },
+      "omitir-valores": {
+        "SignSecretKey": "'RDWTS_HASH0011'"
       }
     },
     {
@@ -650,11 +671,20 @@
         "form",
         "pas"
       ],
-      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
+      "classe-dona": "TRALRESTDWIndyServicePooler;TRESTDWIdServicePooler;TRESTDWfpHttpServicePooler;TRESTDWIcsServicePooler;TRESTDWHttpDefServicePooler;TRESTDWShellService;TRESTServicePooler;TRESTDWServiceSynPooler;TRESTServiceCGI",
       "propriedades": [
-        "AuthenticationOptions.AuthorizationOption"
+        "AuthenticationOptions.AuthorizationOption",
+        "AuthenticationOptions.OptionParams.GetTokenEvent",
+        "AuthenticationOptions.OptionParams.LifeCycle",
+        "AuthenticationOptions.OptionParams.ServerSignature",
+        "AuthenticationOptions.OptionParams.TokenHash"
       ],
-      "mapeamento": {},
+      "mapeamento": {
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "AuthRoute.Route",
+        "AuthenticationOptions.OptionParams.LifeCycle": "ExpirationSecs",
+        "AuthenticationOptions.OptionParams.ServerSignature": "Issuer",
+        "AuthenticationOptions.OptionParams.TokenHash": "SignSecretKey"
+      },
       "fixos": {},
       "componente": "TRALServerJWTAuth",
       "unit": "RALAuthentication",
@@ -667,19 +697,22 @@
       },
       "descartar": [],
       "descricao": {
-        "pt-BR": "SEGURANÇA: o servidor usava autenticação Token do REST DataWare, que não tem conversão automática. O servidor ganhou um TRALServerJWTAuth sem chave de assinatura e sem eventos: ele recusa todos os pedidos até você configurar a autenticação. Nada fica aberto.",
-        "en-US": "SECURITY: the server used REST DataWare Token authentication, which has no automatic conversion. The server got a TRALServerJWTAuth with no signing key and no events: it refuses every request until you configure authentication. Nothing is left open.",
-        "es-ES": "SEGURIDAD: el servidor usaba autenticación Token de REST DataWare, que no tiene conversión automática. El servidor recibió un TRALServerJWTAuth sin clave de firma y sin eventos: rechaza todas las solicitudes hasta que configure la autenticación. Nada queda abierto."
+        "pt-BR": "A autenticação por token do REST DataWare virou um TRALServerJWTAuth ligado ao servidor, com a rota, a chave, a validade e a assinatura do formulário. Os tokens passam a ser JWT do RAL, no cabeçalho Authorization: Bearer.",
+        "en-US": "The token authentication of REST DataWare became a TRALServerJWTAuth linked to the server, with the route, the key, the lifetime and the signature of the form. The tokens are now RAL's JWT, in the header Authorization: Bearer.",
+        "es-ES": "La autenticación por token de REST DataWare pasó a ser un TRALServerJWTAuth enlazado al servidor, con la ruta, la clave, la validez y la firma del formulario. Los tokens pasan a ser JWT de RAL, en la cabecera Authorization: Bearer."
       },
       "manual": {
-        "pt-BR": "SEGURANÇA: o servidor %nome% de %arquivo% usava autenticação Token e agora recusa todos os pedidos (TRALServerJWTAuth sem SignSecretKey). Defina SignSecretKey e escreva OnGetToken e OnValidate (a validação original do evento GetToken do RDW está no código desativado).",
-        "en-US": "SECURITY: the server %nome% in %arquivo% used Token authentication and now refuses every request (TRALServerJWTAuth without SignSecretKey). Set SignSecretKey and write OnGetToken and OnValidate (the original validation of RDW's GetToken event is in the disabled code).",
-        "es-ES": "SEGURIDAD: el servidor %nome% de %arquivo% usaba autenticación Token y ahora rechaza todas las solicitudes (TRALServerJWTAuth sin SignSecretKey). Defina SignSecretKey y escriba OnGetToken y OnValidate (la validación original del evento GetToken de RDW está en el código desactivado)."
+        "pt-BR": "No servidor %nome% de %arquivo%: solte um TRALServerJWTAuth, defina Server = %nome%, SignSecretKey e OnGetToken. Acrescente RALAuthentication ao uses.",
+        "en-US": "On the server %nome% in %arquivo%: drop a TRALServerJWTAuth, set Server = %nome%, SignSecretKey and OnGetToken. Add RALAuthentication to the uses clause.",
+        "es-ES": "En el servidor %nome% de %arquivo%: suelte un TRALServerJWTAuth, defina Server = %nome%, SignSecretKey y OnGetToken. Agregue RALAuthentication al uses."
       },
       "comportamento": {
-        "pt-BR": "SEGURANÇA: O servidor %nome% recusa todos os pedidos até a autenticação ser configurada (plugin %componente% sem chave).",
-        "en-US": "SECURITY: The server %nome% refuses every request until authentication is configured (plugin %componente% with no key).",
-        "es-ES": "SEGURIDAD: El servidor %nome% rechaza todas las solicitudes hasta que se configure la autenticación (plugin %componente% sin clave)."
+        "pt-BR": "O servidor %nome% exige um token (plugin %componente%, JWT). Quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule, pela unit RALMigRDWAuth; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens emitidos pelo RDW não valem mais: os clientes precisam entrar de novo. O TokenHash padrão do RDW é igual em todos os programas e não é aproveitado: sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar; para mantê-los, defina SignSecretKey.",
+        "en-US": "The server %nome% requires a token (plugin %componente%, JWT). The events OnGetToken and OnUserTokenAuth of the DataModule give and check it, through the unit RALMigRDWAuth; without OnGetToken nobody gets a token and the server refuses every request. The tokens RDW issued no longer count: the clients have to log in again. The default TokenHash of RDW is the same in every program and is not carried over: without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops; to keep them, set SignSecretKey.",
+        "es-ES": "El servidor %nome% exige un token (plugin %componente%, JWT). Lo dan y lo revisan los eventos OnGetToken y OnUserTokenAuth del DataModule, por la unit RALMigRDWAuth; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens que emitió RDW ya no valen: los clientes tienen que entrar de nuevo. El TokenHash por defecto de RDW es igual en todos los programas y no se aprovecha: sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene; para conservarlos, defina SignSecretKey."
+      },
+      "omitir-valores": {
+        "SignSecretKey": "'RDWTS_HASH0011'"
       }
     },
     {
@@ -736,17 +769,34 @@
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "'Protected Space...'",
         "AuthenticationOptions.OptionParams.Custom404TitleMessage": "'(404) The address you are looking for does not exist'",
         "AuthenticationOptions.OptionParams.Custom404BodyMessage": "'404'",
-        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'"
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "'token'",
+        "ProxyOptions.ProxyPort": "0|8888"
       },
       "descricao": {
-        "pt-BR": "O servidor TRALRESTDWIndyServicePooler do RESTDW2RAL vira um TRALIndyServer. ServicePort passa a Port; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
-        "en-US": "The RESTDW2RAL server TRALRESTDWIndyServicePooler becomes a TRALIndyServer. ServicePort becomes Port; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
-        "es-ES": "El servidor TRALRESTDWIndyServicePooler de RESTDW2RAL pasa a ser un TRALIndyServer. ServicePort pasa a Port; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+        "pt-BR": "O servidor TRALRESTDWIndyServicePooler do RESTDW2RAL vira um TRALIndyServer. ServicePort passa a Port; a autenticação e o CORS viram plugins ligados a ele, o certificado e os arquivos passam por units criadas no projeto e ServerMethodClass vira a ligação das rotas do DataModule. O que o RAL não tem (cripto, AccessTag...) sai do formulário e aparece como item para você.",
+        "en-US": "The RESTDW2RAL server TRALRESTDWIndyServicePooler becomes a TRALIndyServer. ServicePort becomes Port; authentication and CORS become plugins linked to it, the certificate and the files go through units created in the project and ServerMethodClass becomes the link of the DataModule's routes. What RAL does not have (encryption, AccessTag...) leaves the form and shows up as an item for you.",
+        "es-ES": "El servidor TRALRESTDWIndyServicePooler de RESTDW2RAL pasa a ser un TRALIndyServer. ServicePort pasa a Port; la autenticación y el CORS pasan a ser plugins enlazados a él, el certificado y los archivos pasan por units creadas en el proyecto y ServerMethodClass pasa a ser el enlace de las rutas del DataModule. Lo que RAL no tiene (cifrado, AccessTag...) sale del formulario y aparece como un ítem para usted."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "autenticador": "Authenticator",
+      "autenticador-classes": [
+        "TRESTDWAuthBasic",
+        "TRESTDWAuthToken",
+        "TRALServerBasicAuth",
+        "TRALServerJWTAuth"
+      ],
+      "comportamento": {
+        "pt-BR": "O servidor %nome% exige um token (plugin %componente%, JWT). Quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule, pela unit RALMigRDWAuth; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens emitidos pelo RDW não valem mais: os clientes precisam entrar de novo. O TokenHash padrão do RDW é igual em todos os programas e não é aproveitado: sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar; para mantê-los, defina SignSecretKey.",
+        "en-US": "The server %nome% requires a token (plugin %componente%, JWT). The events OnGetToken and OnUserTokenAuth of the DataModule give and check it, through the unit RALMigRDWAuth; without OnGetToken nobody gets a token and the server refuses every request. The tokens RDW issued no longer count: the clients have to log in again. The default TokenHash of RDW is the same in every program and is not carried over: without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops; to keep them, set SignSecretKey.",
+        "es-ES": "El servidor %nome% exige un token (plugin %componente%, JWT). Lo dan y lo revisan los eventos OnGetToken y OnUserTokenAuth del DataModule, por la unit RALMigRDWAuth; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens que emitió RDW ya no valen: los clientes tienen que entrar de nuevo. El TokenHash por defecto de RDW es igual en todos los programas y no se aprovecha: sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene; para conservarlos, defina SignSecretKey."
       }
     },
     {
@@ -772,6 +822,42 @@
         "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-tipos-simples",
+      "topico": "rdw-dados",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "mapa": {
+        "DWLongDouble": "Extended",
+        "DWFloat": "Real",
+        "DWDouble": "Double",
+        "DWCurrency": "Currency",
+        "DWBoolean": "Boolean",
+        "DWInteger": "Integer",
+        "DWInt16": "Integer",
+        "DWInt32": "Integer",
+        "DWInt64": "Int64",
+        "DWUInt16": "Word",
+        "DWUInt32": "LongWord",
+        "DWString": "string",
+        "DWWideString": "WideString",
+        "DWWideChar": "WideChar"
+      },
+      "descricao": {
+        "pt-BR": "%de% era só o nome que o RDW dava a um tipo do Pascal, e passa a ser %para%.",
+        "en-US": "%de% was only the name RDW gave a Pascal type, and becomes %para%.",
+        "es-ES": "%de% era solo el nombre que RDW daba a un tipo de Pascal, y pasa a ser %para%."
+      },
+      "manual": {
+        "pt-BR": "Troque %de% por %para%.",
+        "en-US": "Replace %de% with %para%.",
+        "es-ES": "Cambie %de% por %para%."
       }
     },
     {
@@ -948,30 +1034,6 @@
       "topico": "rdw-servidor"
     },
     {
-      "id": "2.0/rdw-uses-ralcgiserver",
-      "acao": "uses-adicionar",
-      "onde": [
-        "pas",
-        "dpr",
-        "lpr"
-      ],
-      "unit": "RALCGIServer",
-      "quando-identificador": [
-        "TRALCGIServer"
-      ],
-      "descricao": {
-        "pt-BR": "TRALCGIServer fica na unit RALCGIServer: quem usa o tipo precisa dela no uses.",
-        "en-US": "TRALCGIServer is in the unit RALCGIServer: who uses the type needs it in the uses clause.",
-        "es-ES": "TRALCGIServer está en la unit RALCGIServer: quien usa el tipo la necesita en el uses."
-      },
-      "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
-        "en-US": "In %arquivo%, add %unit% to the uses clause.",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
-      },
-      "topico": "rdw-servidor"
-    },
-    {
       "id": "2.0/rdw-uses-ralfphttpserver",
       "acao": "uses-adicionar",
       "onde": [
@@ -1092,6 +1154,54 @@
       "topico": "rdw-servidor"
     },
     {
+      "id": "2.0/rdw-uses-ralwebmoduleserver",
+      "acao": "uses-adicionar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "unit": "RALWebModuleServer",
+      "quando-identificador": [
+        "TRALWebModuleServer"
+      ],
+      "descricao": {
+        "pt-BR": "TRALWebModuleServer fica na unit RALWebModuleServer: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALWebModuleServer is in the unit RALWebModuleServer: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALWebModuleServer está en la unit RALWebModuleServer: quien usa el tipo la necesita en el uses."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
+      },
+      "topico": "rdw-servidor"
+    },
+    {
+      "id": "2.0/rdw-uses-ralwebbrokerserver",
+      "acao": "uses-adicionar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "unit": "RALWebBrokerServer",
+      "quando-identificador": [
+        "TRALWebBrokerServer"
+      ],
+      "descricao": {
+        "pt-BR": "TRALWebBrokerServer fica na unit RALWebBrokerServer: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALWebBrokerServer is in the unit RALWebBrokerServer: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALWebBrokerServer está en la unit RALWebBrokerServer: quien usa el tipo la necesita en el uses."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
+      },
+      "topico": "rdw-servidor"
+    },
+    {
       "id": "2.0/rdw-uses-ralclient",
       "acao": "uses-adicionar",
       "onde": [
@@ -1189,6 +1299,7 @@
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
       },
       "padroes": {
+        "OnBeforeGetToken": "*",
         "AuthenticationOptions.AuthorizationOption": "rdwAONone",
         "AuthenticationOptions.OptionParams.AuthDialog": "*",
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
@@ -1249,7 +1360,8 @@
         "CertMode": "*",
         "PortCert": "*",
         "CertFile": "''",
-        "KeyFile": "''"
+        "KeyFile": "''",
+        "ContentType": "'application/x-www-form-urlencoded'|'application/json'"
       },
       "sem-efeito": [
         "BinaryRequest",
@@ -2611,7 +2723,6 @@
         "TRESTDWServiceNotificationBase",
         "TRESTDWSessionError",
         "TRESTDWSessionList",
-        "TRESTDWShellService",
         "TRESTDWSortMethod",
         "TRESTDWStorageBase",
         "TRESTDWStorageBin",
@@ -2986,6 +3097,7 @@
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
       },
       "padroes": {
+        "OnBeforeGetToken": "*",
         "AuthenticationOptions.AuthorizationOption": "rdwAONone",
         "AuthenticationOptions.OptionParams.AuthDialog": "*",
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
@@ -3046,7 +3158,8 @@
         "CertMode": "*",
         "PortCert": "*",
         "CertFile": "''",
-        "KeyFile": "''"
+        "KeyFile": "''",
+        "ContentType": "'application/x-www-form-urlencoded'|'application/json'"
       },
       "sem-efeito": [
         "BinaryRequest",
@@ -3514,17 +3627,34 @@
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "'Protected Space...'",
         "AuthenticationOptions.OptionParams.Custom404TitleMessage": "'(404) The address you are looking for does not exist'",
         "AuthenticationOptions.OptionParams.Custom404BodyMessage": "'404'",
-        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'"
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "'token'",
+        "ProxyOptions.ProxyPort": "0|8888"
       },
       "descricao": {
-        "pt-BR": "O servidor TRESTDWIdServicePooler do REST DataWare 2.1 vira um TRALIndyServer. ServicePort passa a Port; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
-        "en-US": "The REST DataWare 2.1 server TRESTDWIdServicePooler becomes a TRALIndyServer. ServicePort becomes Port; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
-        "es-ES": "El servidor TRESTDWIdServicePooler de REST DataWare 2.1 pasa a ser un TRALIndyServer. ServicePort pasa a Port; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+        "pt-BR": "O servidor TRESTDWIdServicePooler do REST DataWare 2.1 vira um TRALIndyServer. ServicePort passa a Port; a autenticação e o CORS viram plugins ligados a ele, o certificado e os arquivos passam por units criadas no projeto e ServerMethodClass vira a ligação das rotas do DataModule. O que o RAL não tem (cripto, AccessTag...) sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 2.1 server TRESTDWIdServicePooler becomes a TRALIndyServer. ServicePort becomes Port; authentication and CORS become plugins linked to it, the certificate and the files go through units created in the project and ServerMethodClass becomes the link of the DataModule's routes. What RAL does not have (encryption, AccessTag...) leaves the form and shows up as an item for you.",
+        "es-ES": "El servidor TRESTDWIdServicePooler de REST DataWare 2.1 pasa a ser un TRALIndyServer. ServicePort pasa a Port; la autenticación y el CORS pasan a ser plugins enlazados a él, el certificado y los archivos pasan por units creadas en el proyecto y ServerMethodClass pasa a ser el enlace de las rutas del DataModule. Lo que RAL no tiene (cifrado, AccessTag...) sale del formulario y aparece como un ítem para usted."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "autenticador": "Authenticator",
+      "autenticador-classes": [
+        "TRESTDWAuthBasic",
+        "TRESTDWAuthToken",
+        "TRALServerBasicAuth",
+        "TRALServerJWTAuth"
+      ],
+      "comportamento": {
+        "pt-BR": "O servidor %nome% exige um token (plugin %componente%, JWT). Quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule, pela unit RALMigRDWAuth; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens emitidos pelo RDW não valem mais: os clientes precisam entrar de novo. O TokenHash padrão do RDW é igual em todos os programas e não é aproveitado: sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar; para mantê-los, defina SignSecretKey.",
+        "en-US": "The server %nome% requires a token (plugin %componente%, JWT). The events OnGetToken and OnUserTokenAuth of the DataModule give and check it, through the unit RALMigRDWAuth; without OnGetToken nobody gets a token and the server refuses every request. The tokens RDW issued no longer count: the clients have to log in again. The default TokenHash of RDW is the same in every program and is not carried over: without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops; to keep them, set SignSecretKey.",
+        "es-ES": "El servidor %nome% exige un token (plugin %componente%, JWT). Lo dan y lo revisan los eventos OnGetToken y OnUserTokenAuth del DataModule, por la unit RALMigRDWAuth; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens que emitió RDW ya no valen: los clientes tienen que entrar de nuevo. El TokenHash por defecto de RDW es igual en todos los programas y no se aprovecha: sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene; para conservarlos, defina SignSecretKey."
       }
     },
     {
@@ -3564,6 +3694,7 @@
       ],
       "url-porta-padrao": "8082",
       "padroes": {
+        "OnBeforeGetToken": "*",
         "AuthenticationOptions.AuthorizationOption": "rdwAONone",
         "AuthenticationOptions.OptionParams.AuthDialog": "*",
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
@@ -3624,7 +3755,8 @@
         "CertMode": "*",
         "PortCert": "*",
         "CertFile": "''",
-        "KeyFile": "''"
+        "KeyFile": "''",
+        "ContentType": "'application/x-www-form-urlencoded'|'application/json'"
       },
       "sem-efeito": [
         "BinaryRequest",
@@ -3696,6 +3828,7 @@
       ],
       "url-porta-padrao": "8082",
       "padroes": {
+        "OnBeforeGetToken": "*",
         "AuthenticationOptions.AuthorizationOption": "rdwAONone",
         "AuthenticationOptions.OptionParams.AuthDialog": "*",
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
@@ -3756,7 +3889,8 @@
         "CertMode": "*",
         "PortCert": "*",
         "CertFile": "''",
-        "KeyFile": "''"
+        "KeyFile": "''",
+        "ContentType": "'application/x-www-form-urlencoded'|'application/json'"
       },
       "sem-efeito": [
         "BinaryRequest",
@@ -3868,17 +4002,34 @@
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "'Protected Space...'",
         "AuthenticationOptions.OptionParams.Custom404TitleMessage": "'(404) The address you are looking for does not exist'",
         "AuthenticationOptions.OptionParams.Custom404BodyMessage": "'404'",
-        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'"
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "'token'",
+        "ProxyOptions.ProxyPort": "0|8888"
       },
       "descricao": {
-        "pt-BR": "O servidor TRESTDWfpHttpServicePooler do REST DataWare 2.1 vira um TRALfpHttpServer. ServicePort passa a Port; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
-        "en-US": "The REST DataWare 2.1 server TRESTDWfpHttpServicePooler becomes a TRALfpHttpServer. ServicePort becomes Port; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
-        "es-ES": "El servidor TRESTDWfpHttpServicePooler de REST DataWare 2.1 pasa a ser un TRALfpHttpServer. ServicePort pasa a Port; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+        "pt-BR": "O servidor TRESTDWfpHttpServicePooler do REST DataWare 2.1 vira um TRALfpHttpServer. ServicePort passa a Port; a autenticação e o CORS viram plugins ligados a ele, o certificado e os arquivos passam por units criadas no projeto e ServerMethodClass vira a ligação das rotas do DataModule. O que o RAL não tem (cripto, AccessTag...) sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 2.1 server TRESTDWfpHttpServicePooler becomes a TRALfpHttpServer. ServicePort becomes Port; authentication and CORS become plugins linked to it, the certificate and the files go through units created in the project and ServerMethodClass becomes the link of the DataModule's routes. What RAL does not have (encryption, AccessTag...) leaves the form and shows up as an item for you.",
+        "es-ES": "El servidor TRESTDWfpHttpServicePooler de REST DataWare 2.1 pasa a ser un TRALfpHttpServer. ServicePort pasa a Port; la autenticación y el CORS pasan a ser plugins enlazados a él, el certificado y los archivos pasan por units creadas en el proyecto y ServerMethodClass pasa a ser el enlace de las rutas del DataModule. Lo que RAL no tiene (cifrado, AccessTag...) sale del formulario y aparece como un ítem para usted."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "autenticador": "Authenticator",
+      "autenticador-classes": [
+        "TRESTDWAuthBasic",
+        "TRESTDWAuthToken",
+        "TRALServerBasicAuth",
+        "TRALServerJWTAuth"
+      ],
+      "comportamento": {
+        "pt-BR": "O servidor %nome% exige um token (plugin %componente%, JWT). Quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule, pela unit RALMigRDWAuth; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens emitidos pelo RDW não valem mais: os clientes precisam entrar de novo. O TokenHash padrão do RDW é igual em todos os programas e não é aproveitado: sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar; para mantê-los, defina SignSecretKey.",
+        "en-US": "The server %nome% requires a token (plugin %componente%, JWT). The events OnGetToken and OnUserTokenAuth of the DataModule give and check it, through the unit RALMigRDWAuth; without OnGetToken nobody gets a token and the server refuses every request. The tokens RDW issued no longer count: the clients have to log in again. The default TokenHash of RDW is the same in every program and is not carried over: without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops; to keep them, set SignSecretKey.",
+        "es-ES": "El servidor %nome% exige un token (plugin %componente%, JWT). Lo dan y lo revisan los eventos OnGetToken y OnUserTokenAuth del DataModule, por la unit RALMigRDWAuth; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens que emitió RDW ya no valen: los clientes tienen que entrar de nuevo. El TokenHash por defecto de RDW es igual en todos los programas y no se aprovecha: sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene; para conservarlos, defina SignSecretKey."
       }
     },
     {
@@ -3958,18 +4109,121 @@
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "'Protected Space...'",
         "AuthenticationOptions.OptionParams.Custom404TitleMessage": "'(404) The address you are looking for does not exist'",
         "AuthenticationOptions.OptionParams.Custom404BodyMessage": "'404'",
-        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'"
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "'token'",
+        "ProxyOptions.ProxyPort": "0|8888"
       },
       "descricao": {
-        "pt-BR": "O servidor TRESTDWIcsServicePooler do REST DataWare 2.1 vira um TRALIndyServer. ServicePort passa a Port; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
-        "en-US": "The REST DataWare 2.1 server TRESTDWIcsServicePooler becomes a TRALIndyServer. ServicePort becomes Port; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
-        "es-ES": "El servidor TRESTDWIcsServicePooler de REST DataWare 2.1 pasa a ser un TRALIndyServer. ServicePort pasa a Port; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+        "pt-BR": "O servidor TRESTDWIcsServicePooler do REST DataWare 2.1 vira um TRALIndyServer. ServicePort passa a Port; a autenticação e o CORS viram plugins ligados a ele, o certificado e os arquivos passam por units criadas no projeto e ServerMethodClass vira a ligação das rotas do DataModule. O que o RAL não tem (cripto, AccessTag...) sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 2.1 server TRESTDWIcsServicePooler becomes a TRALIndyServer. ServicePort becomes Port; authentication and CORS become plugins linked to it, the certificate and the files go through units created in the project and ServerMethodClass becomes the link of the DataModule's routes. What RAL does not have (encryption, AccessTag...) leaves the form and shows up as an item for you.",
+        "es-ES": "El servidor TRESTDWIcsServicePooler de REST DataWare 2.1 pasa a ser un TRALIndyServer. ServicePort pasa a Port; la autenticación y el CORS pasan a ser plugins enlazados a él, el certificado y los archivos pasan por units creadas en el proyecto y ServerMethodClass pasa a ser el enlace de las rutas del DataModule. Lo que RAL no tiene (cifrado, AccessTag...) sale del formulario y aparece como un ítem para usted."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "autenticador": "Authenticator",
+      "autenticador-classes": [
+        "TRESTDWAuthBasic",
+        "TRESTDWAuthToken",
+        "TRALServerBasicAuth",
+        "TRALServerJWTAuth"
+      ],
+      "comportamento": {
+        "pt-BR": "O servidor %nome% exige um token (plugin %componente%, JWT). Quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule, pela unit RALMigRDWAuth; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens emitidos pelo RDW não valem mais: os clientes precisam entrar de novo. O TokenHash padrão do RDW é igual em todos os programas e não é aproveitado: sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar; para mantê-los, defina SignSecretKey.",
+        "en-US": "The server %nome% requires a token (plugin %componente%, JWT). The events OnGetToken and OnUserTokenAuth of the DataModule give and check it, through the unit RALMigRDWAuth; without OnGetToken nobody gets a token and the server refuses every request. The tokens RDW issued no longer count: the clients have to log in again. The default TokenHash of RDW is the same in every program and is not carried over: without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops; to keep them, set SignSecretKey.",
+        "es-ES": "El servidor %nome% exige un token (plugin %componente%, JWT). Lo dan y lo revisan los eventos OnGetToken y OnUserTokenAuth del DataModule, por la unit RALMigRDWAuth; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens que emitió RDW ya no valen: los clientes tienen que entrar de nuevo. El TokenHash por defecto de RDW es igual en todos los programas y no se aprovecha: sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene; para conservarlos, defina SignSecretKey."
       }
+    },
+    {
+      "id": "2.0/rdw-servidor-classe-trestdwshellservice",
+      "topico": "rdw-servidor",
+      "acao": "classe-substituir",
+      "onde": [
+        "form"
+      ],
+      "de": "TRESTDWShellService",
+      "para": "TRALWebBrokerServer",
+      "unit": "RALWebBrokerServer",
+      "propriedades": {
+        "ServicePort": "Port"
+      },
+      "padroes": {
+        "CORS": "False",
+        "CORS_CustomHeaders.Strings": "*",
+        "CriptOptions.Use": "False",
+        "CriptOptions.Key": "'RDWBASEKEY256'",
+        "DatabaseCharSet": "csUndefined",
+        "EncodeErrors": "False",
+        "EncodeStrings": "*",
+        "Encoding": "esUtf8",
+        "ForceWelcomeAccess": "False",
+        "MultiCORE": "*",
+        "PathTraversalRaiseError": "*",
+        "RequestTimeout": "-1",
+        "RootPath": "'/'|'.'|''|'.\\'|'./'",
+        "SSLMethod": "*",
+        "SSLMode": "*",
+        "SSLVerifyDepth": "*",
+        "SSLVerifyMode": "*",
+        "SSLVersion": "*",
+        "SSLVersions": "*",
+        "SSLCacheModes": "*",
+        "SSLCliCertMethod": "sslCliCertNone",
+        "UseSSL": "False",
+        "ServerThreadPoolCount": "*",
+        "TokenOptions.Active": "False",
+        "TokenOptions.LifeCycle": "*",
+        "TokenOptions.ServerRequest": "*",
+        "TokenOptions.TokenHash": "'RDWTS_HASH'",
+        "ServerIPVersionConfig.IPv4Address": "'0.0.0.0'",
+        "ServerIPVersionConfig.IPv6Address": "'::'",
+        "BruteForceProtection.BruteForceProtectionStatus": "False",
+        "ListenBacklog": "*",
+        "BuffSizeBytes": "*",
+        "UseTaurus": "*",
+        "ServerStatusCheck": "False",
+        "ServerContext": "*",
+        "ProxyOptions.Port": "8888",
+        "AuthenticationOptions.AuthorizationOption": "rdwAONone",
+        "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "'Protected Space...'",
+        "AuthenticationOptions.OptionParams.Custom404TitleMessage": "'(404) The address you are looking for does not exist'",
+        "AuthenticationOptions.OptionParams.Custom404BodyMessage": "'404'",
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "'token'",
+        "ProxyOptions.ProxyPort": "0|8888"
+      },
+      "descricao": {
+        "pt-BR": "O servidor TRESTDWShellService do REST DataWare 2.1, que atende dentro de um módulo web (CGI, ISAPI ou Apache), vira o TRALWebBrokerServer no Delphi e o TRALWebModuleServer no Lazarus. Ele não abre porta: quem recebe o pedido continua sendo o seu módulo web, que o entrega ao servidor.",
+        "en-US": "The REST DataWare 2.1 server TRESTDWShellService, which answers inside a web module (CGI, ISAPI or Apache), becomes TRALWebBrokerServer in Delphi and TRALWebModuleServer in Lazarus. It opens no port: your web module still receives the request and hands it to the server.",
+        "es-ES": "El servidor TRESTDWShellService de REST DataWare 2.1, que atiende dentro de un módulo web (CGI, ISAPI o Apache), pasa a ser TRALWebBrokerServer en Delphi y TRALWebModuleServer en Lazarus. No abre puerto: su módulo web sigue recibiendo la petición y se la entrega al servidor."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
+        "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
+        "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "autenticador": "Authenticator",
+      "autenticador-classes": [
+        "TRESTDWAuthBasic",
+        "TRESTDWAuthToken",
+        "TRALServerBasicAuth",
+        "TRALServerJWTAuth"
+      ],
+      "comportamento": {
+        "pt-BR": "O servidor %nome% exige um token (plugin %componente%, JWT). Quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule, pela unit RALMigRDWAuth; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens emitidos pelo RDW não valem mais: os clientes precisam entrar de novo. O TokenHash padrão do RDW é igual em todos os programas e não é aproveitado: sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar; para mantê-los, defina SignSecretKey.",
+        "en-US": "The server %nome% requires a token (plugin %componente%, JWT). The events OnGetToken and OnUserTokenAuth of the DataModule give and check it, through the unit RALMigRDWAuth; without OnGetToken nobody gets a token and the server refuses every request. The tokens RDW issued no longer count: the clients have to log in again. The default TokenHash of RDW is the same in every program and is not carried over: without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops; to keep them, set SignSecretKey.",
+        "es-ES": "El servidor %nome% exige un token (plugin %componente%, JWT). Lo dan y lo revisan los eventos OnGetToken y OnUserTokenAuth del DataModule, por la unit RALMigRDWAuth; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens que emitió RDW ya no valen: los clientes tienen que entrar de nuevo. El TokenHash por defecto de RDW es igual en todos los programas y no se aprovecha: sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene; para conservarlos, defina SignSecretKey."
+      },
+      "para-lfm": "TRALWebModuleServer",
+      "unit-lfm": "RALWebModuleServer"
     },
     {
       "id": "2.0/rdw-servidor-tipo-trestdwicsservicepooler",
@@ -3992,6 +4246,32 @@
         "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      }
+    },
+    {
+      "id": "2.0/rdw-servidor-tipo-trestdwshellservice",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "mapa": {
+        "TRESTDWShellService": "TRALWebBrokerServer"
+      },
+      "descricao": {
+        "pt-BR": "O tipo TRESTDWShellService nas declarações do código passa a %para%.",
+        "en-US": "The type TRESTDWShellService in the code declarations becomes %para%.",
+        "es-ES": "El tipo TRESTDWShellService en las declaraciones del código pasa a %para%."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
+        "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
+        "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTDWShellService": "TRALWebModuleServer"
       }
     },
     {
@@ -4048,17 +4328,34 @@
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "'Protected Space...'",
         "AuthenticationOptions.OptionParams.Custom404TitleMessage": "'(404) The address you are looking for does not exist'",
         "AuthenticationOptions.OptionParams.Custom404BodyMessage": "'404'",
-        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'"
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "'token'",
+        "ProxyOptions.ProxyPort": "0|8888"
       },
       "descricao": {
-        "pt-BR": "O servidor TRESTDWHttpDefServicePooler do REST DataWare 2.1 vira um TRALIndyServer. ServicePort passa a Port; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
-        "en-US": "The REST DataWare 2.1 server TRESTDWHttpDefServicePooler becomes a TRALIndyServer. ServicePort becomes Port; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
-        "es-ES": "El servidor TRESTDWHttpDefServicePooler de REST DataWare 2.1 pasa a ser un TRALIndyServer. ServicePort pasa a Port; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+        "pt-BR": "O servidor TRESTDWHttpDefServicePooler do REST DataWare 2.1 vira um TRALIndyServer. ServicePort passa a Port; a autenticação e o CORS viram plugins ligados a ele, o certificado e os arquivos passam por units criadas no projeto e ServerMethodClass vira a ligação das rotas do DataModule. O que o RAL não tem (cripto, AccessTag...) sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 2.1 server TRESTDWHttpDefServicePooler becomes a TRALIndyServer. ServicePort becomes Port; authentication and CORS become plugins linked to it, the certificate and the files go through units created in the project and ServerMethodClass becomes the link of the DataModule's routes. What RAL does not have (encryption, AccessTag...) leaves the form and shows up as an item for you.",
+        "es-ES": "El servidor TRESTDWHttpDefServicePooler de REST DataWare 2.1 pasa a ser un TRALIndyServer. ServicePort pasa a Port; la autenticación y el CORS pasan a ser plugins enlazados a él, el certificado y los archivos pasan por units creadas en el proyecto y ServerMethodClass pasa a ser el enlace de las rutas del DataModule. Lo que RAL no tiene (cifrado, AccessTag...) sale del formulario y aparece como un ítem para usted."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "autenticador": "Authenticator",
+      "autenticador-classes": [
+        "TRESTDWAuthBasic",
+        "TRESTDWAuthToken",
+        "TRALServerBasicAuth",
+        "TRALServerJWTAuth"
+      ],
+      "comportamento": {
+        "pt-BR": "O servidor %nome% exige um token (plugin %componente%, JWT). Quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule, pela unit RALMigRDWAuth; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens emitidos pelo RDW não valem mais: os clientes precisam entrar de novo. O TokenHash padrão do RDW é igual em todos os programas e não é aproveitado: sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar; para mantê-los, defina SignSecretKey.",
+        "en-US": "The server %nome% requires a token (plugin %componente%, JWT). The events OnGetToken and OnUserTokenAuth of the DataModule give and check it, through the unit RALMigRDWAuth; without OnGetToken nobody gets a token and the server refuses every request. The tokens RDW issued no longer count: the clients have to log in again. The default TokenHash of RDW is the same in every program and is not carried over: without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops; to keep them, set SignSecretKey.",
+        "es-ES": "El servidor %nome% exige un token (plugin %componente%, JWT). Lo dan y lo revisan los eventos OnGetToken y OnUserTokenAuth del DataModule, por la unit RALMigRDWAuth; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens que emitió RDW ya no valen: los clientes tienen que entrar de nuevo. El TokenHash por defecto de RDW es igual en todos los programas y no se aprovecha: sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene; para conservarlos, defina SignSecretKey."
       }
     },
     {
@@ -4099,9 +4396,9 @@
         "Password": "Password"
       },
       "descricao": {
-        "pt-BR": "TRESTDWAuthBasic do REST DataWare 2.1 vira o plugin de autenticação Basic TRALServerBasicAuth. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
-        "en-US": "TRESTDWAuthBasic from REST DataWare 2.1 becomes the Basic authentication plugin TRALServerBasicAuth. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
-        "es-ES": "TRESTDWAuthBasic de REST DataWare 2.1 pasa a ser el plugin de autenticación Basic TRALServerBasicAuth. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+        "pt-BR": "TRESTDWAuthBasic do REST DataWare 2.1 vira o plugin de autenticação Basic TRALServerBasicAuth. O que não tem par direto sai do formulário e aparece como item para você; o plugin já fica ligado ao servidor que o usava em Authenticator.",
+        "en-US": "TRESTDWAuthBasic from REST DataWare 2.1 becomes the Basic authentication plugin TRALServerBasicAuth. What has no direct counterpart leaves the form and shows up as an item for you; the plugin is already linked to the server that used it in Authenticator.",
+        "es-ES": "TRESTDWAuthBasic de REST DataWare 2.1 pasa a ser el plugin de autenticación Basic TRALServerBasicAuth. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; el plugin ya queda enlazado al servidor que lo usaba en Authenticator."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
@@ -4143,17 +4440,45 @@
       "para": "TRALServerJWTAuth",
       "unit": "RALAuthentication",
       "propriedades": {
-        "LifeCycle": "ExpirationSecs"
+        "LifeCycle": "ExpirationSecs",
+        "GetTokenEvent": "AuthRoute.Route",
+        "ServerSignature": "Issuer",
+        "TokenHash": "SignSecretKey"
       },
       "descricao": {
-        "pt-BR": "TRESTDWAuthToken do REST DataWare 2.1 vira o plugin de autenticação por token (JWT) TRALServerJWTAuth. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
-        "en-US": "TRESTDWAuthToken from REST DataWare 2.1 becomes the token (JWT) authentication plugin TRALServerJWTAuth. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
-        "es-ES": "TRESTDWAuthToken de REST DataWare 2.1 pasa a ser el plugin de autenticación por token (JWT) TRALServerJWTAuth. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+        "pt-BR": "TRESTDWAuthToken do REST DataWare 2.1 vira o plugin de autenticação por token (JWT) TRALServerJWTAuth. O que não tem par direto sai do formulário e aparece como item para você; o plugin já fica ligado ao servidor que o usava em Authenticator.",
+        "en-US": "TRESTDWAuthToken from REST DataWare 2.1 becomes the token (JWT) authentication plugin TRALServerJWTAuth. What has no direct counterpart leaves the form and shows up as an item for you; the plugin is already linked to the server that used it in Authenticator.",
+        "es-ES": "TRESTDWAuthToken de REST DataWare 2.1 pasa a ser el plugin de autenticación por token (JWT) TRALServerJWTAuth. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; el plugin ya queda enlazado al servidor que lo usaba en Authenticator."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "padroes": {
+        "AuthDialog": "*",
+        "TokenRequestType": "rdwtHeader",
+        "TokenType": "*",
+        "CryptType": "*",
+        "Key": "'token'",
+        "GetTokenRoutes": "*",
+        "GetTokenRoutes.All.Active": "*",
+        "GetTokenRoutes.All.NeedAuthorization": "*",
+        "GetTokenRoutes.Get.Active": "*",
+        "GetTokenRoutes.Get.NeedAuthorization": "*",
+        "GetTokenRoutes.Post.Active": "*",
+        "GetTokenRoutes.Post.NeedAuthorization": "*",
+        "GetTokenRoutes.Put.Active": "*",
+        "GetTokenRoutes.Put.NeedAuthorization": "*",
+        "GetTokenRoutes.Patch.Active": "*",
+        "GetTokenRoutes.Patch.NeedAuthorization": "*",
+        "GetTokenRoutes.Delete.Active": "*",
+        "GetTokenRoutes.Delete.NeedAuthorization": "*",
+        "GetTokenRoutes.Option.Active": "*",
+        "GetTokenRoutes.Option.NeedAuthorization": "*"
+      },
+      "omitir-valores": {
+        "SignSecretKey": "'RDWTS_HASH0011'"
       }
     },
     {
@@ -4191,9 +4516,9 @@
       "unit": "RALOAuth2",
       "propriedades": {},
       "descricao": {
-        "pt-BR": "TRESTDWAuthOAuth do REST DataWare 2.1 vira o plugin OAuth2 TRALServerOAuth2. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
-        "en-US": "TRESTDWAuthOAuth from REST DataWare 2.1 becomes the OAuth2 plugin TRALServerOAuth2. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
-        "es-ES": "TRESTDWAuthOAuth de REST DataWare 2.1 pasa a ser el plugin OAuth2 TRALServerOAuth2. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+        "pt-BR": "TRESTDWAuthOAuth do REST DataWare 2.1 vira o plugin OAuth2 TRALServerOAuth2. O que não tem par direto sai do formulário e aparece como item para você; o plugin já fica ligado ao servidor que o usava em Authenticator.",
+        "en-US": "TRESTDWAuthOAuth from REST DataWare 2.1 becomes the OAuth2 plugin TRALServerOAuth2. What has no direct counterpart leaves the form and shows up as an item for you; the plugin is already linked to the server that used it in Authenticator.",
+        "es-ES": "TRESTDWAuthOAuth de REST DataWare 2.1 pasa a ser el plugin OAuth2 TRALServerOAuth2. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; el plugin ya queda enlazado al servidor que lo usaba en Authenticator."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
@@ -4239,9 +4564,9 @@
         "ExpiresDays": "ValidDays"
       },
       "descricao": {
-        "pt-BR": "TRESTDWSelfSigned do REST DataWare 2.1 vira o plugin de certificado autoassinado TRALSelfSignedPlugin. O que não tem par direto sai do formulário e aparece como item para você; ligue o plugin ao servidor (propriedade Server).",
-        "en-US": "TRESTDWSelfSigned from REST DataWare 2.1 becomes the self-signed certificate plugin TRALSelfSignedPlugin. What has no direct counterpart leaves the form and shows up as an item for you; link the plugin to the server (Server property).",
-        "es-ES": "TRESTDWSelfSigned de REST DataWare 2.1 pasa a ser el plugin de certificado autofirmado TRALSelfSignedPlugin. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; enlace el plugin al servidor (propiedad Server)."
+        "pt-BR": "TRESTDWSelfSigned do REST DataWare 2.1 vira o plugin de certificado autoassinado TRALSelfSignedPlugin. O que não tem par direto sai do formulário e aparece como item para você; o plugin já fica ligado ao servidor que o usava em Authenticator.",
+        "en-US": "TRESTDWSelfSigned from REST DataWare 2.1 becomes the self-signed certificate plugin TRALSelfSignedPlugin. What has no direct counterpart leaves the form and shows up as an item for you; the plugin is already linked to the server that used it in Authenticator.",
+        "es-ES": "TRESTDWSelfSigned de REST DataWare 2.1 pasa a ser el plugin de certificado autofirmado TRALSelfSignedPlugin. Lo que no tiene par directo sale del formulario y aparece como ítem para usted; el plugin ya queda enlazado al servidor que lo usaba en Authenticator."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
@@ -4330,6 +4655,7 @@
       "url-ligacao": "Client",
       "url-porta-padrao": "8082",
       "padroes": {
+        "OnBeforeGetToken": "*",
         "AuthenticationOptions.AuthorizationOption": "rdwAONone",
         "AuthenticationOptions.OptionParams.AuthDialog": "*",
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
@@ -4390,7 +4716,8 @@
         "CertMode": "*",
         "PortCert": "*",
         "CertFile": "''",
-        "KeyFile": "''"
+        "KeyFile": "''",
+        "ContentType": "'application/x-www-form-urlencoded'|'application/json'"
       },
       "sem-efeito": [
         "BinaryRequest",
@@ -5085,17 +5412,34 @@
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "'Protected Space...'",
         "AuthenticationOptions.OptionParams.Custom404TitleMessage": "'(404) The address you are looking for does not exist'",
         "AuthenticationOptions.OptionParams.Custom404BodyMessage": "'404'",
-        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'"
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "'token'",
+        "ProxyOptions.ProxyPort": "0|8888"
       },
       "descricao": {
-        "pt-BR": "O servidor TRESTServicePooler do REST DataWare 1.4 vira um TRALIndyServer. ServicePort passa a Port; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
-        "en-US": "The REST DataWare 1.4 server TRESTServicePooler becomes a TRALIndyServer. ServicePort becomes Port; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
-        "es-ES": "El servidor TRESTServicePooler de REST DataWare 1.4 pasa a ser un TRALIndyServer. ServicePort pasa a Port; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+        "pt-BR": "O servidor TRESTServicePooler do REST DataWare 1.4 vira um TRALIndyServer. ServicePort passa a Port; a autenticação e o CORS viram plugins ligados a ele, o certificado e os arquivos passam por units criadas no projeto e ServerMethodClass vira a ligação das rotas do DataModule. O que o RAL não tem (cripto, AccessTag...) sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 1.4 server TRESTServicePooler becomes a TRALIndyServer. ServicePort becomes Port; authentication and CORS become plugins linked to it, the certificate and the files go through units created in the project and ServerMethodClass becomes the link of the DataModule's routes. What RAL does not have (encryption, AccessTag...) leaves the form and shows up as an item for you.",
+        "es-ES": "El servidor TRESTServicePooler de REST DataWare 1.4 pasa a ser un TRALIndyServer. ServicePort pasa a Port; la autenticación y el CORS pasan a ser plugins enlazados a él, el certificado y los archivos pasan por units creadas en el proyecto y ServerMethodClass pasa a ser el enlace de las rutas del DataModule. Lo que RAL no tiene (cifrado, AccessTag...) sale del formulario y aparece como un ítem para usted."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
+      },
+      "autenticador": "Authenticator",
+      "autenticador-classes": [
+        "TRESTDWAuthBasic",
+        "TRESTDWAuthToken",
+        "TRALServerBasicAuth",
+        "TRALServerJWTAuth"
+      ],
+      "comportamento": {
+        "pt-BR": "O servidor %nome% exige um token (plugin %componente%, JWT). Quem dá e confere o token são os eventos OnGetToken e OnUserTokenAuth do DataModule, pela unit RALMigRDWAuth; sem OnGetToken ninguém recebe token e o servidor recusa todos os pedidos. Os tokens emitidos pelo RDW não valem mais: os clientes precisam entrar de novo. O TokenHash padrão do RDW é igual em todos os programas e não é aproveitado: sem um TokenHash seu, a chave é criada quando o servidor liga, e os tokens valem até ele parar; para mantê-los, defina SignSecretKey.",
+        "en-US": "The server %nome% requires a token (plugin %componente%, JWT). The events OnGetToken and OnUserTokenAuth of the DataModule give and check it, through the unit RALMigRDWAuth; without OnGetToken nobody gets a token and the server refuses every request. The tokens RDW issued no longer count: the clients have to log in again. The default TokenHash of RDW is the same in every program and is not carried over: without a TokenHash of your own, the key is made when the server starts and the tokens count until it stops; to keep them, set SignSecretKey.",
+        "es-ES": "El servidor %nome% exige un token (plugin %componente%, JWT). Lo dan y lo revisan los eventos OnGetToken y OnUserTokenAuth del DataModule, por la unit RALMigRDWAuth; sin OnGetToken nadie recibe un token y el servidor rechaza todas las peticiones. Los tokens que emitió RDW ya no valen: los clientes tienen que entrar de nuevo. El TokenHash por defecto de RDW es igual en todos los programas y no se aprovecha: sin un TokenHash propio, la clave se crea cuando el servidor arranca y los tokens valen hasta que se detiene; para conservarlos, defina SignSecretKey."
       }
     },
     {
@@ -5135,6 +5479,7 @@
       ],
       "url-porta-padrao": "8082",
       "padroes": {
+        "OnBeforeGetToken": "*",
         "AuthenticationOptions.AuthorizationOption": "rdwAONone",
         "AuthenticationOptions.OptionParams.AuthDialog": "*",
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
@@ -5195,7 +5540,8 @@
         "CertMode": "*",
         "PortCert": "*",
         "CertFile": "''",
-        "KeyFile": "''"
+        "KeyFile": "''",
+        "ContentType": "'application/x-www-form-urlencoded'|'application/json'"
       },
       "sem-efeito": [
         "BinaryRequest",
@@ -5290,6 +5636,7 @@
       ],
       "url-porta-padrao": "8082",
       "padroes": {
+        "OnBeforeGetToken": "*",
         "AuthenticationOptions.AuthorizationOption": "rdwAONone",
         "AuthenticationOptions.OptionParams.AuthDialog": "*",
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
@@ -5350,7 +5697,8 @@
         "CertMode": "*",
         "PortCert": "*",
         "CertFile": "''",
-        "KeyFile": "''"
+        "KeyFile": "''",
+        "ContentType": "'application/x-www-form-urlencoded'|'application/json'"
       },
       "sem-efeito": [
         "BinaryRequest",
@@ -5462,12 +5810,17 @@
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "'Protected Space...'",
         "AuthenticationOptions.OptionParams.Custom404TitleMessage": "'(404) The address you are looking for does not exist'",
         "AuthenticationOptions.OptionParams.Custom404BodyMessage": "'404'",
-        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'"
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "'token'",
+        "ProxyOptions.ProxyPort": "0|8888"
       },
       "descricao": {
-        "pt-BR": "O servidor TRESTDWServiceSynPooler do REST DataWare 1.4 vira um TRALSynopseServer. ServicePort passa a Port; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
-        "en-US": "The REST DataWare 1.4 server TRESTDWServiceSynPooler becomes a TRALSynopseServer. ServicePort becomes Port; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
-        "es-ES": "El servidor TRESTDWServiceSynPooler de REST DataWare 1.4 pasa a ser un TRALSynopseServer. ServicePort pasa a Port; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+        "pt-BR": "O servidor TRESTDWServiceSynPooler do REST DataWare 1.4 vira um TRALSynopseServer. ServicePort passa a Port; a autenticação e o CORS viram plugins ligados a ele, o certificado e os arquivos passam por units criadas no projeto e ServerMethodClass vira a ligação das rotas do DataModule. O que o RAL não tem (cripto, AccessTag...) sai do formulário e aparece como item para você.",
+        "en-US": "The REST DataWare 1.4 server TRESTDWServiceSynPooler becomes a TRALSynopseServer. ServicePort becomes Port; authentication and CORS become plugins linked to it, the certificate and the files go through units created in the project and ServerMethodClass becomes the link of the DataModule's routes. What RAL does not have (encryption, AccessTag...) leaves the form and shows up as an item for you.",
+        "es-ES": "El servidor TRESTDWServiceSynPooler de REST DataWare 1.4 pasa a ser un TRALSynopseServer. ServicePort pasa a Port; la autenticación y el CORS pasan a ser plugins enlazados a él, el certificado y los archivos pasan por units creadas en el proyecto y ServerMethodClass pasa a ser el enlace de las rutas del DataModule. Lo que RAL no tiene (cifrado, AccessTag...) sale del formulario y aparece como un ítem para usted."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
@@ -5506,8 +5859,8 @@
         "form"
       ],
       "de": "TRESTServiceCGI",
-      "para": "TRALCGIServer",
-      "unit": "RALCGIServer",
+      "para": "TRALWebBrokerServer",
+      "unit": "RALWebBrokerServer",
       "propriedades": {
         "ServicePort": "Port"
       },
@@ -5552,18 +5905,25 @@
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "'Protected Space...'",
         "AuthenticationOptions.OptionParams.Custom404TitleMessage": "'(404) The address you are looking for does not exist'",
         "AuthenticationOptions.OptionParams.Custom404BodyMessage": "'404'",
-        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'"
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "'Take me back to <a href=\"./\">Home REST Dataware'",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "'token'",
+        "ProxyOptions.ProxyPort": "0|8888"
       },
       "descricao": {
-        "pt-BR": "O servidor TRESTServiceCGI do REST DataWare 1.4 vira um TRALCGIServer. ServicePort passa a Port; o que o servidor do RAL não tem (autenticação, CORS, cripto, SSL, ServerMethodClass...) sai do formulário e aparece como item para você, porque no RAL isso é plugin ou módulo.",
-        "en-US": "The REST DataWare 1.4 server TRESTServiceCGI becomes a TRALCGIServer. ServicePort becomes Port; what the RAL server does not have (authentication, CORS, encryption, SSL, ServerMethodClass...) leaves the form and shows up as an item for you, because in RAL that is a plugin or a module.",
-        "es-ES": "El servidor TRESTServiceCGI de REST DataWare 1.4 pasa a ser un TRALCGIServer. ServicePort pasa a Port; lo que el servidor de RAL no tiene (autenticación, CORS, cifrado, SSL, ServerMethodClass...) sale del formulario y aparece como un ítem para usted, porque en RAL eso es un plugin o un módulo."
+        "pt-BR": "O servidor TRESTServiceCGI do REST DataWare 1.4, que atende dentro de um módulo web (CGI, ISAPI ou Apache), vira o TRALWebBrokerServer no Delphi e o TRALWebModuleServer no Lazarus. Ele não abre porta: quem recebe o pedido continua sendo o seu módulo web, que o entrega ao servidor.",
+        "en-US": "The REST DataWare 1.4 server TRESTServiceCGI, which answers inside a web module (CGI, ISAPI or Apache), becomes TRALWebBrokerServer in Delphi and TRALWebModuleServer in Lazarus. It opens no port: your web module still receives the request and hands it to the server.",
+        "es-ES": "El servidor TRESTServiceCGI de REST DataWare 1.4, que atiende dentro de un módulo web (CGI, ISAPI o Apache), pasa a ser TRALWebBrokerServer en Delphi y TRALWebModuleServer en Lazarus. No abre puerto: su módulo web sigue recibiendo la petición y se la entrega al servidor."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "para-lfm": "TRALWebModuleServer",
+      "unit-lfm": "RALWebModuleServer"
     },
     {
       "id": "2.0/rdw-servidor-tipo-trestservicecgi",
@@ -5575,17 +5935,20 @@
         "lpr"
       ],
       "mapa": {
-        "TRESTServiceCGI": "TRALCGIServer"
+        "TRESTServiceCGI": "TRALWebBrokerServer"
       },
       "descricao": {
-        "pt-BR": "O tipo TRESTServiceCGI nas declarações do código passa a TRALCGIServer.",
-        "en-US": "The type TRESTServiceCGI in the code declarations becomes TRALCGIServer.",
-        "es-ES": "El tipo TRESTServiceCGI en las declaraciones del código pasa a TRALCGIServer."
+        "pt-BR": "O tipo TRESTServiceCGI nas declarações do código passa a %para%.",
+        "en-US": "The type TRESTServiceCGI in the code declarations becomes %para%.",
+        "es-ES": "El tipo TRESTServiceCGI en las declaraciones del código pasa a %para%."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, linha %linha%: troque o tipo %de% por %para%.",
         "en-US": "In %arquivo%, line %linha%: replace the type %de% with %para%.",
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
+      },
+      "mapa-lazarus": {
+        "TRESTServiceCGI": "TRALWebModuleServer"
       }
     },
     {
@@ -5646,6 +6009,7 @@
       "url-ligacao": "Client",
       "url-porta-padrao": "8082",
       "padroes": {
+        "OnBeforeGetToken": "*",
         "AuthenticationOptions.AuthorizationOption": "rdwAONone",
         "AuthenticationOptions.OptionParams.AuthDialog": "*",
         "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
@@ -5706,7 +6070,8 @@
         "CertMode": "*",
         "PortCert": "*",
         "CertFile": "''",
-        "KeyFile": "''"
+        "KeyFile": "''",
+        "ContentType": "'application/x-www-form-urlencoded'|'application/json'"
       },
       "sem-efeito": [
         "BinaryRequest",
@@ -6324,8 +6689,38 @@
       "pacote-lazarus": "indyral",
       "descricao": {
         "pt-BR": "O projeto migrado usa o servidor ou cliente Indy e precisa do pacote IndyRAL do RAL 2.0.",
-        "en-US": "The migrated project uses o servidor ou cliente Indy and needs the RAL 2.0 package IndyRAL.",
-        "es-ES": "El proyecto migrado usa o servidor ou cliente Indy y necesita el paquete IndyRAL de RAL 2.0."
+        "en-US": "The migrated project uses the Indy server or client and needs the RAL 2.0 package IndyRAL.",
+        "es-ES": "El proyecto migrado usa el servidor o cliente Indy y necesita el paquete IndyRAL de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-webbroker",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALWebBrokerServer",
+        "RALWebModuleServer",
+        "RALMigRDWWeb"
+      ],
+      "pacote": "WebBrokerRAL",
+      "pacote-lazarus": "webbrokerral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor que atende dentro de um módulo web e precisa do pacote WebBrokerRAL do RAL 2.0.",
+        "en-US": "The migrated project uses the server that answers inside a web module and needs the RAL 2.0 package WebBrokerRAL.",
+        "es-ES": "El proyecto migrado usa el servidor que atiende dentro de un módulo web y necesita el paquete WebBrokerRAL de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -6457,8 +6852,8 @@
       "pacote-lazarus": "synopseral",
       "descricao": {
         "pt-BR": "O projeto migrado usa o servidor Synopse e precisa do pacote SynopseRAL do RAL 2.0.",
-        "en-US": "The migrated project uses o servidor Synopse and needs the RAL 2.0 package SynopseRAL.",
-        "es-ES": "El proyecto migrado usa o servidor Synopse y necesita el paquete SynopseRAL de RAL 2.0."
+        "en-US": "The migrated project uses the Synopse server and needs the RAL 2.0 package SynopseRAL.",
+        "es-ES": "El proyecto migrado usa el servidor Synopse y necesita el paquete SynopseRAL de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -6485,36 +6880,8 @@
       "pacote-lazarus": "fphttpral",
       "descricao": {
         "pt-BR": "O projeto migrado usa o servidor fpHttp e precisa do pacote fphttpral do RAL 2.0.",
-        "en-US": "The migrated project uses o servidor fpHttp and needs the RAL 2.0 package fphttpral.",
-        "es-ES": "El proyecto migrado usa o servidor fpHttp y necesita el paquete fphttpral de RAL 2.0."
-      },
-      "manual": {
-        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
-        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
-        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
-      },
-      "wiki": "migrar-do-rdw.md",
-      "topico": "rdw-pacotes"
-    },
-    {
-      "id": "2.0/rdw-pacote-exigir-cgi",
-      "acao": "pacote-exigir-se-unit",
-      "onde": [
-        "dproj",
-        "dpk",
-        "lpi",
-        "lpk"
-      ],
-      "ide": "lazarus",
-      "units": [
-        "RALCGIServer"
-      ],
-      "pacote": "cgiral",
-      "pacote-lazarus": "cgiral",
-      "descricao": {
-        "pt-BR": "O projeto migrado usa o servidor CGI e precisa do pacote cgiral do RAL 2.0.",
-        "en-US": "The migrated project uses o servidor CGI and needs the RAL 2.0 package cgiral.",
-        "es-ES": "El proyecto migrado usa o servidor CGI y necesita el paquete cgiral de RAL 2.0."
+        "en-US": "The migrated project uses the fpHttp server and needs the RAL 2.0 package fphttpral.",
+        "es-ES": "El proyecto migrado usa el servidor fpHttp y necesita el paquete fphttpral de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -6546,8 +6913,8 @@
       "pacote-lazarus": "raldbpackage",
       "descricao": {
         "pt-BR": "O projeto migrado usa o módulo de banco e precisa do pacote RALDBPackage do RAL 2.0.",
-        "en-US": "The migrated project uses o módulo de banco and needs the RAL 2.0 package RALDBPackage.",
-        "es-ES": "El proyecto migrado usa o módulo de banco y necesita el paquete RALDBPackage de RAL 2.0."
+        "en-US": "The migrated project uses the database module and needs the RAL 2.0 package RALDBPackage.",
+        "es-ES": "El proyecto migrado usa el módulo de base de datos y necesita el paquete RALDBPackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -6575,8 +6942,8 @@
       "pacote-lazarus": "raldbfiredacpackage",
       "descricao": {
         "pt-BR": "O projeto migrado usa o dataset FireDAC e precisa do pacote RALDBFireDACPackage do RAL 2.0.",
-        "en-US": "The migrated project uses o dataset FireDAC and needs the RAL 2.0 package RALDBFireDACPackage.",
-        "es-ES": "El proyecto migrado usa o dataset FireDAC y necesita el paquete RALDBFireDACPackage de RAL 2.0."
+        "en-US": "The migrated project uses the FireDAC dataset and needs the RAL 2.0 package RALDBFireDACPackage.",
+        "es-ES": "El proyecto migrado usa el dataset FireDAC y necesita el paquete RALDBFireDACPackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -6604,8 +6971,8 @@
       "pacote-lazarus": "raldbzeospackage",
       "descricao": {
         "pt-BR": "O projeto migrado usa o dataset Zeos e precisa do pacote RALDBZeosPackage do RAL 2.0.",
-        "en-US": "The migrated project uses o dataset Zeos and needs the RAL 2.0 package RALDBZeosPackage.",
-        "es-ES": "El proyecto migrado usa o dataset Zeos y necesita el paquete RALDBZeosPackage de RAL 2.0."
+        "en-US": "The migrated project uses the Zeos dataset and needs the RAL 2.0 package RALDBZeosPackage.",
+        "es-ES": "El proyecto migrado usa el dataset Zeos y necesita el paquete RALDBZeosPackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -6633,8 +7000,8 @@
       "pacote-lazarus": "raldbsqldbpackage",
       "descricao": {
         "pt-BR": "O projeto migrado usa o dataset SQLdb e precisa do pacote raldbsqldbpackage do RAL 2.0.",
-        "en-US": "The migrated project uses o dataset SQLdb and needs the RAL 2.0 package raldbsqldbpackage.",
-        "es-ES": "El proyecto migrado usa o dataset SQLdb y necesita el paquete raldbsqldbpackage de RAL 2.0."
+        "en-US": "The migrated project uses the SQLdb dataset and needs the RAL 2.0 package raldbsqldbpackage.",
+        "es-ES": "El proyecto migrado usa el dataset SQLdb y necesita el paquete raldbsqldbpackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -6925,8 +7292,7 @@
       "topico": "rdw-residuo",
       "acao": "objeto-sem-equivalente",
       "onde": [
-        "form",
-        "pas"
+        "form"
       ],
       "classes": [
         "TRALRESTDWClientEvents",
@@ -6990,7 +7356,6 @@
         "TRESTDWServerRoutes",
         "TRESTDWServerVideoStream",
         "TRESTDWServiceNotification",
-        "TRESTDWShellService",
         "TRESTDWUniDACDriver",
         "TRESTDWVideoLiveBuffer",
         "TRESTDWVideoPlayer",
@@ -7037,7 +7402,6 @@
         "TRESTDWSQLDBPhysLink",
         "TRESTDWServerContext",
         "TRESTDWServerVideoStream",
-        "TRESTDWShellService",
         "TRESTDWUniDACDriver",
         "TRESTDWVideoLiveBuffer",
         "TRESTDWVideoPlayer",
@@ -7198,6 +7562,35 @@
       }
     },
     {
+      "id": "2.0/rdw-web-command",
+      "topico": "rdw-servidor",
+      "acao": "apoio-usar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "unit": "RALMigRDWWeb",
+      "classes": [
+        "TRALWebBrokerServer",
+        "TRALWebModuleServer"
+      ],
+      "membros": [
+        "Command"
+      ],
+      "descricao": {
+        "pt-BR": "O Command(Request, Response, Handled) que o módulo web chama a cada pedido continua no seu código, pela unit RALMigRDWWeb, criada no seu projeto: ela entrega o pedido ao servidor do RAL.",
+        "en-US": "The Command(Request, Response, Handled) the web module calls on each request stays in your code, through the unit RALMigRDWWeb, created in your project: it hands the request to the RAL server.",
+        "es-ES": "El Command(Request, Response, Handled) que el módulo web llama en cada petición sigue en su código, por la unit RALMigRDWWeb, creada en su proyecto: entrega la petición al servidor de RAL."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, confira %nome%.",
+        "en-US": "In %arquivo%, check %nome%.",
+        "es-ES": "En %arquivo%, revise %nome%."
+      },
+      "wiki": "migrar-do-rdw.md"
+    },
+    {
       "id": "2.0/rdw-cliente-sem-efeito",
       "topico": "rdw-banco",
       "acao": "atribuicao-remover",
@@ -7316,6 +7709,7 @@
         "OnGetDataError",
         "Open",
         "OpenDatasets",
+        "OpenJson",
         "ParamCount",
         "Password",
         "PoolerName",
@@ -8560,7 +8954,6 @@
         "TRESTDWServiceNotificationBase",
         "TRESTDWSessionError",
         "TRESTDWSessionList",
-        "TRESTDWShellService",
         "TRESTDWSortMethod",
         "TRESTDWStorageBase",
         "TRESTDWStorageBin",
@@ -8927,10 +9320,129 @@
       },
       "membros-apoio": {
         "TRALDBConnection": "Active,Connected,Open,Close,ApplyUpdates,OpenDatasets,GetTableNames,GetFieldNames,GetKeyFieldNames,PoolerService,PoolerPort,PoolerName,DataRoute,ServerContext,TypeRequest,RequestTimeOut,ConnectTimeOut,OnBeforeConnect,OnConnection,Login,Password",
-        "TRALDBFDMemTable": "Active,Open,ApplyUpdates,ExecSQL,ExecOrOpen,ExecProc,InsertMySQLReturnID,ParamCount,Refresh,DataBase,UpdateTableName,TableName,ClearMassive,MassiveCache,MassiveCount,MassiveType,ReflectChanges,RaiseErrors,AutoCommitData,AutoRefreshAfterCommit,OnGetDataError,MasterDataSet,MasterCascadeDelete,RelationFields,SequenceField,SequenceName",
-        "TRALDBBufDataset": "Active,Open,ApplyUpdates,ExecSQL,ExecOrOpen,ExecProc,InsertMySQLReturnID,ParamCount,Refresh,DataBase,UpdateTableName,TableName,ClearMassive,MassiveCache,MassiveCount,MassiveType,ReflectChanges,RaiseErrors,AutoCommitData,AutoRefreshAfterCommit,OnGetDataError,MasterDataSet,MasterCascadeDelete,RelationFields,SequenceField,SequenceName",
+        "TRALDBFDMemTable": "Active,Open,OpenJson,ApplyUpdates,ExecSQL,ExecOrOpen,ExecProc,InsertMySQLReturnID,ParamCount,Refresh,DataBase,UpdateTableName,TableName,ClearMassive,MassiveCache,MassiveCount,MassiveType,ReflectChanges,RaiseErrors,AutoCommitData,AutoRefreshAfterCommit,OnGetDataError,MasterDataSet,MasterCascadeDelete,RelationFields,SequenceField,SequenceName",
+        "TRALDBBufDataset": "Active,Open,OpenJson,ApplyUpdates,ExecSQL,ExecOrOpen,ExecProc,InsertMySQLReturnID,ParamCount,Refresh,DataBase,UpdateTableName,TableName,ClearMassive,MassiveCache,MassiveCount,MassiveType,ReflectChanges,RaiseErrors,AutoCommitData,AutoRefreshAfterCommit,OnGetDataError,MasterDataSet,MasterCascadeDelete,RelationFields,SequenceField,SequenceName",
         "TDWMassiveCache": "Clear,MassiveCount,MassiveType,ReflectChanges",
         "TRESTDWMassiveCache": "Clear,MassiveCount,MassiveType,ReflectChanges"
+      }
+    },
+    {
+      "id": "2.0/rdw-cliente-endereco",
+      "topico": "rdw-cliente",
+      "acao": "apoio-usar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "unit": "RALMigRDWAddress",
+      "classes": [
+        "TRALClient"
+      ],
+      "membros": [
+        "Host",
+        "Port",
+        "TypeRequest",
+        "UseSSL"
+      ],
+      "descricao": {
+        "pt-BR": "Host, Port e TypeRequest do cliente continuam no seu código, pela unit RALMigRDWAddress, criada no seu projeto: ela leva os três para o BaseURL do TRALClient.",
+        "en-US": "Host, Port and TypeRequest of the client stay in your code, through the unit RALMigRDWAddress, created in your project: it takes the three to the BaseURL of TRALClient.",
+        "es-ES": "Host, Port y TypeRequest del cliente siguen en su código, por la unit RALMigRDWAddress, creada en su proyecto: lleva los tres al BaseURL del TRALClient."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, confira %nome%.",
+        "en-US": "In %arquivo%, check %nome%.",
+        "es-ES": "En %arquivo%, revise %nome%."
+      },
+      "wiki": "migrar-do-rdw.md"
+    },
+    {
+      "id": "2.0/rdw-sem-equivalente-codigo",
+      "topico": "rdw-residuo",
+      "acao": "objeto-sem-equivalente",
+      "onde": [
+        "pas"
+      ],
+      "classes": [],
+      "identificadores": [
+        "TRESTDWADODriver",
+        "TRESTDWADOPhysLink",
+        "TRESTDWAnyDACDriver",
+        "TRESTDWApolloDBDriver",
+        "TRESTDWBatchMove",
+        "TRESTDWBufferDB",
+        "TRESTDWClientEvents",
+        "TRESTDWContextRules",
+        "TRESTDWDBExpressDriver",
+        "TRESTDWDBExpressPhysLink",
+        "TRESTDWFireDACDriver",
+        "TRESTDWFireDACPhysLink",
+        "TRESTDWFpHttpFirebaseCloudMessaging",
+        "TRESTDWHttpDefFirebaseCloudMessaging",
+        "TRESTDWIBDACDriver",
+        "TRESTDWIcsFirebaseCloudMessaging",
+        "TRESTDWIdClientRoutes",
+        "TRESTDWIdFirebaseCloudMessaging",
+        "TRESTDWIdPoolerList",
+        "TRESTDWIdProxyRequest",
+        "TRESTDWIdServerRoutes",
+        "TRESTDWInterbaseDriver",
+        "TRESTDWLazarusDriver",
+        "TRESTDWMassiveSQLCache",
+        "TRESTDWMyDACDriver",
+        "TRESTDWNativeDriver",
+        "TRESTDWNativeLinkADO",
+        "TRESTDWNativeLinkDBExpress",
+        "TRESTDWNativeLinkFD",
+        "TRESTDWNativeLinkSQLDB",
+        "TRESTDWNativeLinkZeos",
+        "TRESTDWResponseTranslator",
+        "TRESTDWSQLDBPhysLink",
+        "TRESTDWServerContext",
+        "TRESTDWServerVideoStream",
+        "TRESTDWUniDACDriver",
+        "TRESTDWVideoLiveBuffer",
+        "TRESTDWVideoPlayer",
+        "TRESTDWZeosDriver",
+        "TRESTDWZeosPhysLink",
+        "TRESTDWjClientLAMWClientPooler",
+        "TRESTDWjClientLAMWClientREST",
+        "TRESTDWjClientLAMWDatabase",
+        "TRESTDWjClientLAMWFirebaseCloudMessaging",
+        "TRESTDWParams",
+        "TDWCGIRunner",
+        "TDWClientEvents",
+        "TDWContextRules",
+        "TDWISAPIRunner",
+        "TDWMassiveSQLCache",
+        "TDWResponseTranslator",
+        "TDWServerContext",
+        "TRESTDWClientNotification",
+        "TRESTDWDriverAD",
+        "TRESTDWDriverApolloDB",
+        "TRESTDWDriverFD",
+        "TRESTDWDriverMYDAC",
+        "TRESTDWDriverRDW",
+        "TRESTDWDriverUNIDAC",
+        "TRESTDWDriverUniDAC",
+        "TRESTDWDriverZEOS",
+        "TRESTDWDriverZeos",
+        "TRESTDWLazDriver",
+        "TRESTDWPoolerList",
+        "TRESTDWServiceNotification",
+        "TDWParams"
+      ],
+      "alternativa": "o equivalente do RAL 2.0 (veja o relatório e a página migrar-do-rdw da wiki)",
+      "descricao": {
+        "pt-BR": "%nome% é do REST DataWare 2.1 e não tem conversão automática para o RAL 2.0. O migrador só aponta onde ele é usado: confira o inventário de lacunas.",
+        "en-US": "%nome% belongs to REST DataWare 2.1 and has no automatic conversion to RAL 2.0. The migrator only points out where it is used: check the gap inventory.",
+        "es-ES": "%nome% pertenece a REST DataWare 2.1 y no tiene conversión automática a RAL 2.0. El migrador solo señala dónde se usa: consulte el inventario de lagunas."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, linha %linha%: %nome% é do RDW e não foi convertido. Substitua por %alternativa% ou remova o uso.",
+        "en-US": "In %arquivo%, line %linha%: %nome% belongs to RDW and was not converted. Replace it with %alternativa% or remove the use.",
+        "es-ES": "En %arquivo%, línea %linha%: %nome% pertenece a RDW y no se convirtió. Sustitúyalo por %alternativa% o elimine el uso."
       }
     },
     {
@@ -9059,6 +9571,30 @@
       "topico": "rdw-pacotes"
     },
     {
+      "id": "2.0/rdw-uses-raldbmodule-depois",
+      "acao": "uses-adicionar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "unit": "RALDBModule",
+      "quando-identificador": [
+        "TRALDBModule"
+      ],
+      "descricao": {
+        "pt-BR": "TRALDBModule fica na unit RALDBModule: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALDBModule is in the unit RALDBModule: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALDBModule está en la unit RALDBModule: quien usa el tipo la necesita en el uses."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
+      },
+      "topico": "rdw-servidor"
+    },
+    {
       "id": "2.0/rdw-pacote-exigir-core-depois",
       "acao": "pacote-exigir-se-unit",
       "onde": [
@@ -9115,8 +9651,8 @@
       "pacote-lazarus": "indyral",
       "descricao": {
         "pt-BR": "O projeto migrado usa o servidor ou cliente Indy e precisa do pacote IndyRAL do RAL 2.0.",
-        "en-US": "The migrated project uses o servidor ou cliente Indy and needs the RAL 2.0 package IndyRAL.",
-        "es-ES": "El proyecto migrado usa o servidor ou cliente Indy y necesita el paquete IndyRAL de RAL 2.0."
+        "en-US": "The migrated project uses the Indy server or client and needs the RAL 2.0 package IndyRAL.",
+        "es-ES": "El proyecto migrado usa el servidor o cliente Indy y necesita el paquete IndyRAL de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -9148,8 +9684,8 @@
       "pacote-lazarus": "raldbpackage",
       "descricao": {
         "pt-BR": "O projeto migrado usa o módulo de banco e precisa do pacote RALDBPackage do RAL 2.0.",
-        "en-US": "The migrated project uses o módulo de banco and needs the RAL 2.0 package RALDBPackage.",
-        "es-ES": "El proyecto migrado usa o módulo de banco y necesita el paquete RALDBPackage de RAL 2.0."
+        "en-US": "The migrated project uses the database module and needs the RAL 2.0 package RALDBPackage.",
+        "es-ES": "El proyecto migrado usa el módulo de base de datos y necesita el paquete RALDBPackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -9177,8 +9713,8 @@
       "pacote-lazarus": "raldbfiredacpackage",
       "descricao": {
         "pt-BR": "O projeto migrado usa o dataset FireDAC e precisa do pacote RALDBFireDACPackage do RAL 2.0.",
-        "en-US": "The migrated project uses o dataset FireDAC and needs the RAL 2.0 package RALDBFireDACPackage.",
-        "es-ES": "El proyecto migrado usa o dataset FireDAC y necesita el paquete RALDBFireDACPackage de RAL 2.0."
+        "en-US": "The migrated project uses the FireDAC dataset and needs the RAL 2.0 package RALDBFireDACPackage.",
+        "es-ES": "El proyecto migrado usa el dataset FireDAC y necesita el paquete RALDBFireDACPackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -9206,8 +9742,8 @@
       "pacote-lazarus": "raldbzeospackage",
       "descricao": {
         "pt-BR": "O projeto migrado usa o dataset Zeos e precisa do pacote RALDBZeosPackage do RAL 2.0.",
-        "en-US": "The migrated project uses o dataset Zeos and needs the RAL 2.0 package RALDBZeosPackage.",
-        "es-ES": "El proyecto migrado usa o dataset Zeos y necesita el paquete RALDBZeosPackage de RAL 2.0."
+        "en-US": "The migrated project uses the Zeos dataset and needs the RAL 2.0 package RALDBZeosPackage.",
+        "es-ES": "El proyecto migrado usa el dataset Zeos y necesita el paquete RALDBZeosPackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -9235,8 +9771,8 @@
       "pacote-lazarus": "raldbsqldbpackage",
       "descricao": {
         "pt-BR": "O projeto migrado usa o dataset SQLdb e precisa do pacote raldbsqldbpackage do RAL 2.0.",
-        "en-US": "The migrated project uses o dataset SQLdb and needs the RAL 2.0 package raldbsqldbpackage.",
-        "es-ES": "El proyecto migrado usa o dataset SQLdb y necesita el paquete raldbsqldbpackage de RAL 2.0."
+        "en-US": "The migrated project uses the SQLdb dataset and needs the RAL 2.0 package raldbsqldbpackage.",
+        "es-ES": "El proyecto migrado usa el dataset SQLdb y necesita el paquete raldbsqldbpackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",

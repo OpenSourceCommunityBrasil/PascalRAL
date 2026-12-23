@@ -131,10 +131,10 @@ function DecodificarXml(const ATexto: string): string;
 implementation
 
 resourcestring
-  SXmlSemFim = 'XML: the element "%s" (line %d) is never closed';
-  SXmlTagErrada = 'XML: line %d closes "%s" but "%s" was open';
+  SXmlSemFim = 'XML: o elemento "%s" (linha %d) não é fechado';
+  SXmlTagErrada = 'XML: a linha %d fecha "%s", mas "%s" estava aberto';
   SXmlMalFormado = 'XML: malformed text at line %d';
-  SXmlConteudo = 'XML: the element "%s" has content that is not text';
+  SXmlConteudo = 'XML: o elemento "%s" tem conteúdo que não é texto';
 
 function EscaparXml(const ATexto: string): string;
 var

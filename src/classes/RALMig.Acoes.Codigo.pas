@@ -208,7 +208,11 @@ type
     function ChamadaViaVar(AMembro: integer; AClasses: TStrings): boolean;
     function IdentUsado(const ANome: string): boolean;
     function FimDoComando(i: integer): integer;
+    /// The `;` of the last directive (overload, virtual...) after the `;` APv of a declaration
+    function FimDasDiretivas(APv: integer): integer;
     function ComandoSimples(a: integer): boolean;
+    /// a statement starts at a, also as the only one of a then, an else or a do
+    function ComecaComando(a: integer): boolean;
     property ApiDe: TApi read FApiDe;
     property ApiPara: TApi read FApiPara;
     property Arq: TArquivoMigrado read FArq;
@@ -309,18 +313,20 @@ function RecuoEm(ATexto: TTextoOriginal; AOffset: integer): string;
 implementation
 
 resourcestring
-  rsCodRenomeado = '%de% is now %para%.';
-  rsCodRestUrl = 'The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client.';
-  rsCodClasseForm = 'The class of %nome% changed from %de% to %para%.';
-  rsCodMovido = '%de% is now %para%.';
-  rsCodSemEfeito = 'Removed: %nome% (RAL does not need it).';
-  rsCodRemovido = '%nome% no longer exists on the server; the line was removed.';
-  rsCodFazerPlugin = 'In %arquivo%, line %linha%: %variavel% no longer has these properties; create %componente% (unit %unit%) next to where the server is created, set its Server to %variavel% and move the values to it, then delete the old lines.';
-  rsCodFazerRemover = 'In %arquivo%, line %linha%: %nome% no longer exists on the server; delete this use.';
-  rsCodFazerRenomear = 'In %arquivo%, line %linha%: rename %de% to %para% if %variavel% is a %classe%.';
-  rsCodEscrito = 'Written right after the object is created: %trecho%';
-  rsCodSemTexto = 'See the migration notes of the RAL.';
-  rsCodSomenteRelatorio = 'See the report.';
+  SProbLoginVazio = 'O evento de login usa %s, que chega sempre vazio: o cliente do RAL não manda a mensagem de boas-vindas nem o AccessTag.';
+  SFazerLoginVazio = 'Confira o que o evento decide sem %s; se ele precisa do valor, mande-o do cliente como parâmetro do pedido e leia com ARequest.Params.';
+  rsCodRenomeado = '%de% agora é %para%.';
+  rsCodRestUrl = 'A chamada com a URL completa (%de%) agora passa por %para% (unit RALMigRest, criada no seu projeto), que separa a URL no BaseURL e na rota do cliente do RAL.';
+  rsCodClasseForm = 'A classe de %nome% passou de %de% para %para%.';
+  rsCodMovido = '%de% agora é %para%.';
+  rsCodSemEfeito = 'Removido: %nome% (o RAL não precisa dele).';
+  rsCodRemovido = '%nome% não existe mais no servidor; a linha foi removida.';
+  rsCodFazerPlugin = 'Em %arquivo%, linha %linha%: %variavel% não tem mais estas propriedades; crie %componente% (unit %unit%) perto de onde o servidor é criado, defina o Server dele como %variavel%, passe os valores para ele e apague as linhas antigas.';
+  rsCodFazerRemover = 'Em %arquivo%, linha %linha%: %nome% não existe mais no servidor; apague este uso.';
+  rsCodFazerRenomear = 'Em %arquivo%, linha %linha%: troque %de% por %para% se %variavel% for um %classe%.';
+  rsCodEscrito = 'Escrito logo depois da criação do objeto: %trecho%';
+  rsCodSemTexto = 'Veja as notas de migração do RAL.';
+  rsCodSomenteRelatorio = 'Veja o relatório.';
 
 { helpers }
 
@@ -678,6 +684,38 @@ begin
   end;
 end;
 
+{ RAL uses threads (events, pools, plugins), and on Unix an FPC program only has them
+  with cthreads as its first unit. A CGI of REST DataWare ran without it. }
+procedure GarantirThreads(ATexto: TTextoOriginal);
+var
+  vEd: TEditorUses;
+  vReg: TRegistroUses;
+  vInt: integer;
+begin
+  for vInt := 0 to GUsesPedidas.Count - 1 do
+  begin
+    vReg := TRegistroUses(GUsesPedidas[vInt]);
+    if (vReg.Id = ATexto.Id) and (vReg.Geracao = ATexto.Geracao) and SameText(vReg.Nome, 'cthreads') then
+      Exit;
+  end;
+  vEd := TEditorUses.Create(ATexto);
+  try
+    if vEd.Contem('cthreads') or (vEd.Clausula(suPrograma) = nil) or
+       (Pos('cthreads', LowerCase(ATexto.Bytes)) > 0) then
+      Exit;
+    ATexto.Inserir(vEd.Clausula(suPrograma).PalavraFim, #10 + '  {$IFDEF UNIX}cthreads,{$ENDIF}');
+    vReg := TRegistroUses.Create;
+    vReg.Id := ATexto.Id;
+    vReg.Geracao := ATexto.Geracao;
+    vReg.Nome := 'cthreads';
+    vReg.Secao := suPrograma;
+    vReg.Edicao := -1;
+    GUsesPedidas.Add(vReg);
+  finally
+    vEd.Free;
+  end;
+end;
+
 { TAnalise }
 
 constructor TAnalise.Create(AArq: TArquivoMigrado; AApiDe, AApiPara: TApi);
@@ -740,6 +778,10 @@ end;
 
 procedure GerarUnitDeApoio(AContexto: TContextoMigracao; const AUnit: string;
   AArq: TArquivoMigrado);
+const
+  // the support units that use another one
+  CUsa: array[0..1] of array[0..1] of string = (('RALMigRDWClient', 'RALMigRDWAddress'),
+    ('RALMigRDWAuth', 'RALMigRDW'));
 var
   vDpr: TList;
   vInt: integer;
@@ -755,9 +797,14 @@ var
       UsesUmaVez(AProjeto.Texto, AUnit, suPrograma, AUnit + '.pas')
     else
       UsesUmaVez(AProjeto.Texto, AUnit, suPrograma);
+    if AProjeto.Tipo = taLpr then
+      GarantirThreads(AProjeto.Texto);
   end;
 
 begin
+  for vInt := 0 to High(CUsa) do
+    if SameText(AUnit, CUsa[vInt][0]) then
+      GerarUnitDeApoio(AContexto, CUsa[vInt][1], AArq);
   vFez := False;
   vDpr := TList.Create;
   try
@@ -1240,6 +1287,24 @@ begin
     else if (vNome = 'forward') or (vNome = 'external') then
       ASemCorpo := True;
     p := ProxPV(q);
+  end;
+end;
+
+function TAnalise.FimDasDiretivas(APv: integer): integer;
+var
+  p, q: integer;
+begin
+  Result := APv;
+  while EhSimb(Result, ';') do
+  begin
+    q := FToks.Proximo(Result);
+    if (q < 0) or (q >= FToks.Count) or not (FToks[q].Tipo in [ttIdentificador, ttPalavraChave]) or
+       (Pos(',' + LowerCase(N(q)) + ',', CDiretivas) = 0) then
+      Break;
+    p := ProxPV(q);
+    if p >= FToks.Count then
+      Break;
+    Result := p;
   end;
 end;
 
@@ -1876,6 +1941,14 @@ begin
   p := FToks.Anterior(a);
   Result := (p < 0) or EhSimb(p, ';') or EhPal(p, 'begin') or EhPal(p, 'try') or
     EhPal(p, 'finally') or EhPal(p, 'except') or EhPal(p, 'repeat');
+end;
+
+function TAnalise.ComecaComando(a: integer): boolean;
+var
+  p: integer;
+begin
+  p := FToks.Anterior(a);
+  Result := ComandoSimples(a) or EhPal(p, 'then') or EhPal(p, 'else') or EhPal(p, 'do') or EhSimb(p, ':');
 end;
 
 { rule helpers }
@@ -2557,6 +2630,16 @@ type
     StatusCodeNome: string;
     RequestTypeNome: string;
     OutrosNomes: TStringList;  // RequestType, dJsonMode, RequestHeader (no equivalent)
+    // a login event (OnUserBasicAuth, OnGetToken, OnUserTokenAuth): it keeps its other
+    // parameters, and only these tokens of the signature change
+    Login: boolean;
+    /// OnBeforeGetToken of a client: the params are the ones of the login request
+    Cliente: boolean;
+    ParamsIni, ParamsFim: integer;
+    OpcoesNome: string;
+    OpcoesTipo: integer;
+    AceitaNome: string;
+    SemValor: TStringList;  // Welcomemsg and AccessTag: they come empty
   end;
 
 const
@@ -2652,6 +2735,106 @@ begin
   finally
     vNomes.Free;
   end;
+end;
+
+/// The parameter list of a login event of a data module, recognised by the types of its
+/// parameters and their order, which RDW fixes
+function LerAssinaturaLogin(AAn: TAnalise; AAbre, AFecha: integer; ATipos: TStrings;
+  var AInfo: THandlerInfo): boolean;
+const
+  // s string, P the params, O the options of the token; v before what is var
+  CBasic = 'ssssPvivsvb';
+  CToken = 'ssPOvivsvsvb';
+  CAntes = 'ssP';
+var
+  i, k, vIni: integer;
+  vNomes: TStringList;
+  vForma, vLetra, vTipo: string;
+  vVar: boolean;
+begin
+  Result := False;
+  AInfo.Cliente := False;
+  vForma := '';
+  AInfo.OpcoesNome := '';
+  AInfo.SemValor.Clear;
+  vNomes := TStringList.Create;
+  try
+    i := AAn.Toks.Proximo(AAbre);
+    while (i >= 0) and (i < AFecha) do
+    begin
+      vNomes.Clear;
+      vIni := i;
+      vVar := AAn.EhPal(i, 'var');
+      if vVar or AAn.EhPal(i, 'const') then
+        i := AAn.Toks.Proximo(i);
+      while (i < AFecha) and AAn.EhId(i) do
+      begin
+        vNomes.Add(AAn.N(i));
+        i := AAn.Toks.Proximo(i);
+        if not AAn.EhSimb(i, ',') then
+          Break;
+        i := AAn.Toks.Proximo(i);
+      end;
+      if (vNomes.Count = 0) or not AAn.EhSimb(i, ':') then
+        Exit;
+      i := AAn.Toks.Proximo(i);
+      vTipo := LowerCase(AAn.Fatia(i, i));
+      if vTipo = 'string' then
+        vLetra := 's'
+      else if vTipo = 'integer' then
+        vLetra := 'i'
+      else if vTipo = 'boolean' then
+        vLetra := 'b'
+      else if ATipos.IndexOf(vTipo) >= 0 then
+      begin
+        vLetra := 'P';
+        vVar := False;
+        AInfo.ParamsNome := vNomes[0];
+        AInfo.ParamsIni := vIni;
+        AInfo.ParamsFim := i;
+      end
+      else
+      begin
+        vLetra := 'O';
+        AInfo.OpcoesNome := vNomes[0];
+        AInfo.OpcoesTipo := i;
+      end;
+      for k := 0 to vNomes.Count - 1 do
+      begin
+        if (vLetra = 's') and not vVar and (AInfo.SemValor.Count < 2) then
+          AInfo.SemValor.Add(vNomes[k]);
+        if vVar then
+          vForma := vForma + 'v';
+        vForma := vForma + vLetra;
+      end;
+      AInfo.AceitaNome := vNomes[vNomes.Count - 1];
+      i := AAn.Toks.Proximo(i);
+      if not (AAn.EhSimb(i, ';') or (i >= AFecha)) then
+        Exit;
+      if i < AFecha then
+        i := AAn.Toks.Proximo(i);
+    end;
+    // two strings and the params are also how other events begin: this one is known by the names
+    AInfo.Cliente := (vForma = CAntes) and (AInfo.SemValor.IndexOf('AccessTag') >= 0);
+    Result := (vForma = CBasic) or (vForma = CToken) or AInfo.Cliente;
+  finally
+    vNomes.Free;
+  end;
+end;
+
+/// The signature of a login event with the RAL request in the place of the params
+function AssinaturaDoLogin(AAn: TAnalise; AAbre, AFecha: integer; const AInfo: THandlerInfo): string;
+const
+  CParams = 'ARequest: TRALRequest; AResponse: TRALResponse';
+begin
+  if AInfo.Cliente then
+    Exit('(ARequest: TRALRequest)');
+  Result := AAn.Fatia(AAbre, AAn.Toks.Anterior(AInfo.ParamsIni));
+  if AInfo.OpcoesNome = '' then
+    Result := Result + ' ' + CParams + AAn.Fatia(AAn.Toks.Proximo(AInfo.ParamsFim), AFecha)
+  else
+    Result := Result + ' ' + CParams + '; ' + AInfo.OpcoesNome + ': TRALMigRDWToken' +
+      AAn.Fatia(AAn.Toks.Proximo(AInfo.OpcoesTipo), AFecha);
 end;
 
 var
@@ -2895,6 +3078,7 @@ begin
     vTipoTok := -1;
     for k := AIni to AFim do
       if AAn.EhId(k) and (SameText(AAn.N(k), 'TRALRESTDWJSONParam') or SameText(AAn.N(k), 'TRESTDWJSONParam') or
+          SameText(AAn.N(k), 'TRESTDWJSONValue') or
           (SameText(AAn.N(k), 'TJSONValue') and not JsonNativo(AArq))) and
          AAn.EhSimb(AAn.Toks.Anterior(k), ':') and AAn.EhId(AAn.Toks.Anterior(AAn.Toks.Anterior(k))) then
       begin
@@ -2925,7 +3109,7 @@ begin
         if AAn.EhSimb(t, ':=') then
         begin
           vD := AAn.Toks.Proximo(t);
-          if AAn.EhId(vD) and (SameText(AAn.N(vD), 'TRALRESTDWJSONParam') or SameText(AAn.N(vD), 'TRESTDWJSONParam') or SameText(AAn.N(vD), 'TJSONValue')) and
+          if AAn.EhId(vD) and (SameText(AAn.N(vD), 'TRALRESTDWJSONParam') or SameText(AAn.N(vD), 'TRESTDWJSONParam') or SameText(AAn.N(vD), 'TRESTDWJSONValue') or SameText(AAn.N(vD), 'TJSONValue')) and
              AAn.EhSimb(AAn.Toks.Proximo(vD), '.') and AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(vD)), 'Create') and
              (vCreateStmt < 0) then
           begin
@@ -2973,7 +3157,7 @@ begin
             k := AAn.Toks.Proximo(vMem);
             Continue;
           end;
-          if SameText(vNomeMem, 'Free') then
+          if SameText(vNomeMem, 'Free') or SameText(vNomeMem, 'DisposeOf') then
           begin
             k := AAn.Toks.Proximo(vMem);
             Continue;
@@ -3012,6 +3196,13 @@ begin
             begin
               vOk := False;
               DbgJson('JSON-3', AAn, k);
+              Break;
+            end;
+            // with a name the document is an object around the array
+            if AAn.Fatia(vArgIni[0], vArgFim[0]) <> #39#39 then
+            begin
+              vOk := False;
+              DbgJson('JSON-3c', AAn, k);
               Break;
             end;
             // not encoded, and the plain mode
@@ -3143,7 +3334,18 @@ end;
 function TipoJsonDoOutro(AAn: TAnalise; ATok: integer): boolean;
 begin
   Result := AAn.EhId(ATok) and (SameText(AAn.N(ATok), 'TJSONValue') or
-    SameText(AAn.N(ATok), 'TRESTDWJSONParam') or SameText(AAn.N(ATok), 'TRALRESTDWJSONParam'));
+    SameText(AAn.N(ATok), 'TRESTDWJSONValue') or SameText(AAn.N(ATok), 'TRESTDWJSONParam') or
+    SameText(AAn.N(ATok), 'TRALRESTDWJSONParam'));
+end;
+
+/// The class of RALMigRDWData that writes the text the type ATok wrote: RDW 2.1, whose
+/// class is TRESTDWJSONValue, differs from 1.4 in the dates without a format and in the name
+function TipoDosDados(AAn: TAnalise; ATok: integer): string;
+begin
+  if SameText(AAn.N(ATok), 'TRESTDWJSONValue') then
+    Result := 'TRALMigRDW21DataValue'
+  else
+    Result := 'TRALMigRDWDataValue';
 end;
 
 /// What ConverterJsonRaw leaves because it is only known at run time (the mode of the
@@ -3161,7 +3363,7 @@ var
   vTrechos: array of TTrecho;
   vNomes: TStringList;
   k, t, vMem, vFim, vAbre, vNum, vPri: integer;
-  vCarrega, vOk: boolean;
+  vCarrega, vLe, vOk: boolean;
   vNome: string;
 
   procedure Troca(AIni2, AFim2: integer; const ATxt: string);
@@ -3234,9 +3436,10 @@ begin
           Break;
         t := AAn.Toks.Anterior(AAn.Toks.Anterior(t));
       end;
-      Troca(k, k, 'TRALMigRDWDataValue');
+      Troca(k, k, TipoDosDados(AAn, k));
       vOk := vNomes.Count > 0;
       vCarrega := False;
+      vLe := False;
       vNum := 0;
       t := AAn.Toks.Proximo(k);
       while vOk and (t >= 0) and (t <= AFim) do
@@ -3255,14 +3458,15 @@ begin
           vOk := TipoJsonDoOutro(AAn, vMem) and AAn.EhSimb(AAn.Toks.Proximo(vMem), '.') and
             AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(vMem)), 'Create');
           if vOk then
-            Troca(vMem, vMem, 'TRALMigRDWDataValue');
+            Troca(vMem, vMem, TipoDosDados(AAn, vMem));
         end
         else if AAn.EhSimb(vAbre, '.') then
         begin
           vNome := LowerCase(AAn.N(vMem));
-          if (vNome = 'encoding') or (vNome = 'utf8specialchars') or (vNome = 'databasecharset') then
+          if (vNome = 'encoding') or (vNome = 'utf8specialchars') or (vNome = 'databasecharset') or
+             ((vNome = 'encoded') and not vCarrega) then
           begin
-            // the text always leaves in UTF-8: nothing to choose
+            // the text always leaves in UTF-8, and LoadFromDataset says if it is encoded: nothing to choose
             vOk := AAn.EhSimb(AAn.Toks.Proximo(vMem), ':=');
             if vOk then
             begin
@@ -3283,7 +3487,10 @@ begin
               ((vNum < 7) or (Pos('.lfm', LowerCase(NomeDoFormulario(AContexto, AArq))) = 0));
           end
           else
-            vOk := (vNome = 'tojson') or (vNome = 'free') or (vNome = 'jsonmode') or (vNome = 'datamode');
+          begin
+            vLe := vLe or (vNome = 'tojson');
+            vOk := (vNome = 'tojson') or (vNome = 'free') or (vNome = 'disposeof') or (vNome = 'jsonmode') or (vNome = 'datamode');
+          end;
         end
         else
           vOk := AAn.EhSimb(vAbre, ')') and AAn.EhSimb(AAn.Toks.Anterior(t), '(') and
@@ -3292,7 +3499,8 @@ begin
           DbgJson('DADOS', AAn, t);
         t := AAn.Toks.Proximo(vMem);
       end;
-      if vOk and vCarrega then
+      // an object created and freed without a use converts too
+      if vOk and (vCarrega or not vLe) then
       begin
         JsonConsumir(vPri, k);
         for t := 0 to High(vTrechos) do
@@ -3313,7 +3521,7 @@ begin
         begin
           UsarUnitDeDados(AContexto, AArq);
           AddFeito(AContexto, ARegra, AAn, k, PreencherMarcas(rsCodRenomeado,
-            ['de', AAn.N(k) + '.LoadFromDataset', 'para', 'TRALMigRDWDataValue (RALMigRDWData)']));
+            ['de', AAn.N(k) + '.LoadFromDataset', 'para', TipoDosDados(AAn, k) + ' (RALMigRDWData)']));
         end;
       end;
       k := AAn.Toks.Proximo(k);
@@ -3367,6 +3575,27 @@ begin
   end;
   if vParams then
     Result := vFecha;
+end;
+
+/// The last token of the first argument of the call whose '(' is AAbre
+function PrimeiroArgumento(AAn: TAnalise; AAbre: integer): integer;
+var
+  q, d, vFecha: integer;
+begin
+  vFecha := AAn.Fecha(AAbre);
+  d := 0;
+  q := AAn.Toks.Proximo(AAbre);
+  while q < vFecha do
+  begin
+    if AAn.EhSimb(q, '(') or AAn.EhSimb(q, '[') then
+      Inc(d)
+    else if AAn.EhSimb(q, ')') or AAn.EhSimb(q, ']') then
+      Dec(d)
+    else if (d = 0) and AAn.EhSimb(q, ',') then
+      Break;
+    q := AAn.Toks.Proximo(q);
+  end;
+  Result := AAn.Toks.Anterior(q);
 end;
 
 procedure CorpoDoHandler(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
@@ -3430,9 +3659,24 @@ begin
           UsesUmaVez(AArq.Texto, 'RALMIMETypes', suInterface);
         end
         else
-          AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, '');
+        begin
+          // the token of a login is still in base64
+          AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho,
+            IfThen(AInfo.Login, 'RDWDecode', ''));
+          // the charset, of the Lazarus version
+          vAbre := AAn.Toks.Proximo(i);
+          vPos := AAn.Toks.Proximo(vAbre);
+          while (vPos < AAn.Fecha(vAbre)) and not AAn.EhSimb(vPos, ',') do
+            if AAn.EhSimb(vPos, '(') or AAn.EhSimb(vPos, '[') then
+              vPos := AAn.Toks.Proximo(AAn.Fecha(vPos))
+            else
+              vPos := AAn.Toks.Proximo(vPos);
+          if vPos < AAn.Fecha(vAbre) then
+            AArq.Texto.AdicionarEdicao(AAn.Toks[vPos].Inicio,
+              AAn.Toks[AAn.Fecha(vAbre)].Inicio - AAn.Toks[vPos].Inicio, '');
+        end;
         AddFeito(AContexto, ARegra, AAn, i,
-          PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', 'RAL']));
+          PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', IfThen(AInfo.Login, 'RDWDecode', 'RAL')]));
       end;
       i := AAn.Toks.Proximo(i);
       Continue;
@@ -3479,6 +3723,38 @@ begin
       i := AAn.Toks.Proximo(i);
       Continue;
     end;
+    if AInfo.Login then
+    begin
+      // the constants of a login: the same message, and the first position of a string
+      if SameText(vNome, 'cInvalidAuth') or SameText(vNome, 'InitStrPos') then
+      begin
+        if not GHandlerSeco then
+          AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho,
+            IfThen(SameText(vNome, 'InitStrPos'), '1', 'cRDWInvalidAuth'));
+        i := AAn.Toks.Proximo(i);
+        Continue;
+      end;
+      if (AInfo.OpcoesNome <> '') and SameText(vNome, AInfo.OpcoesNome) then
+      begin
+        vMembro := AAn.Toks.Proximo(AAn.Toks.Proximo(i));
+        if not AAn.EhSimb(AAn.Toks.Proximo(i), '.') or
+           (Pos(',' + LowerCase(AAn.N(vMembro)) + ',', ',gettoken,fromtoken,secrets,begintime,endtime,' +
+            'lifecycle,key,tokentype,tokenhash,serversignature,gettokenevent,') = 0) or
+           // one request does not change the key of the server
+           (AAn.EhSimb(AAn.Toks.Proximo(vMembro), ':=') and (Pos(',' + LowerCase(AAn.N(vMembro)) + ',',
+            ',tokenhash,serversignature,gettokenevent,') > 0)) then
+          ManualHandler(ARegra, AContexto, AAn, i, AAn.FimDoComando(i), vNome);
+        i := AAn.Toks.Proximo(i);
+        Continue;
+      end;
+      if (AInfo.SemValor.IndexOf(vNome) >= 0) and not GHandlerSeco then
+      begin
+        AContexto.Resultado.AdicionarManual(ARegra.Id, AArq.Relativo, AAn.Linha(i),
+          Format(SProbLoginVazio, [vNome]), Format(SFazerLoginVazio, [vNome]),
+          AAn.Fatia(i, AAn.FimDoComando(i)), ARegra.Wiki);
+        AInfo.SemValor.Delete(AInfo.SemValor.IndexOf(vNome));
+      end;
+    end;
     // something only the other framework has (a type, a constant)
     if DoOutro(ARegra, 'identificadores', AAn, i) or DoOutro(ARegra, 'tipos', AAn, i) then
     begin
@@ -3520,6 +3796,26 @@ begin
         end;
         i := AAn.Toks.Proximo(vMembro);
         Continue;
+      end;
+      // Params.CreateParam('user', x) of OnBeforeGetToken: a field of the login request
+      if AInfo.Login and AInfo.Cliente and AAn.EhSimb(vPonto, '.') and AAn.IdIs(vMembro, 'CreateParam') and
+         AAn.EhSimb(AAn.Toks.Proximo(vMembro), '(') then
+      begin
+        vAbre := AAn.Toks.Proximo(vMembro);
+        vFecha := AAn.Fecha(vAbre);
+        if PrimeiroArgumento(AAn, vAbre) < AAn.Toks.Anterior(vFecha) then
+        begin
+          if not GHandlerSeco then
+          begin
+            AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio,
+              'ARequest.Params.AddParam');
+            AArq.Texto.AdicionarEdicao(AAn.Toks[vFecha].Inicio, 0, ', rpkFIELD');
+            AddFeito(AContexto, ARegra, AAn, i,
+              PreencherMarcas(rsCodRenomeado, ['de', vNome + '.CreateParam(...)', 'para', 'ARequest.Params.AddParam(...)']));
+          end;
+          i := AAn.Toks.Proximo(vAbre);
+          Continue;
+        end;
       end;
       if AAn.EhSimb(vPonto, '.') and AAn.IdIs(vMembro, 'ItemsString') and
          AAn.EhSimb(AAn.Toks.Proximo(vMembro), '[') then
@@ -3571,9 +3867,11 @@ begin
             begin
               vFimExpr := AAn.FimDoComando(vDepois2);
               AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vDepois2].Fim - AAn.Toks[i].Inicio,
-                'AResponse.Params.AddParam(' + AAn.Fatia(AAn.Toks.Proximo(vAbre), AAn.Toks.Anterior(vFecha)) + ', ' +
+                IfThen(AInfo.Login and AInfo.Cliente, 'ARequest', 'AResponse') + '.Params.AddParam(' +
+                AAn.Fatia(AAn.Toks.Proximo(vAbre), AAn.Toks.Anterior(vFecha)) + ', ' +
                 ConversaoParaTexto(vMem, True));
-              AArq.Texto.AdicionarEdicao(AAn.Toks[vFimExpr].Fim, 0, ConversaoParaTexto(vMem, False) + ', rpkBODY)');
+              AArq.Texto.AdicionarEdicao(AAn.Toks[vFimExpr].Fim, 0, ConversaoParaTexto(vMem, False) +
+                IfThen(AInfo.Login and AInfo.Cliente, ', rpkFIELD)', ', rpkBODY)'));
               AddFeito(AContexto, ARegra, AAn, i,
                 PreencherMarcas(rsCodRenomeado, ['de', vNome + '.ItemsString[...].' + vMem + ' :=',
                   'para', 'AResponse.Params.AddParam(...)']));
@@ -3581,7 +3879,35 @@ begin
             i := AAn.Toks.Proximo(vDepois2);
             Continue;
           end;
+          // Params.ItemsString['x'].LoadFromStream(S)  ->  AResponse.Params.AddParam('x', S, rpkBODY)
+          // Params.ItemsString['x'].SaveToStream(S)    ->  RDWSaveToStream(ARequest.Params.Get['x'], S)
+          if (SameText(vMem, 'LoadFromStream') or SameText(vMem, 'SaveToStream')) and
+             AAn.EhSimb(vDepois2, '(') and AAn.ComecaComando(i) and (AAn.FimDoComando(i) = AAn.Fecha(vDepois2)) then
+          begin
+            vFimExpr := PrimeiroArgumento(AAn, vDepois2);
+            if not GHandlerSeco then
+            begin
+              if SameText(vMem, 'LoadFromStream') then
+                AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vDepois2].Fim - AAn.Toks[i].Inicio,
+                  'AResponse.Params.AddParam(' + AAn.Fatia(AAn.Toks.Proximo(vAbre), AAn.Toks.Anterior(vFecha)) + ', ')
+              else
+              begin
+                AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vDepois2].Fim - AAn.Toks[i].Inicio,
+                  'RDWSaveToStream(ARequest.Params.Get' + AAn.Fatia(vAbre, vFecha) + ', ');
+                UsesUmaVez(AArq.Texto, 'RALMigRDWJSON', suImplementation);
+                GerarUnitDeApoio(AContexto, 'RALMigRDWJSON', AArq);
+              end;
+              AArq.Texto.AdicionarEdicao(AAn.Toks[vFimExpr].Fim, AAn.Toks[AAn.Fecha(vDepois2)].Fim - AAn.Toks[vFimExpr].Fim,
+                IfThen(SameText(vMem, 'LoadFromStream'), ', rpkBODY)', ')'));
+              AddFeito(AContexto, ARegra, AAn, i,
+                PreencherMarcas(rsCodRenomeado, ['de', vNome + '.ItemsString[...].' + vMem,
+                  'para', IfThen(SameText(vMem, 'LoadFromStream'), 'AResponse.Params.AddParam(...)', 'RDWSaveToStream(...)')]));
+            end;
+            i := AAn.Fecha(vDepois2);
+            Continue;
+          end;
           if SameText(vMem, 'AsString') or SameText(vMem, 'AsInteger') or
+             SameText(vMem, 'IsNull') or SameText(vMem, 'IsEmpty') or
              SameText(vMem, 'AsBoolean') or SameText(vMem, 'AsStream') or
              SameText(vMem, 'AsFloat') or SameText(vMem, 'Value') or
              SameText(vMem, 'AsDateTime') or SameText(vMem, 'AsLargeInt') or
@@ -3609,6 +3935,9 @@ begin
               else if SameText(vMem, 'AsWideString') then
                 AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
                   AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsString')
+              else if SameText(vMem, 'IsNull') or SameText(vMem, 'IsEmpty') then
+                AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
+                  AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'IsNilOrEmpty')
               else if SameText(vMem, 'Value') or SameText(vMem, 'AsObject') then
                 AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
                   AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsString');
@@ -3661,6 +3990,22 @@ begin
             PreencherMarcas(rsCodRenomeado, ['de', vNome + '.LoadFromFile', 'para', 'AResponse.Answer']));
         end;
         i := AAn.Toks.Proximo(vMembro);
+        Continue;
+      end
+      else if (AInfo.ResultTipo = 'stream') and AAn.EhSimb(AAn.Toks.Proximo(i), ':=') and
+              AAn.ComandoSimples(i) and AAn.EhSimb(AAn.Toks.Proximo(AAn.FimDoComando(i)), ';') and
+              SameText(StringReplace(AAn.Fatia(AAn.Toks.Proximo(AAn.Toks.Proximo(i)), AAn.FimDoComando(i)), ' ', '',
+                [rfReplaceAll]), 'TMemoryStream.Create') then
+      begin
+        // the response has its own body
+        vFimExpr := AAn.Toks.Proximo(AAn.FimDoComando(i));
+        if not GHandlerSeco then
+        begin
+          AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vFimExpr].Fim - AAn.Toks[i].Inicio, '');
+          AddFeito(AContexto, ARegra, AAn, i,
+            PreencherMarcas(rsCodRenomeado, ['de', vNome + ' := TMemoryStream.Create', 'para', '(removido)']));
+        end;
+        i := AAn.Toks.Proximo(vFimExpr);
         Continue;
       end
       else if (AInfo.ResultTipo = 'stream') and vDepois and
@@ -3760,7 +4105,7 @@ var
   vAn: TAnalise;
   vTipos: TStringList;
   i, j, vFecha, vFimRot, vProblemas, vFim: integer;
-  vNomeRot: string;
+  vAssina, vNomeRot: string;
   vInfo: THandlerInfo;
   vDeclarou, vEmImpl: boolean;
 begin
@@ -3768,6 +4113,7 @@ begin
   vTipos := TStringList.Create;
   vAn := NovaAnalise(AArq, AContexto);
   vInfo.OutrosNomes := TStringList.Create;
+  vInfo.SemValor := TStringList.Create;
   try
     vTipos.AddStrings(ARegra.Lista('tipos'));
     for i := 0 to vTipos.Count - 1 do
@@ -3805,8 +4151,20 @@ begin
           vInfo.StatusCodeNome := '';
           vInfo.RequestTypeNome := '';
           vInfo.OutrosNomes.Clear;
-          if (vFecha < vAn.Toks.Count) and LerAssinaturaHandler(vAn, j, vFecha, vTipos, vInfo) then
+          vInfo.Login := (vFecha < vAn.Toks.Count) and LerAssinaturaLogin(vAn, j, vFecha, vTipos, vInfo);
+          if vInfo.Login or ((vFecha < vAn.Toks.Count) and LerAssinaturaHandler(vAn, j, vFecha, vTipos, vInfo)) then
           begin
+            vAssina := '(ARequest: TRALRequest; AResponse: TRALResponse)';
+            if vInfo.Login then
+            begin
+              vAssina := AssinaturaDoLogin(vAn, j, vFecha, vInfo);
+              // the type of the options, also when no property of the form names the event
+              if vInfo.OpcoesNome <> '' then
+              begin
+                UsesUmaVez(AArq.Texto, 'RALMigRDWAuth', suInterface);
+                GerarUnitDeApoio(AContexto, 'RALMigRDWAuth', AArq);
+              end;
+            end;
             vFimRot := vAn.FimDaRotina(i);
             // a body with something RAL has no equivalent for: a dry run
             // tells before anything is written
@@ -3832,8 +4190,10 @@ begin
                 vFim := vAn.Toks.Proximo(vFim);
               AArq.Texto.AdicionarEdicao(vAn.Toks[i].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
               AArq.Texto.AdicionarEdicao(vAn.Toks[vFim].Fim, 0, #10 + '{$ENDIF}' + #10 + #10 +
-                'procedure ' + vNomeRot + '(ARequest: TRALRequest; AResponse: TRALResponse);' + #10 +
-                'begin' + #10 + '  // RAL migrator: the original body is above, under RALMIG_RDW' + #10 + 'end;');
+                'procedure ' + vNomeRot + vAssina + ';' + #10 +
+                'begin' + #10 + '  // RAL migrator: the original body is above, under RALMIG_RDW' + #10 +
+                // until it is written again, the login lets nobody in
+                IfThen(vInfo.Login and not vInfo.Cliente, '  ' + vInfo.AceitaNome + ' := False;' + #10, '') + 'end;');
               ManualHandler(ARegra, AContexto, vAn, i, i, vNomeRot);
               Inc(Result);
               vEmImpl := True;
@@ -3842,7 +4202,7 @@ begin
             else
             begin
             AArq.Texto.AdicionarEdicao(vAn.Toks[j].Inicio, vAn.Toks[vFecha].Fim - vAn.Toks[j].Inicio,
-              '(ARequest: TRALRequest; AResponse: TRALResponse)');
+              vAssina);
             AddFeito(AContexto, ARegra, vAn, i,
               PreencherMarcas(rsCodRenomeado, ['de', 'assinatura do handler',
                 'para', '(ARequest: TRALRequest; AResponse: TRALResponse)']));
@@ -3880,6 +4240,7 @@ begin
     end;
   finally
     vInfo.OutrosNomes.Free;
+    vInfo.SemValor.Free;
     vAn.Free;
     vTipos.Free;
   end;
@@ -5701,6 +6062,71 @@ begin
   end;
 end;
 
+/// `Client.Host`, `.Port`, `.TypeRequest` and `.UseSSL` of a TRALClient, the owner being
+/// the token K: the class helper of RALMigRDWAddress keeps them
+function EnderecoDoCliente(AAn: TAnalise; K: integer): boolean;
+var
+  vM: integer;
+  vDecl: TDecl;
+  vTipo: string;
+begin
+  Result := False;
+  vM := AAn.Toks.Proximo(AAn.Toks.Proximo(K));
+  if not AAn.EhSimb(AAn.Toks.Proximo(K), '.') or not AAn.EhId(vM) then
+    Exit;
+  vDecl := AAn.CampoDe(AAn.DonoDaRotina(K), AAn.Fatia(K, K));
+  if vDecl = nil then
+    vDecl := AAn.BuscarDecl(AAn.Fatia(K, K), K);
+  vTipo := '';
+  if vDecl <> nil then
+    vTipo := vDecl.Tipo;
+  // `OtherForm.Client.Host`
+  if not SameText(vTipo, 'TRALClient') and (GComponentes <> nil) and
+     AAn.EhSimb(AAn.Toks.Proximo(vM), '.') and AAn.EhId(AAn.Toks.Proximo(AAn.Toks.Proximo(vM))) then
+  begin
+    vTipo := GComponentes.TipoDesignador(AAn, K, vM);
+    vM := AAn.Toks.Proximo(AAn.Toks.Proximo(vM));
+  end;
+  Result := SameText(vTipo, 'TRALClient') and
+    (Pos(',' + LowerCase(AAn.N(vM)) + ',', ',host,port,typerequest,usessl,') > 0);
+end;
+
+/// Whether the component calls an https address in some form of the project
+function UsaHttps(AContexto: TContextoMigracao; const ANome: string): boolean;
+var
+  vForms: TList;
+  vInt: integer;
+  vFrm: TFormulario;
+  vNo: TNoFormulario;
+begin
+  Result := False;
+  vForms := TList.Create;
+  try
+    AContexto.Conjunto.Listar([taForm], vForms);
+    for vInt := 0 to vForms.Count - 1 do
+    begin
+      vFrm := nil;
+      try
+        try
+          vFrm := TFormulario.Create(TArquivoMigrado(vForms[vInt]).Texto);
+          if vFrm.RaizCount > 0 then
+          begin
+            vNo := vFrm.AcharObjeto(ANome);
+            Result := Result or ((vNo <> nil) and ((Pos('https://', LowerCase(vNo.Valor('BaseURL.Strings'))) > 0) or
+              SameText(vNo.Valor('TypeRequest'), 'trHttps') or SameText(vNo.Valor('UseSSL'), 'True')));
+          end;
+        except
+          on EFormularioInvalido do ;
+        end;
+      finally
+        vFrm.Free;
+      end;
+    end;
+  finally
+    vForms.Free;
+  end;
+end;
+
 function DesativarInstrucoes(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
   AAn: TAnalise; AArq: TArquivoMigrado; AIni, AFimRot: integer): boolean;
 var
@@ -5904,6 +6330,9 @@ begin
         if (vNP < 0) or not vH.Ok or not vP.Ok or not AAn.ComandoSimples(vH.Ini) or
            not AAn.ComandoSimples(vP.Ini) or (Length(vTRs) > 2) then
           Continue;
+        // https chosen on the form: one URL written here would lose it
+        if (Length(vTRs) = 0) and UsaHttps(AContexto, vDonoTxt) then
+          Continue;
         vHostTxt := AAn.Fatia(vH.ExprIni, vH.ExprFim);
         vPortTxt := AAn.Fatia(vP.ExprIni, vP.ExprFim);
         vEsq1 := 'http';
@@ -6011,7 +6440,12 @@ begin
         GEcoLidos.Add(vCons[q]);
       for q := vTrig.Count - 1 downto 0 do
         if vCons.IndexOf(vTrig[q]) >= 0 then
+          vTrig.Delete(q)
+        else if EnderecoDoCliente(AAn, PtrInt(vTrig[q])) then
+        begin
           vTrig.Delete(q);
+          vJaFeito := True;
+        end;
     finally
       vCons.Free;
       vDonos.Free;
@@ -6156,6 +6590,7 @@ type
     FeitoTok: array of integer;
     ConsIni, ConsFim: array of integer;
     UsaResp: boolean;
+    Assincrono: boolean;
   end;
 
 procedure PlanoEdicao(var P: TPlanoEvento; APos, ALen: integer; const ATxt: string);
@@ -6206,7 +6641,7 @@ end;
 function PlanejarEventoCliente(AContexto: TContextoMigracao; AAn: TAnalise;
   AIni, AFimRot: integer; out P: TPlanoEvento): boolean;
 const
-  CVerbosOk = ',sepost,seput,sepatch,';
+  CVerbosOk = ',sepost,seput,sepatch,seget,sedelete,';
 var
   k, vBegin, vVar, vFirstSend, j, vAbre, vFecha, vSemi, vFimStmt, vA, vN, vPonto, vMembro, vAbreIdx, vFechaIdx, vPos: integer;
   vEvento, vCli, vPar, vErr, vNat, vRota, vVerbo, vMet, vMem, vResp, vNomeVar: string;
@@ -6251,6 +6686,25 @@ var
     Result := Length(vArgIni);
   end;
 
+  /// Takes the statement or declaration out, with its line when nothing else is there
+  procedure Tirar(AIni2, AFim2: integer);
+  var
+    vBytes: string;
+    vDe, vAte: integer;
+  begin
+    vBytes := AAn.Texto.Bytes;
+    vDe := AAn.Toks[AIni2].Inicio;
+    vAte := AAn.Toks[AFim2].Fim;
+    while (vDe > 1) and (vBytes[vDe - 1] in [' ', #9]) do
+      Dec(vDe);
+    while (vAte <= Length(vBytes)) and (vBytes[vAte] in [' ', #9, #13]) do
+      Inc(vAte);
+    if (vDe > 1) and (vBytes[vDe - 1] = #10) and (vAte <= Length(vBytes)) and (vBytes[vAte] = #10) then
+      PlanoEdicao(P, vDe, vAte + 1 - vDe, '')
+    else
+      PlanoEdicao(P, AAn.Toks[AIni2].Inicio, AAn.Toks[AFim2].Fim - AAn.Toks[AIni2].Inicio, '');
+  end;
+
   function SoUmId(i: integer): string;
   begin
     Result := '';
@@ -6275,6 +6729,7 @@ begin
   SetLength(P.ConsIni, 0);
   SetLength(P.Feitos, 0);
   P.UsaResp := False;
+  P.Assincrono := False;
   vResp := 'vRALResposta';
   vCli := '';
   vPar := '';
@@ -6313,15 +6768,8 @@ begin
         vEvento := AAn.N(k);
         vAbre := AAn.Toks.Proximo(vMembro);
         vFecha := AAn.Fecha(vAbre);
-        if not AAn.ComandoSimples(k) then
-          begin DbgEvento('SendEvent fora de um comando simples', AAn, k); Exit; end;
-        vSemi := FimComPontoVirgula(k);
-        if vSemi < 0 then
-          Exit;
-        if AAn.FimDoComando(k) <> vFecha then
-          begin DbgEvento('SendEvent com mais depois da chamada', AAn, k); Exit; end;
         vN := ArgsDe(vAbre, vFecha);
-        if (vN < 4) or (vN > 5) then
+        if (vN < 3) or (vN > 5) then
           begin DbgEvento('SendEvent com ' + IntToStr(vN) + ' argumentos', AAn, k); Exit; end;
         // 'name'
         if (vArgIni[0] <> vArgFim[0]) or (Copy(AAn.Fatia(vArgIni[0], vArgIni[0]), 1, 1) <> '''') then
@@ -6339,7 +6787,9 @@ begin
         vErr := vNomeVar;
         vNat := '';
         vVerbo := 'sepost';
-        if SameText(Copy(SoUmId(3), 1, 2), 'se') and (SoUmId(3) <> '') and
+        if vN = 3 then
+          // the event type left out is sePOST
+        else if SameText(Copy(SoUmId(3), 1, 2), 'se') and (SoUmId(3) <> '') and
            (Pos(',' + LowerCase(SoUmId(3)) + ',', ',sepost,seput,sepatch,seget,sedelete,') > 0) then
           vVerbo := LowerCase(SoUmId(3))
         else
@@ -6359,28 +6809,32 @@ begin
             begin DbgEvento('assincrono nao e literal', AAn, k); Exit; end;
           vEhAsync := AAn.IdIs(vArgIni[4], 'True');
         end;
-        vMet := Copy(vVerbo, 3, MaxInt);
-        vMet := UpperCase(Copy(vMet, 1, 1)) + LowerCase(Copy(vMet, 2, MaxInt));
         if (vCli <> '') and not SameText(vCli, GEventosCliente.Values[vEvento]) then
           begin DbgEvento('dois clientes', AAn, k); Exit; end;
         vCli := GEventosCliente.Values[vEvento];
+        vMet := '';
+        if vVerbo <> 'sepost' then
+          vMet := ', am' + UpperCase(Copy(vVerbo, 3, MaxInt));
         if vEhAsync then
-          vTxt := 'begin' + #10 + '  ' + vErr + ' := ''''' + ';' + #10 + '  ' + vCli + '.' + vMet + '(''' + vRota + ''');' + #10 + 'end;'
+        begin
+          // nobody waits for the answer: only as a statement
+          vSemi := FimComPontoVirgula(k);
+          if (vSemi < 0) or not AAn.ComandoSimples(k) or (AAn.FimDoComando(k) <> vFecha) then
+            begin DbgEvento('SendEvent assincrono dentro de uma expressao', AAn, k); Exit; end;
+          P.Assincrono := True;
+          vTxt := 'begin' + #10 + '  ' + vErr + ' := '''';' + #10 + '  RDWSendEventAsync(' + vCli + ', ''' + vRota + '''' + vMet + ');' + #10 + 'end;';
+          vTxt := StringReplace(vTxt, #10, #10 + AAn.Texto.Indentacao(AAn.Linha(k)), [rfReplaceAll]);
+        end
         else
         begin
           P.UsaResp := True;
-          vTxt := 'begin' + #10 +
-            '  FreeAndNil(' + vResp + ');' + #10 +
-            '  ' + vCli + '.' + vMet + '(''' + vRota + ''', ' + vResp + ');' + #10 +
-            '  ' + vErr + ' := RDWError(' + vResp + ');' + #10;
-          if vNat <> '' then
-            vTxt := vTxt + '  ' + vNat + ' := ' + vResp + '.ResponseText;' + #10;
-          vTxt := vTxt + 'end;';
+          vSemi := vFecha;
+          vTxt := 'RDWSendEvent(' + vCli + ', ''' + vRota + ''', ' + vResp + ', ' + vErr + IfThen(vNat <> '', ', ' + vNat, '') + vMet + ')';
         end;
         PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, vTxt);
         PlanoConsumo(P, k, vSemi);
         PlanoFeito(P, k, PreencherMarcas(rsCodRenomeado, ['de', vEvento + '.SendEvent(''' + vRota + ''', ...)',
-          'para', vCli + '.' + vMet + '(''' + vRota + ''', ...)']));
+          'para', 'RDWSendEvent(' + vCli + ', ''' + vRota + ''', ...)']));
         k := vSemi;
       end;
     end;
@@ -6401,7 +6855,7 @@ begin
         vSemi := AAn.Toks.Proximo(vSemi);
       if (vSemi < 0) or (vSemi >= vBegin) then
         Exit;
-      PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+      Tirar(k, vSemi);
       PlanoConsumo(P, k, vSemi);
       vAchouDecl := True;
       Break;
@@ -6460,7 +6914,7 @@ begin
         vSemi := FimComPontoVirgula(k);
         if (vSemi < 0) or not AAn.ComandoSimples(k) then
           begin DbgEvento('FreeAndNil(P)', AAn, k); Exit; end;
-        PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+        Tirar(k, vSemi);
         PlanoConsumo(P, k, vSemi);
         k := vSemi;
       end
@@ -6473,7 +6927,7 @@ begin
           vSemi := FimComPontoVirgula(k);
           if (vSemi < 0) or not AAn.ComandoSimples(k) then
             begin DbgEvento('P := nil', AAn, k); Exit; end;
-          PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+          Tirar(k, vSemi);
           PlanoConsumo(P, k, vSemi);
           k := vSemi;
         end
@@ -6484,7 +6938,7 @@ begin
           vSemi := FimComPontoVirgula(k);
           if (vSemi < 0) or not AAn.ComandoSimples(k) then
             begin DbgEvento('P.Free', AAn, k); Exit; end;
-          PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+          Tirar(k, vSemi);
           PlanoConsumo(P, k, vSemi);
           k := vSemi;
         end
@@ -6515,7 +6969,7 @@ begin
             begin
               // request param write
               vFimStmt := AAn.FimDoComando(vA);
-              if not AAn.ComandoSimples(k) then
+              if not AAn.ComecaComando(k) then
                 begin DbgEvento('escrita de parametro fora de comando simples', AAn, k); Exit; end;
               PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vA].Fim - AAn.Toks[k].Inicio,
                 vCli + '.Request.Params.AddParam(' + AAn.Fatia(AAn.Toks.Proximo(vAbreIdx), AAn.Toks.Anterior(vFechaIdx)) + ',' +
@@ -6526,18 +6980,51 @@ begin
                 'para', vCli + '.Request.Params.AddParam(...)']));
               k := vFimStmt;
             end
+            // P.ItemsString['x'].LoadFromStream(S): the stream goes as the value
+            else if SameText(vMem, 'LoadFromStream') and AAn.EhSimb(vA, '(') and AAn.ComecaComando(k) and
+              (AAn.FimDoComando(k) = AAn.Fecha(vA)) then
+            begin
+              ArgsDe(vA, AAn.Fecha(vA));
+              if Length(vArgIni) = 0 then
+                begin DbgEvento('LoadFromStream', AAn, k); Exit; end;
+              vFimStmt := AAn.Fecha(vA);
+              PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vFimStmt].Fim - AAn.Toks[k].Inicio,
+                vCli + '.Request.Params.AddParam(' + AAn.Fatia(AAn.Toks.Proximo(vAbreIdx), AAn.Toks.Anterior(vFechaIdx)) + ', ' +
+                AAn.Fatia(vArgIni[0], vArgFim[0]) + ', rpkBODY)');
+              PlanoConsumo(P, k, vFimStmt);
+              PlanoFeito(P, k, PreencherMarcas(rsCodRenomeado, ['de', vPar + '.ItemsString[...].LoadFromStream',
+                'para', vCli + '.Request.Params.AddParam(...)']));
+              k := vFimStmt;
+            end
+            // P.ItemsString['x'].SaveToStream(S), after the call
+            else if (k > vFirstSend) and SameText(vMem, 'SaveToStream') and AAn.EhSimb(vA, '(') and
+              AAn.ComecaComando(k) and (AAn.FimDoComando(k) = AAn.Fecha(vA)) then
+            begin
+              ArgsDe(vA, AAn.Fecha(vA));
+              if Length(vArgIni) = 0 then
+                begin DbgEvento('SaveToStream', AAn, k); Exit; end;
+              vFimStmt := AAn.Fecha(vA);
+              PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vFimStmt].Fim - AAn.Toks[k].Inicio,
+                'RDWSaveToStream(RDWParam(' + vResp + ', ' +
+                AAn.Fatia(AAn.Toks.Proximo(vAbreIdx), AAn.Toks.Anterior(vFechaIdx)) + '), ' +
+                AAn.Fatia(vArgIni[0], vArgFim[0]) + ')');
+              PlanoConsumo(P, k, vFimStmt);
+              PlanoFeito(P, k, PreencherMarcas(rsCodRenomeado, ['de', vPar + '.ItemsString[...].SaveToStream',
+                'para', 'RDWSaveToStream(RDWParam(' + vResp + ', ...), ...)']));
+              k := vFimStmt;
+            end
             else if SameText(vMem, 'Clear') then
             begin
               vSemi := FimComPontoVirgula(k);
               if (vSemi < 0) or not AAn.ComandoSimples(k) then
                 begin DbgEvento('Clear', AAn, k); Exit; end;
               // an empty param is no param
-              PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+              Tirar(k, vSemi);
               PlanoConsumo(P, k, vSemi);
               k := vSemi;
             end
             else if (k > vFirstSend) and
-              (Pos(',' + LowerCase(vMem) + ',', ',asstring,asinteger,asboolean,asfloat,asdatetime,aslargeint,ascurrency,aswidestring,asstream,value,') > 0) then
+              (Pos(',' + LowerCase(vMem) + ',', ',asstring,asinteger,asboolean,asfloat,asdatetime,aslargeint,ascurrency,aswidestring,asstream,value,isnull,isempty,') > 0) then
             begin
               vTxt := '';
               vRDWData := '';
@@ -6545,6 +7032,8 @@ begin
                 vTxt := 'AsDouble'
               else if SameText(vMem, 'AsLargeInt') then
                 vTxt := 'AsInt64'
+              else if SameText(vMem, 'IsNull') or SameText(vMem, 'IsEmpty') then
+                vTxt := 'IsNilOrEmpty'
               else if SameText(vMem, 'AsWideString') then
                 vTxt := 'AsString'
               else if SameText(vMem, 'Value') then
@@ -6596,11 +7085,11 @@ begin
       k := AAn.Toks.Proximo(k);
     end;
     if vVar >= 0 then
-      PlanoEdicao(P, AAn.Toks[vVar].Fim, 0, ' ' + vResp + ': TRALResponse;')
+      PlanoEdicao(P, AAn.Toks[vVar].Fim, 0, #10 + '  ' + vResp + ': TRALResponse;')
     else
-      PlanoEdicao(P, AAn.Toks[vBegin].Inicio, 0, 'var ' + vResp + ': TRALResponse;' + #10);
+      PlanoEdicao(P, AAn.Toks[vBegin].Inicio, 0, 'var' + #10 + '  ' + vResp + ': TRALResponse;' + #10);
     PlanoEdicao(P, AAn.Toks[vBegin].Fim, 0, #10 + '  ' + vResp + ' := nil;' + #10 + '  try');
-    PlanoEdicao(P, AAn.Toks[AFimRot].Inicio, 0, 'finally' + #10 + '    FreeAndNil(' + vResp + ');' + #10 + '  end;' + #10);
+    PlanoEdicao(P, AAn.Toks[AFimRot].Inicio, 0, '  finally' + #10 + '    FreeAndNil(' + vResp + ');' + #10 + '  end;' + #10);
   end;
   Result := True;
 end;
@@ -6611,12 +7100,11 @@ var
   q: integer;
   vParam: boolean;
 begin
-  vParam := False;
+  vParam := P.UsaResp or P.Assincrono;
   for q := 0 to High(P.Pos) do
   begin
     AArq.Texto.AdicionarEdicao(P.Pos[q], P.Len[q], P.Txt[q]);
-    vParam := vParam or (Pos('RDWParam(', P.Txt[q]) = 1) or (Pos('RDWDateTime(', P.Txt[q]) = 1) or
-      (Pos(':= RDWError(', P.Txt[q]) > 0);
+    vParam := vParam or (Pos('RDWParam(', P.Txt[q]) = 1) or (Pos('RDWDateTime(', P.Txt[q]) = 1) or (Pos('RDWSaveToStream(', P.Txt[q]) = 1);
   end;
   for q := 0 to High(P.Feitos) do
     AddFeito(AContexto, ARegra, AAn, P.FeitoTok[q], P.Feitos[q]);
@@ -6635,26 +7123,24 @@ begin
 end;
 
 type
-  /// the client login conversion planned for one routine: edits, the ranges it settles and
-  /// the branches it leaves out
+  /// the client login conversion planned for one routine: edits and the ranges it settles
   TPlanoLogin = record
     Base: TPlanoEvento;
-    ManTok: array of integer;
-    ManTrecho: array of string;
+    /// The routine chooses or reads a token: RALMigRDWClientAuth has it
+    Token: boolean;
   end;
 
 { The client side of the other framework's authentication choice, in one routine:
   `X.AuthenticationOptions.AuthorizationOption := rdwAONone|Basic`, its comparisons and the
-  Username/Password cast of the Basic options become the RAL client's Authentication (nil, or
-  a TRALClientBasicAuth made when it is not one yet). Bearer and Token have no RAL pair: what
-  chooses them becomes `nil` (the request goes without a credential and the server refuses
-  it), and the branch that fills in their token is wrapped in {$IFDEF RALMIG_RDW} and listed.
-  False, with nothing planned, when the routine does anything else with the options. }
+  casts of the options become the RAL client's Authentication: nil, a TRALClientBasicAuth
+  made when it is not one yet, or a TRALClientJWTAuth for Bearer and Token, by the unit
+  RALMigRDWClientAuth. False, with nothing planned, when the routine does anything else with
+  the options. }
 function PlanejarLoginCliente(AAn: TAnalise; AIni, AFimRot: integer; out P: TPlanoLogin): boolean;
 var
   k, vC, vC2, vFim, vThen, vLast, vAbre, vE, vP, vB, vD, c0, c1: integer;
   vDono, vSrc, vSrc2, vTxt: string;
-  vMorto, vTemMencao: boolean;
+  vTemMencao: boolean;
   vTipos: string;
 
   procedure Zerar;
@@ -6666,9 +7152,9 @@ var
     SetLength(P.Base.ConsFim, 0);
     SetLength(P.Base.Feitos, 0);
     SetLength(P.Base.FeitoTok, 0);
-    SetLength(P.ManTok, 0);
-    SetLength(P.ManTrecho, 0);
+    P.Token := False;
     P.Base.UsaResp := False;
+    P.Base.Assincrono := False;
   end;
 
   function Cliente(T: integer; const AProp: string; out AUltimo: integer): string;
@@ -6707,23 +7193,18 @@ var
     else if AAn.IdIs(T, 'rdwAOToken') then Result := 'token';
   end;
 
-  function FimDoBloco(B: integer): integer;
-  var
-    t, d: integer;
+  /// The test that the client uses the choice AEnum, '' when it is not one
+  function Teste(const AEnum: string): string;
   begin
-    Result := -1;
-    d := 0;
-    t := B;
-    while (t >= 0) and (t < AAn.Toks.Count) and (t <= AFimRot) do
+    Result := '';
+    if AEnum = 'none' then
+      Result := vSrc + '.Authentication = nil'
+    else if AEnum = 'basic' then
+      Result := vSrc + '.Authentication is TRALClientBasicAuth'
+    else if AEnum <> '' then
     begin
-      if AAn.EhPal(t, 'begin') or AAn.EhPal(t, 'try') or AAn.EhPal(t, 'case') then
-        Inc(d)
-      else if AAn.EhPal(t, 'end') then
-      begin
-        Dec(d);
-        if d = 0 then Exit(t);
-      end;
-      t := AAn.Toks.Proximo(t);
+      Result := vSrc + '.Authentication is TRALClientJWTAuth';
+      P.Token := True;
     end;
   end;
 
@@ -6731,14 +7212,6 @@ var
   begin
     PlanoEdicao(P.Base, AAn.Toks[AIni2].Inicio, AAn.Toks[AFim2].Fim - AAn.Toks[AIni2].Inicio, ATexto);
     PlanoConsumo(P.Base, AIni2, AFim2);
-  end;
-
-  procedure Lembrar(ATok: integer; const ATrecho: string);
-  begin
-    SetLength(P.ManTok, Length(P.ManTok) + 1);
-    SetLength(P.ManTrecho, Length(P.ManTrecho) + 1);
-    P.ManTok[High(P.ManTok)] := ATok;
-    P.ManTrecho[High(P.ManTrecho)] := ATrecho;
   end;
 
   function Falha: boolean;
@@ -6789,21 +7262,15 @@ begin
       if vSrc = '' then
         Exit(Falha);
       vE := AAn.Toks.Proximo(vC);
-      vMorto := False;
       if AAn.EhSimb(vE, '=') then
       begin
         vAbre := AAn.Toks.Proximo(vE);
         if vAbre <> c1 then
           Exit(Falha);
-        vTipos := Enumerado(vAbre);
-        if vTipos = 'none' then
-          vTxt := '(' + vSrc + '.Authentication = nil)'
-        else if vTipos = 'basic' then
-          vTxt := '(' + vSrc + '.Authentication is TRALClientBasicAuth)'
-        else if (vTipos = 'bearer') or (vTipos = 'token') then
-          vMorto := True
-        else
+        vTxt := Teste(Enumerado(vAbre));
+        if vTxt = '' then
           Exit(Falha);
+        vTxt := '(' + vTxt + ')';
       end
       else if AAn.IdIs(vE, 'in') or AAn.EhPal(vE, 'in') then
       begin
@@ -6811,13 +7278,17 @@ begin
         if (vAbre < 0) or not AAn.EhSimb(vAbre, '[') or (AAn.Fecha(vAbre) <> c1) then
           Exit(Falha);
         vP := AAn.Toks.Proximo(vAbre);
-        vMorto := True;
+        vTxt := '';
         while (vP >= 0) and (vP < c1) do
         begin
           if AAn.EhId(vP) then
           begin
-            if (Enumerado(vP) <> 'bearer') and (Enumerado(vP) <> 'token') then
+            vTipos := Teste(Enumerado(vP));
+            if vTipos = '' then
               Exit(Falha);
+            // Bearer and Token are the same login
+            if Pos('(' + vTipos + ')', vTxt) = 0 then
+              vTxt := vTxt + IfThen(vTxt <> '', ' or ', '') + '(' + vTipos + ')';
           end
           else if not AAn.EhSimb(vP, ',') then
             Exit(Falha);
@@ -6826,29 +7297,10 @@ begin
       end
       else
         Exit(Falha);
-      if not vMorto then
-      begin
-        Substituir(c0, c1, vTxt);
-        k := AAn.Toks.Proximo(vThen);
-        Continue;
-      end;
-      // Bearer / Token: no RAL pair; the branch goes under the switch and the condition is False
-      vB := AAn.Toks.Proximo(vThen);
-      if (vB < 0) or not AAn.EhPal(vB, 'begin') then
+      if vTxt = '' then
         Exit(Falha);
-      vD := FimDoBloco(vB);
-      if vD < 0 then
-        Exit(Falha);
-      Substituir(c0, c1, 'False');
-      if AAn.Toks.Proximo(vB) <> vD then
-      begin
-        PlanoEdicao(P.Base, AAn.Toks[AAn.Toks.Proximo(vB)].Inicio, 0, #10 + '{$IFDEF RALMIG_RDW}' + #10);
-        PlanoEdicao(P.Base, AAn.Toks[vD].Inicio, 0, #10 + '{$ENDIF}' + #10);
-        PlanoConsumo(P.Base, AAn.Toks.Proximo(vB), AAn.Toks.Anterior(vD));
-      end;
-      Lembrar(k, AAn.Fatia(k, vThen));
-      PlanoFeito(P.Base, k, AAn.Fatia(c0, c1) + ' -> False');
-      k := AAn.Toks.Proximo(vD);
+      Substituir(c0, c1, vTxt);
+      k := AAn.Toks.Proximo(vThen);
       Continue;
     end;
     // `X.AuthenticationOptions.AuthorizationOption := ...`
@@ -6868,8 +7320,8 @@ begin
           '.Authentication := TRALClientBasicAuth.Create(Self)'
       else if (vAbre = vLast) and ((vTipos = 'bearer') or (vTipos = 'token')) then
       begin
-        vTxt := vSrc + '.Authentication := nil';
-        Lembrar(k, AAn.Fatia(k, vLast));
+        vTxt := 'RDWUseToken(' + vSrc + ')';
+        P.Token := True;
       end
       else
       begin
@@ -6883,8 +7335,9 @@ begin
       k := AAn.Toks.Proximo(vLast);
       Continue;
     end;
-    // `TRDWAuthOptionBasic(X.AuthenticationOptions.OptionParams)`
-    if AAn.IdIs(k, 'TRDWAuthOptionBasic') and AAn.EhSimb(AAn.Toks.Proximo(k), '(') then
+    // `TRDWAuthOptionBasic(X.AuthenticationOptions.OptionParams)`, TRESTDWAuthOptionBasic in 2.1
+    if (AAn.IdIs(k, 'TRDWAuthOptionBasic') or AAn.IdIs(k, 'TRESTDWAuthOptionBasic') or
+       AAn.IdIs(k, 'TRALRESTDWAuthOptionBasic')) and AAn.EhSimb(AAn.Toks.Proximo(k), '(') then
     begin
       vAbre := AAn.Toks.Proximo(k);
       vSrc := Cliente(AAn.Toks.Proximo(vAbre), 'OptionParams', vC);
@@ -6895,6 +7348,25 @@ begin
         Continue;
       end;
     end;
+    // the options of Bearer and Token, by every name the class had
+    if AAn.EhId(k) and AAn.EhSimb(AAn.Toks.Proximo(k), '(') and
+       (Pos(',' + LowerCase(AAn.N(k)) + ',', ',trdwauthoptionbearerclient,trdwauthoptiontokenclient,' +
+        'trestdwauthoptionbearerclient,trestdwauthoptiontokenclient,tralrestdwauthoptionbearer,') > 0) then
+    begin
+      vAbre := AAn.Toks.Proximo(k);
+      vSrc := Cliente(AAn.Toks.Proximo(vAbre), 'OptionParams', vC);
+      if (vSrc <> '') and AAn.EhSimb(AAn.Toks.Proximo(vC), ')') then
+      begin
+        Substituir(k, AAn.Toks.Proximo(vC), 'TRALClientJWTAuth(' + vSrc + '.Authentication)');
+        P.Token := True;
+        k := AAn.Toks.Proximo(AAn.Toks.Proximo(vC));
+        Continue;
+      end;
+    end;
+    // what the options of a token are written with: the unit keeps the names
+    if P.Token and AAn.EhId(k) and (Pos(',' + LowerCase(AAn.N(k)) + ',', ',trdwtokentype,trdwtokenrequest,' +
+       'trestdwtokentype,trestdwtokenrequest,rdwtheader,rdwtrequest,rdwts,rdwjwt,rdwpersonal,') > 0) then
+      PlanoConsumo(P.Base, k, k);
     k := AAn.Toks.Proximo(k);
   end;
   Result := Length(P.Base.Pos) > 0;
@@ -6902,16 +7374,13 @@ end;
 
 procedure AplicarPlanoLogin(AContexto: TContextoMigracao; ARegra: TRegraMigracao;
   AAn: TAnalise; AArq: TArquivoMigrado; const P: TPlanoLogin);
-var
-  q: integer;
-  vMarcas: TMarcas;
 begin
   AplicarPlanoEvento(AContexto, ARegra, AAn, AArq, P.Base);
   UsesUmaVez(AArq.Texto, 'RALAuthentication', suInterface);
-  for q := 0 to High(P.ManTok) do
+  if P.Token then
   begin
-    vMarcas := Marcas(['nome', AAn.Fatia(P.ManTok[q], P.ManTok[q]), 'trecho', P.ManTrecho[q]]);
-    AddManual(AContexto, ARegra, AAn, P.ManTok[q], vMarcas, ARegra.Param('trecho'), rsCodSemTexto, False, '-instrucao');
+    UsesUmaVez(AArq.Texto, 'RALMigRDWClientAuth', suInterface);
+    GerarUnitDeApoio(AContexto, 'RALMigRDWClientAuth', AArq);
   end;
 end;
 
@@ -7117,6 +7586,8 @@ begin
               vPv := vAn.Toks.Proximo(vFim);
               if (vPv >= 0) and (vPv < vAn.Toks.Count) and vAn.EhSimb(vPv, ';') then
                 vFim := vPv;
+              if vFimRot < 0 then
+                vFim := vAn.FimDasDiretivas(vFim);
               vStub := '';
               if (vFimRot >= 0) and not vPorTipo then
               begin
@@ -7161,6 +7632,7 @@ begin
                 vPv := vAn.Toks.Proximo(vFim);
                 if (vPv >= 0) and (vPv < vAn.Toks.Count) and vAn.EhSimb(vPv, ';') then
                   vFim := vPv;
+                vFim := vAn.FimDasDiretivas(vFim);
                 vArq.Texto.AdicionarEdicao(vAn.Toks[i].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
                 vArq.Texto.AdicionarEdicao(vAn.Toks[vFim].Fim, 0, #10 + '{$ENDIF}');
                 i := vFim;
