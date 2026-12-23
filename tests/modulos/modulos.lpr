@@ -417,6 +417,39 @@ begin
   end;
 end;
 
+procedure TestarServidorCodigo(const ARaiz: string);
+var
+  vMotor: TMotorMigracao;
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw: ServicePort e RootPath do servidor no codigo');
+  vPasta := ARaiz + 'sc14' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + LineEnding + 'uses Forms, uF in ''uF.pas'';' + LineEnding + 'begin end.');
+  Gravar(vPasta + 'uF.pas',
+    'unit uF;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding + '  Classes, uRESTDWBase;' + LineEnding +
+    'type' + LineEnding + '  TF = class(TForm)' + LineEnding + '    Srv: TRESTServicePooler;' + LineEnding +
+    '    procedure Liga;' + LineEnding + '  end;' + LineEnding + 'implementation' + LineEnding +
+    'procedure TF.Liga;' + LineEnding + 'begin' + LineEnding + '  Srv.ServicePort := 8082;' + LineEnding +
+    '  Srv.RootPath := ''/api'';' + LineEnding + 'end;' + LineEnding + 'end.');
+  Gravar(vPasta + 'uF.dfm', 'object F: TF' + LineEnding + '  object Srv: TRESTServicePooler' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
+  vMotor := TMotorMigracao.Create;
+  try
+    vMotor.Pasta := vPasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := '1.4';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+    Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'uF.pas');
+    Conferir(Pos('Srv.Port := 8082;', vTexto) > 0, 'ServicePort vira Port no codigo');
+    Conferir(Pos('Srv.PathBase := ''/api'';', vTexto) > 0, 'RootPath vira PathBase no codigo');
+  finally
+    vMotor.Free;
+  end;
+end;
+
 procedure TestarBanco(const ARaiz: string);
 var
   vMotor: TMotorMigracao;
@@ -582,6 +615,7 @@ begin
     TestarPlugins21(vRaiz);
     TestarHandlers(vRaiz);
     TestarBanco(vRaiz);
+    TestarServidorCodigo(vRaiz);
     TestarRestdw2ral(vRaiz);
   finally
     DeleteDirectory(vRaiz, False);

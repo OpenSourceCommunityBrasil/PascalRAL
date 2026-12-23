@@ -473,33 +473,6 @@
       }
     },
     {
-      "id": "2.0/rdw-servicoport-codigo",
-      "topico": "rdw-servidor",
-      "acao": "identificador-renomear",
-      "onde": [
-        "dpr",
-        "lpr"
-      ],
-      "mapa": {
-        "ServicePort": "Port"
-      },
-      "descricao": {
-        "pt-BR": "Propriedade do servidor do RDW (%de%) passa a ser %para% no servidor do RAL.",
-        "en-US": "RDW server property (%de%) becomes %para% on the RAL server.",
-        "es-ES": "Propiedad del servidor del RDW (%de%) pasa a ser %para% en el servidor de RAL."
-      },
-      "manual": {
-        "pt-BR": "Confira o uso de %de%: no servidor do RAL é %para%.",
-        "en-US": "Check the use of %de%: on the RAL server it is %para%.",
-        "es-ES": "Revise el uso de %de%: en el servidor de RAL es %para%."
-      },
-      "receptores": [
-        "TRESTDWIdServicePooler",
-        "TRALIndyServer",
-        "TRALRESTDWIndyServicePooler"
-      ]
-    },
-    {
       "id": "2.0/rdw-uses-ralserver",
       "acao": "uses-adicionar",
       "onde": [
@@ -3608,6 +3581,41 @@
         "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (la constante %nome% está allí)."
       },
       "topico": "rdw-residuo"
+    },
+    {
+      "id": "2.0/rdw-servicoport-codigo",
+      "topico": "rdw-servidor",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "mapa": {
+        "ServicePort": "Port",
+        "RootPath": "PathBase"
+      },
+      "descricao": {
+        "pt-BR": "Propriedade do servidor do RDW (%de%) passa a ser %para% no servidor do RAL.",
+        "en-US": "RDW server property (%de%) becomes %para% on the RAL server.",
+        "es-ES": "Propiedad del servidor del RDW (%de%) pasa a ser %para% en el servidor de RAL."
+      },
+      "manual": {
+        "pt-BR": "Confira o uso de %de%: no servidor do RAL é %para%.",
+        "en-US": "Check the use of %de%: on the RAL server it is %para%.",
+        "es-ES": "Revise el uso de %de%: en el servidor de RAL es %para%."
+      },
+      "receptores": [
+        "TRESTDWIdServicePooler",
+        "TRESTServicePooler",
+        "TRESTDWServiceSynPooler",
+        "TRESTServiceCGI",
+        "TRESTDWServicePooler",
+        "TRALIndyServer",
+        "TRALSynopseServer",
+        "TRALCGIServer",
+        "TRALRESTDWIndyServicePooler"
+      ]
     },
     {
       "id": "2.0/rdw-metodos-desativar",
