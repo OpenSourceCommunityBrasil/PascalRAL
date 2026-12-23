@@ -327,8 +327,10 @@ begin
   FTotalCreated := 0;
   FTotalTimeouts := 0;
   FWaiting := 0;
-  FFreeEvent := TEvent.Create(nil, False, False, '');
   FDead := TList.Create;
+  { last: it raises in an FPC program without threads (Unix, no cthreads), and
+    Destroy then needs the lists }
+  FFreeEvent := TEvent.Create(nil, False, False, '');
 end;
 
 destructor TRALDBConnectionPool.Destroy;
