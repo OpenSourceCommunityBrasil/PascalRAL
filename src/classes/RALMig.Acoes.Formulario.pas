@@ -1767,6 +1767,38 @@ begin
       Exit(ANomes[vInt]);
 end;
 
+/// True when the text of the class (from its declaration up to AFim) has a field
+/// `ANome: ...` at the start of a line
+function ClasseTemCampo(const ABytes, AClasse: string; AFim: integer; const ANome: string): boolean;
+var
+  vBaixo, vAlvo: string;
+  vPos, vIni, vFimNome, vComeco: integer;
+begin
+  Result := False;
+  vBaixo := LowerCase(Copy(ABytes, 1, AFim));
+  vAlvo := LowerCase(ANome);
+  vComeco := Pos(LowerCase(AClasse) + ' = class', vBaixo);
+  if vComeco = 0 then
+    vComeco := 1;
+  vPos := vComeco;
+  while True do
+  begin
+    vPos := PosEx(vAlvo, vBaixo, vPos);
+    if vPos = 0 then
+      Exit;
+    vIni := vPos;
+    while (vIni > 1) and (vBaixo[vIni - 1] in [' ', #9]) do
+      Dec(vIni);
+    vFimNome := vPos + Length(vAlvo);
+    while (vFimNome <= Length(vBaixo)) and (vBaixo[vFimNome] in [' ', #9]) do
+      Inc(vFimNome);
+    if ((vIni = 1) or (vBaixo[vIni - 1] = #10)) and (vFimNome <= Length(vBaixo)) and
+       (vBaixo[vFimNome] = ':') and (vFimNome > vPos + Length(vAlvo) - 1) then
+      Exit(True);
+    Inc(vPos);
+  end;
+end;
+
 function TAcaoClasseSubstituir.EnderecoParaBaseUrl(AArq: TArquivoMigrado; AFrm: TFormulario;
   AObj: TNoFormulario; const APara: string): boolean;
 var
@@ -1817,7 +1849,7 @@ var
   vNomes, vEventos: TStringList;
   vPas: TArquivoMigrado;
   vFimDecl, vPonto: integer;
-  vBytes: string;
+  vBytes, vCampo: string;
   vPerde: boolean;
 begin
   Result := False;
@@ -1861,8 +1893,13 @@ begin
       vPerde := True;
     vCorpo := vCorpo + 'end;' + #10 + #10;
     // the declaration goes in a new public section at the end of the class
+    // a form object may exist only in the form file (no field in the class): the
+    // routes method then needs the field too
+    vCampo := '';
+    if not ClasseTemCampo(vBytes, vClasseForm, vFimDecl, AObj.Nome) then
+      vCampo := '  ' + AObj.Nome + ': TRALModuleRoutes;' + #10;
     vPas.Texto.AdicionarEdicao(vFimDecl, 0, vPas.Texto.NormalizarFimDeLinha(
-      'public' + #10 + '  procedure ' + vMetodo + '(AServidor: TRALServer);' + #10));
+      'public' + #10 + vCampo + '  procedure ' + vMetodo + '(AServidor: TRALServer);' + #10));
     vPas.Texto.AdicionarEdicao(vPonto, 0, vPas.Texto.NormalizarFimDeLinha(vCorpo));
     AcrescentarUses(vPas, 'RALServer');
     AFrm.TirarObjeto(AObj);

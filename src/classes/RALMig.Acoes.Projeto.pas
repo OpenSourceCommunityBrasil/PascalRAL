@@ -1420,12 +1420,12 @@ var
   vIds: TStringList;
 begin
   vUnit := FRegra.Param('unit');
-  if (AArq.Tipo <> taPas) or
+  if not (AArq.Tipo in [taPas, taDpr, taLpr]) or
      SameText(ChangeFileExt(ExtractFileName(AArq.Caminho), ''), vUnit) then
     Exit;
   vEd := TEditorUses.Create(AArq.Texto);
   try
-    if (vEd.Tipo <> tuUnit) or vEd.Contem(vUnit) then
+    if not (vEd.Tipo in [tuUnit, tuPrograma]) or vEd.Contem(vUnit) then
       Exit;
     vIds := FRegra.Lista('quando-identificador');
     vPrimeiro := -1;
@@ -1446,7 +1446,9 @@ begin
       Exit;
     vAchado := vEd.Tokens.Texto(vPrimeiro);
     vImpl := PrimeiraPalavra(vEd.Tokens, 'implementation');
-    if vPrimeiro < vImpl then
+    if vEd.Tipo = tuPrograma then
+      vEd.Acrescentar(vUnit, suPrograma)
+    else if vPrimeiro < vImpl then
       vEd.Acrescentar(vUnit, suInterface)
     else
       vEd.Acrescentar(vUnit, suImplementation);

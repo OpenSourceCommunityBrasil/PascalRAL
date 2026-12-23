@@ -926,7 +926,7 @@ begin
     arUsesAdicionar:
       Result := 'unit:s!;quando-identificador:l!';
     arIdentificadorRenomear:
-      Result := 'mapa:m!;enumerado:s;mapa-lazarus:m';
+      Result := 'mapa:m!;enumerado:s;mapa-lazarus:m;receptores:l';
     arPropriedadeRenomear:
       Result := 'classe:s!;propriedade:s!;para:s!';
     arPropriedadeParaComponente:

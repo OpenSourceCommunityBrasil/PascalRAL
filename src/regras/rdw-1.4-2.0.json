@@ -336,7 +336,9 @@
       "id": "2.0/rdw-uses-ralserver",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALServer",
       "quando-identificador": [
@@ -358,7 +360,9 @@
       "id": "2.0/rdw-uses-ralauthentication",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALAuthentication",
       "quando-identificador": [
@@ -385,7 +389,9 @@
       "id": "2.0/rdw-uses-raldbbufdataset",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALDBBufDataset",
       "quando-identificador": [
@@ -407,7 +413,9 @@
       "id": "2.0/rdw-uses-raldbfiredacmemtable",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALDBFiredacMemTable",
       "quando-identificador": [
@@ -429,7 +437,9 @@
       "id": "2.0/rdw-uses-raldbconnection",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALDBConnection",
       "quando-identificador": [
@@ -451,7 +461,9 @@
       "id": "2.0/rdw-uses-raldbmodule",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALDBModule",
       "quando-identificador": [
@@ -473,7 +485,9 @@
       "id": "2.0/rdw-uses-ralcgiserver",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALCGIServer",
       "quando-identificador": [
@@ -495,7 +509,9 @@
       "id": "2.0/rdw-uses-ralfphttpserver",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALfpHTTPServer",
       "quando-identificador": [
@@ -517,7 +533,9 @@
       "id": "2.0/rdw-uses-ralsynopseserver",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALSynopseServer",
       "quando-identificador": [
@@ -539,7 +557,9 @@
       "id": "2.0/rdw-uses-ralindyclient",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALIndyClient",
       "quando-identificador": [
@@ -561,7 +581,9 @@
       "id": "2.0/rdw-uses-ralindyserver",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALIndyServer",
       "quando-identificador": [
@@ -583,7 +605,9 @@
       "id": "2.0/rdw-uses-ralclient",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALClient",
       "quando-identificador": [
@@ -605,7 +629,9 @@
       "id": "2.0/rdw-uses-ralcors",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALCORS",
       "quando-identificador": [
@@ -627,7 +653,9 @@
       "id": "2.0/rdw-uses-ralselfsigned",
       "acao": "uses-adicionar",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "unit": "RALSelfSigned",
       "quando-identificador": [
@@ -900,7 +928,9 @@
       "topico": "rdw-servidor",
       "acao": "atribuicao-remover",
       "onde": [
-        "pas"
+        "pas",
+        "dpr",
+        "lpr"
       ],
       "propriedades": [
         "ServerMethodClass"

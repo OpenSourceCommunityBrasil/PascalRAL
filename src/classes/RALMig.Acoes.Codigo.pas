@@ -1704,11 +1704,15 @@ begin
     AContexto.Resultado.Erros.Add(ARegra.Id + ': ' + ANovo + ' is not a value of ' + vEnum);
 end;
 
+/// proved (vSim) or unknown and not a common name; vNao never matches
+function AceitaReceptor(AAn: TAnalise; AMembro: integer; AClasses: TStrings;
+  const ANome: string): boolean; forward;
+
 function RenomearEmCodigo(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
   AArq: TArquivoMigrado): integer;
 var
   vAn: TAnalise;
-  vMapa, vLaz: TStringList;
+  vMapa, vLaz, vRecept: TStringList;
   vForm: TArquivoMigrado;
   i, vInd: integer;
   vNome, vNovo: string;
@@ -1729,6 +1733,7 @@ begin
       vLaz.Values[ARegra.Mapa('mapa-lazarus').Names[i]] := ARegra.Mapa('mapa-lazarus').ValueFromIndex[i];
     vMapa := vLaz;
   end;
+  vRecept := ARegra.Lista('receptores');
   vAn := NovaAnalise(AArq, AContexto);
   try
     for i := 0 to vAn.Toks.Count - 1 do
@@ -1740,7 +1745,8 @@ begin
       if vInd < 0 then
         Continue;
       vNovo := vMapa.ValueFromIndex[vInd];
-      if vAn.EhSimb(vAn.Toks.Anterior(i), '.') and not ParteAntesDoPonto(vAn, i, vMapa) then
+      if vAn.EhSimb(vAn.Toks.Anterior(i), '.') and not ParteAntesDoPonto(vAn, i, vMapa) and
+         not ((vRecept.Count > 0) and AceitaReceptor(vAn, i, vRecept, vNome)) then
         Continue;
       if not NovoValidoNaApi(ARegra, AContexto, vNovo) then
         Continue;
