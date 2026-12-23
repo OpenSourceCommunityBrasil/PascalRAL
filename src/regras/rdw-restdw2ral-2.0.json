@@ -207,6 +207,131 @@
       }
     },
     {
+      "id": "2.0/rdw-plugin-auth-basic",
+      "topico": "rdw-servidor",
+      "acao": "propriedade-para-componente",
+      "onde": [
+        "form",
+        "pas"
+      ],
+      "classe-dona": "TRALRESTDWIndyServicePooler",
+      "propriedades": [
+        "AuthenticationOptions.AuthorizationOption",
+        "AuthenticationOptions.OptionParams.Username",
+        "AuthenticationOptions.OptionParams.Password"
+      ],
+      "mapeamento": {
+        "AuthenticationOptions.OptionParams.Username": "UserName",
+        "AuthenticationOptions.OptionParams.Password": "Password"
+      },
+      "fixos": {},
+      "componente": "TRALServerBasicAuth",
+      "unit": "RALAuthentication",
+      "nome-base": "RALServerBasicAuth",
+      "ligacao": "Server",
+      "criar-quando": {
+        "tipo": "valor-igual",
+        "propriedade": "AuthenticationOptions.AuthorizationOption",
+        "valor": "rdwAOBasic"
+      },
+      "descartar": [],
+      "descricao": {
+        "pt-BR": "A autenticação Basic do servidor do REST DataWare (usuário e senha do formulário) virou um TRALServerBasicAuth ligado ao servidor, com o mesmo usuário e senha.",
+        "en-US": "The REST DataWare server Basic authentication (user and password on the form) became a TRALServerBasicAuth linked to the server, with the same user and password.",
+        "es-ES": "La autenticación Basic del servidor de REST DataWare (usuario y contraseña del formulario) pasó a ser un TRALServerBasicAuth enlazado al servidor, con el mismo usuario y contraseña."
+      },
+      "manual": {
+        "pt-BR": "No servidor %nome% de %arquivo%: solte um TRALServerBasicAuth, defina Server = %nome% e informe UserName e Password. Acrescente RALAuthentication ao uses.",
+        "en-US": "On the server %nome% in %arquivo%: drop a TRALServerBasicAuth, set Server = %nome% and fill in UserName and Password. Add RALAuthentication to the uses clause.",
+        "es-ES": "En el servidor %nome% de %arquivo%: suelte un TRALServerBasicAuth, defina Server = %nome% e informe UserName y Password. Agregue RALAuthentication al uses."
+      },
+      "comportamento": {
+        "pt-BR": "O servidor %nome% exige Basic com o mesmo usuário e senha do RDW (plugin %componente%).",
+        "en-US": "The server %nome% requires Basic with the same user and password as RDW (plugin %componente%).",
+        "es-ES": "El servidor %nome% exige Basic con el mismo usuario y contraseña de RDW (plugin %componente%)."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-auth-bearer",
+      "topico": "rdw-servidor",
+      "acao": "propriedade-para-componente",
+      "onde": [
+        "form",
+        "pas"
+      ],
+      "classe-dona": "TRALRESTDWIndyServicePooler",
+      "propriedades": [
+        "AuthenticationOptions.AuthorizationOption"
+      ],
+      "mapeamento": {},
+      "fixos": {},
+      "componente": "TRALServerJWTAuth",
+      "unit": "RALAuthentication",
+      "nome-base": "RALServerJWTAuth",
+      "ligacao": "Server",
+      "criar-quando": {
+        "tipo": "valor-igual",
+        "propriedade": "AuthenticationOptions.AuthorizationOption",
+        "valor": "rdwAOBearer"
+      },
+      "descartar": [],
+      "descricao": {
+        "pt-BR": "SEGURANÇA: o servidor usava autenticação Bearer do REST DataWare, que não tem conversão automática. O servidor ganhou um TRALServerJWTAuth sem chave de assinatura e sem eventos: ele recusa todos os pedidos até você configurar a autenticação. Nada fica aberto.",
+        "en-US": "SECURITY: the server used REST DataWare Bearer authentication, which has no automatic conversion. The server got a TRALServerJWTAuth with no signing key and no events: it refuses every request until you configure authentication. Nothing is left open.",
+        "es-ES": "SEGURIDAD: el servidor usaba autenticación Bearer de REST DataWare, que no tiene conversión automática. El servidor recibió un TRALServerJWTAuth sin clave de firma y sin eventos: rechaza todas las solicitudes hasta que configure la autenticación. Nada queda abierto."
+      },
+      "manual": {
+        "pt-BR": "SEGURANÇA: o servidor %nome% de %arquivo% usava autenticação Bearer e agora recusa todos os pedidos (TRALServerJWTAuth sem SignSecretKey). Defina SignSecretKey e escreva OnGetToken e OnValidate (a validação original do evento GetToken do RDW está no código desativado).",
+        "en-US": "SECURITY: the server %nome% in %arquivo% used Bearer authentication and now refuses every request (TRALServerJWTAuth without SignSecretKey). Set SignSecretKey and write OnGetToken and OnValidate (the original validation of RDW's GetToken event is in the disabled code).",
+        "es-ES": "SEGURIDAD: el servidor %nome% de %arquivo% usaba autenticación Bearer y ahora rechaza todas las solicitudes (TRALServerJWTAuth sin SignSecretKey). Defina SignSecretKey y escriba OnGetToken y OnValidate (la validación original del evento GetToken de RDW está en el código desactivado)."
+      },
+      "comportamento": {
+        "pt-BR": "SEGURANÇA: O servidor %nome% recusa todos os pedidos até a autenticação ser configurada (plugin %componente% sem chave).",
+        "en-US": "SECURITY: The server %nome% refuses every request until authentication is configured (plugin %componente% with no key).",
+        "es-ES": "SEGURIDAD: El servidor %nome% rechaza todas las solicitudes hasta que se configure la autenticación (plugin %componente% sin clave)."
+      }
+    },
+    {
+      "id": "2.0/rdw-plugin-auth-token",
+      "topico": "rdw-servidor",
+      "acao": "propriedade-para-componente",
+      "onde": [
+        "form",
+        "pas"
+      ],
+      "classe-dona": "TRALRESTDWIndyServicePooler",
+      "propriedades": [
+        "AuthenticationOptions.AuthorizationOption"
+      ],
+      "mapeamento": {},
+      "fixos": {},
+      "componente": "TRALServerJWTAuth",
+      "unit": "RALAuthentication",
+      "nome-base": "RALServerJWTAuth",
+      "ligacao": "Server",
+      "criar-quando": {
+        "tipo": "valor-igual",
+        "propriedade": "AuthenticationOptions.AuthorizationOption",
+        "valor": "rdwAOToken"
+      },
+      "descartar": [],
+      "descricao": {
+        "pt-BR": "SEGURANÇA: o servidor usava autenticação Token do REST DataWare, que não tem conversão automática. O servidor ganhou um TRALServerJWTAuth sem chave de assinatura e sem eventos: ele recusa todos os pedidos até você configurar a autenticação. Nada fica aberto.",
+        "en-US": "SECURITY: the server used REST DataWare Token authentication, which has no automatic conversion. The server got a TRALServerJWTAuth with no signing key and no events: it refuses every request until you configure authentication. Nothing is left open.",
+        "es-ES": "SEGURIDAD: el servidor usaba autenticación Token de REST DataWare, que no tiene conversión automática. El servidor recibió un TRALServerJWTAuth sin clave de firma y sin eventos: rechaza todas las solicitudes hasta que configure la autenticación. Nada queda abierto."
+      },
+      "manual": {
+        "pt-BR": "SEGURANÇA: o servidor %nome% de %arquivo% usava autenticação Token e agora recusa todos os pedidos (TRALServerJWTAuth sem SignSecretKey). Defina SignSecretKey e escreva OnGetToken e OnValidate (a validação original do evento GetToken do RDW está no código desativado).",
+        "en-US": "SECURITY: the server %nome% in %arquivo% used Token authentication and now refuses every request (TRALServerJWTAuth without SignSecretKey). Set SignSecretKey and write OnGetToken and OnValidate (the original validation of RDW's GetToken event is in the disabled code).",
+        "es-ES": "SEGURIDAD: el servidor %nome% de %arquivo% usaba autenticación Token y ahora rechaza todas las solicitudes (TRALServerJWTAuth sin SignSecretKey). Defina SignSecretKey y escriba OnGetToken y OnValidate (la validación original del evento GetToken de RDW está en el código desactivado)."
+      },
+      "comportamento": {
+        "pt-BR": "SEGURANÇA: O servidor %nome% recusa todos os pedidos até a autenticação ser configurada (plugin %componente% sem chave).",
+        "en-US": "SECURITY: The server %nome% refuses every request until authentication is configured (plugin %componente% with no key).",
+        "es-ES": "SEGURIDAD: El servidor %nome% rechaza todas las solicitudes hasta que se configure la autenticación (plugin %componente% sin clave)."
+      }
+    },
+    {
       "id": "2.0/rdw-servidor-classe",
       "topico": "rdw-servidor",
       "acao": "classe-substituir",

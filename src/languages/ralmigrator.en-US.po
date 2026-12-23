@@ -3066,3 +3066,7 @@ msgstr "%s: the ancestor %s became %s"
 #: ralmig.acoes.formulario.sfeitobaseprops
 msgid "%s: saíram as propriedades do ancestral antigo: %s"
 msgstr "%s: the properties of the old ancestor left the form: %s"
+
+#: ralmig.acoes.formulario.sprobsemautenticacao
+msgid "SEGURANÇA: o servidor %s usava autenticação do REST DataWare que não pôde ser convertida. Ele agora recusa todos os pedidos (TRALServerJWTAuth sem chave). Configure a autenticação antes de usá-lo."
+msgstr "SECURITY: the server %s used REST DataWare authentication that could not be converted. It now refuses every request (TRALServerJWTAuth with no key). Configure authentication before using it."

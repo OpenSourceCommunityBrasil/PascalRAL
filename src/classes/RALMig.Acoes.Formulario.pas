@@ -178,6 +178,7 @@ resourcestring
   SProbDescartavel = 'A propriedade %s de %s tem o valor %s, que não é o padrão: não foi removida.';
   SProbSemAncestral = 'O formulário ancestral de %s não está no conjunto: a propriedade não foi tocada.';
   SProbValorDiferente = 'Em %s a propriedade %s (%s) difere da do formulário ancestral e foi removida.';
+  SProbSemAutenticacao = 'SEGURANÇA: o servidor %s usava autenticação do REST DataWare que não pôde ser convertida. Ele agora recusa todos os pedidos (TRALServerJWTAuth sem chave). Configure a autenticação antes de usá-lo.';
   SProbPluginExiste = 'O servidor %s já tem um plugin %s e ainda tem propriedades antigas: nada foi movido.';
   SProbClasseNaoProvada = 'Não foi possível provar que a classe %s de %s descende de um servidor RAL.';
   SFeitoClasse = '%s: classe %s trocada por %s';
@@ -1539,6 +1540,8 @@ begin
   if vTxt <> '' then
     FCtx.Resultado.AdicionarComportamento(FRegra.Id, RotuloDoPasso(FCtx), vTxt, '', FRegra.Wiki,
       FRegra.Topico);
+  if SameText(FRegra.Param('componente'), 'TRALServerJWTAuth') then
+    Manual(AArq, ASrv.LinhaInicio, Format(SProbSemAutenticacao, [ASrv.Nome]), ASrv.Nome, ASrv.Classe, '', '', vNome, '');
   if taPas in TiposDaRegra(FRegra) then
     EditarPas(AArq, ASrv, vAnc, vNome);
 end;
