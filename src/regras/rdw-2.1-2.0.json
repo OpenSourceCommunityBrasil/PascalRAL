@@ -3618,6 +3618,33 @@
       ]
     },
     {
+      "id": "2.0/rdw-cliente-rest-url",
+      "topico": "rdw-cliente",
+      "acao": "chamada-rest-url",
+      "onde": [
+        "pas"
+      ],
+      "tipos": [
+        "TRALClient"
+      ],
+      "unit": "RALMigRest",
+      "descricao": {
+        "pt-BR": "As chamadas do cliente REST com URL completa (Get, Post, Put, Patch e Delete) passam pela unit RALMigRest, gerada no projeto: ela separa a URL em BaseURL e rota, chama o TRALClient e devolve o código e o corpo que a chamada original devolvia.",
+        "en-US": "The REST client calls with a full URL (Get, Post, Put, Patch and Delete) go through the unit RALMigRest, generated in the project: it splits the URL into BaseURL and route, calls the TRALClient and gives back the code and body the original call gave.",
+        "es-ES": "Las llamadas del cliente REST con URL completa (Get, Post, Put, Patch y Delete) pasan por la unit RALMigRest, generada en el proyecto: separa la URL en BaseURL y ruta, llama al TRALClient y devuelve el código y el cuerpo que devolvía la llamada original."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%: a chamada com URL completa passa pela unit RALMigRest. Quando reescrever com o TRALClient (BaseURL + rota), a unit pode ser apagada.",
+        "en-US": "In %arquivo%: the call with a full URL goes through the unit RALMigRest. When you rewrite it with the TRALClient (BaseURL + route), the unit can be deleted.",
+        "es-ES": "En %arquivo%: la llamada con URL completa pasa por la unit RALMigRest. Cuando la reescriba con el TRALClient (BaseURL + ruta), la unit se puede borrar."
+      },
+      "comportamento": {
+        "pt-BR": "Na forma que devolve o texto, uma resposta de 400 ou mais levanta a exceção ERALMigRestHTTP (o RDW levantava EIdHTTPProtocolException). Nas formas com stream o código volta como antes. O BaseURL e a requisição do cliente são restaurados no fim de cada chamada; os eventos OnBeforeGet/OnAfterRequest do cliente antigo não são chamados.",
+        "en-US": "In the form that returns the text, an answer of 400 or more raises ERALMigRestHTTP (RDW raised EIdHTTPProtocolException). The stream forms give the code back as before. The BaseURL and the request of the client are restored at the end of each call; the OnBeforeGet/OnAfterRequest events of the old client are not called.",
+        "es-ES": "En la forma que devuelve el texto, una respuesta de 400 o más levanta la excepción ERALMigRestHTTP (RDW levantaba EIdHTTPProtocolException). Las formas con stream devuelven el código como antes. El BaseURL y la solicitud del cliente se restauran al final de cada llamada; los eventos OnBeforeGet/OnAfterRequest del cliente antiguo no se llaman."
+      }
+    },
+    {
       "id": "2.0/rdw-metodos-desativar",
       "topico": "rdw-residuo",
       "acao": "metodo-desativar",

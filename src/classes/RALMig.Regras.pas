@@ -35,7 +35,7 @@ type
     arPropriedadeParaComponente, arValorPadraoMaterializar, arPropriedadeRemover,
     arObjetoSemEquivalente, arPadraoAvisar, arPacoteDesignParaRuntime,
     arUnitRemover, arPacoteRemover, arCaminhoRemover, arDefinirRemover, arClasseSubstituir, arHandlerReescrever,
-    arBaseSubstituir, arAtribuicaoRemover, arMetodoDesativar);
+    arBaseSubstituir, arAtribuicaoRemover, arMetodoDesativar, arChamadaRestUrl);
 
   /// The closed vocabulary of conditions.
   TTipoCondicao = (
@@ -281,7 +281,7 @@ const
     'propriedade-remover', 'objeto-sem-equivalente', 'padrao-avisar',
     'pacote-design-para-runtime', 'unit-remover', 'pacote-remover', 'caminho-remover',
     'definir-remover', 'classe-substituir', 'handler-reescrever', 'base-substituir',
-    'atribuicao-remover', 'metodo-desativar');
+    'atribuicao-remover', 'metodo-desativar', 'chamada-rest-url');
   CondicaoNomes: array[TTipoCondicao] of string = (
     'sempre', 'tem-propriedade', 'valor-igual', 'valor-diferente',
     'valor-nao-vazio', 'classe-descende-de', 'unit-no-uses', 'set-contem',
@@ -959,6 +959,8 @@ begin
       Result := 'tipos:l!;trecho:s;identificadores:l;classes-membros:l;classes-dados:l;membros-rdw:l;descricao-instrucao:t;manual-instrucao:t';
     arAtribuicaoRemover:
       Result := 'propriedades:l!;trecho:s';
+    arChamadaRestUrl:
+      Result := 'tipos:l!;unit:s!';
     arBaseSubstituir:
       Result := 'de:l!;para:s!;propriedades:l;prefixos:l';
   else

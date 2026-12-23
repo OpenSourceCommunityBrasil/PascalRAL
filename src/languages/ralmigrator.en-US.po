@@ -3070,3 +3070,7 @@ msgstr "%s: the properties of the old ancestor left the form: %s"
 #: ralmig.acoes.formulario.sprobsemautenticacao
 msgid "SEGURANÇA: o servidor %s usava autenticação do REST DataWare que não pôde ser convertida. Ele agora recusa todos os pedidos (TRALServerJWTAuth sem chave). Configure a autenticação antes de usá-lo."
 msgstr "SECURITY: the server %s used REST DataWare authentication that could not be converted. It now refuses every request (TRALServerJWTAuth with no key). Configure authentication before using it."
+
+#: ralmig.acoes.codigo.rscodresturl
+msgid "The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client."
+msgstr "The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client."

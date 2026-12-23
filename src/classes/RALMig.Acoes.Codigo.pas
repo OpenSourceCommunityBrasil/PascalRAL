@@ -24,7 +24,7 @@ interface
 uses
   Classes, SysUtils, Contnrs, StrUtils,
   RALMig.Texto, RALMig.Tokens, RALMig.&Uses, RALMig.Formulario, RALMig.API,
-  RALMig.Regras, RALMig.Tipos;
+  RALMig.Regras, RALMig.Tipos, RALMig.Modelos;
 
 type
   /// `identificador-renomear`: type, constant, enum value and class names in
@@ -50,6 +50,16 @@ type
   /// (an RDW event) is wrapped in {$IFDEF RALMIG_RDW}, declaration and body,
   /// and each one is a manual item
   TAcaoMetodoDesativar = class(TAcaoMigracao)
+  public
+    function Aplicar(ARegra: TRegraMigracao; AContexto: TContextoMigracao): boolean; override;
+  end;
+
+  /// `chamada-rest-url`: the REST client calls of the other framework that take a
+  /// full URL (`Client.Get(Url, Headers, False)` and the stream forms of Get,
+  /// Post, Put, Patch and Delete) become calls of the generated unit RALMigRest,
+  /// which splits the URL into BaseURL and route, calls the RAL client and
+  /// gives back the status code and the body the original gave
+  TAcaoChamadaRestUrl = class(TAcaoMigracao)
   public
     function Aplicar(ARegra: TRegraMigracao; AContexto: TContextoMigracao): boolean; override;
   end;
@@ -99,6 +109,7 @@ implementation
 
 resourcestring
   rsCodRenomeado = '%de% is now %para%.';
+  rsCodRestUrl = 'The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client.';
   rsCodClasseForm = 'The class of %nome% changed from %de% to %para%.';
   rsCodMovido = '%de% is now %para%.';
   rsCodRemovido = '%nome% no longer exists on the server; the line was removed.';
@@ -6399,8 +6410,237 @@ begin
   end;
 end;
 
+{ chamada-rest-url }
+
+function EhLiteralBool(const ATexto: string): boolean;
+begin
+  Result := SameText(Trim(ATexto), 'True') or SameText(Trim(ATexto), 'False');
+end;
+
+function TipoDeArgumento(AAn: TAnalise; AIni, AFim: integer): string;
+var
+  k: integer;
+  vSoDesignador: boolean;
+begin
+  Result := '';
+  vSoDesignador := True;
+  k := AIni;
+  while (k >= 0) and (k <= AFim) do
+  begin
+    if not (AAn.EhId(k) or AAn.EhSimb(k, '.')) then
+      vSoDesignador := False;
+    k := AAn.Toks.Proximo(k);
+  end;
+  if vSoDesignador then
+    Result := AAn.TipoDesignador(AIni, AFim);
+end;
+
+function ArgumentoEhBool(AAn: TAnalise; AIni, AFim: integer): boolean;
+begin
+  Result := (AIni = AFim) and EhLiteralBool(AAn.Fatia(AIni, AIni));
+  if not Result then
+    Result := SameText(TipoDeArgumento(AAn, AIni, AFim), 'Boolean');
+end;
+
+function ArgumentoEhStream(AAn: TAnalise; AIni, AFim: integer): boolean;
+var
+  vTipo: string;
+begin
+  Result := (AIni = AFim) and AAn.EhPal(AIni, 'nil');
+  if Result then
+    Exit;
+  vTipo := TipoDeArgumento(AAn, AIni, AFim);
+  Result := (vTipo <> '') and (Pos(',' + LowerCase(vTipo) + ',',
+    ',tstream,tmemorystream,tstringstream,tfilestream,tbytesstream,') > 0);
+end;
+
+function TAcaoChamadaRestUrl.Aplicar(ARegra: TRegraMigracao;
+  AContexto: TContextoMigracao): boolean;
+const
+  CMax = 8;
+var
+  vArqs: TList;
+  vInt, i, vAbre, vFecha, t, d, vIni, vFimCliente, vQtd, vUso: integer;
+  vArq, vProjeto, vModelo: TArquivoMigrado;
+  vAn: TAnalise;
+  vIniA, vFimA: array[0..CMax] of integer;
+  vTipo, vVerbo, vFuncao, vCliente, vArgs, vNovo, vUnit: string;
+  vEd: TEditorUses;
+  vDpr: TList;
+begin
+  Result := True;
+  vUnit := ARegra.Param('unit');
+  vUso := 0;
+  vArqs := TList.Create;
+  try
+    AContexto.Conjunto.Listar(TiposDaRegra(ARegra), vArqs);
+    for vInt := 0 to vArqs.Count - 1 do
+    begin
+      vArq := TArquivoMigrado(vArqs[vInt]);
+      if (vArq.Tipo <> taPas) then
+        Continue;
+      vAn := NovaAnalise(vArq, AContexto);
+      try
+        i := 0;
+        while (i >= 0) and (i < vAn.Toks.Count) do
+        begin
+          vVerbo := LowerCase(vAn.Fatia(i, i));
+          if vAn.EhId(i) and (Pos(',' + vVerbo + ',', ',get,post,put,patch,delete,') > 0) and
+             (vAn.Toks.Anterior(i) >= 0) and vAn.EhSimb(vAn.Toks.Anterior(i), '.') and
+             (vAn.Toks.Proximo(i) >= 0) and (vAn.Toks.Proximo(i) < vAn.Toks.Count) and
+             vAn.EhSimb(vAn.Toks.Proximo(i), '(') and
+             not DentroDeDesativado(vArq, vAn.Toks[i].Inicio) then
+          begin
+            vAbre := vAn.Toks.Proximo(i);
+            vFecha := vAn.Fecha(vAbre);
+            vIni := vAn.InicioDesignador(i);
+            vTipo := '';
+            if vIni >= 0 then
+              vTipo := vAn.TipoDesignador(vIni, vAn.Toks.Anterior(vAn.Toks.Anterior(i)));
+            if (vIni >= 0) and (vFecha < vAn.Toks.Count) and
+               (ARegra.Lista('tipos').IndexOf(vTipo) >= 0) and
+               not VerboDoClienteRAL(vAn, 'TRALClient', i) then
+            begin
+              // the arguments, split at the commas of the first level
+              vQtd := 0;
+              d := 0;
+              vIniA[0] := vAn.Toks.Proximo(vAbre);
+              t := vIniA[0];
+              while (t >= 0) and (t < vFecha) do
+              begin
+                if vAn.EhSimb(t, '(') or vAn.EhSimb(t, '[') then
+                  Inc(d)
+                else if vAn.EhSimb(t, ')') or vAn.EhSimb(t, ']') then
+                  Dec(d)
+                else if (d = 0) and vAn.EhSimb(t, ',') then
+                begin
+                  vFimA[vQtd] := vAn.Toks.Anterior(t);
+                  if vQtd >= CMax - 1 then
+                    Break;
+                  Inc(vQtd);
+                  vIniA[vQtd] := vAn.Toks.Proximo(t);
+                end;
+                t := vAn.Toks.Proximo(t);
+              end;
+              if (vQtd < CMax - 1) and (vIniA[vQtd] < vFecha) then
+              begin
+                vFimA[vQtd] := vAn.Toks.Anterior(vFecha);
+                Inc(vQtd);
+              end;
+              vFuncao := '';
+              vArgs := '';
+              if vQtd >= 3 then
+              begin
+                // the trailing Boolean arguments (IgnoreEvents, RawHeaders) are dropped
+                while (vQtd > 3) and ArgumentoEhBool(vAn, vIniA[vQtd - 1], vFimA[vQtd - 1]) and
+                      (vQtd >= 4) and
+                      ((vVerbo = 'post') or (vQtd = 4) or (vQtd = 5)) do
+                  Dec(vQtd);
+                if vVerbo = 'get' then
+                begin
+                  if (vQtd = 3) and ArgumentoEhBool(vAn, vIniA[2], vFimA[2]) then
+                  begin
+                    vFuncao := 'RALMigRestGetText';
+                    vArgs := vAn.Fatia(vIniA[0], vFimA[0]) + ', ' + vAn.Fatia(vIniA[1], vFimA[1]);
+                  end
+                  else if (vQtd = 3) and ArgumentoEhStream(vAn, vIniA[2], vFimA[2]) then
+                  begin
+                    vFuncao := 'RALMigRestGet';
+                    vArgs := vAn.Fatia(vIniA[0], vFimA[0]) + ', ' + vAn.Fatia(vIniA[1], vFimA[1]) +
+                      ', ' + vAn.Fatia(vIniA[2], vFimA[2]);
+                  end;
+                end
+                else if (vVerbo = 'delete') then
+                begin
+                  if (vQtd = 3) and ArgumentoEhStream(vAn, vIniA[2], vFimA[2]) then
+                  begin
+                    vFuncao := 'RALMigRestDelete';
+                    vArgs := vAn.Fatia(vIniA[0], vFimA[0]) + ', ' + vAn.Fatia(vIniA[1], vFimA[1]) +
+                      ', ' + vAn.Fatia(vIniA[2], vFimA[2]);
+                  end;
+                end
+                else if (vVerbo = 'post') then
+                begin
+                  if (vQtd = 3) and ArgumentoEhStream(vAn, vIniA[2], vFimA[2]) then
+                  begin
+                    vFuncao := 'RALMigRestPost';
+                    vArgs := vAn.Fatia(vIniA[0], vFimA[0]) + ', ' + vAn.Fatia(vIniA[1], vFimA[1]) +
+                      ', ' + vAn.Fatia(vIniA[2], vFimA[2]) + ', nil';
+                  end;
+                end
+                else // put, patch
+                begin
+                  if vVerbo = 'put' then
+                    vFuncao := 'RALMigRestPut'
+                  else
+                    vFuncao := 'RALMigRestPatch';
+                  if (vQtd = 3) and ArgumentoEhStream(vAn, vIniA[2], vFimA[2]) then
+                    vArgs := vAn.Fatia(vIniA[0], vFimA[0]) + ', ' + vAn.Fatia(vIniA[1], vFimA[1]) +
+                      ', nil, ' + vAn.Fatia(vIniA[2], vFimA[2])
+                  else if (vQtd = 4) and ArgumentoEhStream(vAn, vIniA[2], vFimA[2]) and
+                          ArgumentoEhStream(vAn, vIniA[3], vFimA[3]) then
+                    vArgs := vAn.Fatia(vIniA[0], vFimA[0]) + ', ' + vAn.Fatia(vIniA[1], vFimA[1]) +
+                      ', ' + vAn.Fatia(vIniA[2], vFimA[2]) + ', ' + vAn.Fatia(vIniA[3], vFimA[3])
+                  else
+                    vFuncao := '';
+                end;
+              end;
+              if (vFuncao <> '') and (vArgs <> '') then
+              begin
+                vFimCliente := vAn.Toks.Anterior(vAn.Toks.Anterior(i));
+                vCliente := vAn.Fatia(vIni, vFimCliente);
+                vNovo := vFuncao + '(' + vCliente + ', ' + vArgs + ')';
+                vArq.Texto.AdicionarEdicao(vAn.Toks[vIni].Inicio,
+                  vAn.Toks[vFecha].Fim - vAn.Toks[vIni].Inicio, vNovo);
+                AddFeito(AContexto, ARegra, vAn, i,
+                  PreencherMarcas(rsCodRestUrl, ['de', vCliente + '.' + vAn.Fatia(i, i), 'para', vFuncao]));
+                UsesUmaVez(vArq.Texto, vUnit, suImplementation);
+                Inc(vUso);
+                i := vFecha;
+              end;
+            end;
+          end;
+          i := vAn.Toks.Proximo(i);
+        end;
+      finally
+        vAn.Free;
+      end;
+    end;
+  finally
+    vArqs.Free;
+  end;
+  if vUso = 0 then
+    Exit;
+  // the unit the calls use: written next to the project file, listed in it
+  vDpr := TList.Create;
+  try
+    AContexto.Conjunto.Listar([taDpr, taLpr], vDpr);
+    if vDpr.Count = 0 then
+      Exit;
+    vProjeto := TArquivoMigrado(vDpr[0]);
+    vModelo := AContexto.Conjunto.Buscar(ExtractFilePath(vProjeto.Caminho) + vUnit + '.pas');
+    if vModelo = nil then
+      AContexto.Conjunto.CriarArquivo(ExtractFilePath(vProjeto.Relativo) + vUnit + '.pas',
+        ModeloDeUnit(vUnit));
+    vEd := TEditorUses.Create(vProjeto.Texto);
+    try
+      if not vEd.Contem(vUnit) then
+        if vProjeto.Tipo = taDpr then
+          vEd.Acrescentar(vUnit, suPrograma, vUnit + '.pas')
+        else
+          vEd.Acrescentar(vUnit, suPrograma);
+    finally
+      vEd.Free;
+    end;
+  finally
+    vDpr.Free;
+  end;
+end;
+
+
 initialization
   GEcoLidos := TList.Create;
+  RegistrarAcao(arChamadaRestUrl, TAcaoChamadaRestUrl);
   RegistrarAcao(arMetodoDesativar, TAcaoMetodoDesativar);
   RegistrarAcao(arAtribuicaoRemover, TAcaoAtribuicaoRemover);
   RegistrarAcao(arIdentificadorRenomear, TAcaoIdentificadorRenomear);

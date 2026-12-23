@@ -450,6 +450,51 @@ begin
   end;
 end;
 
+procedure TestarRestUrl(const ARaiz: string);
+var
+  vMotor: TMotorMigracao;
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw: chamadas do cliente REST com URL completa');
+  vPasta := ARaiz + 'ru21' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + LineEnding + 'uses Forms, uF in ''uF.pas'';' + LineEnding + 'begin end.');
+  Gravar(vPasta + 'uF.pas',
+    'unit uF;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding + '  Classes, uRESTDWIdBase;' + LineEnding +
+    'type' + LineEnding + '  TF = class(TDataModule)' + LineEnding + '    Cli: TRESTDWIdClientREST;' + LineEnding +
+    '    procedure Liga;' + LineEnding + '  end;' + LineEnding + 'implementation' + LineEnding +
+    'procedure TF.Liga;' + LineEnding + 'var' + LineEnding + '  vTxt: string;' + LineEnding + '  vHdr: TStringList;' + LineEnding +
+    '  vBody, vResp: TMemoryStream;' + LineEnding + 'begin' + LineEnding +
+    '  vTxt := Cli.Get(''http://h:1/x'', nil, False);' + LineEnding +
+    '  Cli.Get(''http://h:1/y'', vHdr, vResp, True);' + LineEnding +
+    '  Cli.Put(''http://h:1/z'', nil, vBody, vResp, False);' + LineEnding +
+    '  Cli.Post(''http://h:1/w'', nil, vBody, False, False);' + LineEnding +
+    '  Cli.Post(''http://h:1/v'', nil, vHdr, nil);' + LineEnding +
+    'end;' + LineEnding + 'end.');
+  Gravar(vPasta + 'uF.dfm', 'object F: TF' + LineEnding + '  object Cli: TRESTDWIdClientREST' + LineEnding + '  end' + LineEnding + 'end' + LineEnding);
+  vMotor := TMotorMigracao.Create;
+  try
+    vMotor.Pasta := vPasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := '2.1';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+    Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'uF.pas');
+    Conferir(Pos('vTxt := RALMigRestGetText(Cli, ''http://h:1/x'', nil);', vTexto) > 0, 'Get com texto');
+    Conferir(Pos('RALMigRestGet(Cli, ''http://h:1/y'', vHdr, vResp);', vTexto) > 0, 'Get com stream, sem o Boolean');
+    Conferir(Pos('RALMigRestPut(Cli, ''http://h:1/z'', nil, vBody, vResp);', vTexto) > 0, 'Put com corpo');
+    Conferir(Pos('RALMigRestPost(Cli, ''http://h:1/w'', nil, vBody, nil);', vTexto) > 0, 'Post com corpo');
+    Conferir(Pos('Cli.Post(''http://h:1/v'', nil, vHdr, nil)', vTexto) > 0, 'Post com lista de strings continua como estava (para o item manual)');
+    Conferir(Pos('RALMigRest', LerTudo(vPasta + 'app.dpr')) > 0, 'a unit entra no dpr');
+    Conferir(FileExists(vPasta + 'RALMigRest.pas'), 'a unit foi escrita ao lado do projeto');
+    Conferir(Pos('function RALMigRestGetText', LerTudo(vPasta + 'RALMigRest.pas')) > 0, 'e traz as funcoes');
+  finally
+    vMotor.Free;
+  end;
+end;
+
 procedure TestarBanco(const ARaiz: string);
 var
   vMotor: TMotorMigracao;
@@ -616,6 +661,7 @@ begin
     TestarHandlers(vRaiz);
     TestarBanco(vRaiz);
     TestarServidorCodigo(vRaiz);
+    TestarRestUrl(vRaiz);
     TestarRestdw2ral(vRaiz);
   finally
     DeleteDirectory(vRaiz, False);
