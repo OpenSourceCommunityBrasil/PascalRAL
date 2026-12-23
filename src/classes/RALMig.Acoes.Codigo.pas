@@ -4194,10 +4194,19 @@ begin
       Exit;
     p := AAn.Toks.Proximo(p);
   end;
-  if (p < 0) or (p >= AAn.Toks.Count) or not AAn.EhSimb(p, ':=') then
+  if (p < 0) or (p >= AAn.Toks.Count) then
     Exit;
   AFim := AAn.FimDoComando(s);
-  Result := AFim >= s;
+  if AAn.EhSimb(p, ':=') then
+  begin
+    Result := AFim >= s;
+    Exit;
+  end;
+  // a call used as a statement: `Id.Id;` or `Id.Id(args);` (its value is not used)
+  if AAn.EhSimb(p, '(') then
+    Result := AAn.Fecha(p) = AFim
+  else
+    Result := (AFim = AAn.Toks.Anterior(p)) and (AFim >= s);
 end;
 
 /// A statement that is one assignment, or `if c then <assign> [else <assign>]`:
@@ -4360,7 +4369,7 @@ var
   vH, vP: TAtribSimples;
   vTRs: array of TAtribSimples;
   vNH, vNP, vNT, vMM: integer;
-  vCond, vEsq1, vEsq2, vHostTxt, vPortTxt, vNovo, vDonoTxt: string;
+  vCond, vEsq1, vEsq2, vHostTxt, vPortTxt, vNovo, vDonoTxt, vSufixo: string;
   vIfTok, vElseTok, vThenTok: integer;
   vCons: TList;
   vLidoFora, vDono2: boolean;
@@ -4437,8 +4446,12 @@ begin
       begin
         vDonoTxt := vDonos[vNH];
         vDecl2 := AAn.CampoDe(AAn.DonoDaRotina(AIni), vDonoTxt);
-        if (vDecl2 = nil) or not SameText(vDecl2.Tipo, 'TRALClient') then
+        if (vDecl2 = nil) or not (SameText(vDecl2.Tipo, 'TRALClient') or SameText(vDecl2.Tipo, 'TRALDBConnection')) then
           Continue;
+        // a database connection reaches the server through its Client
+        vSufixo := '';
+        if SameText(vDecl2.Tipo, 'TRALDBConnection') then
+          vSufixo := '.Client';
         vH.Ok := False;
         vP.Ok := False;
         SetLength(vTRs, 0);
@@ -4527,10 +4540,10 @@ begin
         // build it (written with the owner's own spelling of the component)
         vDonoTxt := AAn.Fatia(vH.Ini, vH.Ini);
         if vCond = '' then
-          vNovo := vDonoTxt + '.BaseURL.Text := ''' + vEsq1 + '://'' + ' + vHostTxt + ' + '':'' + IntToStr(' + vPortTxt + ');'
+          vNovo := vDonoTxt + vSufixo + '.BaseURL.Text := ''' + vEsq1 + '://'' + ' + vHostTxt + ' + '':'' + IntToStr(' + vPortTxt + ');'
         else
-          vNovo := 'if ' + vCond + ' then ' + vDonoTxt + '.BaseURL.Text := ''' + vEsq1 + '://'' + ' + vHostTxt +
-            ' + '':'' + IntToStr(' + vPortTxt + ') else ' + vDonoTxt + '.BaseURL.Text := ''' + vEsq2 +
+          vNovo := 'if ' + vCond + ' then ' + vDonoTxt + vSufixo + '.BaseURL.Text := ''' + vEsq1 + '://'' + ' + vHostTxt +
+            ' + '':'' + IntToStr(' + vPortTxt + ') else ' + vDonoTxt + vSufixo + '.BaseURL.Text := ''' + vEsq2 +
             '://'' + ' + vHostTxt + ' + '':'' + IntToStr(' + vPortTxt + ');';
         // Host is replaced by it; Port and TypeRequest go (with their `;`)
         vFimStmt := AAn.Toks.Proximo(vH.FimStmt);
@@ -4646,7 +4659,10 @@ begin
           vDes := vDes + LowerCase(AAn.Fatia(vFimTok, vFimTok));
           vFimTok := AAn.Toks.Proximo(vFimTok);
         end;
-        // occurrences of the same designator outside this statement
+        // occurrences of the same designator outside this statement (a call
+        // statement has no value to protect)
+        if not AAn.EhSimb(vFimTok, ':=') then
+          Continue;
         for k := AIni to AFimRot do
         begin
           if (k >= vId) and (k <= vFimStmt) then
@@ -5159,6 +5175,36 @@ begin
   UsesUmaVez(AArq.Texto, 'RALParams', suInterface);
 end;
 
+/// What in a routine keeps it from compiling on RAL: the first thing of the other
+/// framework it names (a type, a constant, an object removed from the form, or a
+/// member the RAL class does not have)
+function MotivoDoMetodo(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
+  AAn: TAnalise; AIni, AFim: integer): string;
+var
+  k, vM: integer;
+  vCol: TList;
+begin
+  Result := '';
+  for k := AIni to AFim do
+    if AAn.EhId(k) and not AAn.EhSimb(AAn.Toks.Anterior(k), '.') and
+       (TemNaLista(ARegra.Lista('tipos'), AAn.Fatia(k, k)) or
+        TemNaLista(ARegra.Lista('identificadores'), AAn.Fatia(k, k)) or
+        TemNaLista(GObjetosRemovidos, AAn.Fatia(k, k))) then
+      Exit(AAn.Fatia(k, k));
+  vCol := TList.Create;
+  try
+    if UsaMembroAusente(ARegra, AContexto, AAn, AIni, AFim, vCol) and (vCol.Count > 0) then
+    begin
+      k := PtrInt(vCol[0]);
+      vM := AAn.Toks.Proximo(AAn.Toks.Proximo(k));
+      if (vM >= 0) and (vM < AAn.Toks.Count) then
+        Exit(AAn.Fatia(k, vM));
+    end;
+  finally
+    vCol.Free;
+  end;
+end;
+
 function TAcaoMetodoDesativar.Aplicar(ARegra: TRegraMigracao;
   AContexto: TContextoMigracao): boolean;
 var
@@ -5168,7 +5214,8 @@ var
   vAn: TAnalise;
   vAchou, vProc, vPorTipo, vTemPlano: boolean;
   vPlano: TPlanoEvento;
-  vNome, vUltimo, vStub: string;
+  vNome, vUltimo, vStub, vMotivo: string;
+  vMarcasM: TMarcas;
   vFuncoes: TStringList;
 begin
   Result := True;
@@ -5334,7 +5381,11 @@ begin
               vArq.Texto.AdicionarEdicao(vAn.Toks[i].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
               vArq.Texto.AdicionarEdicao(vAn.Toks[vFim].Fim, 0, #10 + '{$ENDIF}' + vStub);
               if vFimRot >= 0 then
-                ManualHandler(ARegra, AContexto, vAn, i, i, vNome);
+              begin
+                vMotivo := MotivoDoMetodo(ARegra, AContexto, vAn, i, vFimRot);
+                vMarcasM := Marcas(['nome', vNome, 'trecho', vMotivo]);
+                AddManual(AContexto, ARegra, vAn, i, vMarcasM, ARegra.Param('trecho'), rsCodSemTexto);
+              end;
               i := vFim;
             end;
           end;

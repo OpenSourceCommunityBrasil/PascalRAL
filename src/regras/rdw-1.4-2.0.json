@@ -2321,6 +2321,11 @@
         "pas"
       ],
       "classes": [
+        "TRALRESTDWClientEvents",
+        "TRALRESTDWFireDACDriver",
+        "TRALRESTDWMassiveCache",
+        "TRALRESTDWPoolerDB",
+        "TRALRESTDWServerContext",
         "TDWCGIRunner",
         "TDWClientEvents",
         "TDWContextRules",
@@ -2385,6 +2390,54 @@
       }
     },
     {
+      "id": "2.0/rdw-versao-constante",
+      "topico": "rdw-residuo",
+      "acao": "identificador-renomear",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "mapa": {
+        "RESTDWVersao": "RALVERSION",
+        "DWVERSAO": "RALVERSION"
+      },
+      "descricao": {
+        "pt-BR": "A constante de versão do RDW (%de%) é %para% na RAL.",
+        "en-US": "The RDW version constant (%de%) is %para% in RAL.",
+        "es-ES": "La constante de versión del RDW (%de%) es %para% en RAL."
+      },
+      "manual": {
+        "pt-BR": "Confira o uso de %de%: na RAL a constante é %para% (versão da RAL, não a do RDW).",
+        "en-US": "Check the use of %de%: in RAL the constant is %para% (the RAL version, not RDW's).",
+        "es-ES": "Revise el uso de %de%: en RAL la constante es %para% (versión de RAL, no la de RDW)."
+      }
+    },
+    {
+      "id": "2.0/rdw-uses-ralconsts",
+      "acao": "uses-adicionar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "unit": "RALConsts",
+      "quando-identificador": [
+        "RALVERSION"
+      ],
+      "descricao": {
+        "pt-BR": "RALVERSION está em RALConsts: a unit entra no uses.",
+        "en-US": "RALVERSION is in RALConsts: the unit goes in the uses clause.",
+        "es-ES": "RALVERSION está en RALConsts: la unit entra en el uses."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (a constante %nome% está lá).",
+        "en-US": "In %arquivo%, add %unit% to the uses clause (the constant %nome% is there).",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (la constante %nome% está allí)."
+      },
+      "topico": "rdw-residuo"
+    },
+    {
       "id": "2.0/rdw-metodos-desativar",
       "topico": "rdw-residuo",
       "acao": "metodo-desativar",
@@ -2398,9 +2451,9 @@
         "es-ES": "Los métodos que tratan eventos del RDW (parámetros de tipos del RDW) quedan entre {$IFDEF RALMIG_RDW}…{$ENDIF}: el código se guarda, pero no compila en RAL."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%: o método %nome% trata um evento do RDW (usa tipos dele) e foi desativado com {$IFDEF RALMIG_RDW}; reescreva-o com o recurso equivalente do RAL (%trecho%).",
-        "en-US": "In %arquivo%: the method %nome% handles an RDW event (uses RDW types) and was disabled with {$IFDEF RALMIG_RDW}; rewrite it with the equivalent RAL feature (%trecho%).",
-        "es-ES": "En %arquivo%: el método %nome% trata un evento del RDW (usa tipos suyos) y fue desactivado con {$IFDEF RALMIG_RDW}; reescríbalo con el recurso equivalente de RAL (%trecho%)."
+        "pt-BR": "Em %arquivo%: o método %nome% foi desativado com {$IFDEF RALMIG_RDW} porque usa %trecho%, que não tem equivalente no RAL. O código original está guardado dentro do bloco; reescreva-o com o recurso do RAL.",
+        "en-US": "In %arquivo%: the method %nome% was disabled with {$IFDEF RALMIG_RDW} because it uses %trecho%, which has no equivalent in RAL. The original code is kept inside the block; rewrite it with the RAL feature.",
+        "es-ES": "En %arquivo%: el método %nome% fue desactivado con {$IFDEF RALMIG_RDW} porque usa %trecho%, que no tiene equivalente en RAL. El código original está guardado dentro del bloque; reescríbalo con el recurso de RAL."
       },
       "tipos": [
         "DWBoolean",
