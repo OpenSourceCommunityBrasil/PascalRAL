@@ -3043,14 +3043,6 @@ msgstr "The installer folder (%s) is not writable: data is kept in %s."
 msgid "%s: %d evento(s) viraram rotas, criadas em %s"
 msgstr "%s: %d event(s) became routes, created in %s"
 
-#: ralmig.acoes.formulario.sprobrotaperde
-msgid "Os eventos de %s (%s) declaravam parâmetros, modo JSON ou autorização que a rota do RAL não tem: confira as rotas e a validação dos parâmetros."
-msgstr "The events of %s (%s) declared parameters, JSON mode or authorization that a RAL route does not have: check the routes and the parameter validation."
-
-#: ralmig.acoes.formulario.sprobrotasservidor
-msgid "As rotas só existem depois que você chama %s(<servidor RAL>), por exemplo ao criar o DataModule ou o formulário principal: o RDW ligava os eventos pela classe do DataModule."
-msgstr "The routes only exist after you call %s(<RAL server>), for example when creating the DataModule or the main form: RDW linked the events through the DataModule class."
-
 #: ralmig.acoes.formulario.sfeitoautenticacao
 msgid "%s: a autenticação Basic virou o plugin %s (%s)"
 msgstr "%s: the Basic authentication became the plugin %s (%s)"
@@ -3074,3 +3066,71 @@ msgstr "SECURITY: the server %s used REST DataWare authentication that could not
 #: ralmig.acoes.codigo.rscodresturl
 msgid "The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client."
 msgstr "The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client."
+
+#: ralmig.acoes.apoio.sapoiopropriedade
+msgid "%s agora é %s: a unit %s, criada no seu projeto, leva o valor para o RAL"
+msgstr "%s is now %s: the unit %s, created in your project, takes the value to RAL"
+
+#: ralmig.acoes.apoio.sapoiotipo
+msgid "%s: %s agora é %s, com o mesmo formato de texto do REST DataWare"
+msgstr "%s: %s is now %s, with the same text format as REST DataWare"
+
+#: ralmig.acoes.servidor.sligarfeito
+msgid "%s virou %s: as rotas dos eventos nascem no servidor e cada requisição usa um DataModule próprio, como no RDW"
+msgstr "%s became %s: the event routes are created on the server and each request uses its own DataModule, as in RDW"
+
+#: ralmig.acoes.servidor.sligargerado
+msgid "Método %s.LigarAoServidor criado: liga ao servidor RAL o que o DataModule publica"
+msgstr "Method %s.LigarAoServidor created: it links to the RAL server what the DataModule publishes"
+
+#: ralmig.acoes.servidor.sligarcontexto
+msgid "As rotas respondem com e sem o contexto %s"
+msgstr "The routes answer with and without the context %s"
+
+#: ralmig.acoes.servidor.sligarfalta
+msgid "Nada no código liga %s a um servidor RAL, então as rotas dele não existem."
+msgstr "Nothing in the code links %s to a RAL server, so its routes do not exist."
+
+#: ralmig.acoes.servidor.sligarfaltafazer
+msgid "Chame %s.LigarAoServidor(<servidor RAL>) antes de ativar o servidor."
+msgstr "Call %s.LigarAoServidor(<RAL server>) before activating the server."
+
+#: ralmig.acoes.servidor.sligarsemrota
+msgid "A atribuição %s saiu: %s não tem eventos nem módulos que o migrador tenha convertido em rotas."
+msgstr "The assignment %s was removed: %s has no events or modules that the migrator converted into routes."
+
+#: ralmig.acoes.servidor.sligarsemrotafazer
+msgid "Crie no servidor RAL as rotas do que esse DataModule respondia."
+msgstr "Create on the RAL server the routes of what that DataModule answered."
+
+#: ralmig.acoes.formulario.sprobrotaenvelope
+msgid "Os eventos %s de %s respondiam dentro do envelope do RDW ({\"PARAMS\": [...], \"RESULT\": [...]}). A rota do RAL responde só o conteúdo, sem o envelope."
+msgstr "The events %s of %s answered inside the RDW envelope ({\"PARAMS\": [...], \"RESULT\": [...]}). The RAL route answers only the content, without the envelope."
+
+#: ralmig.acoes.formulario.sfazerrotaenvelope
+msgid "O cliente migrado já lê a resposta assim. Se houver outro programa que chama esses eventos, ajuste a leitura da resposta nele."
+msgstr "The migrated client already reads the answer this way. If another program calls these events, adjust how it reads the answer."
+
+#: ralmig.acoes.formulario.sprobrotarecusa
+msgid "O evento %s de %s tinha uma verificação própria de acesso (OnAuthRequest), sem conversão automática. Por segurança a rota recusa tudo (403)."
+msgstr "The event %s of %s had an access check of its own (OnAuthRequest), with no automatic conversion. For safety the route refuses everything (403)."
+
+#: ralmig.acoes.formulario.sfazerrotarecusa
+msgid "Leve a verificação para o início do handler do evento e tire mroRefuse da linha dele em %s."
+msgstr "Move the check to the start of the event handler and take mroRefuse out of its line in %s."
+
+#: ralmig.acoes.formulario.sprobrotaantes
+msgid "O evento %s de %s tinha OnBeforeExecute, que a rota do RAL não chama."
+msgstr "The event %s of %s had OnBeforeExecute, which the RAL route does not call."
+
+#: ralmig.acoes.formulario.sfazerrotaantes
+msgid "Leve o que o OnBeforeExecute faz para o início do handler do evento."
+msgstr "Move what OnBeforeExecute does to the start of the event handler."
+
+#: ralmig.acoes.formulario.sprobrotatag
+msgid "Os eventos de %s só respondiam a quem mandava o AccessTag %s. O RAL não tem esse conceito: quem passa pela autenticação do servidor chama as rotas."
+msgstr "The events of %s only answered who sent the AccessTag %s. RAL has no such concept: whoever passes the server authentication calls the routes."
+
+#: ralmig.acoes.formulario.sfazerrotatag
+msgid "Confira se a autenticação do servidor basta para proteger essas rotas."
+msgstr "Check that the server authentication is enough to protect these routes."

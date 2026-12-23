@@ -12,7 +12,7 @@ program modulos;
 uses
   Classes, SysUtils, FileUtil,
   RALMig.Tipos, RALMig.Projeto, RALMig.Modulos, RALMig.Modulo.RDW,
-  RALMig.Regras, RALMig.Motor, RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo;
+  RALMig.Regras, RALMig.Motor, RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo, RALMig.Modelos;
 
 var
   GFalhas: integer = 0;
@@ -248,8 +248,9 @@ begin
       'Unit1.pas: units alheias ficam');
     vTexto := LerTudo(vPasta + 'Unit1.dfm');
     Conferir(Pos('Servidor: TRALIndyServer', vTexto) > 0, 'Unit1.dfm: o servidor virou TRALIndyServer');
-    Conferir((Pos('Port = 8082', vTexto) > 0) and (Pos('PathBase = ', vTexto) > 0) and
-             (Pos('ServicePort', vTexto) = 0), 'Unit1.dfm: ServicePort e RootPath renomeados');
+    // RootPath is the folder of files RDW serves, not a prefix of the URL
+    Conferir((Pos('Port = 8082', vTexto) > 0) and (Pos('PathBase', vTexto) = 0) and (Pos('RootPath', vTexto) = 0) and
+             (Pos('ServicePort', vTexto) = 0), 'Unit1.dfm: ServicePort renomeado, RootPath fora');
     Conferir(Pos('TRALCORSPlugin', vTexto) > 0, 'Unit1.dfm: CORS = True virou TRALCORSPlugin');
     Conferir(Pos('Options.AllowOrigin = ''*''', vTexto) > 0, 'Unit1.dfm: AllowOrigin = ''*''');
     Conferir(Pos('CORS_CustomHeaders', vTexto) = 0, 'Unit1.dfm: CORS_CustomHeaders saiu (item manual)');
@@ -405,10 +406,11 @@ begin
     vTexto := LerTudo(vPasta + 'uDM.dfm');
     Conferir(Pos('Eventos', vTexto) = 0, 'o objeto ServerEvents saiu do formulario');
     vTexto := LerTudo(vPasta + 'uDM.pas');
-    Conferir(Pos('procedure CriarRotasEventos(AServidor: TRALServer);', vTexto) > 0, 'declaracao de CriarRotasEventos');
-    Conferir(Pos('Eventos.CreateRoute(''ola'', {$IFDEF FPC_OBJFPC}@{$ENDIF}OlaReplyEvent);', vTexto) > 0, 'rota ola criada com o handler');
-    Conferir(Pos('Eventos.CreateRoute(''lista'', {$IFDEF FPC_OBJFPC}@{$ENDIF}ListaReplyEvent).SkipAuth([amALL]);', vTexto) > 0, 'rota lista (publica no original) ganha SkipAuth');
-    Conferir(Pos('OlaReplyEvent).SkipAuth', vTexto) = 0, 'rota ola (autenticada no original) nao e liberada');
+    Conferir(Pos('class procedure CriarRotasEventos(AServidor: TRALServer; const APrefixos: string = ''/'');', vTexto) > 0, 'declaracao de CriarRotasEventos');
+    Conferir(Pos('AddEvent(''ola'', ''OlaReplyEvent'', [''x''])', vTexto) > 0, 'rota ola criada com o handler e o parametro declarado');
+    Conferir(Pos('AddEvent(''lista'', ''ListaReplyEvent'', [], [amALL], [], [amALL])', vTexto) > 0, 'rota lista (publica no original) sem autenticacao');
+    Conferir(Pos('class procedure LigarAoServidor(', vTexto) > 0, 'declaracao de LigarAoServidor');
+    Conferir(FileExists(vPasta + 'RALMigRDW.pas') and (Pos('RALMigRDW in', LerTudo(vPasta + 'app.dpr')) > 0), 'a unit das rotas entra na pasta e no dpr');
     Conferir(Pos('RALTypes', vTexto) > 0, 'RALTypes no uses por causa do amALL');
     Conferir(Pos('RALServer', vTexto) > 0, 'RALServer no uses');
     Conferir(vMotor.Resultado.ManualCount >= 3, 'os handlers sem equivalente viram item manual');
@@ -444,7 +446,101 @@ begin
     Conferir(vMotor.Gravar(False), 'grava');
     vTexto := LerTudo(vPasta + 'uF.pas');
     Conferir(Pos('Srv.Port := 8082;', vTexto) > 0, 'ServicePort vira Port no codigo');
-    Conferir(Pos('Srv.PathBase := ''/api'';', vTexto) > 0, 'RootPath vira PathBase no codigo');
+    Conferir(Pos('RDWFiles(Srv).RootPath := ''/api'';', vTexto) > 0, 'RootPath vai para RALMigRDWFiles');
+  finally
+    vMotor.Free;
+  end;
+end;
+
+{ A server and a client written as the working examples are: what matters is that the
+  migrated project does the same when it runs, so each piece is checked by itself }
+procedure TestarExecucao(const ARaiz: string);
+const
+  E = LineEnding;
+var
+  vMotor: TMotorMigracao;
+  vInt: integer;
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw: servidor ligado pela classe, autenticacao, arquivos, certificado e TJSONValue');
+  vPasta := ARaiz + 'ex14' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + E + 'uses' + E + '  Forms,' + E + '  uF in ''uF.pas'' {F},' + E +
+    '  uDM in ''uDM.pas'' {dm: TDataModule},' + E + '  uCli in ''uCli.pas'' {Cli};' + E + 'begin' + E + 'end.');
+  Gravar(vPasta + 'uF.pas', 'unit uF;' + E + 'interface' + E + 'uses' + E + '  Classes, Forms, uDWAbout, uRESTDWBase;' + E +
+    'type' + E + '  TF = class(TForm)' + E + '    Srv: TRESTServicePooler;' + E + '    procedure Liga;' + E + '  end;' + E +
+    'var' + E + '  F: TF;' + E + 'implementation' + E + 'uses uDM;' + E + '{$R *.dfm}' + E +
+    'procedure TF.Liga;' + E + 'begin' + E +
+    '  Srv.ServerMethodClass := TDM;' + E +
+    '  Srv.ServerParams.UserName := ''u'';' + E +
+    '  Srv.AuthenticationOptions.AuthorizationOption := rdwAONone;' + E +
+    '  Srv.RootPath := ExtractFilePath(ParamStr(0));' + E +
+    '  Srv.SSLCertFile := ''c.pem'';' + E +
+    '  Srv.Active := True;' + E + 'end;' + E + 'end.');
+  Gravar(vPasta + 'uF.dfm', 'object F: TF' + E + '  object Srv: TRESTServicePooler' + E + '    CORS = True' + E +
+    '    ServicePort = 8082' + E +
+    '    ServerParams.HasAuthentication = True' + E + '    ServerParams.UserName = ''admin''' + E +
+    '    ServerParams.Password = ''admin''' + E + '    ServerContext = ''ctx''' + E + '    RootPath = ''/''' + E + '  end' + E + 'end' + E);
+  Gravar(vPasta + 'uDM.pas', 'unit uDM;' + E + 'interface' + E + 'uses' + E +
+    '  System.SysUtils, System.Classes, uDWDataModule, uRESTDWServerEvents, uDWJSONObject, System.JSON;' + E +
+    'type' + E + '  TDM = class(TServerMethodDataModule)' + E + '    Ev: TDWServerEvents;' + E +
+    '    procedure EvArqReplyEvent(var Params: TDWParams; var Result: string);' + E + '  end;' + E +
+    'var' + E + '  dm: TDM;' + E + 'implementation' + E + '{$R *.dfm}' + E +
+    'procedure TDM.EvArqReplyEvent(var Params: TDWParams; var Result: string);' + E + 'var' + E +
+    '  body: TJSONValue;' + E + '  ret: uDWJsonObject.TJSONValue;' + E + '  s: TMemoryStream;' + E + 'begin' + E +
+    '  body := TJSONObject.ParseJSONValue(Params.ItemsString[''UNDEFINED''].AsString) as TJSONValue;' + E +
+    '  s := TMemoryStream.Create;' + E + '  ret := uDWJsonObject.TJSONValue.Create;' + E +
+    '  ret.LoadFromStream(s);' + E + '  Result := ret.ToJSON;' + E + '  ret.DisposeOf;' + E +
+    '  dm.Tag := 1;' + E + 'end;' + E + 'end.');
+  Gravar(vPasta + 'uDM.dfm', 'object DM: TDM' + E + '  Encoding = esUtf8' + E + '  object Ev: TDWServerEvents' + E + '    Events = <' + E +
+    '      item' + E + '        JsonMode = jmPureJSON' + E + '        Name = ''arq''' + E + '        EventName = ''arq''' + E +
+    '        OnReplyEvent = EvArqReplyEvent' + E + '      end>' + E + '  end' + E + 'end' + E);
+  Gravar(vPasta + 'uCli.pas', 'unit uCli;' + E + 'interface' + E + 'uses' + E + '  Classes, Forms, REST.Client, uDWJSONObject;' + E +
+    'type' + E + '  TCli = class(TForm)' + E + '    RESTClient: TRESTClient;' + E + '    procedure Vai;' + E + '  end;' + E +
+    'implementation' + E + '{$R *.dfm}' + E + 'procedure TCli.Vai;' + E + 'begin' + E +
+    '  RESTClient.BaseURL := ''http://x'';' + E + 'end;' + E + 'end.');
+  Gravar(vPasta + 'uCli.dfm', 'object Cli: TCli' + E + '  object RESTClient: TRESTClient' + E + '    BaseURL = ''http://h''' + E + '  end' + E + 'end' + E);
+  vMotor := TMotorMigracao.Create;
+  try
+    vMotor.Pasta := vPasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := '1.4';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+    for vInt := 0 to vMotor.Resultado.ManualCount - 1 do
+      WriteLn('        manual: ', vMotor.Resultado.Manuais[vInt].Regra, ' ', vMotor.Resultado.Manuais[vInt].Problema);
+    Conferir(vMotor.Resultado.ManualCount = 0, 'nada fica para fazer a mao');
+    Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'uF.pas');
+    Conferir(Pos('TDM.LigarAoServidor(Srv, ''/,/ctx'');', vTexto) > 0, 'ServerMethodClass vira LigarAoServidor com o contexto');
+    Conferir(Pos('RDWAuth(Srv).UserName := ''u'';', vTexto) > 0, 'ServerParams no codigo vai para RDWAuth');
+    Conferir(Pos('RDWAuth(Srv).AuthorizationOption := rdwAONone;', vTexto) > 0, 'AuthenticationOptions no codigo vai para RDWAuth');
+    Conferir(Pos('RDWFiles(Srv).RootPath := ExtractFilePath(ParamStr(0));', vTexto) > 0, 'RootPath no codigo vai para RDWFiles');
+    Conferir(Pos('RDWTLS(Srv).SSLCertFile := ''c.pem'';', vTexto) > 0, 'o certificado no codigo vai para RDWTLS');
+    Conferir((Pos(': TRALServerBasicAuth;', vTexto) > 0) and (Pos(': TRALCORSPlugin;', vTexto) > 0), 'os plugins criados no formulario tem campo na classe');
+    Conferir((Pos('RALAuthentication', vTexto) > 0) and (Pos('RALCORS', vTexto) > 0), 'e a unit deles no uses');
+    Conferir((Pos('RALMigRDWAuth', vTexto) > 0) and (Pos('RALMigRDWFiles', vTexto) > 0) and (Pos('RALMigRDWTLS', vTexto) > 0), 'units de apoio no uses');
+    Conferir(Pos('RALMIG_RDW', vTexto) = 0, 'nenhum metodo do servidor foi desativado');
+    vTexto := LerTudo(vPasta + 'uF.dfm');
+    Conferir((Pos('UserName = ''admin''', vTexto) > 0) and (Pos('ServerParams', vTexto) = 0) and (Pos('ServerContext', vTexto) = 0), 'ServerParams do formulario vira TRALServerBasicAuth');
+    vTexto := LerTudo(vPasta + 'uDM.pas');
+    Conferir(Pos('ParseJSONValue(ARequest.RequestText)', vTexto) > 0, 'UNDEFINED vira o corpo da requisicao');
+    Conferir(Pos('body: TJSONValue;', vTexto) > 0, 'o TJSONValue do Delphi continua');
+    Conferir((Pos('ret: TRALMigRDWValue;', vTexto) > 0) and (Pos('ret := TRALMigRDWValue.Create;', vTexto) > 0), 'o TJSONValue do RDW vira TRALMigRDWValue');
+    Conferir(Pos('RALMIG_RDW', vTexto) = 0, 'o handler continua ativo');
+    vTexto := LerTudo(vPasta + 'uCli.pas');
+    Conferir((Pos('RESTClient: TRESTClient;', vTexto) > 0) and (Pos('RALMIG_RDW', vTexto) = 0) and (Pos('uDWJSONObject', vTexto) = 0), 'o TRESTClient do Delphi nao e do RDW');
+    Conferir(vMotor.Resultado.ComportamentoCount > 0, 'avisa do DataModule global');
+    Conferir((LerTudo(vPasta + 'RALMigRDWAuth.pas') = ModeloDeUnit('RALMigRDWAuth')) and
+             (LerTudo(vPasta + 'RALMigRDW.pas') = ModeloDeUnit('RALMigRDW')) and
+             (LerTudo(vPasta + 'RALMigRDWJSON.pas') = ModeloDeUnit('RALMigRDWJSON')), 'as units de apoio saem inteiras: nenhuma regra mexe nelas');
+    vTexto := LerTudo(vPasta + 'uF.pas') + LerTudo(vPasta + 'uDM.pas') + LerTudo(vPasta + 'app.dpr');
+    vMotor.Simular;
+    Conferir(vMotor.Resultado.ManualCount = 0, 'rodar de novo nao acha nada a fazer');
+    vMotor.Gravar(False);
+    Conferir((LerTudo(vPasta + 'uF.pas') + LerTudo(vPasta + 'uDM.pas') + LerTudo(vPasta + 'app.dpr') = vTexto) and
+             (LerTudo(vPasta + 'RALMigRDWAuth.pas') = ModeloDeUnit('RALMigRDWAuth')), 'e nao muda nada');
   finally
     vMotor.Free;
   end;
@@ -661,10 +757,13 @@ begin
     TestarHandlers(vRaiz);
     TestarBanco(vRaiz);
     TestarServidorCodigo(vRaiz);
+    TestarExecucao(vRaiz);
     TestarRestUrl(vRaiz);
     TestarRestdw2ral(vRaiz);
   finally
-    DeleteDirectory(vRaiz, False);
+    // RALMIG_MANTER=1 keeps the folders, to look at what a failure left
+    if GetEnvironmentVariable('RALMIG_MANTER') = '' then
+      DeleteDirectory(vRaiz, False);
   end;
   if GFalhas = 0 then
     WriteLn('tudo certo')

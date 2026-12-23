@@ -204,6 +204,9 @@ begin
       'nao estrito: aceita o prefixo');
     Conferir(not Carrega(vSet, Passo('1.1', '1.0', RegraPacote('1.0/a'))),
       'passo para tras recusa');
+    // the component would be in the form and not in the class: it breaks when the form opens
+    Conferir(not Carrega(vSet, Passo('1.0', '1.1', Regra('1.1/a', 'propriedade-para-componente', '')))
+      and ErrosTem(vSet, 'pede "pas" em "onde"'), 'componente criado sem editar o .pas recusa');
     Conferir(not Carrega(vSet, 'isto nao e json'), 'json invalido recusa');
     Conferir(not Carrega(vSet, '[1,2]'), 'raiz que nao e objeto recusa');
   finally

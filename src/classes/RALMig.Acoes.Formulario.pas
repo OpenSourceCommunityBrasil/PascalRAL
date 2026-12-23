@@ -150,7 +150,6 @@ type
       const ANome: string);
     procedure Criar(AArq: TArquivoMigrado; AForm: TFormulario; ASrv: TNoFormulario;
       ANomesRemover: TStringList);
-    function CodigoAtribui(AArq: TArquivoMigrado; AForm: TFormulario; ASrv: TNoFormulario): boolean;
     procedure TratarServidor(AArq: TArquivoMigrado; AForm: TFormulario;
       ASrv: TNoFormulario);
     procedure TratarDelegado(AArq: TArquivoMigrado; AForm: TFormulario;
@@ -161,6 +160,18 @@ type
     constructor Create; override;
     destructor Destroy; override;
   end;
+
+{ what the other action units use to write into a class of the project }
+
+/// Label of the step being applied, for the report; '' outside of one
+function RotuloDoPasso(AContexto: TContextoMigracao): string;
+/// Offset of the line of the `end;` that closes the class declaration; 0 without it
+function FimDaDeclaracao(const ABytes, AClasse: string): integer;
+/// Where new routines go: before initialization, finalization or the final end
+function PontoDaImplementacao(const ABytes: string): integer;
+/// Declares ADeclaracao as public at the end of the class AClasse of the unit and
+/// adds ACorpo at the end of its implementation; False when the class is not there
+function AcrescentarMetodo(APas: TArquivoMigrado; const AClasse, ADeclaracao, ACorpo: string): boolean;
 
 implementation
 
@@ -184,8 +195,14 @@ resourcestring
   SProbClasseNaoProvada = 'Não foi possível provar que a classe %s de %s descende de um servidor RAL.';
   SFeitoClasse = '%s: classe %s trocada por %s';
   SFeitoRotas = '%s: %d evento(s) viraram rotas, criadas em %s';
-  SProbRotaPerde = 'Os eventos de %s (%s) declaravam parâmetros, modo JSON ou autorização que a rota do RAL não tem: confira as rotas e a validação dos parâmetros.';
-  SProbRotasServidor = 'As rotas só existem depois que você chama %s(<servidor RAL>), por exemplo ao criar o DataModule ou o formulário principal: o RDW ligava os eventos pela classe do DataModule.';
+  SProbRotaEnvelope = 'Os eventos %s de %s respondiam dentro do envelope do RDW ({"PARAMS": [...], "RESULT": [...]}). A rota do RAL responde só o conteúdo, sem o envelope.';
+  SFazerRotaEnvelope = 'O cliente migrado já lê a resposta assim. Se houver outro programa que chama esses eventos, ajuste a leitura da resposta nele.';
+  SProbRotaRecusa = 'O evento %s de %s tinha uma verificação própria de acesso (OnAuthRequest), sem conversão automática. Por segurança a rota recusa tudo (403).';
+  SFazerRotaRecusa = 'Leve a verificação para o início do handler do evento e tire mroRefuse da linha dele em %s.';
+  SProbRotaAntes = 'O evento %s de %s tinha OnBeforeExecute, que a rota do RAL não chama.';
+  SFazerRotaAntes = 'Leve o que o OnBeforeExecute faz para o início do handler do evento.';
+  SProbRotaTag = 'Os eventos de %s só respondiam a quem mandava o AccessTag %s. O RAL não tem esse conceito: quem passa pela autenticação do servidor chama as rotas.';
+  SFazerRotaTag = 'Confira se a autenticação do servidor basta para proteger essas rotas.';
   SFeitoBase = '%s: o ancestral %s passou a %s';
   SFeitoBaseProps = '%s: saíram as propriedades do ancestral antigo: %s';
   SFeitoBaseUrl = '%s: o endereço do servidor virou BaseURL = %s';
@@ -627,6 +644,11 @@ var
   vClasse, vAnc: string;
   vInt: integer;
 begin
+  // a list: A;B;C
+  vInt := Pos(';', AGlob);
+  if vInt > 0 then
+    Exit(ClasseCasa(Copy(AGlob, 1, vInt - 1), AClasse) or
+         ClasseCasa(Copy(AGlob, vInt + 1, MaxInt), AClasse));
   Result := GlobCasa(AGlob, AClasse);
   if Result or ClasseConhecida(AClasse) then
     Exit;
@@ -1550,40 +1572,6 @@ end;
 { The code sets `Server.<param> :=` while the form carries nothing that was converted: what the code
   chose at run time is not known here, so the server must not end up open. Only when no
   authentication plugin is linked to it yet. }
-function TAcaoPropriedadeParaComponente.CodigoAtribui(AArq: TArquivoMigrado; AForm: TFormulario;
-  ASrv: TNoFormulario): boolean;
-var
-  vPas: TArquivoMigrado;
-  vAlvo, vTexto: string;
-  vNos: TList;
-  vInt: integer;
-  vNo: TNoFormulario;
-begin
-  Result := False;
-  vAlvo := FRegra.Param('codigo-atribui');
-  if vAlvo = '' then
-    Exit;
-  vPas := FCtx.Conjunto.UnidadeDe(AArq);
-  if vPas = nil then
-    Exit;
-  vTexto := LowerCase(vPas.Texto.Bytes);
-  if Pos(LowerCase(ASrv.Nome + '.' + vAlvo) + ' :=', vTexto) + Pos(LowerCase(ASrv.Nome + '.' + vAlvo) + ':=', vTexto) = 0 then
-    Exit;
-  vNos := TList.Create;
-  try
-    ColetarNos(AForm.Raiz, vNos);
-    for vInt := 0 to vNos.Count - 1 do
-    begin
-      vNo := TNoFormulario(vNos[vInt]);
-      if (SameText(vNo.Classe, 'TRALServerJWTAuth') or SameText(vNo.Classe, 'TRALServerBasicAuth')) and
-         SameText(Trim(vNo.Valor('Server')), ASrv.Nome) then
-        Exit;
-    end;
-  finally
-    vNos.Free;
-  end;
-  Result := True;
-end;
 
 procedure TAcaoPropriedadeParaComponente.TratarServidor(AArq: TArquivoMigrado;
   AForm: TFormulario; ASrv: TNoFormulario);
@@ -1605,7 +1593,7 @@ begin
         Manual(AArq, ASrv.LinhaInicio, Format(SProbPluginExiste,
           [ASrv.Nome, FRegra.Param('componente')]), ASrv.Nome, ASrv.Classe, '', '', '', '');
     end
-    else if (FRegra.CriarQuando = nil) or Avaliar(FRegra.CriarQuando, ASrv, AArq) or CodigoAtribui(AArq, AForm, ASrv) then
+    else if (FRegra.CriarQuando = nil) or Avaliar(FRegra.CriarQuando, ASrv, AArq) then
     begin
       for vInt := 0 to vPres.Count - 1 do
         vRemover.Add(vPres[vInt]);
@@ -1727,17 +1715,52 @@ end;
 
 /// Items of a collection value (`<` item ... end>): the properties at the
 /// first level of each item as Name=Value lines (nested collections skipped).
+{ 'a' + 'b' of two quoted literals: one literal when both are plain }
+function JuntarLiterais(const A, B: string): string;
+begin
+  if A = '' then
+    Exit(B);
+  if B = '' then
+    Exit(A);
+  if (A[Length(A)] = #39) and (B[1] = #39) then
+    Result := Copy(A, 1, Length(A) - 1) + Copy(B, 2, MaxInt)
+  else
+    Result := A + ' + ' + B;
+end;
+
+/// The items of a collection as Name=Value lists. The parameters an item declares
+/// (a collection inside it) come as lines `@param=<literal>`, in order, the literal
+/// being 'name', 'name|alias' or 'name=default'
 procedure LerItensColecao(const AValor: string; AItens: TObjectList);
 var
   vLinhas, vItem: TStringList;
-  i, vProf: integer;
-  vL: string;
+  i, vProf, vIgual: integer;
+  vL, vNome, vValor, vParam, vAlias, vPadrao: string;
+
+  procedure FecharParam;
+  begin
+    if (vParam <> '') and (vItem <> nil) then
+    begin
+      if (vAlias <> '') and not SameText(vAlias, vParam) and (vAlias <> #39#39) then
+        vParam := JuntarLiterais(JuntarLiterais(vParam, #39 + '|' + #39), vAlias);
+      if (vPadrao <> '') and (vPadrao <> #39#39) and (vPadrao[1] in [#39, '#']) then
+        vParam := JuntarLiterais(JuntarLiterais(vParam, #39 + '=' + #39), vPadrao);
+      vItem.Add('@param=' + vParam);
+    end;
+    vParam := '';
+    vAlias := '';
+    vPadrao := '';
+  end;
+
 begin
   vLinhas := TStringList.Create;
   try
     vLinhas.Text := StringReplace(AValor, #13#10, #10, [rfReplaceAll]);
     vProf := 0;
     vItem := nil;
+    vParam := '';
+    vAlias := '';
+    vPadrao := '';
     for i := 0 to vLinhas.Count - 1 do
     begin
       vL := Trim(vLinhas[i]);
@@ -1749,17 +1772,94 @@ begin
           vItem := TStringList.Create;
           AItens.Add(vItem);
         end;
+        Continue;
+      end;
+      if (SameText(vL, 'end') or SameText(vL, 'end>')) and (vProf > 0) then
+      begin
+        if vProf = 2 then
+          FecharParam;
+        Dec(vProf);
+        Continue;
+      end;
+      vIgual := Pos(' = ', vL);
+      if (vIgual = 0) or (vItem = nil) then
+        Continue;
+      vNome := Copy(vL, 1, vIgual - 1);
+      vValor := Copy(vL, vIgual + 3, MaxInt);
+      if vProf = 2 then
+      begin
+        if SameText(vNome, 'ParamName') then
+          vParam := vValor
+        else if SameText(vNome, 'Alias') then
+          vAlias := vValor
+        else if SameText(vNome, 'DefaultValue') then
+          vPadrao := vValor;
       end
-      else if (SameText(vL, 'end') or SameText(vL, 'end>')) and (vProf > 0) then
-        Dec(vProf)
-      else if (vProf = 1) and (vItem <> nil) and (Pos(' = ', vL) > 0) and
-              ((Pos('.', Copy(vL, 1, Pos(' = ', vL))) = 0) or
-               (Pos('Routes.All.NeedAuthorization = ', vL) = 1)) then
-        vItem.Add(StringReplace(vL, ' = ', '=', []));
+      else if (vProf = 1) and ((Pos('.', vNome) = 0) or (Pos('Routes.', vNome) = 1)) then
+        vItem.Add(vNome + '=' + vValor);
     end;
   finally
     vLinhas.Free;
   end;
+end;
+
+const
+  /// Method of an RDW route -> TRALMethod
+  CMetodosRota: array[0..5, 0..1] of string = (('Get', 'amGET'), ('Post', 'amPOST'),
+    ('Put', 'amPUT'), ('Patch', 'amPATCH'), ('Delete', 'amDELETE'), ('Option', 'amOPTIONS'));
+
+/// The methods an event answers (AMetodos) and the ones that need no authentication
+/// (APublicos), as the elements of a TRALMethods set; '' is every one in the first
+/// and none in the second
+procedure MetodosDoEvento(AItem: TStringList; out AMetodos, APublicos: string);
+var
+  i: integer;
+  vRotas, vNome: string;
+  vPorMetodo, vTodas: boolean;
+
+  procedure Juntar(var ALista: string; const AValor: string);
+  begin
+    if ALista <> '' then
+      ALista := ALista + ', ';
+    ALista := ALista + AValor;
+  end;
+
+begin
+  AMetodos := '';
+  APublicos := '';
+  // 1.4: Routes = [crGet, crPost] and one NeedAuthorization
+  vRotas := LowerCase(StringReplace(AItem.Values['Routes'], ' ', '', [rfReplaceAll]));
+  if (vRotas <> '') and (vRotas <> '[]') and (Pos('crall', vRotas) = 0) then
+    for i := 0 to High(CMetodosRota) do
+      if (Pos('cr' + LowerCase(CMetodosRota[i, 0]) + ',', vRotas) > 0) or
+         (Pos('cr' + LowerCase(CMetodosRota[i, 0]) + ']', vRotas) > 0) then
+        Juntar(AMetodos, CMetodosRota[i, 1]);
+  if SameText(Trim(AItem.Values['NeedAuthorization']), 'False') then
+    APublicos := 'amALL';
+  // 2.1: Routes.Get.Active, Routes.Get.NeedAuthorization
+  vPorMetodo := False;
+  for i := 0 to High(CMetodosRota) do
+    if SameText(AItem.Values['Routes.' + CMetodosRota[i, 0] + '.Active'], 'True') then
+      vPorMetodo := True;
+  vTodas := not SameText(AItem.Values['Routes.All.Active'], 'False');
+  if SameText(AItem.Values['Routes.All.NeedAuthorization'], 'False') and vTodas then
+    APublicos := 'amALL';
+  if vPorMetodo and not vTodas then
+    for i := 0 to High(CMetodosRota) do
+    begin
+      vNome := 'Routes.' + CMetodosRota[i, 0];
+      if not SameText(AItem.Values[vNome + '.Active'], 'True') then
+        Continue;
+      Juntar(AMetodos, CMetodosRota[i, 1]);
+      if SameText(AItem.Values[vNome + '.NeedAuthorization'], 'False') then
+        Juntar(APublicos, CMetodosRota[i, 1]);
+    end;
+  // an event with no method on never answered
+  if (AMetodos = '') and not vTodas then
+    AMetodos := '-';
+  // the browser's preflight reaches the route too
+  if (AMetodos <> '') and (AMetodos <> '-') and (Pos('amOPTIONS', AMetodos) = 0) then
+    Juntar(AMetodos, 'amOPTIONS');
 end;
 
 /// Offset of the line that closes the declaration of AClasse (its `end;`), 0 if
@@ -1861,11 +1961,55 @@ begin
   end;
 end;
 
+function AcrescentarMetodo(APas: TArquivoMigrado; const AClasse, ADeclaracao, ACorpo: string): boolean;
+var
+  vBytes, vBaixo, vRecuo, vLinha, vTexto: string;
+  vFimDecl, vPonto, vIni, vFim, vP: integer;
+  vPublica: boolean;
+begin
+  vBytes := APas.Texto.Bytes;
+  vFimDecl := FimDaDeclaracao(vBytes, AClasse);
+  vPonto := PontoDaImplementacao(vBytes);
+  Result := (vFimDecl > 0) and (vPonto > 0);
+  if not Result then
+    Exit;
+  vFim := vFimDecl;
+  while (vFim <= Length(vBytes)) and (vBytes[vFim] in [' ', #9]) do
+    Inc(vFim);
+  vRecuo := Copy(vBytes, vFimDecl, vFim - vFimDecl);
+  // the last visibility section of the class
+  vPublica := False;
+  vBaixo := LowerCase(vBytes);
+  vIni := Pos(LowerCase(AClasse) + ' = class', vBaixo);
+  vP := vFimDecl - 1;
+  while vP > vIni do
+  begin
+    vFim := vP;
+    while (vP > vIni) and (vBaixo[vP - 1] <> #10) do
+      Dec(vP);
+    vLinha := Trim(Copy(vBaixo, vP, vFim - vP + 1));
+    if (Pos('private', vLinha) = 1) or (Pos('protected', vLinha) = 1) or
+       (Pos('published', vLinha) = 1) or (Pos('strict', vLinha) = 1) then
+      Break;
+    if Pos('public', vLinha) = 1 then
+    begin
+      vPublica := True;
+      Break;
+    end;
+    Dec(vP);
+  end;
+  vTexto := vRecuo + '  ' + ADeclaracao + #10;
+  if not vPublica then
+    vTexto := vRecuo + 'public' + #10 + vTexto;
+  APas.Texto.AdicionarEdicao(vFimDecl, 0, APas.Texto.NormalizarFimDeLinha(vTexto));
+  APas.Texto.AdicionarEdicao(vPonto, 0, APas.Texto.NormalizarFimDeLinha(ACorpo + #10));
+end;
+
 procedure TAcaoClasseSubstituir.DeclararCampoNoForm(AArq: TArquivoMigrado; AFrm: TFormulario;
   const ANome, ATipo: string);
 var
   vPas: TArquivoMigrado;
-  vBytes: string;
+  vBytes, vRecuo: string;
   vFimDecl: integer;
 begin
   vPas := FCtx.Conjunto.UnidadeDe(AArq);
@@ -1875,8 +2019,11 @@ begin
   vFimDecl := FimDaDeclaracao(vBytes, AFrm.Raiz.Classe);
   if (vFimDecl <= 0) or ClasseTemCampo(vBytes, AFrm.Raiz.Classe, vFimDecl, ANome) then
     Exit;
+  vRecuo := '';
+  while (vFimDecl + Length(vRecuo) <= Length(vBytes)) and (vBytes[vFimDecl + Length(vRecuo)] in [' ', #9]) do
+    vRecuo := vRecuo + vBytes[vFimDecl + Length(vRecuo)];
   vPas.Texto.AdicionarEdicao(vFimDecl, 0, vPas.Texto.NormalizarFimDeLinha(
-    'published' + #10 + '  ' + ANome + ': ' + ATipo + ';' + #10));
+    vRecuo + 'published' + #10 + vRecuo + '  ' + ANome + ': ' + ATipo + ';' + #10));
 end;
 
 function TAcaoClasseSubstituir.AutenticacaoParaPlugin(AArq: TArquivoMigrado; AFrm: TFormulario;
@@ -1963,35 +2110,40 @@ var
   vItens: TObjectList;
   vItem: TStringList;
   vInt, vK, vTotal: integer;
-  vNome, vEvento, vClasseForm, vMetodo, vCorpo: string;
+  vNome, vEvento, vClasseForm, vMetodo, vCorpo, vParams, vMetodos, vPublicos, vOpcoes: string;
+  vContexto, vEnvelope, vLinha: string;
   vNomes, vEventos: TStringList;
   vPas: TArquivoMigrado;
-  vFimDecl, vPonto: integer;
-  vBytes, vCampo: string;
-  vPerde, vPublicas: boolean;
+
+  procedure Avisar(ALinha: integer; const AProblema, AFazer: string);
+  begin
+    FCtx.Resultado.AdicionarManual(FRegra.Id, AArq.Relativo, ALinha, AProblema, AFazer, '',
+      FRegra.Wiki);
+  end;
+
 begin
   Result := False;
-  vPublicas := False;
   vPas := FCtx.Conjunto.UnidadeDe(AArq);
   if (vPas = nil) or (AFrm.RaizCount = 0) then
     Exit;
   vClasseForm := AFrm.Raiz.Classe;
-  vBytes := vPas.Texto.Bytes;
-  vFimDecl := FimDaDeclaracao(vBytes, vClasseForm);
-  vPonto := PontoDaImplementacao(vBytes);
-  if (vFimDecl = 0) or (vPonto = 0) then
-    Exit;
   vItens := TObjectList.Create(True);
   vNomes := FRegra.Lista('item-nome');
   vEventos := FRegra.Lista('item-evento');
   try
     LerItensColecao(AProp.ValorBruto, vItens);
     vMetodo := 'CriarRotas' + AObj.Nome;
-    vCorpo := 'procedure ' + vClasseForm + '.' + vMetodo + '(AServidor: TRALServer);' + #10 + 'begin' + #10 +
-      '  ' + AObj.Nome + ' := TRALModuleRoutes.Create(Self);' + #10 +
-      '  ' + AObj.Nome + '.Server := AServidor;' + #10;
+    // another name the component answers by
+    vContexto := AObj.Valor('ContextName');
+    if vContexto = '' then
+      vContexto := #39#39;
+    vCorpo := 'class procedure ' + vClasseForm + '.' + vMetodo +
+      '(AServidor: TRALServer; const APrefixos: string);' + #10 +
+      'var' + #10 + '  vRotas: TRALMigRDWRoutes;' + #10 + 'begin' + #10 +
+      '  vRotas := RALMigRDWLink(AServidor, Self, ' + #39 + AObj.Nome + #39 + ', ' + vContexto +
+      ', APrefixos);' + #10;
     vTotal := 0;
-    vPerde := False;
+    vEnvelope := '';
     for vInt := 0 to vItens.Count - 1 do
     begin
       vItem := TStringList(vItens[vInt]);
@@ -2005,44 +2157,83 @@ begin
           vEvento := vItem.Values[vEventos[vK]];
       if (vNome = '') or (vEvento = '') then
         Continue;
-      vCorpo := vCorpo + '  ' + AObj.Nome + '.CreateRoute(' + vNome + ', {$IFDEF FPC_OBJFPC}@{$ENDIF}' + vEvento + ')';
-      // only an event that was public in RDW (NeedAuthorization = False) stays public; the rest
+      vParams := '';
+      for vK := 0 to vItem.Count - 1 do
+        if Pos('@param=', vItem[vK]) = 1 then
+        begin
+          if vParams <> '' then
+            vParams := vParams + ', ';
+          vParams := vParams + Copy(vItem[vK], 8, MaxInt);
+        end;
+      // only what was public in RDW (NeedAuthorization = False) stays public; the rest
       // keeps the server's authentication
-      if SameText(Trim(vItem.Values['NeedAuthorization']), 'False') or
-         SameText(Trim(vItem.Values['Routes.All.NeedAuthorization']), 'False') then
+      MetodosDoEvento(vItem, vMetodos, vPublicos);
+      if vMetodos = '-' then
+        Continue;
+      vOpcoes := '';
+      if SameText(vItem.Values['JsonMode'], 'jmPureJSON') or SameText(vItem.Values['DataMode'], 'dmRAW') then
+        vOpcoes := 'mroPureJSON'
+      else
       begin
-        vCorpo := vCorpo + '.SkipAuth([amALL])';
-        vPublicas := True;
+        if vEnvelope <> '' then
+          vEnvelope := vEnvelope + ', ';
+        vEnvelope := vEnvelope + StringReplace(vNome, #39, '', [rfReplaceAll]);
       end;
-      vCorpo := vCorpo + ';' + #10;
+      if vItem.Values['OnAuthRequest'] <> '' then
+      begin
+        if vOpcoes <> '' then
+          vOpcoes := vOpcoes + ', ';
+        vOpcoes := vOpcoes + 'mroRefuse';
+        Avisar(AProp.LinhaInicio, Format(SProbRotaRecusa, [vNome, AObj.Nome]),
+          Format(SFazerRotaRecusa, [vClasseForm + '.' + vMetodo]));
+      end;
+      if vItem.Values['OnBeforeExecute'] <> '' then
+        Avisar(AProp.LinhaInicio, Format(SProbRotaAntes, [vNome, AObj.Nome]), SFazerRotaAntes);
+      if (vMetodos = '') and ((vOpcoes <> '') or (vPublicos <> '')) then
+        vMetodos := 'amALL';
+      vLinha := '  vRotas.AddEvent(' + vNome + ', ' + #39 + vEvento + #39 + ', [' + vParams + ']';
+      if vMetodos <> '' then
+      begin
+        vMetodos := ', [' + vMetodos + ']';
+        if (vOpcoes <> '') or (vPublicos <> '') then
+          vMetodos := vMetodos + ', [' + vOpcoes + ']';
+        if vPublicos <> '' then
+          vMetodos := vMetodos + ', [' + vPublicos + ']';
+        if Length(vLinha) + Length(vMetodos) > 100 then
+          vLinha := vLinha + ',' + #10 + '   ' + Copy(vMetodos, 2, MaxInt)
+        else
+          vLinha := vLinha + vMetodos;
+      end;
+      vCorpo := vCorpo + vLinha + ');' + #10;
       Inc(vTotal);
     end;
-    if (Pos('DWParams', AProp.ValorBruto) > 0) or (Pos('JsonMode', AProp.ValorBruto) > 0) then
-      vPerde := True;
-    vCorpo := vCorpo + 'end;' + #10 + #10;
-    // the declaration goes in a new public section at the end of the class
-    // a form object may exist only in the form file (no field in the class): the
-    // routes method then needs the field too
-    vCampo := '';
-    if not ClasseTemCampo(vBytes, vClasseForm, vFimDecl, AObj.Nome) then
-      vCampo := '  ' + AObj.Nome + ': TRALModuleRoutes;' + #10;
-    vPas.Texto.AdicionarEdicao(vFimDecl, 0, vPas.Texto.NormalizarFimDeLinha(
-      'public' + #10 + vCampo + '  procedure ' + vMetodo + '(AServidor: TRALServer);' + #10));
-    vPas.Texto.AdicionarEdicao(vPonto, 0, vPas.Texto.NormalizarFimDeLinha(vCorpo));
+    vCorpo := vCorpo + 'end;' + #10;
+    if not AcrescentarMetodo(vPas, vClasseForm, 'class procedure ' + vMetodo +
+       '(AServidor: TRALServer; const APrefixos: string = ''/'');', vCorpo) then
+      Exit;
     AcrescentarUses(vPas, 'RALServer');
-    if vPublicas then
-      AcrescentarUses(vPas, 'RALTypes');
+    AcrescentarUses(vPas, 'RALTypes');
+    UsesUmaVez(vPas.Texto, 'RALMigRDW', suImplementation);
+    GerarUnitDeApoio(FCtx, 'RALMigRDW');
     AFrm.TirarObjeto(AObj);
     Feito(AArq, AProp.LinhaInicio, Format(SFeitoRotas, [AObj.Nome, vTotal, vClasseForm + '.' + vMetodo]));
-    if vPerde then
-      Manual(AArq, AProp.LinhaInicio, Format(SProbRotaPerde, [AObj.Nome, vClasseForm]), AObj.Nome,
-        FRegra.Param('de'), 'Events', '', '', '');
-    Manual(AArq, AObj.LinhaInicio, Format(SProbRotasServidor, [vMetodo]), AObj.Nome,
-      FRegra.Param('para'), 'Server', '', '', '');
+    if vEnvelope <> '' then
+      Avisar(AProp.LinhaInicio, Format(SProbRotaEnvelope, [vEnvelope, AObj.Nome]), SFazerRotaEnvelope);
+    if (AObj.Valor('AccessTag') <> '') and (AObj.Valor('AccessTag') <> #39#39) then
+      Avisar(AObj.LinhaInicio, Format(SProbRotaTag, [AObj.Nome, AObj.Valor('AccessTag')]), SFazerRotaTag);
     Result := True;
   finally
     vItens.Free;
   end;
+end;
+
+/// Whether the property has one of the values the rule says are the default ones,
+/// separated by `|`; `*` is any value
+function ValorPadrao(AMapa: TStrings; AProp: TPropriedadeForm): boolean;
+begin
+  Result := (AMapa.IndexOfName(AProp.Nome) >= 0) and
+    ((AMapa.Values[AProp.Nome] = '*') or
+     (Pos('|' + LowerCase(Trim(AProp.ValorBruto)) + '|', '|' + LowerCase(AMapa.Values[AProp.Nome]) + '|') > 0));
 end;
 
 procedure TAcaoClasseSubstituir.Executar;
@@ -2148,6 +2339,12 @@ begin
           // the design position of a non-visual component is kept by the IDE
           if SameText(vPrimeiro, 'Left') or SameText(vPrimeiro, 'Top') then
             vTem := True;
+          // a value that asked nothing of the old component asks nothing here
+          if (vClasse <> nil) and not vTem and ValorPadrao(FRegra.Mapa('padroes'), vProp) then
+          begin
+            vFrm.TirarPropriedade(vProp);
+            Continue;
+          end;
           if (vClasse <> nil) and not vTem then
           begin
             vTem := False;

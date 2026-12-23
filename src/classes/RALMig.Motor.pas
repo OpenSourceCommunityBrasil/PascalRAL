@@ -65,6 +65,8 @@ type
       AAcoes: TStringList);
     procedure AdicionarComportamentos(APasso: TPassoMigracao);
     procedure AdicionarIgnorados;
+    /// Another run over a project that already has the units of src/modelos
+    procedure MarcarUnitsDeApoio;
     procedure PularPassosJaFeitos(ACadeia: TListaPassos);
     procedure Progredir(const ATexto: string);
     procedure Reiniciar;
@@ -146,9 +148,10 @@ type
 implementation
 
 uses
-  RALInst.Traducao, RALMig.Copia, RALMig.Inventario, RALMig.Relatorio,
+  RALInst.Traducao, RALMig.Copia, RALMig.Inventario, RALMig.Modelos, RALMig.Relatorio,
   // as acoes se registram no initialization: o motor traz todas
-  RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo;
+  RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo,
+  RALMig.Acoes.Servidor, RALMig.Acoes.Apoio;
 
 resourcestring
   cmMotorProgBuscando = 'Procurando os arquivos do projeto...';
@@ -349,6 +352,20 @@ begin
   end;
 end;
 
+procedure TMotorMigracao.MarcarUnitsDeApoio;
+var
+  vInt: integer;
+  vNome: string;
+begin
+  for vInt := 0 to FConjunto.Count - 1 do
+  begin
+    vNome := ChangeFileExt(ExtractFileName(FConjunto[vInt].Caminho), '');
+    if (FConjunto[vInt].Tipo = taPas) and (ModeloDeUnit(vNome) <> '') and
+       (Pos('written by the PascalRAL migrator', FConjunto[vInt].Texto.Bytes) > 0) then
+      FConjunto[vInt].Apoio := True;
+  end;
+end;
+
 procedure TMotorMigracao.AdicionarIgnorados;
 var
   vInt, vLinha: integer;
@@ -452,6 +469,7 @@ begin
     GObjetosRemovidos.Clear;
     GEventosCliente.Clear;
     FResultado.Erros.AddStrings(FLocalizador.Erros);
+    MarcarUnitsDeApoio;
     AdicionarIgnorados;
     PularPassosJaFeitos(vCadeia);
     // os passos pulados nao contam

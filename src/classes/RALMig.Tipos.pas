@@ -24,6 +24,7 @@ type
   /// memory (TTextoOriginal) until the engine writes the result.
   TArquivoMigrado = class
   private
+    FApoio: boolean;
     FCaminho: string;
     FIgnorado: boolean;
     FMotivo: string;
@@ -48,6 +49,9 @@ type
     property Tipo: TTipoArquivo read FTipo write FTipo;
     /// Created by the migration (it did not exist): undo deletes it
     property Novo: boolean read FNovo write FNovo;
+    /// A unit the migrator itself wrote into the project (src/modelos): it is
+    /// RAL code already and keeps names of the other framework, so no rule reads it
+    property Apoio: boolean read FApoio write FApoio;
     /// Left out (binary form the user did not let convert, form that does not
     /// parse...): no rule touches it; Motivo goes to the report
     property Ignorado: boolean read FIgnorado write FIgnorado;
@@ -468,7 +472,7 @@ var
   vInt: integer;
 begin
   for vInt := 0 to FItens.Count - 1 do
-    if (Itens[vInt].Tipo in ATipos) and not Itens[vInt].Ignorado then
+    if (Itens[vInt].Tipo in ATipos) and not Itens[vInt].Ignorado and not Itens[vInt].Apoio then
       ALista.Add(Itens[vInt]);
 end;
 

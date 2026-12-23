@@ -77,49 +77,6 @@ type
     function Aplicar(ARegra: TRegraMigracao; AContexto: TContextoMigracao): boolean; override;
   end;
 
-/// Code half of `propriedade-renomear` (the form unit registers the action and
-/// calls this for the code files the rule acts on). Renames
-/// `<expr>.<propriedade>` when the type of <expr> is proved to be the class of
-/// the rule (or a descendant); when it is not found, one manual item with the
-/// text of the rule. Returns how many renames and manual items were made.
-function RenomearPropriedadeNoCodigo(ARegra: TRegraMigracao;
-  AContexto: TContextoMigracao): integer;
-
-/// Code half of `propriedade-para-componente`. For a server variable declared
-/// in the unit and created in it (`V := TRALxServer.Create(owner)`), the
-/// plugin is created at the creation point (new field/variable declared next
-/// to the one of V, `Plugin := TComp.Create(owner); Plugin.Server := V;` after
-/// the creation statement, unit added to the right `uses`) and every use of
-/// the moved properties (`V.CompressType`, `V.CORSOptions.AllowOrigin`...) is
-/// rewritten to the plugin (`Plugin.CompressType`, `Plugin.Options.AllowOrigin`).
-/// The plugin is created only when the code writes one of the properties of the
-/// rule (or of its `criar-quando`) and the condition holds on those values.
-/// Properties that just disappear are removed (statement); what cannot be
-/// proved (type not found, no creation in the unit, complex statement) becomes
-/// a manual item with the code to paste. Idempotent: a plugin already linked
-/// to V (`P.Server := V`) is reused. Returns how many changes and manual items.
-function PluginEmCodigo(ARegra: TRegraMigracao; AContexto: TContextoMigracao): integer;
-
-/// Adds the unit to the uses of the text once per round of edits: two callers
-/// (the code half and the form half of a rule) asking for the same unit before
-/// the engine consolidates produce a single entry.
-procedure UsesUmaVez(ATexto: TTextoOriginal; const AUnit: string; ASecao: TSecaoUses);
-
-implementation
-
-resourcestring
-  rsCodRenomeado = '%de% is now %para%.';
-  rsCodRestUrl = 'The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client.';
-  rsCodClasseForm = 'The class of %nome% changed from %de% to %para%.';
-  rsCodMovido = '%de% is now %para%.';
-  rsCodRemovido = '%nome% no longer exists on the server; the line was removed.';
-  rsCodFazerPlugin = 'In %arquivo%, line %linha%: %variavel% no longer has these properties; create %componente% (unit %unit%) next to where the server is created, set its Server to %variavel% and move the values to it, then delete the old lines.';
-  rsCodFazerRemover = 'In %arquivo%, line %linha%: %nome% no longer exists on the server; delete this use.';
-  rsCodFazerRenomear = 'In %arquivo%, line %linha%: rename %de% to %para% if %variavel% is a %classe%.';
-  rsCodEscrito = 'Written right after the object is created: %trecho%';
-  rsCodSemTexto = 'See the migration notes of the RAL.';
-  rsCodSomenteRelatorio = 'See the report.';
-
 const
   CTiposCodigo = [taPas, taDpr, taLpr];
   /// Member names too common to be reported when the receiver type is unknown
@@ -271,6 +228,79 @@ const
   vSim = 1;
   vNao = 0;
   vDesconhecido = -1;
+
+/// Code half of `propriedade-renomear` (the form unit registers the action and
+/// calls this for the code files the rule acts on). Renames
+/// `<expr>.<propriedade>` when the type of <expr> is proved to be the class of
+/// the rule (or a descendant); when it is not found, one manual item with the
+/// text of the rule. Returns how many renames and manual items were made.
+function RenomearPropriedadeNoCodigo(ARegra: TRegraMigracao;
+  AContexto: TContextoMigracao): integer;
+
+/// Code half of `propriedade-para-componente`. For a server variable declared
+/// in the unit and created in it (`V := TRALxServer.Create(owner)`), the
+/// plugin is created at the creation point (new field/variable declared next
+/// to the one of V, `Plugin := TComp.Create(owner); Plugin.Server := V;` after
+/// the creation statement, unit added to the right `uses`) and every use of
+/// the moved properties (`V.CompressType`, `V.CORSOptions.AllowOrigin`...) is
+/// rewritten to the plugin (`Plugin.CompressType`, `Plugin.Options.AllowOrigin`).
+/// The plugin is created only when the code writes one of the properties of the
+/// rule (or of its `criar-quando`) and the condition holds on those values.
+/// Properties that just disappear are removed (statement); what cannot be
+/// proved (type not found, no creation in the unit, complex statement) becomes
+/// a manual item with the code to paste. Idempotent: a plugin already linked
+/// to V (`P.Server := V`) is reused. Returns how many changes and manual items.
+function PluginEmCodigo(ARegra: TRegraMigracao; AContexto: TContextoMigracao): integer;
+
+/// Adds the unit to the uses of the text once per round of edits: two callers
+/// (the code half and the form half of a rule) asking for the same unit before
+/// the engine consolidates produce a single entry.
+procedure UsesUmaVez(ATexto: TTextoOriginal; const AUnit: string; ASecao: TSecaoUses;
+  const AArquivo: string = '');
+
+/// Writes the support unit AUnit (a template of RALMig.Modelos) next to the
+/// project file and lists it there; nothing when it is already in the project
+procedure GerarUnitDeApoio(AContexto: TContextoMigracao; const AUnit: string);
+
+{ what the other action units use of the analysis }
+
+/// The analysis of the file; the caller frees it
+function NovaAnalise(AArq: TArquivoMigrado; AContexto: TContextoMigracao): TAnalise;
+/// A conversion done, at the line of the token
+procedure AddFeito(AContexto: TContextoMigracao; ARegra: TRegraMigracao;
+  AAnalise: TAnalise; ATok: integer; const ADescricao: string);
+/// Something left to the user, at the line of the token
+procedure AddManual(AContexto: TContextoMigracao; ARegra: TRegraMigracao;
+  AAnalise: TAnalise; ATok: integer; var AMarcas: TMarcas; const ATrechoModelo: string;
+  const AFazerPadrao: string; AFazerFixo: boolean = False; const AChave: string = '');
+/// Whether the offset sits inside a stretch already under the RALMIG_RDW define
+function DentroDeDesativado(AArq: TArquivoMigrado; AOffset: integer): boolean;
+function Marcas(const APares: array of string): TMarcas;
+/// A copy of the list ANome of the rule; the caller frees it
+function ListaDeRegra(ARegra: TRegraMigracao; const ANome: string): TStringList;
+/// Whether the token names something of the other framework: it is in the list
+/// AParam of the rule and is not a type of the same name that belongs to Delphi or
+/// to a support unit the migrator wrote
+function DoOutro(ARegra: TRegraMigracao; const AParam: string; AAn: TAnalise; ATok: integer): boolean;
+/// Whether an unqualified TJSONValue in this file is Delphi's own (System.JSON)
+function JsonNativo(AArq: TArquivoMigrado): boolean;
+/// The spaces before the text at the offset; '' when something else comes first
+function RecuoEm(ATexto: TTextoOriginal; AOffset: integer): string;
+
+implementation
+
+resourcestring
+  rsCodRenomeado = '%de% is now %para%.';
+  rsCodRestUrl = 'The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client.';
+  rsCodClasseForm = 'The class of %nome% changed from %de% to %para%.';
+  rsCodMovido = '%de% is now %para%.';
+  rsCodRemovido = '%nome% no longer exists on the server; the line was removed.';
+  rsCodFazerPlugin = 'In %arquivo%, line %linha%: %variavel% no longer has these properties; create %componente% (unit %unit%) next to where the server is created, set its Server to %variavel% and move the values to it, then delete the old lines.';
+  rsCodFazerRemover = 'In %arquivo%, line %linha%: %nome% no longer exists on the server; delete this use.';
+  rsCodFazerRenomear = 'In %arquivo%, line %linha%: rename %de% to %para% if %variavel% is a %classe%.';
+  rsCodEscrito = 'Written right after the object is created: %trecho%';
+  rsCodSemTexto = 'See the migration notes of the RAL.';
+  rsCodSomenteRelatorio = 'See the report.';
 
 { helpers }
 
@@ -473,7 +503,102 @@ type
 var
   GUsesPedidas: TObjectList = nil;
 
-procedure UsesUmaVez(ATexto: TTextoOriginal; const AUnit: string; ASecao: TSecaoUses);
+function RecuoEm(ATexto: TTextoOriginal; AOffset: integer): string;
+var
+  vIni: integer;
+begin
+  vIni := AOffset;
+  while (vIni > 1) and (ATexto.Bytes[vIni - 1] in [' ', #9]) do
+    Dec(vIni);
+  if (vIni > 1) and not (ATexto.Bytes[vIni - 1] in [#10, #13]) then
+    Exit('');
+  Result := Copy(ATexto.Bytes, vIni, AOffset - vIni);
+end;
+
+function JsonNativo(AArq: TArquivoMigrado): boolean;
+var
+  vOriginal: string;
+  vNativa, vOutra: integer;
+
+  /// Last place the unit is listed, 0 for none
+  function Lugar(const AUnit: string): integer;
+  var
+    vPos: integer;
+  begin
+    Result := 0;
+    vPos := Pos(AUnit, vOriginal);
+    while vPos > 0 do
+    begin
+      if ((vPos = 1) or not (vOriginal[vPos - 1] in ['a'..'z', '0'..'9', '_', '.'])) and
+         ((vPos + Length(AUnit) > Length(vOriginal)) or
+          (vOriginal[vPos + Length(AUnit)] in [',', ';', ' ', #9, #10, #13, '{'])) then
+        Result := vPos;
+      vPos := PosEx(AUnit, vOriginal, vPos + 1);
+    end;
+  end;
+
+begin
+  // the rules already took the units of the other framework out: the file on disk
+  // still has the order they were in, and the last one that has the name wins
+  vOriginal := '';
+  if FileExists(AArq.Caminho) then
+    with TStringList.Create do
+    try
+      LoadFromFile(AArq.Caminho);
+      vOriginal := LowerCase(Text);
+    finally
+      Free;
+    end;
+  vNativa := Lugar('system.json');
+  if vNativa = 0 then
+    vNativa := Lugar('dbxjson');
+  if vNativa = 0 then
+    vNativa := Lugar('data.dbxjson');
+  vOutra := Lugar('udwjsonobject');
+  if vOutra = 0 then
+    vOutra := Lugar('urestdwjsonobject');
+  Result := (vNativa > 0) and (vNativa > vOutra);
+end;
+
+function DoOutro(ARegra: TRegraMigracao; const AParam: string; AAn: TAnalise; ATok: integer): boolean;
+const
+  /// Types of the support unit RALMigRDWAuth, which keeps the names
+  CDaUnitAuth = ',trdwauthoption,trdwtokentype,trdwauthoptionparam,trdwauthoptionbasic,' +
+    'trdwauthtokenparam,trdwauthoptionbearerserver,trdwauthoptiontokenserver,trestdwauthoption,' +
+    'trestdwtokentype,trestdwauthoptionbasic,trestdwauthoptionbearerserver,' +
+    'trestdwauthoptiontokenserver,rdwaonone,rdwaobasic,rdwaobearer,rdwaotoken,rdwoauth,' +
+    'rdwts,rdwjwt,rdwpersonal,';
+var
+  vNome: string;
+  vEd: TEditorUses;
+  vAnt: integer;
+begin
+  vNome := AAn.Fatia(ATok, ATok);
+  Result := TemNaLista(ARegra.Lista(AParam), vNome);
+  if not Result then
+    Exit;
+  vNome := LowerCase(vNome);
+  if vNome = 'tjsonvalue' then
+  begin
+    vAnt := AAn.Toks.Anterior(ATok);
+    if (vAnt >= 0) and AAn.EhSimb(vAnt, '.') then
+      Result := AAn.IdIs(AAn.Toks.Anterior(vAnt), 'uDWJSONObject')
+    else
+      Result := not JsonNativo(AAn.Arq);
+  end
+  else if Pos(',' + vNome + ',', CDaUnitAuth) > 0 then
+  begin
+    vEd := TEditorUses.Create(AAn.Texto);
+    try
+      Result := not vEd.Contem('RALMigRDWAuth');
+    finally
+      vEd.Free;
+    end;
+  end;
+end;
+
+procedure UsesUmaVez(ATexto: TTextoOriginal; const AUnit: string; ASecao: TSecaoUses;
+  const AArquivo: string);
 var
   vEd: TEditorUses;
   vInt: integer;
@@ -496,7 +621,7 @@ begin
   try
     if not vEd.Contem(AUnit) then
     begin
-      vEd.Acrescentar(AUnit, ASecao);
+      vEd.Acrescentar(AUnit, ASecao, AArquivo);
       vReg := TRegistroUses.Create;
       vReg.Id := ATexto.Id;
       vReg.Geracao := ATexto.Geracao;
@@ -543,6 +668,29 @@ begin
   FPilhaClasse.Free;
   FRotPend.Free;
   inherited Destroy;
+end;
+
+procedure GerarUnitDeApoio(AContexto: TContextoMigracao; const AUnit: string);
+var
+  vDpr: TList;
+  vProjeto: TArquivoMigrado;
+begin
+  vDpr := TList.Create;
+  try
+    AContexto.Conjunto.Listar([taDpr, taLpr], vDpr);
+    if vDpr.Count = 0 then
+      Exit;
+    vProjeto := TArquivoMigrado(vDpr[0]);
+    if AContexto.Conjunto.Buscar(ExtractFilePath(vProjeto.Caminho) + AUnit + '.pas') = nil then
+      AContexto.Conjunto.CriarArquivo(ExtractFilePath(vProjeto.Relativo) + AUnit + '.pas',
+        ModeloDeUnit(AUnit)).Apoio := True;
+    if vProjeto.Tipo = taDpr then
+      UsesUmaVez(vProjeto.Texto, AUnit, suPrograma, AUnit + '.pas')
+    else
+      UsesUmaVez(vProjeto.Texto, AUnit, suPrograma);
+  finally
+    vDpr.Free;
+  end;
 end;
 
 function TAnalise.GetClasseCount: integer;
@@ -2631,7 +2779,8 @@ begin
     // the declaration `J: TRALRESTDWJSONParam;`
     vTipoTok := -1;
     for k := AIni to AFim do
-      if AAn.EhId(k) and (SameText(AAn.N(k), 'TRALRESTDWJSONParam') or SameText(AAn.N(k), 'TRESTDWJSONParam') or SameText(AAn.N(k), 'TJSONValue')) and
+      if AAn.EhId(k) and (SameText(AAn.N(k), 'TRALRESTDWJSONParam') or SameText(AAn.N(k), 'TRESTDWJSONParam') or
+          (SameText(AAn.N(k), 'TJSONValue') and not JsonNativo(AArq))) and
          AAn.EhSimb(AAn.Toks.Anterior(k), ':') and AAn.EhId(AAn.Toks.Anterior(AAn.Toks.Anterior(k))) then
       begin
         if vTipoTok >= 0 then
@@ -2943,7 +3092,7 @@ begin
       Continue;
     end;
     // something only the other framework has (a type, a constant)
-    if TemNaLista(ARegra.Lista('identificadores'), vNome) or TemNaLista(ARegra.Lista('tipos'), vNome) then
+    if DoOutro(ARegra, 'identificadores', AAn, i) or DoOutro(ARegra, 'tipos', AAn, i) then
     begin
       ManualHandler(ARegra, AContexto, AAn, i, AAn.FimDoComando(i), vNome);
       i := AAn.Toks.Proximo(i);
@@ -2990,6 +3139,24 @@ begin
         vAbre := AAn.Toks.Proximo(vMembro);
         vFecha := AAn.Fecha(vAbre);
         vPos := AAn.Toks.Proximo(vFecha);
+        // Params.ItemsString['UNDEFINED'].AsString: the body of a request that is not a
+        // list of parameters
+        if SameText(AAn.Fatia(AAn.Toks.Proximo(vAbre), AAn.Toks.Anterior(vFecha)), '''UNDEFINED''') and
+           AAn.EhSimb(vPos, '.') and (AAn.IdIs(AAn.Toks.Proximo(vPos), 'AsString') or
+           AAn.IdIs(AAn.Toks.Proximo(vPos), 'Value') or AAn.IdIs(AAn.Toks.Proximo(vPos), 'AsWideString')) and
+           not AAn.EhSimb(AAn.Toks.Proximo(AAn.Toks.Proximo(vPos)), ':=') then
+        begin
+          vPos := AAn.Toks.Proximo(vPos);
+          if not GHandlerSeco then
+          begin
+            AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vPos].Fim - AAn.Toks[i].Inicio,
+              'ARequest.RequestText');
+            AddFeito(AContexto, ARegra, AAn, i,
+              PreencherMarcas(rsCodRenomeado, ['de', AAn.Fatia(i, vPos), 'para', 'ARequest.RequestText']));
+          end;
+          i := AAn.Toks.Proximo(vPos);
+          Continue;
+        end;
         // Params.ItemsString['x'] alone (a test against Nil, a param passed on)
         if (vPos >= 0) and not AAn.EhSimb(vPos, '.') and not AAn.EhSimb(vPos, ':=') then
         begin
@@ -3162,6 +3329,23 @@ begin
       if not GHandlerSeco then AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'am' + UpperCase(Copy(vNome, 3, MaxInt)));
       if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
         PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', 'am' + UpperCase(Copy(vNome, 3, MaxInt))]));
+    end
+    else if SameText(vNome, 'RequestHeader') and (AInfo.OutrosNomes.IndexOf(vNome) >= 0) and
+            AAn.EhSimb(AAn.Toks.Proximo(i), '.') and
+            AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(i)), 'Values') and
+            AAn.EhSimb(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(i))), '[') then
+    begin
+      // RequestHeader.Values['Name']
+      vMembro := AAn.Toks.Proximo(AAn.Toks.Proximo(i));
+      vAbre := AAn.Toks.Proximo(vMembro);
+      vFecha := AAn.Fecha(vAbre);
+      if not GHandlerSeco then
+      begin
+        AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vAbre].Fim - AAn.Toks[i].Inicio, 'ARequest.GetHeader(');
+        AArq.Texto.AdicionarEdicao(AAn.Toks[vFecha].Inicio, AAn.Toks[vFecha].Tamanho, ')');
+        AddFeito(AContexto, ARegra, AAn, i,
+          PreencherMarcas(rsCodRenomeado, ['de', AAn.Fatia(i, vFecha), 'para', 'ARequest.GetHeader(...)']));
+      end;
     end
     else if AInfo.OutrosNomes.IndexOf(vNome) >= 0 then
     begin
@@ -3759,7 +3943,9 @@ begin
   Gatilhos := TStringList.Create;
   PropsDaCondicao(ARegra.CriarQuando, Gatilhos);
   Classes := TStringList.Create;
-  Classes.Add(ARegra.Param('classe-dona'));
+  Classes.Delimiter := ';';
+  Classes.StrictDelimiter := True;
+  Classes.DelimitedText := ARegra.Param('classe-dona');
   Componente := ARegra.Param('componente');
   UnitNome := ARegra.Param('unit');
   Ligacao := ARegra.Param('ligacao', 'Server');
@@ -5023,8 +5209,8 @@ begin
   try
     // everything the routine has of the other framework, as token positions
     for k := AIni to AFimRot do
-      if AAn.EhId(k) and (TemNaLista(ARegra.Lista('identificadores'), AAn.Fatia(k, k)) or
-         TemNaLista(ARegra.Lista('tipos'), AAn.Fatia(k, k)) or
+      if AAn.EhId(k) and (DoOutro(ARegra, 'identificadores', AAn, k) or
+         DoOutro(ARegra, 'tipos', AAn, k) or
          TemNaLista(GObjetosRemovidos, AAn.Fatia(k, k))) then
         vTrig.Add(Pointer(PtrInt(k)));
     UsaMembroAusente(ARegra, AContexto, AAn, AIni, AFimRot, vTrig);
@@ -6160,8 +6346,8 @@ begin
   Result := '';
   for k := AIni to AFim do
     if AAn.EhId(k) and not AAn.EhSimb(AAn.Toks.Anterior(k), '.') and
-       (TemNaLista(ARegra.Lista('tipos'), AAn.Fatia(k, k)) or
-        TemNaLista(ARegra.Lista('identificadores'), AAn.Fatia(k, k)) or
+       (DoOutro(ARegra, 'tipos', AAn, k) or
+        DoOutro(ARegra, 'identificadores', AAn, k) or
         TemNaLista(GObjetosRemovidos, AAn.Fatia(k, k))) then
       Exit(AAn.Fatia(k, k));
   vCol := TList.Create;
@@ -6189,7 +6375,7 @@ var
   vPlano: TPlanoEvento;
   vLogin: TPlanoLogin;
   vTemLogin: boolean;
-  vNome, vUltimo, vStub, vMotivo: string;
+  vNome, vRecuo, vUltimo, vStub, vMotivo: string;
   vMarcasM: TMarcas;
   vFuncoes: TStringList;
 begin
@@ -6235,15 +6421,16 @@ begin
             begin
               j := vAn.Toks.Proximo(j);
               if (j >= 0) and (j < vAn.Toks.Count) and vAn.EhId(j) and
-                 TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(j, j)) then
+                 DoOutro(ARegra, 'tipos', vAn, j) then
               begin
                 vFim := vAn.Toks.Proximo(j);
                 if (vFim >= 0) and (vFim < vAn.Toks.Count) and vAn.EhSimb(vFim, ';') then
                 begin
                   if GObjetosRemovidos.IndexOf(vAn.Fatia(k, k)) < 0 then
                     GObjetosRemovidos.Add(vAn.Fatia(k, k));
-                  vArq.Texto.AdicionarEdicao(vAn.Toks[k].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
-                  vArq.Texto.AdicionarEdicao(vAn.Toks[vFim].Fim, 0, #10 + '{$ENDIF}');
+                  vRecuo := RecuoEm(vArq.Texto, vAn.Toks[k].Inicio);
+                  vArq.Texto.AdicionarEdicao(vAn.Toks[k].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10 + vRecuo);
+                  vArq.Texto.AdicionarEdicao(vAn.Toks[vFim].Fim, 0, #10 + vRecuo + '{$ENDIF}');
                 end;
               end;
             end;
@@ -6273,7 +6460,7 @@ begin
             begin
               j := vAn.Toks.Proximo(j);
               if (j >= 0) and (j < vAn.Toks.Count) and vAn.EhId(j) and (vNome <> '') and
-                 TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(j, j)) and
+                 DoOutro(ARegra, 'tipos', vAn, j) and
                  (GObjetosRemovidos.IndexOf(vNome) < 0) then
                 GObjetosRemovidos.Add(vNome);
             end;
@@ -6302,7 +6489,7 @@ begin
               vFecha := vAn.Fecha(j);
               if vFecha < vAn.Toks.Count then
                 for k := j + 1 to vFecha - 1 do
-                  if vAn.EhId(k) and TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(k, k)) then
+                  if vAn.EhId(k) and DoOutro(ARegra, 'tipos', vAn, k) then
                     vAchou := True;
             end;
             vPorTipo := vAchou;
@@ -6316,7 +6503,7 @@ begin
                 Consumir(vLogin.Base.ConsIni[j], vLogin.Base.ConsFim[j]);
             if (not vAchou) and (vFimRot >= 0) and (ARegra.Lista('identificadores').Count > 0) then
               for k := i to vFimRot do
-                if vAn.EhId(k) and (TemNaLista(ARegra.Lista('identificadores'), vAn.Fatia(k, k)) or TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(k, k)) or TemNaLista(GObjetosRemovidos, vAn.Fatia(k, k))) and
+                if vAn.EhId(k) and (DoOutro(ARegra, 'identificadores', vAn, k) or DoOutro(ARegra, 'tipos', vAn, k) or TemNaLista(GObjetosRemovidos, vAn.Fatia(k, k))) and
                    not DentroDeDesativado(vArq, vAn.Toks[k].Inicio) and not EmConsumido(k) then
                   vAchou := True;
             if (not vAchou) and (vFimRot >= 0) and
@@ -6461,12 +6648,10 @@ const
 var
   vArqs: TList;
   vInt, i, vAbre, vFecha, t, d, vIni, vFimCliente, vQtd, vUso: integer;
-  vArq, vProjeto, vModelo: TArquivoMigrado;
+  vArq: TArquivoMigrado;
   vAn: TAnalise;
   vIniA, vFimA: array[0..CMax] of integer;
   vTipo, vVerbo, vFuncao, vCliente, vArgs, vNovo, vUnit: string;
-  vEd: TEditorUses;
-  vDpr: TList;
 begin
   Result := True;
   vUnit := ARegra.Param('unit');
@@ -6612,29 +6797,7 @@ begin
   if vUso = 0 then
     Exit;
   // the unit the calls use: written next to the project file, listed in it
-  vDpr := TList.Create;
-  try
-    AContexto.Conjunto.Listar([taDpr, taLpr], vDpr);
-    if vDpr.Count = 0 then
-      Exit;
-    vProjeto := TArquivoMigrado(vDpr[0]);
-    vModelo := AContexto.Conjunto.Buscar(ExtractFilePath(vProjeto.Caminho) + vUnit + '.pas');
-    if vModelo = nil then
-      AContexto.Conjunto.CriarArquivo(ExtractFilePath(vProjeto.Relativo) + vUnit + '.pas',
-        ModeloDeUnit(vUnit));
-    vEd := TEditorUses.Create(vProjeto.Texto);
-    try
-      if not vEd.Contem(vUnit) then
-        if vProjeto.Tipo = taDpr then
-          vEd.Acrescentar(vUnit, suPrograma, vUnit + '.pas')
-        else
-          vEd.Acrescentar(vUnit, suPrograma);
-    finally
-      vEd.Free;
-    end;
-  finally
-    vDpr.Free;
-  end;
+  GerarUnitDeApoio(AContexto, vUnit);
 end;
 
 

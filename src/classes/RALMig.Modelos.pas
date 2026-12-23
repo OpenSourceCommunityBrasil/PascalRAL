@@ -14,6 +14,1044 @@ uses
   SysUtils;
 
 const
+  Modelo_RALMigRDW =
+    '{ RALMigRDW - written by the PascalRAL migrator.' + LineEnding +
+    '' + LineEnding +
+    '  REST DataWare takes the class of a data module (ServerMethodClass), creates one' + LineEnding +
+    '  data module for each request and calls the event of the URL on it. RAL calls a' + LineEnding +
+    '  handler of an object that already exists. This unit keeps the original way of' + LineEnding +
+    '  working on top of RAL routes, so the handlers of your project run as they were' + LineEnding +
+    '  written:' + LineEnding +
+    '    - every request gets its own data module, freed when the answer is ready:' + LineEnding +
+    '      the connection and the queries of one request are not shared with another;' + LineEnding +
+    '    - an event answers at /event and at /Component/event, under each prefix' + LineEnding +
+    '      (the server context) it was given;' + LineEnding +
+    '    - a parameter declared in the event that the client did not send is there,' + LineEnding +
+    '      with its default value or empty, instead of nil;' + LineEnding +
+    '    - the answer is application/json unless the handler says otherwise.' + LineEnding +
+    '' + LineEnding +
+    '  Everything in it is plain RAL: rewrite the routes with CreateRoute and delete' + LineEnding +
+    '  this unit whenever you want. }' + LineEnding +
+    'unit RALMigRDW;' + LineEnding +
+    '' + LineEnding +
+    '{$IFDEF FPC}' + LineEnding +
+    '  {$MODE DELPHI}' + LineEnding +
+    '  {$H+}' + LineEnding +
+    '{$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'interface' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils,' + LineEnding +
+    '  RALServer, RALRoutes, RALRequest, RALResponse, RALParams, RALTypes, RALMIMETypes;' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  { mroPureJSON: an empty answer goes out as an empty JSON object;' + LineEnding +
+    '    mroRefuse: the event had a check of its own (OnAuthRequest) that was not' + LineEnding +
+    '    converted, so it refuses every request until you write that check again }' + LineEnding +
+    '  TRALMigRDWOption = (mroPureJSON, mroRefuse);' + LineEnding +
+    '  TRALMigRDWOptions = set of TRALMigRDWOption;' + LineEnding +
+    '' + LineEnding +
+    '  TRALMigRDWRoutes = class;' + LineEnding +
+    '' + LineEnding +
+    '  /// One event: creates the data module, calls its handler and frees it.' + LineEnding +
+    '  TRALMigRDWEvent = class' + LineEnding +
+    '  private' + LineEnding +
+    '    FHandler: string;' + LineEnding +
+    '    FName: string;' + LineEnding +
+    '    FOptions: TRALMigRDWOptions;' + LineEnding +
+    '    FParams: TStringList;' + LineEnding +
+    '    FRoutes: TRALMigRDWRoutes;' + LineEnding +
+    '    procedure CreateMissingParams(ARequest: TRALRequest);' + LineEnding +
+    '  public' + LineEnding +
+    '    constructor Create(ARoutes: TRALMigRDWRoutes; const AName, AHandler: string;' + LineEnding +
+    '      const AParams: array of string; AOptions: TRALMigRDWOptions);' + LineEnding +
+    '    destructor Destroy; override;' + LineEnding +
+    '    /// Handler of the routes of the event.' + LineEnding +
+    '    procedure Reply(ARequest: TRALRequest; AResponse: TRALResponse);' + LineEnding +
+    '    /// Name of the event.' + LineEnding +
+    '    property Name: string read FName;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '  /// The events of one component of a data module class.' + LineEnding +
+    '  TRALMigRDWRoutes = class(TRALModuleRoutes)' + LineEnding +
+    '  private' + LineEnding +
+    '    FClass: TComponentClass;' + LineEnding +
+    '    FComponent: string;' + LineEnding +
+    '    FContextName: string;' + LineEnding +
+    '    FEvents: TList;' + LineEnding +
+    '    FPrefixes: string;' + LineEnding +
+    '  protected' + LineEnding +
+    '    function DefaultContentType: StringRAL; override;' + LineEnding +
+    '  public' + LineEnding +
+    '    constructor Create(AOwner: TComponent); override;' + LineEnding +
+    '    destructor Destroy; override;' + LineEnding +
+    '    { Adds the event AName, answered by the published method AHandler of the data' + LineEnding +
+    '      module. AParams are the declared parameters: ''name'', ''name=default'' or' + LineEnding +
+    '      ''name|alias''. APublic are the methods that need no authentication. An event' + LineEnding +
+    '      that is already there is left as it is. }' + LineEnding +
+    '    procedure AddEvent(const AName, AHandler: string; const AParams: array of string;' + LineEnding +
+    '      AMethods: TRALMethods = [amALL]; AOptions: TRALMigRDWOptions = [];' + LineEnding +
+    '      APublic: TRALMethods = []);' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '' + LineEnding +
+    '{ The routes of AComponent, a component of the data module class AClass, on' + LineEnding +
+    '  AServer; made on the first call. AContextName is another name the component' + LineEnding +
+    '  answers by. APrefixes is a list separated by commas (''/'', ''/,/context''). }' + LineEnding +
+    'function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;' + LineEnding +
+    '  const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;' + LineEnding +
+    '' + LineEnding +
+    'implementation' + LineEnding +
+    '' + LineEnding +
+    'function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;' + LineEnding +
+    '  const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vRoutes: TRALMigRDWRoutes;' + LineEnding +
+    'begin' + LineEnding +
+    '  if AServer = nil then' + LineEnding +
+    '    raise Exception.Create(''RALMigRDW: the server was not created yet'');' + LineEnding +
+    '  for vInt := 0 to AServer.ComponentCount - 1 do' + LineEnding +
+    '    if AServer.Components[vInt] is TRALMigRDWRoutes then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vRoutes := TRALMigRDWRoutes(AServer.Components[vInt]);' + LineEnding +
+    '      if (vRoutes.FClass = AClass) and SameText(vRoutes.FComponent, AComponent) and' + LineEnding +
+    '         SameText(vRoutes.FPrefixes, APrefixes) then' + LineEnding +
+    '      begin' + LineEnding +
+    '        Result := vRoutes;' + LineEnding +
+    '        Exit;' + LineEnding +
+    '      end;' + LineEnding +
+    '    end;' + LineEnding +
+    '  Result := TRALMigRDWRoutes.Create(AServer);' + LineEnding +
+    '  try' + LineEnding +
+    '    Result.FClass := AClass;' + LineEnding +
+    '    Result.FComponent := AComponent;' + LineEnding +
+    '    Result.FContextName := AContextName;' + LineEnding +
+    '    Result.FPrefixes := APrefixes;' + LineEnding +
+    '    Result.Server := AServer;' + LineEnding +
+    '  except' + LineEnding +
+    '    Result.Free;' + LineEnding +
+    '    raise;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWEvent }' + LineEnding +
+    '' + LineEnding +
+    'constructor TRALMigRDWEvent.Create(ARoutes: TRALMigRDWRoutes; const AName,' + LineEnding +
+    '  AHandler: string; const AParams: array of string; AOptions: TRALMigRDWOptions);' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  inherited Create;' + LineEnding +
+    '  FRoutes := ARoutes;' + LineEnding +
+    '  FName := AName;' + LineEnding +
+    '  FHandler := AHandler;' + LineEnding +
+    '  FOptions := AOptions;' + LineEnding +
+    '  FParams := TStringList.Create;' + LineEnding +
+    '  for vInt := Low(AParams) to High(AParams) do' + LineEnding +
+    '    FParams.Add(AParams[vInt]);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'destructor TRALMigRDWEvent.Destroy;' + LineEnding +
+    'begin' + LineEnding +
+    '  FreeAndNil(FParams);' + LineEnding +
+    '  inherited;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWEvent.CreateMissingParams(ARequest: TRALRequest);' + LineEnding +
+    '' + LineEnding +
+    '  { what the client sent under that name; a header of the same name is not a' + LineEnding +
+    '    parameter of the event }' + LineEnding +
+    '  function Sent(const AName: string): TRALParam;' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := nil;' + LineEnding +
+    '    if AName = '''' then' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    Result := ARequest.Params.GetKind[StringRAL(AName), rpkQUERY];' + LineEnding +
+    '    if Result = nil then' + LineEnding +
+    '      Result := ARequest.Params.GetKind[StringRAL(AName), rpkFIELD];' + LineEnding +
+    '    if Result = nil then' + LineEnding +
+    '      Result := ARequest.Params.GetKind[StringRAL(AName), rpkBODY];' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'var' + LineEnding +
+    '  vInt, vPos: Integer;' + LineEnding +
+    '  vName, vAlias, vDefault: string;' + LineEnding +
+    '  vParam: TRALParam;' + LineEnding +
+    'begin' + LineEnding +
+    '  for vInt := 0 to FParams.Count - 1 do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vName := FParams[vInt];' + LineEnding +
+    '    vDefault := '''';' + LineEnding +
+    '    vAlias := '''';' + LineEnding +
+    '    vPos := Pos(''='', vName);' + LineEnding +
+    '    if vPos > 0 then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vDefault := Copy(vName, vPos + 1, MaxInt);' + LineEnding +
+    '      vName := Copy(vName, 1, vPos - 1);' + LineEnding +
+    '    end;' + LineEnding +
+    '    vPos := Pos(''|'', vName);' + LineEnding +
+    '    if vPos > 0 then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vAlias := Copy(vName, vPos + 1, MaxInt);' + LineEnding +
+    '      vName := Copy(vName, 1, vPos - 1);' + LineEnding +
+    '    end;' + LineEnding +
+    '    vParam := Sent(vName);' + LineEnding +
+    '    if vParam = nil then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vParam := Sent(vAlias);' + LineEnding +
+    '      if vParam <> nil then' + LineEnding +
+    '        ARequest.Params.AddRouteParam(StringRAL(vName), vParam.AsString)' + LineEnding +
+    '      else' + LineEnding +
+    '        ARequest.Params.AddRouteParam(StringRAL(vName), StringRAL(vDefault));' + LineEnding +
+    '    end;' + LineEnding +
+    '    if (vAlias <> '''') and (Sent(vAlias) = nil) then' + LineEnding +
+    '      ARequest.Params.AddRouteParam(StringRAL(vAlias), Sent(vName).AsString);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWEvent.Reply(ARequest: TRALRequest; AResponse: TRALResponse);' + LineEnding +
+    'var' + LineEnding +
+    '  vModule: TComponent;' + LineEnding +
+    '  vMethod: TMethod;' + LineEnding +
+    '  vField: ^TObject;' + LineEnding +
+    'begin' + LineEnding +
+    '  if mroRefuse in FOptions then' + LineEnding +
+    '  begin' + LineEnding +
+    '    AResponse.StatusCode := 403;' + LineEnding +
+    '    AResponse.ResponseText := StringRAL(''{"error":"the access check of '' + FName +' + LineEnding +
+    '      '' was not converted yet"}'');' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  CreateMissingParams(ARequest);' + LineEnding +
+    '  vModule := FRoutes.FClass.Create(nil);' + LineEnding +
+    '  try' + LineEnding +
+    '    // the component left the form: code that names it finds these routes' + LineEnding +
+    '    vField := vModule.FieldAddress(FRoutes.FComponent);' + LineEnding +
+    '    if vField <> nil then' + LineEnding +
+    '      vField^ := FRoutes;' + LineEnding +
+    '    vMethod.Data := vModule;' + LineEnding +
+    '    vMethod.Code := vModule.MethodAddress(FHandler);' + LineEnding +
+    '    TRALOnReply(vMethod)(ARequest, AResponse);' + LineEnding +
+    '    if (mroPureJSON in FOptions) and (AResponse.StatusCode = 200) and' + LineEnding +
+    '       (AResponse.Params.Count(rpkBODY) = 0) then' + LineEnding +
+    '      AResponse.ResponseText := ''{}'';' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vModule);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWRoutes }' + LineEnding +
+    '' + LineEnding +
+    'constructor TRALMigRDWRoutes.Create(AOwner: TComponent);' + LineEnding +
+    'begin' + LineEnding +
+    '  inherited Create(AOwner);' + LineEnding +
+    '  FEvents := TList.Create;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'destructor TRALMigRDWRoutes.Destroy;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  { out of the server first: no request is left in an event that is freed here }' + LineEnding +
+    '  Server := nil;' + LineEnding +
+    '  if FEvents <> nil then' + LineEnding +
+    '    for vInt := 0 to FEvents.Count - 1 do' + LineEnding +
+    '      TObject(FEvents[vInt]).Free;' + LineEnding +
+    '  FreeAndNil(FEvents);' + LineEnding +
+    '  inherited;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWRoutes.DefaultContentType: StringRAL;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := rctAPPLICATIONJSON;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWRoutes.AddEvent(const AName, AHandler: string;' + LineEnding +
+    '  const AParams: array of string; AMethods: TRALMethods; AOptions: TRALMigRDWOptions;' + LineEnding +
+    '  APublic: TRALMethods);' + LineEnding +
+    'var' + LineEnding +
+    '  vEvent: TRALMigRDWEvent;' + LineEnding +
+    '  vPrefixes: TStringList;' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '' + LineEnding +
+    '  procedure AddRoute(const ARoute: string);' + LineEnding +
+    '  var' + LineEnding +
+    '    vRoute: TRALRoute;' + LineEnding +
+    '  begin' + LineEnding +
+    '    vRoute := CreateRoute(StringRAL(ARoute), vEvent.Reply);' + LineEnding +
+    '    vRoute.AllowedMethods := AMethods;' + LineEnding +
+    '    if APublic <> [] then' + LineEnding +
+    '      vRoute.SkipAuthMethods := APublic;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'begin' + LineEnding +
+    '  for vInt := 0 to FEvents.Count - 1 do' + LineEnding +
+    '    if SameText(TRALMigRDWEvent(FEvents[vInt]).Name, AName) then' + LineEnding +
+    '      Exit;' + LineEnding +
+    '  if FClass.MethodAddress(AHandler) = nil then' + LineEnding +
+    '    raise Exception.CreateFmt(''RALMigRDW: %s.%s, the handler of the event %s, is not a published method'',' + LineEnding +
+    '      [FClass.ClassName, AHandler, AName]);' + LineEnding +
+    '  vEvent := TRALMigRDWEvent.Create(Self, AName, AHandler, AParams, AOptions);' + LineEnding +
+    '  FEvents.Add(vEvent);' + LineEnding +
+    '  vPrefixes := TStringList.Create;' + LineEnding +
+    '  try' + LineEnding +
+    '    vPrefixes.Delimiter := '','';' + LineEnding +
+    '    vPrefixes.StrictDelimiter := True;' + LineEnding +
+    '    vPrefixes.DelimitedText := FPrefixes;' + LineEnding +
+    '    for vInt := 0 to vPrefixes.Count - 1 do' + LineEnding +
+    '    begin' + LineEnding +
+    '      AddRoute(Trim(vPrefixes[vInt]) + ''/'' + AName);' + LineEnding +
+    '      AddRoute(Trim(vPrefixes[vInt]) + ''/'' + FComponent + ''/'' + AName);' + LineEnding +
+    '      if (FContextName <> '''') and not SameText(FContextName, FComponent) then' + LineEnding +
+    '        AddRoute(Trim(vPrefixes[vInt]) + ''/'' + FContextName + ''/'' + AName);' + LineEnding +
+    '    end;' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vPrefixes);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'end.' + LineEnding;
+
+const
+  Modelo_RALMigRDWAuth =
+    '{ RALMigRDWAuth - written by the PascalRAL migrator.' + LineEnding +
+    '' + LineEnding +
+    '  In REST DataWare the authentication is an option of the server, which a program' + LineEnding +
+    '  can change while it runs (a combo box, an .ini file). In RAL each kind of' + LineEnding +
+    '  authentication is a plugin. RDWAuth(Server) keeps the options your code already' + LineEnding +
+    '  sets, with the names it already uses, and moves them to the RAL plugins:' + LineEnding +
+    '    - rdwAONone switches every authentication plugin of the server off;' + LineEnding +
+    '    - rdwAOBasic uses the TRALServerBasicAuth of the server, or creates one;' + LineEnding +
+    '    - rdwAOBearer and rdwAOToken use the TRALServerJWTAuth of the server, or create' + LineEnding +
+    '      one. It refuses every request until TokenHash has the key and OnGetToken of' + LineEnding +
+    '      the plugin says who may log in: the tokens are RAL''s own (JWT).' + LineEnding +
+    '' + LineEnding +
+    '  Code that always uses the same authentication does not need this unit: drop a' + LineEnding +
+    '  TRALServerBasicAuth or TRALServerJWTAuth on the form and set its Server. }' + LineEnding +
+    'unit RALMigRDWAuth;' + LineEnding +
+    '' + LineEnding +
+    '{$IFDEF FPC}' + LineEnding +
+    '  {$MODE DELPHI}' + LineEnding +
+    '  {$H+}' + LineEnding +
+    '{$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'interface' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils,' + LineEnding +
+    '  RALServer, RALAuthBase, RALAuthentication;' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  TRDWAuthOption = (rdwAONone, rdwAOBasic, rdwAOBearer, rdwAOToken, rdwOAuth);' + LineEnding +
+    '  TRDWTokenType = (rdwTS, rdwJWT, rdwPersonal);' + LineEnding +
+    '' + LineEnding +
+    '  TRALMigRDWAuth = class;' + LineEnding +
+    '' + LineEnding +
+    '  /// Options of the authentication in use.' + LineEnding +
+    '  TRDWAuthOptionParam = class(TPersistent)' + LineEnding +
+    '  private' + LineEnding +
+    '    FAuth: TRALMigRDWAuth;' + LineEnding +
+    '  public' + LineEnding +
+    '    constructor Create(AAuth: TRALMigRDWAuth);' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '  /// User and password of the Basic authentication.' + LineEnding +
+    '  TRDWAuthOptionBasic = class(TRDWAuthOptionParam)' + LineEnding +
+    '  private' + LineEnding +
+    '    function GetAuthDialog: Boolean;' + LineEnding +
+    '    function GetPassword: string;' + LineEnding +
+    '    function GetUsername: string;' + LineEnding +
+    '    procedure SetAuthDialog(const AValue: Boolean);' + LineEnding +
+    '    procedure SetPassword(const AValue: string);' + LineEnding +
+    '    procedure SetUsername(const AValue: string);' + LineEnding +
+    '  public' + LineEnding +
+    '    property AuthDialog: Boolean read GetAuthDialog write SetAuthDialog;' + LineEnding +
+    '    property Password: string read GetPassword write SetPassword;' + LineEnding +
+    '    property Username: string read GetUsername write SetUsername;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '  /// Options of the token authentications.' + LineEnding +
+    '  TRDWAuthTokenParam = class(TRDWAuthOptionParam)' + LineEnding +
+    '  private' + LineEnding +
+    '    FTokenType: TRDWTokenType;' + LineEnding +
+    '    function GetGetTokenEvent: string;' + LineEnding +
+    '    function GetLifeCycle: Integer;' + LineEnding +
+    '    function GetServerSignature: string;' + LineEnding +
+    '    function GetTokenHash: string;' + LineEnding +
+    '    procedure SetGetTokenEvent(const AValue: string);' + LineEnding +
+    '    procedure SetLifeCycle(const AValue: Integer);' + LineEnding +
+    '    procedure SetServerSignature(const AValue: string);' + LineEnding +
+    '    procedure SetTokenHash(const AValue: string);' + LineEnding +
+    '  public' + LineEnding +
+    '    /// Route that gives the tokens.' + LineEnding +
+    '    property GetTokenEvent: string read GetGetTokenEvent write SetGetTokenEvent;' + LineEnding +
+    '    /// Seconds a token is valid.' + LineEnding +
+    '    property LifeCycle: Integer read GetLifeCycle write SetLifeCycle;' + LineEnding +
+    '    /// Who issues the tokens.' + LineEnding +
+    '    property ServerSignature: string read GetServerSignature write SetServerSignature;' + LineEnding +
+    '    /// Key the tokens are signed with.' + LineEnding +
+    '    property TokenHash: string read GetTokenHash write SetTokenHash;' + LineEnding +
+    '    /// Kept for the code that reads it: the tokens are always JWT.' + LineEnding +
+    '    property TokenType: TRDWTokenType read FTokenType write FTokenType;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '  TRDWAuthOptionBearerServer = class(TRDWAuthTokenParam);' + LineEnding +
+    '  TRDWAuthOptionTokenServer = class(TRDWAuthTokenParam);' + LineEnding +
+    '' + LineEnding +
+    '  TRESTDWAuthOption = TRDWAuthOption;' + LineEnding +
+    '  TRESTDWTokenType = TRDWTokenType;' + LineEnding +
+    '  TRESTDWAuthOptionBasic = TRDWAuthOptionBasic;' + LineEnding +
+    '  TRESTDWAuthOptionBearerServer = TRDWAuthOptionBearerServer;' + LineEnding +
+    '  TRESTDWAuthOptionTokenServer = TRDWAuthOptionTokenServer;' + LineEnding +
+    '' + LineEnding +
+    '  /// The authentication options of one server.' + LineEnding +
+    '  TRALMigRDWAuth = class(TComponent)' + LineEnding +
+    '  private' + LineEnding +
+    '    FBasicParams: TRDWAuthOptionBasic;' + LineEnding +
+    '    FBearerParams: TRDWAuthOptionBearerServer;' + LineEnding +
+    '    FOption: TRDWAuthOption;' + LineEnding +
+    '    FTokenParams: TRDWAuthOptionTokenServer;' + LineEnding +
+    '    function Find(AClass: TComponentClass): TRALAuthServer;' + LineEnding +
+    '    function FindIn(AOwner: TComponent; AClass: TComponentClass; AEnabled: Boolean): TRALAuthServer;' + LineEnding +
+    '    function GetHasAuthentication: Boolean;' + LineEnding +
+    '    function GetOptionParams: TRDWAuthOptionParam;' + LineEnding +
+    '    function GetPassword: string;' + LineEnding +
+    '    function GetUserName: string;' + LineEnding +
+    '    procedure SetAuthorizationOption(const AValue: TRDWAuthOption);' + LineEnding +
+    '    procedure SetHasAuthentication(const AValue: Boolean);' + LineEnding +
+    '    procedure SetPassword(const AValue: string);' + LineEnding +
+    '    procedure SetUserName(const AValue: string);' + LineEnding +
+    '    procedure SwitchOff(AOwner: TComponent; AKeep: TRALAuthServer);' + LineEnding +
+    '  public' + LineEnding +
+    '    constructor Create(AOwner: TComponent); override;' + LineEnding +
+    '    destructor Destroy; override;' + LineEnding +
+    '    /// The Basic plugin of the server, created switched off when there is none.' + LineEnding +
+    '    function Basic: TRALServerBasicAuth;' + LineEnding +
+    '    /// The JWT plugin of the server, created switched off when there is none.' + LineEnding +
+    '    function JWT: TRALServerJWTAuth;' + LineEnding +
+    '    property AuthorizationOption: TRDWAuthOption read FOption write SetAuthorizationOption;' + LineEnding +
+    '    /// Options of AuthorizationOption; nil for rdwAONone.' + LineEnding +
+    '    property OptionParams: TRDWAuthOptionParam read GetOptionParams;' + LineEnding +
+    '    /// ServerParams of the older versions: Basic on or off.' + LineEnding +
+    '    property HasAuthentication: Boolean read GetHasAuthentication write SetHasAuthentication;' + LineEnding +
+    '    property Password: string read GetPassword write SetPassword;' + LineEnding +
+    '    property UserName: string read GetUserName write SetUserName;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '/// The authentication options of AServer.' + LineEnding +
+    'function RDWAuth(AServer: TRALServer): TRALMigRDWAuth;' + LineEnding +
+    '' + LineEnding +
+    'implementation' + LineEnding +
+    '' + LineEnding +
+    'function RDWAuth(AServer: TRALServer): TRALMigRDWAuth;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  for vInt := 0 to AServer.ComponentCount - 1 do' + LineEnding +
+    '    if AServer.Components[vInt] is TRALMigRDWAuth then' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := TRALMigRDWAuth(AServer.Components[vInt]);' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    '  Result := TRALMigRDWAuth.Create(AServer);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRDWAuthOptionParam }' + LineEnding +
+    '' + LineEnding +
+    'constructor TRDWAuthOptionParam.Create(AAuth: TRALMigRDWAuth);' + LineEnding +
+    'begin' + LineEnding +
+    '  inherited Create;' + LineEnding +
+    '  FAuth := AAuth;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRDWAuthOptionBasic }' + LineEnding +
+    '' + LineEnding +
+    'function TRDWAuthOptionBasic.GetAuthDialog: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := FAuth.Basic.AuthDialog;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRDWAuthOptionBasic.GetPassword: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(FAuth.Basic.Password);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRDWAuthOptionBasic.GetUsername: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(FAuth.Basic.UserName);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRDWAuthOptionBasic.SetAuthDialog(const AValue: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  FAuth.Basic.AuthDialog := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRDWAuthOptionBasic.SetPassword(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  FAuth.Basic.Password := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRDWAuthOptionBasic.SetUsername(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  FAuth.Basic.UserName := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRDWAuthTokenParam }' + LineEnding +
+    '' + LineEnding +
+    'function TRDWAuthTokenParam.GetGetTokenEvent: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(FAuth.JWT.AuthRoute.Route);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRDWAuthTokenParam.GetLifeCycle: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := FAuth.JWT.ExpirationSecs;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRDWAuthTokenParam.GetServerSignature: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(FAuth.JWT.Issuer);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRDWAuthTokenParam.GetTokenHash: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(FAuth.JWT.SignSecretKey);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRDWAuthTokenParam.SetGetTokenEvent(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  if AValue <> '''' then' + LineEnding +
+    '    FAuth.JWT.AuthRoute.Route := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRDWAuthTokenParam.SetLifeCycle(const AValue: Integer);' + LineEnding +
+    'begin' + LineEnding +
+    '  FAuth.JWT.ExpirationSecs := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRDWAuthTokenParam.SetServerSignature(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  FAuth.JWT.Issuer := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRDWAuthTokenParam.SetTokenHash(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  FAuth.JWT.SignSecretKey := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWAuth }' + LineEnding +
+    '' + LineEnding +
+    'constructor TRALMigRDWAuth.Create(AOwner: TComponent);' + LineEnding +
+    'begin' + LineEnding +
+    '  inherited Create(AOwner);' + LineEnding +
+    '  FBasicParams := TRDWAuthOptionBasic.Create(Self);' + LineEnding +
+    '  FBearerParams := TRDWAuthOptionBearerServer.Create(Self);' + LineEnding +
+    '  FTokenParams := TRDWAuthOptionTokenServer.Create(Self);' + LineEnding +
+    '  // what the form already has' + LineEnding +
+    '  if (AOwner.Owner <> nil) and (FindIn(AOwner.Owner, TRALServerBasicAuth, True) <> nil) then' + LineEnding +
+    '    FOption := rdwAOBasic' + LineEnding +
+    '  else if (AOwner.Owner <> nil) and (FindIn(AOwner.Owner, TRALServerJWTAuth, True) <> nil) then' + LineEnding +
+    '    FOption := rdwAOBearer' + LineEnding +
+    '  else' + LineEnding +
+    '    FOption := rdwAONone;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'destructor TRALMigRDWAuth.Destroy;' + LineEnding +
+    'begin' + LineEnding +
+    '  FBasicParams.Free;' + LineEnding +
+    '  FBearerParams.Free;' + LineEnding +
+    '  FTokenParams.Free;' + LineEnding +
+    '  inherited Destroy;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWAuth.FindIn(AOwner: TComponent; AClass: TComponentClass;' + LineEnding +
+    '  AEnabled: Boolean): TRALAuthServer;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vComp: TComponent;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := nil;' + LineEnding +
+    '  if AOwner = nil then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  for vInt := 0 to AOwner.ComponentCount - 1 do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vComp := AOwner.Components[vInt];' + LineEnding +
+    '    if (vComp is AClass) and (vComp is TRALAuthServer) and' + LineEnding +
+    '       (TRALAuthServer(vComp).Server = Owner) and' + LineEnding +
+    '       (TRALAuthServer(vComp).Enabled or not AEnabled) then' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := TRALAuthServer(vComp);' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWAuth.Find(AClass: TComponentClass): TRALAuthServer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := FindIn(Owner.Owner, AClass, False);' + LineEnding +
+    '  if Result = nil then' + LineEnding +
+    '    Result := FindIn(Self, AClass, False);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWAuth.Basic: TRALServerBasicAuth;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := TRALServerBasicAuth(Find(TRALServerBasicAuth));' + LineEnding +
+    '  if Result = nil then' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := TRALServerBasicAuth.Create(Self);' + LineEnding +
+    '    Result.Enabled := False;' + LineEnding +
+    '    Result.Server := TRALServer(Owner);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWAuth.JWT: TRALServerJWTAuth;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := TRALServerJWTAuth(Find(TRALServerJWTAuth));' + LineEnding +
+    '  if Result = nil then' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := TRALServerJWTAuth.Create(Self);' + LineEnding +
+    '    Result.Enabled := False;' + LineEnding +
+    '    Result.Server := TRALServer(Owner);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWAuth.SwitchOff(AOwner: TComponent; AKeep: TRALAuthServer);' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  if AOwner = nil then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  for vInt := 0 to AOwner.ComponentCount - 1 do' + LineEnding +
+    '    if (AOwner.Components[vInt] is TRALAuthServer) and (AOwner.Components[vInt] <> AKeep) and' + LineEnding +
+    '       (TRALAuthServer(AOwner.Components[vInt]).Server = Owner) then' + LineEnding +
+    '      TRALAuthServer(AOwner.Components[vInt]).Enabled := False;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWAuth.SetAuthorizationOption(const AValue: TRDWAuthOption);' + LineEnding +
+    'var' + LineEnding +
+    '  vPlugin: TRALAuthServer;' + LineEnding +
+    'begin' + LineEnding +
+    '  vPlugin := nil;' + LineEnding +
+    '  case AValue of' + LineEnding +
+    '    rdwAONone: ;' + LineEnding +
+    '    rdwAOBasic: vPlugin := Basic;' + LineEnding +
+    '  else' + LineEnding +
+    '    vPlugin := JWT;' + LineEnding +
+    '  end;' + LineEnding +
+    '  // the new one goes on before the others go off: the server may be running' + LineEnding +
+    '  if vPlugin <> nil then' + LineEnding +
+    '    vPlugin.Enabled := True;' + LineEnding +
+    '  SwitchOff(Owner.Owner, vPlugin);' + LineEnding +
+    '  SwitchOff(Self, vPlugin);' + LineEnding +
+    '  FOption := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWAuth.GetOptionParams: TRDWAuthOptionParam;' + LineEnding +
+    'begin' + LineEnding +
+    '  case FOption of' + LineEnding +
+    '    rdwAONone: Result := nil;' + LineEnding +
+    '    rdwAOBasic: Result := FBasicParams;' + LineEnding +
+    '    rdwAOToken: Result := FTokenParams;' + LineEnding +
+    '  else' + LineEnding +
+    '    Result := FBearerParams;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWAuth.GetHasAuthentication: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := FOption <> rdwAONone;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWAuth.GetPassword: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := FBasicParams.Password;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWAuth.GetUserName: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := FBasicParams.Username;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWAuth.SetHasAuthentication(const AValue: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  if AValue then' + LineEnding +
+    '    AuthorizationOption := rdwAOBasic' + LineEnding +
+    '  else' + LineEnding +
+    '    AuthorizationOption := rdwAONone;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWAuth.SetPassword(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  FBasicParams.Password := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWAuth.SetUserName(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  FBasicParams.Username := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'end.' + LineEnding;
+
+const
+  Modelo_RALMigRDWFiles =
+    '{ RALMigRDWFiles - written by the PascalRAL migrator.' + LineEnding +
+    '' + LineEnding +
+    '  The REST DataWare server also answers the files of a folder, RootPath. In RAL' + LineEnding +
+    '  that is a TRALWebModule. RDWFiles(Server).RootPath keeps the property your code' + LineEnding +
+    '  sets: with a folder in it, the server gets a TRALWebModule that serves the folder.' + LineEnding +
+    '' + LineEnding +
+    '  The folder of the program usually has more than pages in it. BlockedFiles lists' + LineEnding +
+    '  the extensions that are never served: complete it, or, better, point RootPath to' + LineEnding +
+    '  a folder that has only what the browser may see. }' + LineEnding +
+    'unit RALMigRDWFiles;' + LineEnding +
+    '' + LineEnding +
+    '{$IFDEF FPC}' + LineEnding +
+    '  {$MODE DELPHI}' + LineEnding +
+    '  {$H+}' + LineEnding +
+    '{$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'interface' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils,' + LineEnding +
+    '  RALServer, RALWebModule;' + LineEnding +
+    '' + LineEnding +
+    'const' + LineEnding +
+    '  /// Extensions RDWFiles does not serve.' + LineEnding +
+    '  BlockedFiles = ''.ini,.cfg,.conf,.config,.env,.log,.bak,.exe,.dll,.so,.bpl,.map,.rsm,'' +' + LineEnding +
+    '    ''.fdb,.gdb,.fbk,.gbk,.db,.db3,.sqlite,.sqlite3,.mdb,.accdb,.sql,.pem,.key,.crt,.cer,'' +' + LineEnding +
+    '    ''.pfx,.p12,.pas,.dpr,.dfm,.fmx,.lfm,.dproj,.lpr,.lpi'';' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  /// The files one server answers.' + LineEnding +
+    '  TRALMigRDWFiles = class(TComponent)' + LineEnding +
+    '  private' + LineEnding +
+    '    FModule: TRALWebModule;' + LineEnding +
+    '    FRootPath: string;' + LineEnding +
+    '    procedure SetRootPath(const AValue: string);' + LineEnding +
+    '  public' + LineEnding +
+    '    /// Module that serves the files; nil without a RootPath.' + LineEnding +
+    '    property Module: TRALWebModule read FModule;' + LineEnding +
+    '    /// Folder of the files, ''/'' and '''' for none.' + LineEnding +
+    '    property RootPath: string read FRootPath write SetRootPath;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '/// The files of AServer.' + LineEnding +
+    'function RDWFiles(AServer: TRALServer): TRALMigRDWFiles;' + LineEnding +
+    '' + LineEnding +
+    'implementation' + LineEnding +
+    '' + LineEnding +
+    'function RDWFiles(AServer: TRALServer): TRALMigRDWFiles;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  for vInt := 0 to AServer.ComponentCount - 1 do' + LineEnding +
+    '    if AServer.Components[vInt] is TRALMigRDWFiles then' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := TRALMigRDWFiles(AServer.Components[vInt]);' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    '  Result := TRALMigRDWFiles.Create(AServer);' + LineEnding +
+    '  Result.FRootPath := ''/'';' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWFiles }' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWFiles.SetRootPath(const AValue: string);' + LineEnding +
+    'var' + LineEnding +
+    '  vList: TStringList;' + LineEnding +
+    'begin' + LineEnding +
+    '  FRootPath := AValue;' + LineEnding +
+    '  if (AValue = '''') or (AValue = ''/'') or (AValue = ''\'') then' + LineEnding +
+    '  begin' + LineEnding +
+    '    FreeAndNil(FModule);' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if FModule = nil then' + LineEnding +
+    '  begin' + LineEnding +
+    '    FModule := TRALWebModule.Create(Self);' + LineEnding +
+    '    vList := TStringList.Create;' + LineEnding +
+    '    try' + LineEnding +
+    '      vList.CommaText := BlockedFiles;' + LineEnding +
+    '      FModule.BlockedExtensions := vList;' + LineEnding +
+    '    finally' + LineEnding +
+    '      vList.Free;' + LineEnding +
+    '    end;' + LineEnding +
+    '    // the server answered ''/'' by itself, never with a file' + LineEnding +
+    '    FModule.IndexFile := '''';' + LineEnding +
+    '  end;' + LineEnding +
+    '  FModule.DocumentRoot := ExpandFileName(AValue);' + LineEnding +
+    '  FModule.Server := TRALServer(Owner);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'end.' + LineEnding;
+
+const
+  Modelo_RALMigRDWJSON =
+    '{ RALMigRDWJSON - written by the PascalRAL migrator.' + LineEnding +
+    '' + LineEnding +
+    '  REST DataWare sends a file as JSON text, with its TJSONValue: the bytes go in' + LineEnding +
+    '  base64 in the field TAGJSON. This unit reads and writes that same text, so the' + LineEnding +
+    '  server and the client of your project keep understanding each other, even when' + LineEnding +
+    '  only one of them was migrated.' + LineEnding +
+    '' + LineEnding +
+    '  With RAL on both sides there is a shorter way: AResponse.ResponseStream on the' + LineEnding +
+    '  server and the stream of the response on the client, with no base64. }' + LineEnding +
+    'unit RALMigRDWJSON;' + LineEnding +
+    '' + LineEnding +
+    '{$IFDEF FPC}' + LineEnding +
+    '  {$MODE DELPHI}' + LineEnding +
+    '  {$H+}' + LineEnding +
+    '{$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'interface' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils;' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  /// A file or another stream inside a JSON text, as RDW sends it: an object with' + LineEnding +
+    '  /// the content in base64 in the member TAGJSON. Reads and writes that same text.' + LineEnding +
+    '  TRALMigRDWValue = class' + LineEnding +
+    '  private' + LineEnding +
+    '    FData: TMemoryStream;' + LineEnding +
+    '  public' + LineEnding +
+    '    constructor Create;' + LineEnding +
+    '    destructor Destroy; override;' + LineEnding +
+    '    /// Takes the content of AStream, from its start.' + LineEnding +
+    '    procedure LoadFromStream(AStream: TStream; AEncode: Boolean = True);' + LineEnding +
+    '    /// Takes the content of a text made by ToJSON (here or in RDW).' + LineEnding +
+    '    procedure LoadFromJSON(const AText: string);' + LineEnding +
+    '    /// Writes the content into AStream and rewinds it.' + LineEnding +
+    '    procedure SaveToStream(AStream: TStream);' + LineEnding +
+    '    /// The text that carries the content.' + LineEnding +
+    '    function ToJSON: string;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'implementation' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  RALTypes, RALBase64, RALJson;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWValue }' + LineEnding +
+    '' + LineEnding +
+    'constructor TRALMigRDWValue.Create;' + LineEnding +
+    'begin' + LineEnding +
+    '  inherited Create;' + LineEnding +
+    '  FData := TMemoryStream.Create;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'destructor TRALMigRDWValue.Destroy;' + LineEnding +
+    'begin' + LineEnding +
+    '  FreeAndNil(FData);' + LineEnding +
+    '  inherited;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWValue.LoadFromStream(AStream: TStream; AEncode: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  FData.Clear;' + LineEnding +
+    '  if (AStream <> nil) and (AStream.Size > 0) then' + LineEnding +
+    '  begin' + LineEnding +
+    '    AStream.Position := 0;' + LineEnding +
+    '    FData.CopyFrom(AStream, AStream.Size);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWValue.LoadFromJSON(const AText: string);' + LineEnding +
+    'var' + LineEnding +
+    '  vJson, vValue: TRALJSON;' + LineEnding +
+    '  vBytes: TStream;' + LineEnding +
+    'begin' + LineEnding +
+    '  FData.Clear;' + LineEnding +
+    '  vJson := TRALJSON.ParseJSON(StringRAL(AText));' + LineEnding +
+    '  if vJson = nil then' + LineEnding +
+    '    raise Exception.Create(''RALMigRDWJSON: the text is not JSON'');' + LineEnding +
+    '  try' + LineEnding +
+    '    vValue := nil;' + LineEnding +
+    '    if vJson.Kind = rjkObject then' + LineEnding +
+    '      vValue := vJson.AsObject.Find(''TAGJSON'');' + LineEnding +
+    '    if vValue = nil then' + LineEnding +
+    '      raise Exception.Create(''RALMigRDWJSON: the JSON text has no TAGJSON'');' + LineEnding +
+    '    vBytes := TRALBase64.DecodeAsStream(vValue.AsString);' + LineEnding +
+    '    try' + LineEnding +
+    '      if (vBytes <> nil) and (vBytes.Size > 0) then' + LineEnding +
+    '      begin' + LineEnding +
+    '        vBytes.Position := 0;' + LineEnding +
+    '        FData.CopyFrom(vBytes, vBytes.Size);' + LineEnding +
+    '      end;' + LineEnding +
+    '    finally' + LineEnding +
+    '      FreeAndNil(vBytes);' + LineEnding +
+    '    end;' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vJson);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWValue.SaveToStream(AStream: TStream);' + LineEnding +
+    'begin' + LineEnding +
+    '  AStream.Size := 0;' + LineEnding +
+    '  FData.Position := 0;' + LineEnding +
+    '  if FData.Size > 0 then' + LineEnding +
+    '    AStream.CopyFrom(FData, FData.Size);' + LineEnding +
+    '  AStream.Position := 0;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWValue.ToJSON: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  FData.Position := 0;' + LineEnding +
+    '  Result := ''{"ObjectType":"toObject", "Direction":"odINOUT", "Encoded":"true", '' +' + LineEnding +
+    '    ''"ValueType":"ovBlob", "TAGJSON":"'' + string(TRALBase64.Encode(FData)) + ''"}'';' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'end.' + LineEnding;
+
+const
+  Modelo_RALMigRDWTLS =
+    '{ RALMigRDWTLS - written by the PascalRAL migrator.' + LineEnding +
+    '' + LineEnding +
+    '  The certificate of the REST DataWare server is in properties of the server; in' + LineEnding +
+    '  RAL it is a TRALSSLPlugin, the same for every engine. RDWTLS(Server) keeps the' + LineEnding +
+    '  properties your code sets and moves them to the plugin, which is on while there' + LineEnding +
+    '  are a certificate and a key. Set them before activating the server. }' + LineEnding +
+    'unit RALMigRDWTLS;' + LineEnding +
+    '' + LineEnding +
+    '{$IFDEF FPC}' + LineEnding +
+    '  {$MODE DELPHI}' + LineEnding +
+    '  {$H+}' + LineEnding +
+    '{$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'interface' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils,' + LineEnding +
+    '  RALServer, RALSSLPlugin;' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  /// The certificate of one server.' + LineEnding +
+    '  TRALMigRDWTLS = class(TComponent)' + LineEnding +
+    '  private' + LineEnding +
+    '    FRootCertFile: string;' + LineEnding +
+    '    function GetCertFile: string;' + LineEnding +
+    '    function GetPrivateKeyFile: string;' + LineEnding +
+    '    function GetPrivateKeyPassword: string;' + LineEnding +
+    '    function GetSecure: Boolean;' + LineEnding +
+    '    procedure SetCertFile(const AValue: string);' + LineEnding +
+    '    procedure SetPrivateKeyFile(const AValue: string);' + LineEnding +
+    '    procedure SetPrivateKeyPassword(const AValue: string);' + LineEnding +
+    '    procedure Switch;' + LineEnding +
+    '  public' + LineEnding +
+    '    /// The TLS plugin of the server, created switched off when there is none.' + LineEnding +
+    '    function Plugin: TRALSSLPlugin;' + LineEnding +
+    '    /// Whether the server answers https.' + LineEnding +
+    '    property Secure: Boolean read GetSecure;' + LineEnding +
+    '    property SSLCertFile: string read GetCertFile write SetCertFile;' + LineEnding +
+    '    property SSLPrivateKeyFile: string read GetPrivateKeyFile write SetPrivateKeyFile;' + LineEnding +
+    '    property SSLPrivateKeyPassword: string read GetPrivateKeyPassword write SetPrivateKeyPassword;' + LineEnding +
+    '    { Kept for the code that reads it. The certificates between yours and the root' + LineEnding +
+    '      go in SSLCertFile, after yours. }' + LineEnding +
+    '    property SSLRootCertFile: string read FRootCertFile write FRootCertFile;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '/// The certificate of AServer.' + LineEnding +
+    'function RDWTLS(AServer: TRALServer): TRALMigRDWTLS;' + LineEnding +
+    '' + LineEnding +
+    'implementation' + LineEnding +
+    '' + LineEnding +
+    'function RDWTLS(AServer: TRALServer): TRALMigRDWTLS;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  for vInt := 0 to AServer.ComponentCount - 1 do' + LineEnding +
+    '    if AServer.Components[vInt] is TRALMigRDWTLS then' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := TRALMigRDWTLS(AServer.Components[vInt]);' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    '  Result := TRALMigRDWTLS.Create(AServer);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWTLS }' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWTLS.Plugin: TRALSSLPlugin;' + LineEnding +
+    '' + LineEnding +
+    '  function FindIn(AOwner: TComponent): TRALSSLPlugin;' + LineEnding +
+    '  var' + LineEnding +
+    '    vInt: Integer;' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := nil;' + LineEnding +
+    '    if AOwner = nil then' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    for vInt := 0 to AOwner.ComponentCount - 1 do' + LineEnding +
+    '      if (AOwner.Components[vInt] is TRALSSLPlugin) and' + LineEnding +
+    '         (TRALSSLPlugin(AOwner.Components[vInt]).Server = Owner) then' + LineEnding +
+    '      begin' + LineEnding +
+    '        Result := TRALSSLPlugin(AOwner.Components[vInt]);' + LineEnding +
+    '        Exit;' + LineEnding +
+    '      end;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := FindIn(Owner.Owner);' + LineEnding +
+    '  if Result = nil then' + LineEnding +
+    '    Result := FindIn(Self);' + LineEnding +
+    '  if Result = nil then' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := TRALSSLPlugin.Create(Self);' + LineEnding +
+    '    Result.Enabled := False;' + LineEnding +
+    '    Result.Server := TRALServer(Owner);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWTLS.Switch;' + LineEnding +
+    'var' + LineEnding +
+    '  vPlugin: TRALSSLPlugin;' + LineEnding +
+    'begin' + LineEnding +
+    '  vPlugin := Plugin;' + LineEnding +
+    '  vPlugin.Enabled := (vPlugin.CertFile <> '''') and (vPlugin.KeyFile <> '''');' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWTLS.GetCertFile: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(Plugin.CertFile);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWTLS.GetPrivateKeyFile: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(Plugin.KeyFile);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWTLS.GetPrivateKeyPassword: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(Plugin.KeyPassword);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWTLS.GetSecure: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := Plugin.Enabled;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWTLS.SetCertFile(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  Plugin.CertFile := AValue;' + LineEnding +
+    '  Switch;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWTLS.SetPrivateKeyFile(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  Plugin.KeyFile := AValue;' + LineEnding +
+    '  Switch;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWTLS.SetPrivateKeyPassword(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  Plugin.KeyPassword := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'end.' + LineEnding;
+
+const
   Modelo_RALMigRest =
     '{ RALMigRest - written by the PascalRAL migrator.' + LineEnding +
     '' + LineEnding +
@@ -351,6 +1389,16 @@ const
 function ModeloDeUnit(const ANome: string): string;
 begin
   Result := '';
+  if SameText(ANome, 'RALMigRDW') then
+    Result := Modelo_RALMigRDW;
+  if SameText(ANome, 'RALMigRDWAuth') then
+    Result := Modelo_RALMigRDWAuth;
+  if SameText(ANome, 'RALMigRDWFiles') then
+    Result := Modelo_RALMigRDWFiles;
+  if SameText(ANome, 'RALMigRDWJSON') then
+    Result := Modelo_RALMigRDWJSON;
+  if SameText(ANome, 'RALMigRDWTLS') then
+    Result := Modelo_RALMigRDWTLS;
   if SameText(ANome, 'RALMigRest') then
     Result := Modelo_RALMigRest;
 end;

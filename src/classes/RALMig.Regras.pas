@@ -35,7 +35,8 @@ type
     arPropriedadeParaComponente, arValorPadraoMaterializar, arPropriedadeRemover,
     arObjetoSemEquivalente, arPadraoAvisar, arPacoteDesignParaRuntime,
     arUnitRemover, arPacoteRemover, arCaminhoRemover, arDefinirRemover, arClasseSubstituir, arHandlerReescrever,
-    arBaseSubstituir, arAtribuicaoRemover, arMetodoDesativar, arChamadaRestUrl);
+    arBaseSubstituir, arAtribuicaoRemover, arMetodoDesativar, arChamadaRestUrl,
+    arServidorClasseLigar, arPropriedadeApoio, arTipoApoio);
 
   /// The closed vocabulary of conditions.
   TTipoCondicao = (
@@ -281,7 +282,8 @@ const
     'propriedade-remover', 'objeto-sem-equivalente', 'padrao-avisar',
     'pacote-design-para-runtime', 'unit-remover', 'pacote-remover', 'caminho-remover',
     'definir-remover', 'classe-substituir', 'handler-reescrever', 'base-substituir',
-    'atribuicao-remover', 'metodo-desativar', 'chamada-rest-url');
+    'atribuicao-remover', 'metodo-desativar', 'chamada-rest-url',
+    'servidor-classe-ligar', 'propriedade-apoio', 'tipo-apoio');
   CondicaoNomes: array[TTipoCondicao] of string = (
     'sempre', 'tem-propriedade', 'valor-igual', 'valor-diferente',
     'valor-nao-vazio', 'classe-descende-de', 'unit-no-uses', 'set-contem',
@@ -931,7 +933,7 @@ begin
       Result := 'classe:s!;propriedade:s!;para:s!';
     arPropriedadeParaComponente:
       Result := 'classe-dona:s!;propriedades:l!;mapeamento:m!;componente:s!;unit:s!;' +
-        'nome-base:s!;ligacao:s!;criar-quando:c!;descartar:l;omitir-valores:m;fixos:m;codigo-atribui:s';
+        'nome-base:s!;ligacao:s!;criar-quando:c!;descartar:l;omitir-valores:m;fixos:m';
     arValorPadraoMaterializar:
       Result := 'classe:s!;propriedade:s!;valor:s!;quando:e(ausente);' +
         'modo:e(escrever|so-relatar|perguntar);ja-migrado:s';
@@ -952,7 +954,7 @@ begin
     arDefinirRemover:
       Result := 'definicoes:l!';
     arClasseSubstituir:
-      Result := 'de:s!;para:s!;unit:s!;propriedades:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s;para-lfm:s;unit-lfm:s;url-host:l;url-porta:l;url-ssl:l;url-cliente:s;url-porta-padrao:s;url-ligacao:s';
+      Result := 'de:s!;para:s!;unit:s!;propriedades:m;padroes:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s;para-lfm:s;unit-lfm:s;url-host:l;url-porta:l;url-ssl:l;url-cliente:s;url-porta-padrao:s;url-ligacao:s';
     arHandlerReescrever:
       Result := 'tipos:l!;trecho:s;identificadores:l';
     arMetodoDesativar:
@@ -961,6 +963,12 @@ begin
       Result := 'propriedades:l!;trecho:s';
     arChamadaRestUrl:
       Result := 'tipos:l!;unit:s!';
+    arPropriedadeApoio:
+      Result := 'mapa:m!;receptores:l!;unit:s!';
+    arTipoApoio:
+      Result := 'tipos:l!;qualificadores:l;para:s!;unit:s!;membros:l!';
+    arServidorClasseLigar:
+      Result := 'propriedade:s!;metodo:s;contexto:s';
     arBaseSubstituir:
       Result := 'de:l!;para:s!;propriedades:l;prefixos:l';
   else
@@ -1344,6 +1352,9 @@ begin
       Falha(AOnde, 'onde: arquivo desconhecido "' + ARegra.Onde[vInt] + '"');
   if (ARegra.Onde.Count = 0) and (ARegra.Acao <> arPadraoAvisar) then
     Falha(AOnde, '"onde" nao pode ser vazio nesta acao');
+  // without the field and the unit the form raises "Class not found" when it opens
+  if (ARegra.Acao = arPropriedadeParaComponente) and (ARegra.Onde.IndexOf('pas') < 0) then
+    Falha(AOnde, 'propriedade-para-componente pede "pas" em "onde"');
   if (ARegra.Param('ide') = 'ambos') and (ARegra.Acao in [arPacoteRenomear, arPacoteExigirSeUnit]) then
   begin
     if ARegra.Acao = arPacoteRenomear then

@@ -1,0 +1,298 @@
+{ RALMigRDW - written by the PascalRAL migrator.
+
+  REST DataWare takes the class of a data module (ServerMethodClass), creates one
+  data module for each request and calls the event of the URL on it. RAL calls a
+  handler of an object that already exists. This unit keeps the original way of
+  working on top of RAL routes, so the handlers of your project run as they were
+  written:
+    - every request gets its own data module, freed when the answer is ready:
+      the connection and the queries of one request are not shared with another;
+    - an event answers at /event and at /Component/event, under each prefix
+      (the server context) it was given;
+    - a parameter declared in the event that the client did not send is there,
+      with its default value or empty, instead of nil;
+    - the answer is application/json unless the handler says otherwise.
+
+  Everything in it is plain RAL: rewrite the routes with CreateRoute and delete
+  this unit whenever you want. }
+unit RALMigRDW;
+
+{$IFDEF FPC}
+  {$MODE DELPHI}
+  {$H+}
+{$ENDIF}
+
+interface
+
+uses
+  Classes, SysUtils,
+  RALServer, RALRoutes, RALRequest, RALResponse, RALParams, RALTypes, RALMIMETypes;
+
+type
+  { mroPureJSON: an empty answer goes out as an empty JSON object;
+    mroRefuse: the event had a check of its own (OnAuthRequest) that was not
+    converted, so it refuses every request until you write that check again }
+  TRALMigRDWOption = (mroPureJSON, mroRefuse);
+  TRALMigRDWOptions = set of TRALMigRDWOption;
+
+  TRALMigRDWRoutes = class;
+
+  /// One event: creates the data module, calls its handler and frees it.
+  TRALMigRDWEvent = class
+  private
+    FHandler: string;
+    FName: string;
+    FOptions: TRALMigRDWOptions;
+    FParams: TStringList;
+    FRoutes: TRALMigRDWRoutes;
+    procedure CreateMissingParams(ARequest: TRALRequest);
+  public
+    constructor Create(ARoutes: TRALMigRDWRoutes; const AName, AHandler: string;
+      const AParams: array of string; AOptions: TRALMigRDWOptions);
+    destructor Destroy; override;
+    /// Handler of the routes of the event.
+    procedure Reply(ARequest: TRALRequest; AResponse: TRALResponse);
+    /// Name of the event.
+    property Name: string read FName;
+  end;
+
+  /// The events of one component of a data module class.
+  TRALMigRDWRoutes = class(TRALModuleRoutes)
+  private
+    FClass: TComponentClass;
+    FComponent: string;
+    FContextName: string;
+    FEvents: TList;
+    FPrefixes: string;
+  protected
+    function DefaultContentType: StringRAL; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    { Adds the event AName, answered by the published method AHandler of the data
+      module. AParams are the declared parameters: 'name', 'name=default' or
+      'name|alias'. APublic are the methods that need no authentication. An event
+      that is already there is left as it is. }
+    procedure AddEvent(const AName, AHandler: string; const AParams: array of string;
+      AMethods: TRALMethods = [amALL]; AOptions: TRALMigRDWOptions = [];
+      APublic: TRALMethods = []);
+  end;
+
+
+{ The routes of AComponent, a component of the data module class AClass, on
+  AServer; made on the first call. AContextName is another name the component
+  answers by. APrefixes is a list separated by commas ('/', '/,/context'). }
+function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;
+  const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;
+
+implementation
+
+function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;
+  const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;
+var
+  vInt: Integer;
+  vRoutes: TRALMigRDWRoutes;
+begin
+  if AServer = nil then
+    raise Exception.Create('RALMigRDW: the server was not created yet');
+  for vInt := 0 to AServer.ComponentCount - 1 do
+    if AServer.Components[vInt] is TRALMigRDWRoutes then
+    begin
+      vRoutes := TRALMigRDWRoutes(AServer.Components[vInt]);
+      if (vRoutes.FClass = AClass) and SameText(vRoutes.FComponent, AComponent) and
+         SameText(vRoutes.FPrefixes, APrefixes) then
+      begin
+        Result := vRoutes;
+        Exit;
+      end;
+    end;
+  Result := TRALMigRDWRoutes.Create(AServer);
+  try
+    Result.FClass := AClass;
+    Result.FComponent := AComponent;
+    Result.FContextName := AContextName;
+    Result.FPrefixes := APrefixes;
+    Result.Server := AServer;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+{ TRALMigRDWEvent }
+
+constructor TRALMigRDWEvent.Create(ARoutes: TRALMigRDWRoutes; const AName,
+  AHandler: string; const AParams: array of string; AOptions: TRALMigRDWOptions);
+var
+  vInt: Integer;
+begin
+  inherited Create;
+  FRoutes := ARoutes;
+  FName := AName;
+  FHandler := AHandler;
+  FOptions := AOptions;
+  FParams := TStringList.Create;
+  for vInt := Low(AParams) to High(AParams) do
+    FParams.Add(AParams[vInt]);
+end;
+
+destructor TRALMigRDWEvent.Destroy;
+begin
+  FreeAndNil(FParams);
+  inherited;
+end;
+
+procedure TRALMigRDWEvent.CreateMissingParams(ARequest: TRALRequest);
+
+  { what the client sent under that name; a header of the same name is not a
+    parameter of the event }
+  function Sent(const AName: string): TRALParam;
+  begin
+    Result := nil;
+    if AName = '' then
+      Exit;
+    Result := ARequest.Params.GetKind[StringRAL(AName), rpkQUERY];
+    if Result = nil then
+      Result := ARequest.Params.GetKind[StringRAL(AName), rpkFIELD];
+    if Result = nil then
+      Result := ARequest.Params.GetKind[StringRAL(AName), rpkBODY];
+  end;
+
+var
+  vInt, vPos: Integer;
+  vName, vAlias, vDefault: string;
+  vParam: TRALParam;
+begin
+  for vInt := 0 to FParams.Count - 1 do
+  begin
+    vName := FParams[vInt];
+    vDefault := '';
+    vAlias := '';
+    vPos := Pos('=', vName);
+    if vPos > 0 then
+    begin
+      vDefault := Copy(vName, vPos + 1, MaxInt);
+      vName := Copy(vName, 1, vPos - 1);
+    end;
+    vPos := Pos('|', vName);
+    if vPos > 0 then
+    begin
+      vAlias := Copy(vName, vPos + 1, MaxInt);
+      vName := Copy(vName, 1, vPos - 1);
+    end;
+    vParam := Sent(vName);
+    if vParam = nil then
+    begin
+      vParam := Sent(vAlias);
+      if vParam <> nil then
+        ARequest.Params.AddRouteParam(StringRAL(vName), vParam.AsString)
+      else
+        ARequest.Params.AddRouteParam(StringRAL(vName), StringRAL(vDefault));
+    end;
+    if (vAlias <> '') and (Sent(vAlias) = nil) then
+      ARequest.Params.AddRouteParam(StringRAL(vAlias), Sent(vName).AsString);
+  end;
+end;
+
+procedure TRALMigRDWEvent.Reply(ARequest: TRALRequest; AResponse: TRALResponse);
+var
+  vModule: TComponent;
+  vMethod: TMethod;
+  vField: ^TObject;
+begin
+  if mroRefuse in FOptions then
+  begin
+    AResponse.StatusCode := 403;
+    AResponse.ResponseText := StringRAL('{"error":"the access check of ' + FName +
+      ' was not converted yet"}');
+    Exit;
+  end;
+  CreateMissingParams(ARequest);
+  vModule := FRoutes.FClass.Create(nil);
+  try
+    // the component left the form: code that names it finds these routes
+    vField := vModule.FieldAddress(FRoutes.FComponent);
+    if vField <> nil then
+      vField^ := FRoutes;
+    vMethod.Data := vModule;
+    vMethod.Code := vModule.MethodAddress(FHandler);
+    TRALOnReply(vMethod)(ARequest, AResponse);
+    if (mroPureJSON in FOptions) and (AResponse.StatusCode = 200) and
+       (AResponse.Params.Count(rpkBODY) = 0) then
+      AResponse.ResponseText := '{}';
+  finally
+    FreeAndNil(vModule);
+  end;
+end;
+
+{ TRALMigRDWRoutes }
+
+constructor TRALMigRDWRoutes.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FEvents := TList.Create;
+end;
+
+destructor TRALMigRDWRoutes.Destroy;
+var
+  vInt: Integer;
+begin
+  { out of the server first: no request is left in an event that is freed here }
+  Server := nil;
+  if FEvents <> nil then
+    for vInt := 0 to FEvents.Count - 1 do
+      TObject(FEvents[vInt]).Free;
+  FreeAndNil(FEvents);
+  inherited;
+end;
+
+function TRALMigRDWRoutes.DefaultContentType: StringRAL;
+begin
+  Result := rctAPPLICATIONJSON;
+end;
+
+procedure TRALMigRDWRoutes.AddEvent(const AName, AHandler: string;
+  const AParams: array of string; AMethods: TRALMethods; AOptions: TRALMigRDWOptions;
+  APublic: TRALMethods);
+var
+  vEvent: TRALMigRDWEvent;
+  vPrefixes: TStringList;
+  vInt: Integer;
+
+  procedure AddRoute(const ARoute: string);
+  var
+    vRoute: TRALRoute;
+  begin
+    vRoute := CreateRoute(StringRAL(ARoute), vEvent.Reply);
+    vRoute.AllowedMethods := AMethods;
+    if APublic <> [] then
+      vRoute.SkipAuthMethods := APublic;
+  end;
+
+begin
+  for vInt := 0 to FEvents.Count - 1 do
+    if SameText(TRALMigRDWEvent(FEvents[vInt]).Name, AName) then
+      Exit;
+  if FClass.MethodAddress(AHandler) = nil then
+    raise Exception.CreateFmt('RALMigRDW: %s.%s, the handler of the event %s, is not a published method',
+      [FClass.ClassName, AHandler, AName]);
+  vEvent := TRALMigRDWEvent.Create(Self, AName, AHandler, AParams, AOptions);
+  FEvents.Add(vEvent);
+  vPrefixes := TStringList.Create;
+  try
+    vPrefixes.Delimiter := ',';
+    vPrefixes.StrictDelimiter := True;
+    vPrefixes.DelimitedText := FPrefixes;
+    for vInt := 0 to vPrefixes.Count - 1 do
+    begin
+      AddRoute(Trim(vPrefixes[vInt]) + '/' + AName);
+      AddRoute(Trim(vPrefixes[vInt]) + '/' + FComponent + '/' + AName);
+      if (FContextName <> '') and not SameText(FContextName, FComponent) then
+        AddRoute(Trim(vPrefixes[vInt]) + '/' + FContextName + '/' + AName);
+    end;
+  finally
+    FreeAndNil(vPrefixes);
+  end;
+end;
+
+end.
