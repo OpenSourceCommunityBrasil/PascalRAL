@@ -283,7 +283,10 @@
         "TRESTDWDriverZEOS": "Zeos",
         "TRESTDWZeosDriver": "Zeos",
         "TRESTDWLazDriver": "SQLDB",
-        "TRESTDWLazarusDriver": "SQLDB"
+        "TRESTDWLazarusDriver": "SQLDB",
+        "TRESTDWNativeLinkFD": "FireDAC",
+        "TRESTDWNativeLinkZeos": "Zeos",
+        "TRESTDWNativeLinkSQLDB": "SQLDB"
       },
       "descricao": {
         "pt-BR": "O pooler e o driver do DataModule do servidor viram um módulo de banco no servidor RAL, no mesmo endereço (Classe.Pooler). A unit RALMigRDWDatabase, criada no seu projeto, tira de um DataModule novo as configurações da conexão, depois do BeforeConnect dela.",

@@ -53,18 +53,31 @@ begin
   Result := '{''pt-BR'':''' + APt + ''',''en-US'':''' + AEn + '''}';
 end;
 
-function Regra(const AId, AAcao, AExtra: string; const ATexto: string = ''): string;
+function Regra(const AId, AAcao, AExtra: string; const ATexto: string = '';
+  const AOnde: string = '''dproj'''): string;
 var
   vTexto: string;
 begin
   vTexto := ATexto;
   if vTexto = '' then
     vTexto := Tx('texto');
-  Result := '{''id'':''' + AId + ''',''acao'':''' + AAcao + ''',''onde'':[''dproj''],' +
+  Result := '{''id'':''' + AId + ''',''acao'':''' + AAcao + ''',''onde'':[' + AOnde + '],' +
     '''descricao'':' + vTexto + ',''manual'':' + Tx('manual') + ',''wiki'':''a.md#x''';
   if AExtra <> '' then
     Result := Result + ',' + AExtra;
   Result := Result + '}';
+end;
+
+/// A whole `propriedade-para-componente`, in the files of AOnde
+function RegraComponente(const AOnde: string): string;
+begin
+  Result := Regra('2.0/comp', 'propriedade-para-componente',
+    '''classe-dona'':''TRAL*Server'',''propriedades'':[''CORSOptions.AllowOrigin'',''CORSOptions.MaxAge''],' +
+    '''mapeamento'':{''CORSOptions.AllowOrigin'':''Options.AllowOrigin''},''componente'':''TRALCORSPlugin'',' +
+    '''unit'':''RALCORS'',''nome-base'':''RALCORSPlugin'',''ligacao'':''Server'',''descartar'':[''X''],' +
+    '''criar-quando'':{''tipo'':''alguma'',''condicoes'':[{''tipo'':''valor-diferente'',''propriedade'':''P'',''valor'':''crNone''},' +
+    '{''tipo'':''set-contem'',''propriedade'':''Security.Options'',''opcao'':''rsoFloodProtection'',''negar'':true}]},' +
+    '''condicao'':{''tipo'':''classe-descende-de'',''classe'':''TRALServer''}', '', AOnde);
 end;
 
 function RegraPacote(const AId: string): string;
@@ -205,7 +218,7 @@ begin
     Conferir(not Carrega(vSet, Passo('1.1', '1.0', RegraPacote('1.0/a'))),
       'passo para tras recusa');
     // the component would be in the form and not in the class: it breaks when the form opens
-    Conferir(not Carrega(vSet, Passo('1.0', '1.1', Regra('1.1/a', 'propriedade-para-componente', '')))
+    Conferir(not Carrega(vSet, Passo('1.2', '2.0', RegraComponente('''form''')))
       and ErrosTem(vSet, 'pede "pas" em "onde"'), 'componente criado sem editar o .pas recusa');
     Conferir(not Carrega(vSet, 'isto nao e json'), 'json invalido recusa');
     Conferir(not Carrega(vSet, '[1,2]'), 'raiz que nao e objeto recusa');
@@ -274,13 +287,8 @@ begin
   WriteLn('parametros, padrao e condicoes');
   vSet := TConjuntoRegras.Create;
   try
-    Conferir(Carrega(vSet, Passo('1.2', '2.0', Regra('2.0/comp', 'propriedade-para-componente',
-      '''classe-dona'':''TRAL*Server'',''propriedades'':[''CORSOptions.AllowOrigin'',''CORSOptions.MaxAge''],' +
-      '''mapeamento'':{''CORSOptions.AllowOrigin'':''Options.AllowOrigin''},''componente'':''TRALCORSPlugin'',' +
-      '''unit'':''RALCORS'',''nome-base'':''RALCORSPlugin'',''ligacao'':''Server'',''descartar'':[''X''],' +
-      '''criar-quando'':{''tipo'':''alguma'',''condicoes'':[{''tipo'':''valor-diferente'',''propriedade'':''P'',''valor'':''crNone''},' +
-      '{''tipo'':''set-contem'',''propriedade'':''Security.Options'',''opcao'':''rsoFloodProtection'',''negar'':true}]},' +
-      '''condicao'':{''tipo'':''classe-descende-de'',''classe'':''TRALServer''}'))), 'componente completo carrega');
+    Conferir(Carrega(vSet, Passo('1.2', '2.0', RegraComponente('''form'',''pas'''))),
+      'componente completo carrega');
     vRegra := vSet.BuscarRegra('2.0/comp');
     if vRegra <> nil then
     begin

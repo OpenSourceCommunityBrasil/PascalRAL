@@ -3179,6 +3179,10 @@ msgstr "La conexión %s usa ConnectionDefName (%s), que el módulo de base de da
 msgid "Escreva em Params de %s as configurações dessa definição (DriverID, Database, Server, User_Name, Password)."
 msgstr "Escriba en Params de %s la configuración de esa definición (DriverID, Database, Server, User_Name, Password)."
 
+#: ralmig.acoes.codigo.rscodlocalsemuso
+msgid "A função local %nome%, que usa tipos do RDW e não é chamada por ninguém, ficou desativada com {$IFDEF RALMIG_RDW}; o método %metodo% segue ativo."
+msgstr "La función local %nome%, que usa tipos del RDW y a la que nadie llama, quedó desactivada con {$IFDEF RALMIG_RDW}; el método %metodo% sigue activo."
+
 #: ralmig.acoes.codigo.rscodsemefeito
 msgid "Removido: %nome% (o RAL não precisa dele)."
 msgstr "Quitado: %nome% (RAL no lo necesita)."

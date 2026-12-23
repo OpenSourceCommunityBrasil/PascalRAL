@@ -10,7 +10,7 @@ interface
 
 const
   /// Version of the migrator, independent of the installer's
-  VersaoMigrador = '1.0.1';
+  VersaoMigrador = '1.1.0';
 
 implementation
 

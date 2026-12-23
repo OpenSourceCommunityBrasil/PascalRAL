@@ -18,12 +18,17 @@ uses
 
 type
   /// `banco-servidor-ligar`: params `poolers` (classes), `drivers` (driver class ->
-  /// RAL driver: FireDAC, Zeos or SQLDB)
+  /// RAL driver: FireDAC, Zeos or SQLDB; the native driver of RDW 2.1 goes by the class
+  /// of its NativeLink, which is the one that knows the connection)
   TAcaoBancoServidorLigar = class(TAcaoFormBase)
   private
     /// The object ANome ('Name' or 'Form.Name') of the project, looking first in AFrm;
     /// AOnde gets the name of the form when it is another one
     function Achar(AFrm: TFormulario; const ANome: string; out AOnde: string): TNoFormulario;
+    /// The driver of the pooler AObj and, for the native driver, the link it works with
+    /// (ALink, nil for the others); AOnde as in Achar, for the one with the connection
+    function AcharDriver(AFrm: TFormulario; AObj: TNoFormulario; out ALink: TNoFormulario;
+      out AOnde: string): TNoFormulario;
     /// The uses of `Pooler.Active` in the code go to the support unit; False when the
     /// code uses the pooler in another way (nothing is written then)
     function CodigoDoPooler(APas: TArquivoMigrado; const ANome: string; AFazer: boolean): boolean;
@@ -96,6 +101,25 @@ begin
   finally
     vForms.Free;
   end;
+end;
+
+function TAcaoBancoServidorLigar.AcharDriver(AFrm: TFormulario; AObj: TNoFormulario;
+  out ALink: TNoFormulario; out AOnde: string): TNoFormulario;
+var
+  vLink, vOndeLink: string;
+begin
+  ALink := nil;
+  Result := Achar(AFrm, AObj.Valor('RESTDriver'), AOnde);
+  if Result = nil then
+    Exit;
+  vLink := Trim(Result.Valor('NativeLink'));
+  if vLink = '' then
+    Exit;
+  if (AOnde <> '') and (Pos('.', vLink) = 0) then
+    vLink := AOnde + '.' + vLink;
+  ALink := Achar(AFrm, vLink, vOndeLink);
+  if ALink <> nil then
+    AOnde := vOndeLink;
 end;
 
 function TAcaoBancoServidorLigar.CodigoDoPooler(APas: TArquivoMigrado; const ANome: string;
@@ -177,7 +201,7 @@ function TAcaoBancoServidorLigar.Converter(AArq: TArquivoMigrado; AFrm: TFormula
   AObj: TNoFormulario): boolean;
 var
   vPas: TArquivoMigrado;
-  vDriver, vConexao: TNoFormulario;
+  vDriver, vLink, vConexao: TNoFormulario;
   vOnde, vOndeCon, vMotor, vNomeCon, vClasse, vMetodo, vCorpo, vTexto, vParams, vMsg: string;
   vDrivers: TStringList;
   vPos, vFim: integer;
@@ -186,9 +210,11 @@ begin
   vPas := FCtx.Conjunto.UnidadeDe(AArq);
   if (vPas = nil) or (AFrm.RaizCount = 0) then
     Exit;
-  vDriver := Achar(AFrm, AObj.Valor('RESTDriver'), vOnde);
+  vDriver := AcharDriver(AFrm, AObj, vLink, vOnde);
   if vDriver = nil then
     Exit;
+  if vLink <> nil then
+    vDriver := vLink;
   vDrivers := FRegra.Mapa('drivers');
   if vDrivers.IndexOfName(vDriver.Classe) < 0 then
     Exit;
@@ -275,7 +301,7 @@ var
   vInt, vNo, vUso: integer;
   vArq: TArquivoMigrado;
   vFrm: TFormulario;
-  vObj, vDriver: TNoFormulario;
+  vObj, vDriver, vLink: TNoFormulario;
   vOnde: string;
   vEmUso: boolean;
 begin
@@ -298,11 +324,14 @@ begin
         vObj := TNoFormulario(vNos[vNo]);
         if not TemNaLista(FRegra.Lista('poolers'), vObj.Classe) then
           Continue;
-        vDriver := Achar(vFrm, vObj.Valor('RESTDriver'), vOnde);
+        vDriver := AcharDriver(vFrm, vObj, vLink, vOnde);
         if Converter(vArq, vFrm, vObj) then
         begin
-          if (vOnde = '') and (vDrivers.IndexOf(vDriver.Nome) < 0) then
+          if (vFrm.AcharObjeto(vDriver.Nome) = vDriver) and (vDrivers.IndexOf(vDriver.Nome) < 0) then
             vDrivers.AddObject(vDriver.Nome, vDriver);
+          if (vLink <> nil) and (vFrm.AcharObjeto(vLink.Nome) = vLink) and
+             (vDrivers.IndexOf(vLink.Nome) < 0) then
+            vDrivers.AddObject(vLink.Nome, vLink);
           vNos[vNo] := nil;
         end;
       end;
@@ -312,7 +341,9 @@ begin
         vEmUso := False;
         for vNo := 0 to vNos.Count - 1 do
           if (vNos[vNo] <> nil) and TemNaLista(FRegra.Lista('poolers'), TNoFormulario(vNos[vNo]).Classe) and
-             SameText(Trim(TNoFormulario(vNos[vNo]).Valor('RESTDriver')), vDrivers[vUso]) then
+             (SameText(Trim(TNoFormulario(vNos[vNo]).Valor('RESTDriver')), vDrivers[vUso]) or
+              ((AcharDriver(vFrm, TNoFormulario(vNos[vNo]), vLink, vOnde) <> nil) and
+               (vLink <> nil) and SameText(vLink.Nome, vDrivers[vUso]))) then
             vEmUso := True;
         if not vEmUso then
           RemoverObjetoESeuCampo(vArq, vFrm, TNoFormulario(vDrivers.Objects[vUso]));

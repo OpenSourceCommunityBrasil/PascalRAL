@@ -41,7 +41,7 @@ jobs:
           mkdir -p lib/testes
           # o teste de traducao le os RALMig.*.rsj que o compilador grava em -FU
           # (lib/testes), ao lado do executavel, e os .po de src/languages
-          for t in inventario copia previa apidiff/apidiff_m9 regras leitura projeto formulario codigo relatorio validacao conferir traducao motor; do
+          for t in inventario copia previa apidiff/apidiff_m9 regras leitura projeto formulario codigo relatorio validacao conferir traducao motor modulos; do
             nome=$(basename "$t")
             [ "$nome" = apidiff_m9 ] || t="$t/$nome"
             fpc -B -Fusrc/classes -FUlib/testes -o"lib/testes/mig_$nome" "tests/$t.lpr"
@@ -62,6 +62,7 @@ jobs:
           ./lib/testes/mig_conferir --testes
           ./lib/testes/mig_traducao
           ./lib/testes/mig_motor --testes
+          ./lib/testes/mig_modulos
 
       # M9: toda quebra nova traz a regra, preferencialmente (D-M7). O apidiff
       # AVISA (anotacoes ::warning::) as diferencas entre o ultimo release e o dev

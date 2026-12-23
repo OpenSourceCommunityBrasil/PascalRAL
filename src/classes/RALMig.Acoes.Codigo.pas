@@ -191,6 +191,11 @@ type
     function RotinaDe(ATok: integer): integer;
     /// Last token of the routine whose header starts at token AIni (-1: no body here)
     function FimDaRotina(AIni: integer): integer;
+    { The routine the local routine that starts at AIni is declared in, when nothing in it
+      but the local routine itself names it; -1 when it is not local or somebody calls it }
+    function DonaDeLocalSemUso(AArq: TArquivoMigrado; AIni: integer): integer;
+    /// The name of the routine that starts at AIni, with its class
+    function NomeDaRotina(AIni: integer): string;
     /// Class of the method that contains the token ('' outside a method)
     function DonoDaRotina(ATok: integer): string;
     function BuscarDecl(const ANome: string; ATok: integer): TDecl;
@@ -296,6 +301,7 @@ procedure AddManual(AContexto: TContextoMigracao; ARegra: TRegraMigracao;
   const AFazerPadrao: string; AFazerFixo: boolean = False; const AChave: string = '');
 /// Whether the offset sits inside a stretch already under the RALMIG_RDW define
 function DentroDeDesativado(AArq: TArquivoMigrado; AOffset: integer): boolean;
+function EmLocalSemUso(k: integer): boolean;
 function Marcas(const APares: array of string): TMarcas;
 /// A copy of the list ANome of the rule; the caller frees it
 function ListaDeRegra(ARegra: TRegraMigracao; const ANome: string): TStringList;
@@ -320,6 +326,7 @@ resourcestring
   rsCodClasseForm = 'A classe de %nome% passou de %de% para %para%.';
   rsCodMovido = '%de% agora é %para%.';
   rsCodSemEfeito = 'Removido: %nome% (o RAL não precisa dele).';
+  rsCodLocalSemUso = 'A função local %nome%, que usa tipos do RDW e não é chamada por ninguém, ficou desativada com {$IFDEF RALMIG_RDW}; o método %metodo% segue ativo.';
   rsCodRemovido = '%nome% não existe mais no servidor; a linha foi removida.';
   rsCodFazerPlugin = 'Em %arquivo%, linha %linha%: %variavel% não tem mais estas propriedades; crie %componente% (unit %unit%) perto de onde o servidor é criado, defina o Server dele como %variavel%, passe os valores para ele e apague as linhas antigas.';
   rsCodFazerRemover = 'Em %arquivo%, linha %linha%: %nome% não existe mais no servidor; apague este uso.';
@@ -455,6 +462,21 @@ var
 begin
   vAntes := TrimRight(Copy(AArq.Texto.Bytes, 1, AOffset - 1));
   Result := (Length(vAntes) >= 19) and SameText(Copy(vAntes, Length(vAntes) - 18, 19), '{$IFDEF RALMIG_RDW}');
+end;
+
+var
+  /// the local routines TAcaoMetodoDesativar disabled in the file at hand (token ranges)
+  GLocalIni, GLocalFim: array of integer;
+
+/// Whether the token is in a local routine disabled because nobody calls it
+function EmLocalSemUso(k: integer): boolean;
+var
+  vInt: integer;
+begin
+  Result := False;
+  for vInt := 0 to High(GLocalIni) do
+    if (k >= GLocalIni[vInt]) and (k <= GLocalFim[vInt]) then
+      Exit(True);
 end;
 
 { Whether the offset sits inside a stretch an earlier run (or this one) already wrapped in {$IFDEF RALMIG_RDW}. }
@@ -1448,6 +1470,48 @@ begin
   for vInt := 0 to FRotinas.Count - 1 do
     if TRotina(FRotinas[vInt]).Ini = AIni then
       Exit(TRotina(FRotinas[vInt]).Fim);
+end;
+
+function TAnalise.DonaDeLocalSemUso(AArq: TArquivoMigrado; AIni: integer): integer;
+var
+  vInt, vLocal, vDona, k: integer;
+begin
+  Result := -1;
+  vLocal := -1;
+  vDona := -1;
+  for vInt := 0 to FRotinas.Count - 1 do
+    if TRotina(FRotinas[vInt]).Ini = AIni then
+      vLocal := vInt;
+  if (vLocal < 0) or (TRotina(FRotinas[vLocal]).Fim < 0) then
+    Exit;
+  for vInt := 0 to FRotinas.Count - 1 do
+    if (vInt <> vLocal) and (TRotina(FRotinas[vInt]).Fim > TRotina(FRotinas[vLocal]).Fim) and
+       (TRotina(FRotinas[vInt]).Ini < AIni) and
+       ((vDona < 0) or (TRotina(FRotinas[vInt]).Ini > TRotina(FRotinas[vDona]).Ini)) then
+      vDona := vInt;
+  if vDona < 0 then
+    Exit;
+  for k := TRotina(FRotinas[vDona]).Ini to TRotina(FRotinas[vDona]).Fim do
+    if ((k < AIni) or (k > TRotina(FRotinas[vLocal]).Fim)) and
+       EhId(k) and SameText(Fatia(k, k), TRotina(FRotinas[vLocal]).Nome) and
+       not EmLocalSemUso(k) and not DentroDeDesativado(AArq, FToks[k].Inicio) then
+      Exit;
+  Result := TRotina(FRotinas[vDona]).Ini;
+end;
+
+function TAnalise.NomeDaRotina(AIni: integer): string;
+var
+  vInt: integer;
+begin
+  Result := '';
+  for vInt := 0 to FRotinas.Count - 1 do
+    if TRotina(FRotinas[vInt]).Ini = AIni then
+    begin
+      Result := TRotina(FRotinas[vInt]).Nome;
+      if TRotina(FRotinas[vInt]).Dono <> '' then
+        Result := TRotina(FRotinas[vInt]).Dono + '.' + Result;
+      Exit;
+    end;
 end;
 
 function TAnalise.RotinaDe(ATok: integer): integer;
@@ -5764,7 +5828,7 @@ function EmConsumido(k: integer): boolean;
 var
   q: integer;
 begin
-  Result := False;
+  Result := EmLocalSemUso(k);
   for q := 0 to High(GConsIni) do
     if (k >= GConsIni[q]) and (k <= GConsFim[q]) then
       Exit(True);
@@ -7428,6 +7492,44 @@ var
   vNome, vRecuo, vUltimo, vStub, vMotivo: string;
   vMarcasM: TMarcas;
   vFuncoes: TStringList;
+
+  { from the last to the first, so a local used only by another one already disabled goes too }
+  procedure DesativarLocaisSemUso;
+  var
+    a, b, vFimL, vDona: integer;
+    vUsa: boolean;
+  begin
+    for a := vAn.Toks.Count - 1 downto 0 do
+    begin
+      if not (vAn.EhPal(a, 'function') or vAn.EhPal(a, 'procedure')) or
+         DentroDeDesativado(vArq, vAn.Toks[a].Inicio) or EmLocalSemUso(a) then
+        Continue;
+      vFimL := vAn.FimDaRotina(a);
+      if vFimL < 0 then
+        Continue;
+      vDona := vAn.DonaDeLocalSemUso(vArq, a);
+      if vDona < 0 then
+        Continue;
+      vUsa := False;
+      for b := a to vFimL do
+        vUsa := vUsa or (vAn.EhId(b) and (DoOutro(ARegra, 'tipos', vAn, b) or
+          DoOutro(ARegra, 'identificadores', vAn, b)));
+      if not vUsa then
+        Continue;
+      if vAn.EhSimb(vAn.Toks.Proximo(vFimL), ';') then
+        vFimL := vAn.Toks.Proximo(vFimL);
+      vArq.Texto.AdicionarEdicao(vAn.Toks[a].Inicio, 0, '{$IFDEF RALMIG_RDW}' + #10);
+      vArq.Texto.AdicionarEdicao(vAn.Toks[vFimL].Fim, 0, #10 + '{$ENDIF}');
+      SetLength(GLocalIni, Length(GLocalIni) + 1);
+      SetLength(GLocalFim, Length(GLocalIni));
+      GLocalIni[High(GLocalIni)] := a;
+      GLocalFim[High(GLocalFim)] := vFimL;
+      AddFeito(AContexto, ARegra, vAn, a, PreencherMarcas(rsCodLocalSemUso,
+        ['nome', vAn.Fatia(vAn.Toks.Proximo(a), vAn.Toks.Proximo(a)),
+         'metodo', vAn.NomeDaRotina(vDona)]));
+    end;
+  end;
+
 begin
   Result := True;
   vArqs := TList.Create;
@@ -7487,9 +7589,13 @@ begin
             end;
           end;
         end;
+        // a local routine nobody calls does not take the method it is in with it
+        SetLength(GLocalIni, 0);
+        SetLength(GLocalFim, 0);
+        DesativarLocaisSemUso;
         // functions returning a type of the other framework: callers must go too
         for k := 0 to vAn.Toks.Count - 1 do
-          if vAn.EhPal(k, 'function') then
+          if vAn.EhPal(k, 'function') and not EmLocalSemUso(k) then
           begin
             j := vAn.Toks.Proximo(k);
             vNome := '';
@@ -7521,7 +7627,7 @@ begin
         while (i >= 0) and (i < vAn.Toks.Count) do
         begin
           if (vAn.EhPal(i, 'procedure') or vAn.EhPal(i, 'function') or vAn.EhPal(i, 'constructor')) and
-             not JaDesativado(vArq, vAn.Toks[i].Inicio) then
+             not JaDesativado(vArq, vAn.Toks[i].Inicio) and not EmLocalSemUso(i) then
           begin
             vProc := not vAn.EhPal(i, 'function');
             j := vAn.Toks.Proximo(i);
