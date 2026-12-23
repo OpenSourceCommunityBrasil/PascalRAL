@@ -2401,10 +2401,37 @@ begin
   if GHandlerSeco then
   begin
     Inc(GHandlerProblemas);
+    if GetEnvironmentVariable('RALMIG_DEBUG') <> '' then
+      Writeln(ErrOutput, 'HANDLER-PROBLEMA ', ANome, ' :: ', Copy(AAn.Fatia(ATok, AFim), 1, 70));
     Exit;
   end;
   vMarcas := Marcas(['nome', ANome, 'trecho', AAn.Fatia(ATok, AFim)]);
   AddManual(AContexto, ARegra, AAn, ATok, vMarcas, ARegra.Param('trecho'), rsCodSemTexto);
+end;
+
+/// The text-conversion wrapper that lets a value of the RDW param kind go into a
+/// RAL param, which holds text: the opening call (AAbre) or its closing (not AAbre)
+function ConversaoParaTexto(const AMembro: string; AAbre: boolean): string;
+var
+  vFn: string;
+begin
+  vFn := '';
+  if SameText(AMembro, 'AsInteger') or SameText(AMembro, 'AsLargeInt') then
+    vFn := 'IntToStr('
+  else if SameText(AMembro, 'AsBoolean') then
+    vFn := 'BoolToStr('
+  else if SameText(AMembro, 'AsFloat') or SameText(AMembro, 'AsCurrency') then
+    vFn := 'FloatToStr('
+  else if SameText(AMembro, 'AsDateTime') then
+    vFn := 'FormatDateTime(''yyyy-mm-dd"T"hh:nn:ss'', ';
+  if vFn = '' then
+    Exit('');
+  if AAbre then
+    Result := vFn
+  else if SameText(AMembro, 'AsBoolean') then
+    Result := ', True)'
+  else
+    Result := ')';
 end;
 
 procedure CorpoDoHandler(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
@@ -2413,7 +2440,7 @@ var
   i, vPonto, vMembro, vAbre, vFecha, vPos, vFimExpr: integer;
   vNome, vMem: string;
   vAnt, vDepois: boolean;
-  vAs: integer;
+  vAs, vDepois2: integer;
 begin
   i := AIni;
   while (i < AFim) and (i >= 0) do
@@ -2448,20 +2475,61 @@ begin
         vAbre := AAn.Toks.Proximo(vMembro);
         vFecha := AAn.Fecha(vAbre);
         vPos := AAn.Toks.Proximo(vFecha);
+        // Params.ItemsString['x'] alone (a test against Nil, a param passed on)
+        if (vPos >= 0) and not AAn.EhSimb(vPos, '.') and not AAn.EhSimb(vPos, ':=') then
+        begin
+          if not GHandlerSeco then
+          begin
+            AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio,
+              AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Params.Get');
+            AddFeito(AContexto, ARegra, AAn, i,
+              PreencherMarcas(rsCodRenomeado, ['de', vNome + '.ItemsString[...]',
+                'para', 'ARequest.Params.Get[...]']));
+          end;
+          i := AAn.Toks.Proximo(vFecha);
+          Continue;
+        end;
         if AAn.EhSimb(vPos, '.') and AAn.EhId(AAn.Toks.Proximo(vPos)) then
         begin
           vMem := AAn.N(AAn.Toks.Proximo(vPos));
+          vDepois2 := AAn.Toks.Proximo(AAn.Toks.Proximo(vPos));
+          // Params.ItemsString['x'].AsXxx := value  ->  AResponse.Params.AddParam('x', value)
+          if AAn.EhSimb(vDepois2, ':=') and
+             (Pos(',' + LowerCase(vMem) + ',', ',asstring,asinteger,asboolean,asfloat,asdatetime,aslargeint,ascurrency,aswidestring,') > 0) then
+          begin
+            if not GHandlerSeco then
+            begin
+              vFimExpr := AAn.FimDoComando(vDepois2);
+              AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vDepois2].Fim - AAn.Toks[i].Inicio,
+                'AResponse.Params.AddParam(' + AAn.Fatia(AAn.Toks.Proximo(vAbre), AAn.Toks.Anterior(vFecha)) + ', ' +
+                ConversaoParaTexto(vMem, True));
+              AArq.Texto.AdicionarEdicao(AAn.Toks[vFimExpr].Fim, 0, ConversaoParaTexto(vMem, False) + ')');
+              AddFeito(AContexto, ARegra, AAn, i,
+                PreencherMarcas(rsCodRenomeado, ['de', vNome + '.ItemsString[...].' + vMem + ' :=',
+                  'para', 'AResponse.Params.AddParam(...)']));
+            end;
+            i := AAn.Toks.Proximo(vDepois2);
+            Continue;
+          end;
           if SameText(vMem, 'AsString') or SameText(vMem, 'AsInteger') or
              SameText(vMem, 'AsBoolean') or SameText(vMem, 'AsStream') or
-             SameText(vMem, 'AsFloat') or SameText(vMem, 'Value') then
+             SameText(vMem, 'AsFloat') or SameText(vMem, 'Value') or
+             SameText(vMem, 'AsDateTime') or SameText(vMem, 'AsLargeInt') or
+             SameText(vMem, 'AsCurrency') or SameText(vMem, 'AsWideString') then
           begin
             if not GHandlerSeco then
             begin
               AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio,
                 AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Params.Get');
-              if SameText(vMem, 'AsFloat') then
+              if SameText(vMem, 'AsFloat') or SameText(vMem, 'AsCurrency') then
                 AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
                   AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsDouble')
+              else if SameText(vMem, 'AsLargeInt') then
+                AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
+                  AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsInt64')
+              else if SameText(vMem, 'AsWideString') then
+                AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
+                  AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsString')
               else if SameText(vMem, 'Value') then
                 AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
                   AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsString');
