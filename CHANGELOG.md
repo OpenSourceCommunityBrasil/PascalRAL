@@ -2030,6 +2030,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **Add TRALWebModuleServer: a Lazarus CGI, FastCGI or web module program answers with the RAL routes, without Apache** (2026-12-23 – mobius1qwe)
+  HandleWebRequest takes the request and the response of the program's own web module. The Lazarus CGI server also answers with the right status text, instead of "500 OK".
+
 - **Add the TRALRedisSentinel icon, palette entry and package files** (2026-12-15 – mobius1qwe)
 
 - **Add TRALRedisSentinel: the Redis client finds the master through Sentinel, survives a failover and reads from replicas** (2026-12-15 – mobius1qwe)
@@ -3201,6 +3204,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Fixed
+- **Fix access violation when a database pool is freed after failing to start** (2026-12-23 – mobius1qwe)
+
+- **Fix ApplyUpdates failing on calculated and lookup fields and on edits that changed nothing** (2026-12-23 – mobius1qwe)
+
 - **Fix the ACME DPM spec: pack the package's palette icons (.dcr)** (2026-12-13 – mobius1qwe)
 
 - **Fix the SOAP, Redis, WebSocket and Hub client icons: hide the leftover ellipse and use the current Client Base** (2026-12-13 – mobius1qwe)
