@@ -86,7 +86,7 @@ type
     /// The INSERT of the current record of ADataset on AUpdateTable.
     function ConstructInsertSQL(ADataset: TDataSet; AUpdateTable: StringRAL): StringRAL;
     { The UPDATE of the changed fields of ADataset on AUpdateTable, its where
-      clause by AUpdateMode. }
+      clause by AUpdateMode; '' when no field changed. }
     function ConstructUpdateSQL(ADataset: TDataSet; AUpdateTable: StringRAL;
                                 AUpdateMode: TUpdateMode): StringRAL;
     { Queues the statements of ASource (copies); AHandler gets their answers when
@@ -140,6 +140,13 @@ function RALDBLoadResultSet(AResponse: TRALDBSQLResponse; AIndex: IntegerRAL;
 procedure RALDBCopyOutputs(AResponse: TRALDBSQLResponse; AParams: TParams);
 
 implementation
+
+{ A calculated, lookup or aggregate field exists only in the dataset: the table has no
+  such column, and its ProviderFlags still say pfInUpdate and pfInWhere }
+function IsTableField(AField: TField): Boolean;
+begin
+  Result := AField.FieldKind = fkData;
+end;
 
 { Whether AField holds something other than what it was read with. Not a
   Variant comparison of Value and OldValue: on Delphi a blob's Value is a byte
@@ -758,6 +765,9 @@ begin
   for vInt := 0 to Pred(ADataset.Fields.Count) do
   begin
     vField := ADataset.Fields[vInt];
+    if not IsTableField(vField) then
+      Continue;
+
      if (not vField.IsNull) and (pfInUpdate in vField.ProviderFlags) and
         (not vField.ReadOnly) then
      begin
@@ -805,6 +815,9 @@ begin
   for vInt := 0 to Pred(ADataset.Fields.Count) do
   begin
     vField := ADataset.Fields[vInt];
+    if not IsTableField(vField) then
+      Continue;
+
     if (pfInUpdate in vField.ProviderFlags) and (not vField.ReadOnly) then
     begin
       if FieldChanged(vField) then
@@ -845,7 +858,8 @@ begin
     {$ENDIF}
   end;
 
-  if (Length(vSQLFields) = 0) and (Length(vSQLWhere) = 0) then
+  // nothing changed: 'set' with no field is not SQL
+  if Length(vSQLFields) = 0 then
     Exit;
 
   Result := Format('update %s set %s where %s', [AUpdateTable, vSQLFields, vSQLWhere]);
@@ -866,6 +880,9 @@ begin
   for vInt := 0 to Pred(ADataset.Fields.Count) do
   begin
     vField := ADataset.Fields[vInt];
+    if not IsTableField(vField) then
+      Continue;
+
     if (pfInKey in vField.ProviderFlags) or
        ((AUpdateMode = upWhereAll) and (pfInWhere in vField.ProviderFlags)) or
        ((AUpdateMode = UpWhereChanged) and (pfInWhere in vField.ProviderFlags) and

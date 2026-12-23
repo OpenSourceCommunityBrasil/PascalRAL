@@ -571,7 +571,8 @@ begin
       end;
     end;
 
-    if Trim(vSQL) = '' then
+    // an edit that changed nothing has no statement to send
+    if (Trim(vSQL) = '') and (State <> dsEdit) then
       raise ERALException.Create(ecDBUpdateSQLMissing);
 
     CacheSQL(vSQL);
