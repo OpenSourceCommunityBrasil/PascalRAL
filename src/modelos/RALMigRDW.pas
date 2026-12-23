@@ -85,7 +85,19 @@ type
 function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;
   const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;
 
+{ Whether the event that is running in this thread was declared to answer plain
+  JSON (jmPureJSON) }
+function RALMigRDWPureJSON: Boolean;
+
 implementation
+
+threadvar
+  GPureJSON: Boolean;
+
+function RALMigRDWPureJSON: Boolean;
+begin
+  Result := GPureJSON;
+end;
 
 function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;
   const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;
@@ -199,6 +211,7 @@ var
   vModule: TComponent;
   vMethod: TMethod;
   vField: ^TObject;
+  vPure: Boolean;
 begin
   if mroRefuse in FOptions then
   begin
@@ -208,6 +221,8 @@ begin
     Exit;
   end;
   CreateMissingParams(ARequest);
+  vPure := GPureJSON;
+  GPureJSON := mroPureJSON in FOptions;
   vModule := FRoutes.FClass.Create(nil);
   try
     // the component left the form: code that names it finds these routes
@@ -221,6 +236,7 @@ begin
        (AResponse.Params.Count(rpkBODY) = 0) then
       AResponse.ResponseText := '{}';
   finally
+    GPureJSON := vPure;
     FreeAndNil(vModule);
   end;
 end;

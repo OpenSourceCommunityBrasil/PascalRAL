@@ -151,7 +151,7 @@ uses
   RALInst.Traducao, RALMig.Copia, RALMig.Inventario, RALMig.Modelos, RALMig.Relatorio,
   // as acoes se registram no initialization: o motor traz todas
   RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo,
-  RALMig.Acoes.Servidor, RALMig.Acoes.Apoio;
+  RALMig.Acoes.Servidor, RALMig.Acoes.Apoio, RALMig.Acoes.Banco;
 
 resourcestring
   cmMotorProgBuscando = 'Procurando os arquivos do projeto...';

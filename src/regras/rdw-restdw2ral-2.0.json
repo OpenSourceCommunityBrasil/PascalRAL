@@ -265,6 +265,45 @@
       }
     },
     {
+      "id": "2.0/rdw-apoio-banco",
+      "topico": "rdw-banco",
+      "acao": "banco-servidor-ligar",
+      "onde": [
+        "form",
+        "pas"
+      ],
+      "poolers": [
+        "TRESTDWPoolerDB",
+        "TRALRESTDWPoolerDB"
+      ],
+      "drivers": {
+        "TRESTDWDriverFD": "FireDAC",
+        "TRESTDWFireDACDriver": "FireDAC",
+        "TRALRESTDWFireDACDriver": "FireDAC",
+        "TRESTDWDriverZeos": "Zeos",
+        "TRESTDWDriverZEOS": "Zeos",
+        "TRESTDWZeosDriver": "Zeos",
+        "TRESTDWLazDriver": "SQLDB",
+        "TRESTDWLazarusDriver": "SQLDB"
+      },
+      "descricao": {
+        "pt-BR": "O pooler e o driver do DataModule do servidor viram um módulo de banco no servidor RAL, no mesmo endereço (Classe.Pooler). A unit RALMigRDWDatabase, criada no seu projeto, tira de um DataModule novo as configurações da conexão, depois do BeforeConnect dela.",
+        "en-US": "The pooler and the driver of the server DataModule become a database module on the RAL server, at the same address (Class.Pooler). The unit RALMigRDWDatabase, created in your project, takes the connection settings from a new DataModule, after its BeforeConnect.",
+        "es-ES": "El pooler y el driver del DataModule del servidor pasan a ser un módulo de base de datos en el servidor RAL, en la misma dirección (Clase.Pooler). La unit RALMigRDWDatabase, creada en su proyecto, toma de un DataModule nuevo la configuración de la conexión, después de su BeforeConnect."
+      },
+      "comportamento": {
+        "pt-BR": "%classe%.%nome%: os datasets remotos mandam o próprio SQL, como no RDW, e o servidor executa o que vier de quem passar pela autenticação. Mantenha a autenticação ligada e, se quiser limitar os comandos, escreva o OnValidateSQL do módulo devolvido por RALMigRDWDatabaseLink.",
+        "en-US": "%classe%.%nome%: the remote datasets send their own SQL, as in RDW, and the server runs whatever comes from who passes the authentication. Keep the authentication on and, to limit the statements, write the OnValidateSQL of the module RALMigRDWDatabaseLink answers.",
+        "es-ES": "%classe%.%nome%: los datasets remotos envían su propio SQL, como en RDW, y el servidor ejecuta lo que venga de quien pase la autenticación. Mantenga la autenticación activada y, si quiere limitar los comandos, escriba el OnValidateSQL del módulo que devuelve RALMigRDWDatabaseLink."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, crie no servidor um TRALDBModule com os dados da conexão e use em ModuleRoute do cliente o mesmo Domain.",
+        "en-US": "In %arquivo%, create a TRALDBModule on the server with the connection data and use its Domain as the ModuleRoute of the client.",
+        "es-ES": "En %arquivo%, cree en el servidor un TRALDBModule con los datos de la conexión y use en ModuleRoute del cliente el mismo Domain."
+      },
+      "wiki": "migrar-do-rdw.md"
+    },
+    {
       "id": "2.0/rdw-servidor-classe-metodos",
       "topico": "rdw-servidor",
       "acao": "servidor-classe-ligar",
@@ -772,14 +811,14 @@
         "TRALServer"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALServer fica na unit RALServer: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALServer is in the unit RALServer: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALServer está en la unit RALServer: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -801,14 +840,14 @@
         "TRALClientBearerAuth"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALServerBasicAuth / TRALClientBasicAuth / TRALServerJWTAuth / TRALClientJWTAuth / TRALServerBearerAuth / TRALClientBearerAuth fica na unit RALAuthentication: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALServerBasicAuth / TRALClientBasicAuth / TRALServerJWTAuth / TRALClientJWTAuth / TRALServerBearerAuth / TRALClientBearerAuth is in the unit RALAuthentication: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALServerBasicAuth / TRALClientBasicAuth / TRALServerJWTAuth / TRALClientJWTAuth / TRALServerBearerAuth / TRALClientBearerAuth está en la unit RALAuthentication: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -825,14 +864,14 @@
         "TRALDBBufDataset"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALDBBufDataset fica na unit RALDBBufDataset: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALDBBufDataset is in the unit RALDBBufDataset: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALDBBufDataset está en la unit RALDBBufDataset: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -849,14 +888,14 @@
         "TRALDBFDMemTable"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALDBFDMemTable fica na unit RALDBFiredacMemTable: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALDBFDMemTable is in the unit RALDBFiredacMemTable: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALDBFDMemTable está en la unit RALDBFiredacMemTable: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -873,14 +912,14 @@
         "TRALDBConnection"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALDBConnection fica na unit RALDBConnection: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALDBConnection is in the unit RALDBConnection: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALDBConnection está en la unit RALDBConnection: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -897,14 +936,14 @@
         "TRALDBModule"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALDBModule fica na unit RALDBModule: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALDBModule is in the unit RALDBModule: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALDBModule está en la unit RALDBModule: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -921,14 +960,14 @@
         "TRALCGIServer"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALCGIServer fica na unit RALCGIServer: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALCGIServer is in the unit RALCGIServer: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALCGIServer está en la unit RALCGIServer: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -945,14 +984,14 @@
         "TRALfpHttpServer"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALfpHttpServer fica na unit RALfpHTTPServer: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALfpHttpServer is in the unit RALfpHTTPServer: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALfpHttpServer está en la unit RALfpHTTPServer: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -969,14 +1008,14 @@
         "TRALSynopseServer"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALSynopseServer fica na unit RALSynopseServer: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALSynopseServer is in the unit RALSynopseServer: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALSynopseServer está en la unit RALSynopseServer: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -993,16 +1032,40 @@
         "TRALIndyClient"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALIndyClient fica na unit RALIndyClient: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALIndyClient is in the unit RALIndyClient: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALIndyClient está en la unit RALIndyClient: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
+    },
+    {
+      "id": "2.0/rdw-uses-fdmemtable",
+      "topico": "rdw-banco",
+      "acao": "uses-adicionar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "unit": "FireDAC.Comp.Client",
+      "quando-identificador": [
+        "TFDMemTable"
+      ],
+      "descricao": {
+        "pt-BR": "TFDMemTable fica na unit FireDAC.Comp.Client: quem usa o tipo precisa dela no uses.",
+        "en-US": "TFDMemTable is in the unit FireDAC.Comp.Client: who uses the type needs it in the uses clause.",
+        "es-ES": "TFDMemTable está en la unit FireDAC.Comp.Client: quien usa el tipo la necesita en el uses."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
+      }
     },
     {
       "id": "2.0/rdw-uses-ralindyserver",
@@ -1017,14 +1080,14 @@
         "TRALIndyServer"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALIndyServer fica na unit RALIndyServer: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALIndyServer is in the unit RALIndyServer: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALIndyServer está en la unit RALIndyServer: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -1041,14 +1104,14 @@
         "TRALClient"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALClient fica na unit RALClient: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALClient is in the unit RALClient: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALClient está en la unit RALClient: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -1065,14 +1128,14 @@
         "TRALCORSPlugin"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALCORSPlugin fica na unit RALCORS: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALCORSPlugin is in the unit RALCORS: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALCORSPlugin está en la unit RALCORS: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -1089,14 +1152,14 @@
         "TRALSelfSignedPlugin"
       ],
       "descricao": {
-        "pt-BR": "TRALServerDigest e TRALClientDigest saíram de RALAuthentication e foram para a unit RALDigest (sem apelido na unit antiga). Quem declara o tipo precisa de RALDigest no uses.",
-        "en-US": "TRALServerDigest and TRALClientDigest left RALAuthentication and moved to the RALDigest unit (no alias in the old unit). Anyone who declares the type needs RALDigest in the uses clause.",
-        "es-ES": "TRALServerDigest y TRALClientDigest salieron de RALAuthentication y pasaron a la unit RALDigest (sin alias en la unit antigua). Quien declara el tipo necesita RALDigest en el uses."
+        "pt-BR": "TRALSelfSignedPlugin fica na unit RALSelfSigned: quem usa o tipo precisa dela no uses.",
+        "en-US": "TRALSelfSignedPlugin is in the unit RALSelfSigned: who uses the type needs it in the uses clause.",
+        "es-ES": "TRALSelfSignedPlugin está en la unit RALSelfSigned: quien usa el tipo la necesita en el uses."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses (o tipo %nome% mudou de RALAuthentication para %unit%).",
-        "en-US": "In %arquivo%, add %unit% to the uses clause (the type %nome% moved from RALAuthentication to %unit%).",
-        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses (el tipo %nome% pasó de RALAuthentication a %unit%)."
+        "pt-BR": "Em %arquivo%, acrescente %unit% à cláusula uses.",
+        "en-US": "In %arquivo%, add %unit% to the uses clause.",
+        "es-ES": "En %arquivo%, agregue %unit% a la cláusula uses."
       },
       "topico": "rdw-servidor"
     },
@@ -1111,7 +1174,9 @@
       "para": "TRALClient",
       "unit": "RALClient",
       "propriedades": {
-        "RequestTimeOut": "RequestTimeout"
+        "RequestTimeOut": "RequestTimeout",
+        "ConnectTimeOut": "ConnectTimeout",
+        "UserAgent": "UserAgent"
       },
       "descricao": {
         "pt-BR": "O cliente TRALRESTDWClient do RESTDW2RAL vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
@@ -1122,7 +1187,113 @@
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Ajuste o equivalente: BaseURL (http://host:porta/), engine do cliente, autenticação do cliente, SSL.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set the equivalent: BaseURL (http://host:port/), client engine, client authentication, SSL.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente: BaseURL (http://host:puerto/), motor del cliente, autenticación del cliente, SSL."
-      }
+      },
+      "padroes": {
+        "AuthenticationOptions.AuthorizationOption": "rdwAONone",
+        "AuthenticationOptions.OptionParams.AuthDialog": "*",
+        "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404TitleMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404BodyMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "*",
+        "AuthenticationOptions.OptionParams.AutoGetToken": "*",
+        "AuthenticationOptions.OptionParams.AutoRenewToken": "*",
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.LifeCycle": "*",
+        "AuthenticationOptions.OptionParams.ServerSignature": "*",
+        "AuthenticationOptions.OptionParams.TokenHash": "*",
+        "AuthenticationOptions.OptionParams.TokenRequestType": "*",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.TokenName": "*",
+        "AuthenticationOptions.OptionParams.Token": "*",
+        "Active": "*",
+        "AccessTag": "''",
+        "WelcomeMessage": "''",
+        "AllowCookies": "*",
+        "CriptOptions.Use": "False",
+        "CriptOptions.Key": "*",
+        "ClientConnectionDefs.Active": "False",
+        "Context": "'restdataware'|''",
+        "DataRoute": "'/'|''",
+        "ServerContext": "''",
+        "PoolerURL": "''",
+        "PoolerPrefix": "''",
+        "FailOver": "False",
+        "FailOverConnections": "<>",
+        "FailOverReplaceDefaults": "*",
+        "IgnoreEchoPooler": "*",
+        "MyIP": "*",
+        "PoolerNotFoundMessage": "*",
+        "Proxy": "False",
+        "ProxyOptions.Port": "*",
+        "ProxyOptions.ProxyPort": "*",
+        "ProxyOptions.BasicAuthentication": "False",
+        "ProxyOptions.Login": "''",
+        "ProxyOptions.Server": "''",
+        "ProxyOptions.Password": "''",
+        "StateConnection.AutoCheck": "False",
+        "StateConnection.InTime": "*",
+        "StrsEmpty2Null": "False",
+        "StrsTrim": "False",
+        "StrsTrim2Len": "*",
+        "TypeRequest": "trHttp",
+        "UseSSL": "False",
+        "ThreadRequest": "False",
+        "ParamCreate": "*",
+        "SSLMethod": "*",
+        "SSLMode": "*",
+        "SSLVersions": "*",
+        "VerifyCert": "*",
+        "CertMode": "*",
+        "PortCert": "*",
+        "CertFile": "''",
+        "KeyFile": "''"
+      },
+      "sem-efeito": [
+        "BinaryRequest",
+        "BinaryCompatibleMode",
+        "Charset",
+        "Compression",
+        "ContentEncoding",
+        "AcceptEncoding",
+        "Accept",
+        "DatabaseCharSet",
+        "DataCompression",
+        "EncodedStrings",
+        "EncodeStrings",
+        "Encoding",
+        "HandleRedirects",
+        "hEncodeStrings",
+        "MaxAuthRetries",
+        "RedirectMaximum",
+        "UseTaurus"
+      ],
+      "fixas": {
+        "EngineType": "'Indy'"
+      },
+      "unidades": [
+        "RALIndyClient"
+      ],
+      "url-host": [
+        "Host"
+      ],
+      "url-porta": [
+        "Port"
+      ],
+      "url-ssl": [
+        "TypeRequest",
+        "UseSSL"
+      ],
+      "url-porta-padrao": "8082",
+      "auth-usuario": [
+        "UserName",
+        "Login"
+      ],
+      "auth-senha": [
+        "Password"
+      ]
     },
     {
       "id": "2.0/rdw-cliente-tipo-trestdwidclientrest",
@@ -1173,7 +1344,9 @@
         "OnMassiveAfterBeforeCommit",
         "OnMassiveAfterAfterCommit",
         "OnMassiveEnd",
-        "OnWelcomeMessage"
+        "OnWelcomeMessage",
+        "OnUserTokenAuth",
+        "OnGetToken"
       ],
       "prefixos": [
         "ClientInfo"
@@ -1380,7 +1553,6 @@
         "TDWJSONViewer",
         "TDWJsonParserItem",
         "TDWMarkRequest",
-        "TDWMassiveCache",
         "TDWMassiveCacheDatasetList",
         "TDWMassiveCacheList",
         "TDWMassiveCacheSQLList",
@@ -1603,7 +1775,6 @@
         "TMassiveReplyCache",
         "TMassiveReplyValue",
         "TMassiveSQLMode",
-        "TMassiveType",
         "TMassiveValue",
         "TMassiveValues",
         "TMasterDetailItem",
@@ -1762,7 +1933,6 @@
         "TRALRESTDWJSONParam",
         "TRALRESTDWMIMEType",
         "TRALRESTDWMassiveAplicar",
-        "TRALRESTDWMassiveCache",
         "TRALRESTDWMassiveContar",
         "TRALRESTDWMassiveDatasetBuffer",
         "TRALRESTDWMassiveEvent",
@@ -2221,7 +2391,6 @@
         "TRESTDWMIMEBoundaryStrings",
         "TRESTDWMIMEType",
         "TRESTDWMarkRequest",
-        "TRESTDWMassiveCache",
         "TRESTDWMassiveCacheDatasetList",
         "TRESTDWMassiveCacheList",
         "TRESTDWMassiveCacheSQLList",
@@ -2603,8 +2772,6 @@
         "TTokenValue",
         "TTopBottom",
         "TTypeObject",
-        "TTypeRequest",
-        "TTyperequest",
         "TUCS2Array",
         "TUCS2String",
         "TUCS4Array",
@@ -2809,15 +2976,145 @@
       "unit": "RALDBConnection",
       "propriedades": {},
       "descricao": {
-        "pt-BR": "O TRALRESTDWDatabase do RESTDW2RAL vira a conexão do cliente com o módulo de banco: TRALDBConnection. O que não tem par direto sai do formulário e aparece como item para você. Crie um TRALClient com a URL e a porta do servidor e ligue-o à conexão (Client); PoolerURL, PoolerPort, proxy e autenticação do RDW passam para o TRALClient.",
-        "en-US": "The RESTDW2RAL TRALRESTDWDatabase becomes the client connection to the database module: TRALDBConnection. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRALRESTDWDatabase de RESTDW2RAL pasa a ser la conexión del cliente con el módulo de base de datos: TRALDBConnection. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRALRESTDWDatabase vira um TRALDBConnection com o seu TRALClient: endereço, tempos limite e usuário vão para o cliente, e o pooler vira ModuleRoute. Os eventos e o que o código usa (Active, PoolerService, PoolerPort, OnBeforeConnect...) continuam funcionando pela unit RALMigRDWClient, criada no seu projeto.",
+        "en-US": "TRALRESTDWDatabase becomes a TRALDBConnection with its TRALClient: address, timeouts and user go to the client, and the pooler becomes ModuleRoute. The events and what the code uses (Active, PoolerService, PoolerPort, OnBeforeConnect...) keep working through the unit RALMigRDWClient, created in your project.",
+        "es-ES": "TRALRESTDWDatabase pasa a ser un TRALDBConnection con su TRALClient: dirección, tiempos límite y usuario van al cliente, y el pooler pasa a ModuleRoute. Los eventos y lo que usa el código (Active, PoolerService, PoolerPort, OnBeforeConnect...) siguen funcionando por la unit RALMigRDWClient, creada en su proyecto."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "padroes": {
+        "AuthenticationOptions.AuthorizationOption": "rdwAONone",
+        "AuthenticationOptions.OptionParams.AuthDialog": "*",
+        "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404TitleMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404BodyMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "*",
+        "AuthenticationOptions.OptionParams.AutoGetToken": "*",
+        "AuthenticationOptions.OptionParams.AutoRenewToken": "*",
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.LifeCycle": "*",
+        "AuthenticationOptions.OptionParams.ServerSignature": "*",
+        "AuthenticationOptions.OptionParams.TokenHash": "*",
+        "AuthenticationOptions.OptionParams.TokenRequestType": "*",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.TokenName": "*",
+        "AuthenticationOptions.OptionParams.Token": "*",
+        "Active": "*",
+        "AccessTag": "''",
+        "WelcomeMessage": "''",
+        "AllowCookies": "*",
+        "CriptOptions.Use": "False",
+        "CriptOptions.Key": "*",
+        "ClientConnectionDefs.Active": "False",
+        "Context": "'restdataware'|''",
+        "DataRoute": "'/'|''",
+        "ServerContext": "''",
+        "PoolerURL": "''",
+        "PoolerPrefix": "''",
+        "FailOver": "False",
+        "FailOverConnections": "<>",
+        "FailOverReplaceDefaults": "*",
+        "IgnoreEchoPooler": "*",
+        "MyIP": "*",
+        "PoolerNotFoundMessage": "*",
+        "Proxy": "False",
+        "ProxyOptions.Port": "*",
+        "ProxyOptions.ProxyPort": "*",
+        "ProxyOptions.BasicAuthentication": "False",
+        "ProxyOptions.Login": "''",
+        "ProxyOptions.Server": "''",
+        "ProxyOptions.Password": "''",
+        "StateConnection.AutoCheck": "False",
+        "StateConnection.InTime": "*",
+        "StrsEmpty2Null": "False",
+        "StrsTrim": "False",
+        "StrsTrim2Len": "*",
+        "TypeRequest": "trHttp",
+        "UseSSL": "False",
+        "ThreadRequest": "False",
+        "ParamCreate": "*",
+        "SSLMethod": "*",
+        "SSLMode": "*",
+        "SSLVersions": "*",
+        "VerifyCert": "*",
+        "CertMode": "*",
+        "PortCert": "*",
+        "CertFile": "''",
+        "KeyFile": "''"
+      },
+      "sem-efeito": [
+        "BinaryRequest",
+        "BinaryCompatibleMode",
+        "Charset",
+        "Compression",
+        "ContentEncoding",
+        "AcceptEncoding",
+        "Accept",
+        "DatabaseCharSet",
+        "DataCompression",
+        "EncodedStrings",
+        "EncodeStrings",
+        "Encoding",
+        "HandleRedirects",
+        "hEncodeStrings",
+        "MaxAuthRetries",
+        "RedirectMaximum",
+        "UseTaurus"
+      ],
+      "url-host": [
+        "PoolerService",
+        "PoolerURL"
+      ],
+      "url-porta": [
+        "PoolerPort"
+      ],
+      "url-ssl": [
+        "TypeRequest",
+        "UseSSL"
+      ],
+      "url-cliente": "Client",
+      "url-ligacao": "Client",
+      "url-porta-padrao": "8082",
+      "url-host-padrao": "127.0.0.1",
+      "cliente-fixas": {
+        "EngineType": "'Indy'"
+      },
+      "cliente-propriedades": {
+        "RequestTimeOut": "RequestTimeout",
+        "ConnectTimeOut": "ConnectTimeout",
+        "UserAgent": "UserAgent"
+      },
+      "unidades": [
+        "RALIndyClient"
+      ],
+      "rota-partes": [
+        "DataRoute",
+        "ServerContext",
+        "PoolerName"
+      ],
+      "rota-para": "ModuleRoute",
+      "armazenamento-classe": "TRALStorageBINLink",
+      "armazenamento-unit": "RALStorageBIN",
+      "por-codigo": [
+        "OnBeforeConnect",
+        "OnConnection",
+        "DataRoute",
+        "ServerContext"
+      ],
+      "apoio": "RALMigRDWClient",
+      "auth-usuario": [
+        "UserName",
+        "Login"
+      ],
+      "auth-senha": [
+        "Password"
+      ]
     },
     {
       "id": "2.0/rdw-db-tipo-trestdwiddatabase",
@@ -2843,6 +3140,105 @@
       }
     },
     {
+      "id": "2.0/rdw-massive-cache-tdwmassivecache",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form",
+        "pas"
+      ],
+      "de": "TDWMassiveCache",
+      "para": "TDWMassiveCache",
+      "unit": "RALMigRDWClient",
+      "em-codigo": true,
+      "por-codigo": [
+        "MassiveType",
+        "ReflectChanges"
+      ],
+      "padroes": {
+        "MassiveType": "mtMassiveCache",
+        "ReflectChanges": "False"
+      },
+      "apoio": "RALMigRDWClient",
+      "descricao": {
+        "pt-BR": "O TDWMassiveCache continua no seu projeto, pela unit RALMigRDWClient: as alterações dos datasets ligados a ele vão ao servidor juntas, numa transação do RAL. Ele sai do formulário e é criado em código.",
+        "en-US": "TDWMassiveCache stays in your project, through the unit RALMigRDWClient: the changes of the datasets linked to it go to the server together, in one RAL transaction. It leaves the form and is created in code.",
+        "es-ES": "TDWMassiveCache sigue en su proyecto, por la unit RALMigRDWClient: los cambios de los datasets enlazados a él van juntos al servidor, en una transacción de RAL. Sale del formulario y se crea en código."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, confira %nome%.",
+        "en-US": "In %arquivo%, check %nome%.",
+        "es-ES": "En %arquivo%, revise %nome%."
+      },
+      "wiki": "migrar-do-rdw.md"
+    },
+    {
+      "id": "2.0/rdw-massive-cache-trestdwmassivecache",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form",
+        "pas"
+      ],
+      "de": "TRESTDWMassiveCache",
+      "para": "TDWMassiveCache",
+      "unit": "RALMigRDWClient",
+      "em-codigo": true,
+      "por-codigo": [
+        "MassiveType",
+        "ReflectChanges"
+      ],
+      "padroes": {
+        "MassiveType": "mtMassiveCache",
+        "ReflectChanges": "False"
+      },
+      "apoio": "RALMigRDWClient",
+      "descricao": {
+        "pt-BR": "O TRESTDWMassiveCache continua no seu projeto, pela unit RALMigRDWClient: as alterações dos datasets ligados a ele vão ao servidor juntas, numa transação do RAL. Ele sai do formulário e é criado em código.",
+        "en-US": "TRESTDWMassiveCache stays in your project, through the unit RALMigRDWClient: the changes of the datasets linked to it go to the server together, in one RAL transaction. It leaves the form and is created in code.",
+        "es-ES": "TRESTDWMassiveCache sigue en su proyecto, por la unit RALMigRDWClient: los cambios de los datasets enlazados a él van juntos al servidor, en una transacción de RAL. Sale del formulario y se crea en código."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, confira %nome%.",
+        "en-US": "In %arquivo%, check %nome%.",
+        "es-ES": "En %arquivo%, revise %nome%."
+      },
+      "wiki": "migrar-do-rdw.md"
+    },
+    {
+      "id": "2.0/rdw-massive-cache-tralrestdwmassivecache",
+      "topico": "rdw-banco",
+      "acao": "classe-substituir",
+      "onde": [
+        "form",
+        "pas"
+      ],
+      "de": "TRALRESTDWMassiveCache",
+      "para": "TDWMassiveCache",
+      "unit": "RALMigRDWClient",
+      "em-codigo": true,
+      "por-codigo": [
+        "MassiveType",
+        "ReflectChanges"
+      ],
+      "padroes": {
+        "MassiveType": "mtMassiveCache",
+        "ReflectChanges": "False"
+      },
+      "apoio": "RALMigRDWClient",
+      "descricao": {
+        "pt-BR": "O TRALRESTDWMassiveCache continua no seu projeto, pela unit RALMigRDWClient: as alterações dos datasets ligados a ele vão ao servidor juntas, numa transação do RAL. Ele sai do formulário e é criado em código.",
+        "en-US": "TRALRESTDWMassiveCache stays in your project, through the unit RALMigRDWClient: the changes of the datasets linked to it go to the server together, in one RAL transaction. It leaves the form and is created in code.",
+        "es-ES": "TRALRESTDWMassiveCache sigue en su proyecto, por la unit RALMigRDWClient: los cambios de los datasets enlazados a él van juntos al servidor, en una transacción de RAL. Sale del formulario y se crea en código."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, confira %nome%.",
+        "en-US": "In %arquivo%, check %nome%.",
+        "es-ES": "En %arquivo%, revise %nome%."
+      },
+      "wiki": "migrar-do-rdw.md"
+    },
+    {
       "id": "2.0/rdw-db-trestdwclientsql",
       "topico": "rdw-banco",
       "acao": "classe-substituir",
@@ -2854,20 +3250,115 @@
       "unit": "RALDBFiredacMemTable",
       "propriedades": {
         "DataBase": "RALConnection",
-        "UpdateTableName": "UpdateTable"
+        "UpdateTableName": "UpdateTable",
+        "ParamCreate": "ParamCheck"
       },
       "para-lfm": "TRALDBBufDataset",
       "unit-lfm": "RALDBBufDataset",
       "descricao": {
-        "pt-BR": "O TRALRESTDWClientSQL do RESTDW2RAL vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
-        "en-US": "The RESTDW2RAL TRALRESTDWClientSQL becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRALRESTDWClientSQL de RESTDW2RAL pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRALRESTDWClientSQL vira o dataset remoto do RAL (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus), com o mesmo SQL e os mesmos parâmetros. ApplyUpdates(Erro), ExecSQL(Erro), RaiseErrors, AutoCommitData, MasterDataSet e SequenceName continuam funcionando pela unit RALMigRDWClient, criada no seu projeto.",
+        "en-US": "TRALRESTDWClientSQL becomes the RAL remote dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus), with the same SQL and params. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet and SequenceName keep working through the unit RALMigRDWClient, created in your project.",
+        "es-ES": "TRALRESTDWClientSQL pasa a ser el dataset remoto de RAL (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus), con el mismo SQL y los mismos parámetros. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet y SequenceName siguen funcionando por la unit RALMigRDWClient, creada en su proyecto."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "padroes": {
+        "Active": "*",
+        "AutoCommitData": "False",
+        "AutoRefreshAfterCommit": "False",
+        "Filtered": "False",
+        "Filter": "''",
+        "FilterOptions": "[]",
+        "Inactive": "*",
+        "MassiveType": "mtMassiveCache",
+        "MasterCascadeDelete": "True",
+        "MasterFields": "''",
+        "RaiseErrors": "True",
+        "ReflectChanges": "False",
+        "RelationFields.Strings": "()",
+        "SequenceField": "''",
+        "SequenceName": "''",
+        "ThreadRequest": "False"
+      },
+      "sem-efeito": [
+        "ActionCursor",
+        "Aggregates",
+        "BinaryCompatibleMode",
+        "BinaryRequest",
+        "CacheUpdateRecords",
+        "Capacity",
+        "DataCache",
+        "Datapacks",
+        "DatasetClosed",
+        "EncodeStrings",
+        "FetchOptions.*",
+        "FieldDefs",
+        "FieldOptions.*",
+        "FormatOptions.*",
+        "InBlockEvents",
+        "IndexDefs",
+        "MaxIndexesCount",
+        "Options",
+        "ResourceOptions.*",
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
+        "StoreDefs",
+        "UpdateOptions.*"
+      ],
+      "herdadas": [
+        "AutoCalcFields",
+        "BeforeOpen",
+        "AfterOpen",
+        "BeforeClose",
+        "AfterClose",
+        "BeforeInsert",
+        "AfterInsert",
+        "BeforeEdit",
+        "AfterEdit",
+        "BeforePost",
+        "AfterPost",
+        "BeforeCancel",
+        "AfterCancel",
+        "BeforeDelete",
+        "AfterDelete",
+        "BeforeScroll",
+        "AfterScroll",
+        "BeforeRefresh",
+        "AfterRefresh",
+        "OnCalcFields",
+        "OnDeleteError",
+        "OnEditError",
+        "OnFilterRecord",
+        "OnNewRecord",
+        "OnPostError"
+      ],
+      "armazenamento-de": "DataBase",
+      "por-codigo": [
+        "AutoCommitData",
+        "AutoRefreshAfterCommit",
+        "Filter",
+        "Filtered",
+        "FilterOptions",
+        "MassiveCache",
+        "MassiveType",
+        "MasterCascadeDelete",
+        "MasterDataSet",
+        "OnGetDataError",
+        "RaiseErrors",
+        "ReflectChanges",
+        "RelationFields.Strings",
+        "SequenceField",
+        "SequenceName"
+      ],
+      "apoio": "RALMigRDWClient",
+      "ligacoes": [
+        "MassiveCache",
+        "MasterDataSet"
+      ]
     },
     {
       "id": "2.0/rdw-db-tipo-trestdwclientsql",
@@ -3045,7 +3536,9 @@
       "para": "TRALClient",
       "unit": "RALClient",
       "propriedades": {
-        "RequestTimeOut": "RequestTimeout"
+        "RequestTimeOut": "RequestTimeout",
+        "ConnectTimeOut": "ConnectTimeout",
+        "UserAgent": "UserAgent"
       },
       "descricao": {
         "pt-BR": "O cliente TRESTDWIdClientREST do REST DataWare 2.1 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
@@ -3064,9 +3557,105 @@
         "Port"
       ],
       "url-ssl": [
+        "TypeRequest",
         "UseSSL"
       ],
-      "url-porta-padrao": "8082"
+      "url-porta-padrao": "8082",
+      "padroes": {
+        "AuthenticationOptions.AuthorizationOption": "rdwAONone",
+        "AuthenticationOptions.OptionParams.AuthDialog": "*",
+        "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404TitleMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404BodyMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "*",
+        "AuthenticationOptions.OptionParams.AutoGetToken": "*",
+        "AuthenticationOptions.OptionParams.AutoRenewToken": "*",
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.LifeCycle": "*",
+        "AuthenticationOptions.OptionParams.ServerSignature": "*",
+        "AuthenticationOptions.OptionParams.TokenHash": "*",
+        "AuthenticationOptions.OptionParams.TokenRequestType": "*",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.TokenName": "*",
+        "AuthenticationOptions.OptionParams.Token": "*",
+        "Active": "*",
+        "AccessTag": "''",
+        "WelcomeMessage": "''",
+        "AllowCookies": "*",
+        "CriptOptions.Use": "False",
+        "CriptOptions.Key": "*",
+        "ClientConnectionDefs.Active": "False",
+        "Context": "'restdataware'|''",
+        "DataRoute": "'/'|''",
+        "ServerContext": "''",
+        "PoolerURL": "''",
+        "PoolerPrefix": "''",
+        "FailOver": "False",
+        "FailOverConnections": "<>",
+        "FailOverReplaceDefaults": "*",
+        "IgnoreEchoPooler": "*",
+        "MyIP": "*",
+        "PoolerNotFoundMessage": "*",
+        "Proxy": "False",
+        "ProxyOptions.Port": "*",
+        "ProxyOptions.ProxyPort": "*",
+        "ProxyOptions.BasicAuthentication": "False",
+        "ProxyOptions.Login": "''",
+        "ProxyOptions.Server": "''",
+        "ProxyOptions.Password": "''",
+        "StateConnection.AutoCheck": "False",
+        "StateConnection.InTime": "*",
+        "StrsEmpty2Null": "False",
+        "StrsTrim": "False",
+        "StrsTrim2Len": "*",
+        "TypeRequest": "trHttp",
+        "UseSSL": "False",
+        "ThreadRequest": "False",
+        "ParamCreate": "*",
+        "SSLMethod": "*",
+        "SSLMode": "*",
+        "SSLVersions": "*",
+        "VerifyCert": "*",
+        "CertMode": "*",
+        "PortCert": "*",
+        "CertFile": "''",
+        "KeyFile": "''"
+      },
+      "sem-efeito": [
+        "BinaryRequest",
+        "BinaryCompatibleMode",
+        "Charset",
+        "Compression",
+        "ContentEncoding",
+        "AcceptEncoding",
+        "Accept",
+        "DatabaseCharSet",
+        "DataCompression",
+        "EncodedStrings",
+        "EncodeStrings",
+        "Encoding",
+        "HandleRedirects",
+        "hEncodeStrings",
+        "MaxAuthRetries",
+        "RedirectMaximum",
+        "UseTaurus"
+      ],
+      "fixas": {
+        "EngineType": "'Indy'"
+      },
+      "unidades": [
+        "RALIndyClient"
+      ],
+      "auth-usuario": [
+        "UserName",
+        "Login"
+      ],
+      "auth-senha": [
+        "Password"
+      ]
     },
     {
       "id": "2.0/rdw-cliente-trestdwidclientpooler",
@@ -3079,7 +3668,9 @@
       "para": "TRALClient",
       "unit": "RALClient",
       "propriedades": {
-        "RequestTimeOut": "RequestTimeout"
+        "RequestTimeOut": "RequestTimeout",
+        "ConnectTimeOut": "ConnectTimeout",
+        "UserAgent": "UserAgent"
       },
       "descricao": {
         "pt-BR": "O cliente TRESTDWIdClientPooler do REST DataWare 2.1 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
@@ -3098,9 +3689,105 @@
         "Port"
       ],
       "url-ssl": [
+        "TypeRequest",
         "UseSSL"
       ],
-      "url-porta-padrao": "8082"
+      "url-porta-padrao": "8082",
+      "padroes": {
+        "AuthenticationOptions.AuthorizationOption": "rdwAONone",
+        "AuthenticationOptions.OptionParams.AuthDialog": "*",
+        "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404TitleMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404BodyMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "*",
+        "AuthenticationOptions.OptionParams.AutoGetToken": "*",
+        "AuthenticationOptions.OptionParams.AutoRenewToken": "*",
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.LifeCycle": "*",
+        "AuthenticationOptions.OptionParams.ServerSignature": "*",
+        "AuthenticationOptions.OptionParams.TokenHash": "*",
+        "AuthenticationOptions.OptionParams.TokenRequestType": "*",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.TokenName": "*",
+        "AuthenticationOptions.OptionParams.Token": "*",
+        "Active": "*",
+        "AccessTag": "''",
+        "WelcomeMessage": "''",
+        "AllowCookies": "*",
+        "CriptOptions.Use": "False",
+        "CriptOptions.Key": "*",
+        "ClientConnectionDefs.Active": "False",
+        "Context": "'restdataware'|''",
+        "DataRoute": "'/'|''",
+        "ServerContext": "''",
+        "PoolerURL": "''",
+        "PoolerPrefix": "''",
+        "FailOver": "False",
+        "FailOverConnections": "<>",
+        "FailOverReplaceDefaults": "*",
+        "IgnoreEchoPooler": "*",
+        "MyIP": "*",
+        "PoolerNotFoundMessage": "*",
+        "Proxy": "False",
+        "ProxyOptions.Port": "*",
+        "ProxyOptions.ProxyPort": "*",
+        "ProxyOptions.BasicAuthentication": "False",
+        "ProxyOptions.Login": "''",
+        "ProxyOptions.Server": "''",
+        "ProxyOptions.Password": "''",
+        "StateConnection.AutoCheck": "False",
+        "StateConnection.InTime": "*",
+        "StrsEmpty2Null": "False",
+        "StrsTrim": "False",
+        "StrsTrim2Len": "*",
+        "TypeRequest": "trHttp",
+        "UseSSL": "False",
+        "ThreadRequest": "False",
+        "ParamCreate": "*",
+        "SSLMethod": "*",
+        "SSLMode": "*",
+        "SSLVersions": "*",
+        "VerifyCert": "*",
+        "CertMode": "*",
+        "PortCert": "*",
+        "CertFile": "''",
+        "KeyFile": "''"
+      },
+      "sem-efeito": [
+        "BinaryRequest",
+        "BinaryCompatibleMode",
+        "Charset",
+        "Compression",
+        "ContentEncoding",
+        "AcceptEncoding",
+        "Accept",
+        "DatabaseCharSet",
+        "DataCompression",
+        "EncodedStrings",
+        "EncodeStrings",
+        "Encoding",
+        "HandleRedirects",
+        "hEncodeStrings",
+        "MaxAuthRetries",
+        "RedirectMaximum",
+        "UseTaurus"
+      ],
+      "fixas": {
+        "EngineType": "'Indy'"
+      },
+      "unidades": [
+        "RALIndyClient"
+      ],
+      "auth-usuario": [
+        "UserName",
+        "Login"
+      ],
+      "auth-senha": [
+        "Password"
+      ]
     },
     {
       "id": "2.0/rdw-cliente-tipo-trestdwidclientpooler",
@@ -3617,9 +4304,9 @@
       "unit": "RALDBConnection",
       "propriedades": {},
       "descricao": {
-        "pt-BR": "O TRESTDWIdDatabase do REST DataWare 2.1 vira a conexão do cliente com o módulo de banco: TRALDBConnection. O que não tem par direto sai do formulário e aparece como item para você. Crie um TRALClient com a URL e a porta do servidor e ligue-o à conexão (Client); PoolerURL, PoolerPort, proxy e autenticação do RDW passam para o TRALClient.",
-        "en-US": "The REST DataWare 2.1 TRESTDWIdDatabase becomes the client connection to the database module: TRALDBConnection. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRESTDWIdDatabase de REST DataWare 2.1 pasa a ser la conexión del cliente con el módulo de base de datos: TRALDBConnection. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRESTDWIdDatabase vira um TRALDBConnection com o seu TRALClient: endereço, tempos limite e usuário vão para o cliente, e o pooler vira ModuleRoute. Os eventos e o que o código usa (Active, PoolerService, PoolerPort, OnBeforeConnect...) continuam funcionando pela unit RALMigRDWClient, criada no seu projeto.",
+        "en-US": "TRESTDWIdDatabase becomes a TRALDBConnection with its TRALClient: address, timeouts and user go to the client, and the pooler becomes ModuleRoute. The events and what the code uses (Active, PoolerService, PoolerPort, OnBeforeConnect...) keep working through the unit RALMigRDWClient, created in your project.",
+        "es-ES": "TRESTDWIdDatabase pasa a ser un TRALDBConnection con su TRALClient: dirección, tiempos límite y usuario van al cliente, y el pooler pasa a ModuleRoute. Los eventos y lo que usa el código (Active, PoolerService, PoolerPort, OnBeforeConnect...) siguen funcionando por la unit RALMigRDWClient, creada en su proyecto."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
@@ -3634,11 +4321,128 @@
         "PoolerPort"
       ],
       "url-ssl": [
+        "TypeRequest",
         "UseSSL"
       ],
       "url-cliente": "Client",
       "url-ligacao": "Client",
-      "url-porta-padrao": "8082"
+      "url-porta-padrao": "8082",
+      "padroes": {
+        "AuthenticationOptions.AuthorizationOption": "rdwAONone",
+        "AuthenticationOptions.OptionParams.AuthDialog": "*",
+        "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404TitleMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404BodyMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "*",
+        "AuthenticationOptions.OptionParams.AutoGetToken": "*",
+        "AuthenticationOptions.OptionParams.AutoRenewToken": "*",
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.LifeCycle": "*",
+        "AuthenticationOptions.OptionParams.ServerSignature": "*",
+        "AuthenticationOptions.OptionParams.TokenHash": "*",
+        "AuthenticationOptions.OptionParams.TokenRequestType": "*",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.TokenName": "*",
+        "AuthenticationOptions.OptionParams.Token": "*",
+        "Active": "*",
+        "AccessTag": "''",
+        "WelcomeMessage": "''",
+        "AllowCookies": "*",
+        "CriptOptions.Use": "False",
+        "CriptOptions.Key": "*",
+        "ClientConnectionDefs.Active": "False",
+        "Context": "'restdataware'|''",
+        "DataRoute": "'/'|''",
+        "ServerContext": "''",
+        "PoolerURL": "''",
+        "PoolerPrefix": "''",
+        "FailOver": "False",
+        "FailOverConnections": "<>",
+        "FailOverReplaceDefaults": "*",
+        "IgnoreEchoPooler": "*",
+        "MyIP": "*",
+        "PoolerNotFoundMessage": "*",
+        "Proxy": "False",
+        "ProxyOptions.Port": "*",
+        "ProxyOptions.ProxyPort": "*",
+        "ProxyOptions.BasicAuthentication": "False",
+        "ProxyOptions.Login": "''",
+        "ProxyOptions.Server": "''",
+        "ProxyOptions.Password": "''",
+        "StateConnection.AutoCheck": "False",
+        "StateConnection.InTime": "*",
+        "StrsEmpty2Null": "False",
+        "StrsTrim": "False",
+        "StrsTrim2Len": "*",
+        "TypeRequest": "trHttp",
+        "UseSSL": "False",
+        "ThreadRequest": "False",
+        "ParamCreate": "*",
+        "SSLMethod": "*",
+        "SSLMode": "*",
+        "SSLVersions": "*",
+        "VerifyCert": "*",
+        "CertMode": "*",
+        "PortCert": "*",
+        "CertFile": "''",
+        "KeyFile": "''"
+      },
+      "sem-efeito": [
+        "BinaryRequest",
+        "BinaryCompatibleMode",
+        "Charset",
+        "Compression",
+        "ContentEncoding",
+        "AcceptEncoding",
+        "Accept",
+        "DatabaseCharSet",
+        "DataCompression",
+        "EncodedStrings",
+        "EncodeStrings",
+        "Encoding",
+        "HandleRedirects",
+        "hEncodeStrings",
+        "MaxAuthRetries",
+        "RedirectMaximum",
+        "UseTaurus"
+      ],
+      "url-host-padrao": "127.0.0.1",
+      "cliente-fixas": {
+        "EngineType": "'Indy'"
+      },
+      "cliente-propriedades": {
+        "RequestTimeOut": "RequestTimeout",
+        "ConnectTimeOut": "ConnectTimeout",
+        "UserAgent": "UserAgent"
+      },
+      "unidades": [
+        "RALIndyClient"
+      ],
+      "rota-partes": [
+        "DataRoute",
+        "ServerContext",
+        "PoolerName"
+      ],
+      "rota-para": "ModuleRoute",
+      "armazenamento-classe": "TRALStorageBINLink",
+      "armazenamento-unit": "RALStorageBIN",
+      "por-codigo": [
+        "OnBeforeConnect",
+        "OnConnection",
+        "DataRoute",
+        "ServerContext"
+      ],
+      "apoio": "RALMigRDWClient",
+      "auth-usuario": [
+        "UserName",
+        "Login"
+      ],
+      "auth-senha": [
+        "Password"
+      ]
     },
     {
       "id": "2.0/rdw-db-trestdwclientsql-2.1",
@@ -3652,20 +4456,115 @@
       "unit": "RALDBFiredacMemTable",
       "propriedades": {
         "DataBase": "RALConnection",
-        "UpdateTableName": "UpdateTable"
+        "UpdateTableName": "UpdateTable",
+        "ParamCreate": "ParamCheck"
       },
       "para-lfm": "TRALDBBufDataset",
       "unit-lfm": "RALDBBufDataset",
       "descricao": {
-        "pt-BR": "O TRESTDWClientSQL do REST DataWare 2.1 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
-        "en-US": "The REST DataWare 2.1 TRESTDWClientSQL becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRESTDWClientSQL de REST DataWare 2.1 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRESTDWClientSQL vira o dataset remoto do RAL (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus), com o mesmo SQL e os mesmos parâmetros. ApplyUpdates(Erro), ExecSQL(Erro), RaiseErrors, AutoCommitData, MasterDataSet e SequenceName continuam funcionando pela unit RALMigRDWClient, criada no seu projeto.",
+        "en-US": "TRESTDWClientSQL becomes the RAL remote dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus), with the same SQL and params. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet and SequenceName keep working through the unit RALMigRDWClient, created in your project.",
+        "es-ES": "TRESTDWClientSQL pasa a ser el dataset remoto de RAL (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus), con el mismo SQL y los mismos parámetros. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet y SequenceName siguen funcionando por la unit RALMigRDWClient, creada en su proyecto."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "padroes": {
+        "Active": "*",
+        "AutoCommitData": "False",
+        "AutoRefreshAfterCommit": "False",
+        "Filtered": "False",
+        "Filter": "''",
+        "FilterOptions": "[]",
+        "Inactive": "*",
+        "MassiveType": "mtMassiveCache",
+        "MasterCascadeDelete": "True",
+        "MasterFields": "''",
+        "RaiseErrors": "True",
+        "ReflectChanges": "False",
+        "RelationFields.Strings": "()",
+        "SequenceField": "''",
+        "SequenceName": "''",
+        "ThreadRequest": "False"
+      },
+      "sem-efeito": [
+        "ActionCursor",
+        "Aggregates",
+        "BinaryCompatibleMode",
+        "BinaryRequest",
+        "CacheUpdateRecords",
+        "Capacity",
+        "DataCache",
+        "Datapacks",
+        "DatasetClosed",
+        "EncodeStrings",
+        "FetchOptions.*",
+        "FieldDefs",
+        "FieldOptions.*",
+        "FormatOptions.*",
+        "InBlockEvents",
+        "IndexDefs",
+        "MaxIndexesCount",
+        "Options",
+        "ResourceOptions.*",
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
+        "StoreDefs",
+        "UpdateOptions.*"
+      ],
+      "herdadas": [
+        "AutoCalcFields",
+        "BeforeOpen",
+        "AfterOpen",
+        "BeforeClose",
+        "AfterClose",
+        "BeforeInsert",
+        "AfterInsert",
+        "BeforeEdit",
+        "AfterEdit",
+        "BeforePost",
+        "AfterPost",
+        "BeforeCancel",
+        "AfterCancel",
+        "BeforeDelete",
+        "AfterDelete",
+        "BeforeScroll",
+        "AfterScroll",
+        "BeforeRefresh",
+        "AfterRefresh",
+        "OnCalcFields",
+        "OnDeleteError",
+        "OnEditError",
+        "OnFilterRecord",
+        "OnNewRecord",
+        "OnPostError"
+      ],
+      "armazenamento-de": "DataBase",
+      "por-codigo": [
+        "AutoCommitData",
+        "AutoRefreshAfterCommit",
+        "Filter",
+        "Filtered",
+        "FilterOptions",
+        "MassiveCache",
+        "MassiveType",
+        "MasterCascadeDelete",
+        "MasterDataSet",
+        "OnGetDataError",
+        "RaiseErrors",
+        "ReflectChanges",
+        "RelationFields.Strings",
+        "SequenceField",
+        "SequenceName"
+      ],
+      "apoio": "RALMigRDWClient",
+      "ligacoes": [
+        "MassiveCache",
+        "MasterDataSet"
+      ]
     },
     {
       "id": "2.0/rdw-db-trestdwupdatesql",
@@ -3725,20 +4624,116 @@
       "para": "TRALDBFDMemTable",
       "unit": "RALDBFiredacMemTable",
       "propriedades": {
-        "DataBase": "RALConnection"
+        "DataBase": "RALConnection",
+        "UpdateTableName": "UpdateTable",
+        "ParamCreate": "ParamCheck"
       },
       "para-lfm": "TRALDBBufDataset",
       "unit-lfm": "RALDBBufDataset",
       "descricao": {
-        "pt-BR": "O TRESTDWStoredProcedure do REST DataWare 2.1 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
-        "en-US": "The REST DataWare 2.1 TRESTDWStoredProcedure becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRESTDWStoredProcedure de REST DataWare 2.1 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRESTDWStoredProcedure vira o dataset remoto do RAL (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus), com o mesmo SQL e os mesmos parâmetros. ApplyUpdates(Erro), ExecSQL(Erro), RaiseErrors, AutoCommitData, MasterDataSet e SequenceName continuam funcionando pela unit RALMigRDWClient, criada no seu projeto.",
+        "en-US": "TRESTDWStoredProcedure becomes the RAL remote dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus), with the same SQL and params. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet and SequenceName keep working through the unit RALMigRDWClient, created in your project.",
+        "es-ES": "TRESTDWStoredProcedure pasa a ser el dataset remoto de RAL (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus), con el mismo SQL y los mismos parámetros. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet y SequenceName siguen funcionando por la unit RALMigRDWClient, creada en su proyecto."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "padroes": {
+        "Active": "*",
+        "AutoCommitData": "False",
+        "AutoRefreshAfterCommit": "False",
+        "Filtered": "False",
+        "Filter": "''",
+        "FilterOptions": "[]",
+        "Inactive": "*",
+        "MassiveType": "mtMassiveCache",
+        "MasterCascadeDelete": "True",
+        "MasterFields": "''",
+        "RaiseErrors": "True",
+        "ReflectChanges": "False",
+        "RelationFields.Strings": "()",
+        "SequenceField": "''",
+        "SequenceName": "''",
+        "ThreadRequest": "False"
+      },
+      "sem-efeito": [
+        "ActionCursor",
+        "Aggregates",
+        "BinaryCompatibleMode",
+        "BinaryRequest",
+        "CacheUpdateRecords",
+        "Capacity",
+        "DataCache",
+        "Datapacks",
+        "DatasetClosed",
+        "EncodeStrings",
+        "FetchOptions.*",
+        "FieldDefs",
+        "FieldOptions.*",
+        "FormatOptions.*",
+        "InBlockEvents",
+        "IndexDefs",
+        "MaxIndexesCount",
+        "Options",
+        "ResourceOptions.*",
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
+        "StoreDefs",
+        "UpdateOptions.*"
+      ],
+      "herdadas": [
+        "AutoCalcFields",
+        "BeforeOpen",
+        "AfterOpen",
+        "BeforeClose",
+        "AfterClose",
+        "BeforeInsert",
+        "AfterInsert",
+        "BeforeEdit",
+        "AfterEdit",
+        "BeforePost",
+        "AfterPost",
+        "BeforeCancel",
+        "AfterCancel",
+        "BeforeDelete",
+        "AfterDelete",
+        "BeforeScroll",
+        "AfterScroll",
+        "BeforeRefresh",
+        "AfterRefresh",
+        "OnCalcFields",
+        "OnDeleteError",
+        "OnEditError",
+        "OnFilterRecord",
+        "OnNewRecord",
+        "OnPostError"
+      ],
+      "armazenamento-de": "DataBase",
+      "por-codigo": [
+        "AutoCommitData",
+        "AutoRefreshAfterCommit",
+        "Filter",
+        "Filtered",
+        "FilterOptions",
+        "MassiveCache",
+        "MassiveType",
+        "MasterCascadeDelete",
+        "MasterDataSet",
+        "OnGetDataError",
+        "RaiseErrors",
+        "ReflectChanges",
+        "RelationFields.Strings",
+        "SequenceField",
+        "SequenceName"
+      ],
+      "apoio": "RALMigRDWClient",
+      "ligacoes": [
+        "MassiveCache",
+        "MasterDataSet"
+      ]
     },
     {
       "id": "2.0/rdw-db-tipo-trestdwstoredprocedure",
@@ -3778,20 +4773,116 @@
       "unit": "RALDBFiredacMemTable",
       "propriedades": {
         "DataBase": "RALConnection",
-        "TableName": "UpdateTable"
+        "TableName": "UpdateTable",
+        "ParamCreate": "ParamCheck"
       },
       "para-lfm": "TRALDBBufDataset",
       "unit-lfm": "RALDBBufDataset",
       "descricao": {
-        "pt-BR": "O TRESTDWTable do REST DataWare 2.1 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
-        "en-US": "The REST DataWare 2.1 TRESTDWTable becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRESTDWTable de REST DataWare 2.1 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRESTDWTable vira o dataset remoto do RAL (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus), com o mesmo SQL e os mesmos parâmetros. ApplyUpdates(Erro), ExecSQL(Erro), RaiseErrors, AutoCommitData, MasterDataSet e SequenceName continuam funcionando pela unit RALMigRDWClient, criada no seu projeto.",
+        "en-US": "TRESTDWTable becomes the RAL remote dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus), with the same SQL and params. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet and SequenceName keep working through the unit RALMigRDWClient, created in your project.",
+        "es-ES": "TRESTDWTable pasa a ser el dataset remoto de RAL (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus), con el mismo SQL y los mismos parámetros. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet y SequenceName siguen funcionando por la unit RALMigRDWClient, creada en su proyecto."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "sql-da-tabela": "TableName",
+      "padroes": {
+        "Active": "*",
+        "AutoCommitData": "False",
+        "AutoRefreshAfterCommit": "False",
+        "Filtered": "False",
+        "Filter": "''",
+        "FilterOptions": "[]",
+        "Inactive": "*",
+        "MassiveType": "mtMassiveCache",
+        "MasterCascadeDelete": "True",
+        "MasterFields": "''",
+        "RaiseErrors": "True",
+        "ReflectChanges": "False",
+        "RelationFields.Strings": "()",
+        "SequenceField": "''",
+        "SequenceName": "''",
+        "ThreadRequest": "False"
+      },
+      "sem-efeito": [
+        "ActionCursor",
+        "Aggregates",
+        "BinaryCompatibleMode",
+        "BinaryRequest",
+        "CacheUpdateRecords",
+        "Capacity",
+        "DataCache",
+        "Datapacks",
+        "DatasetClosed",
+        "EncodeStrings",
+        "FetchOptions.*",
+        "FieldDefs",
+        "FieldOptions.*",
+        "FormatOptions.*",
+        "InBlockEvents",
+        "IndexDefs",
+        "MaxIndexesCount",
+        "Options",
+        "ResourceOptions.*",
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
+        "StoreDefs",
+        "UpdateOptions.*"
+      ],
+      "herdadas": [
+        "AutoCalcFields",
+        "BeforeOpen",
+        "AfterOpen",
+        "BeforeClose",
+        "AfterClose",
+        "BeforeInsert",
+        "AfterInsert",
+        "BeforeEdit",
+        "AfterEdit",
+        "BeforePost",
+        "AfterPost",
+        "BeforeCancel",
+        "AfterCancel",
+        "BeforeDelete",
+        "AfterDelete",
+        "BeforeScroll",
+        "AfterScroll",
+        "BeforeRefresh",
+        "AfterRefresh",
+        "OnCalcFields",
+        "OnDeleteError",
+        "OnEditError",
+        "OnFilterRecord",
+        "OnNewRecord",
+        "OnPostError"
+      ],
+      "armazenamento-de": "DataBase",
+      "por-codigo": [
+        "AutoCommitData",
+        "AutoRefreshAfterCommit",
+        "Filter",
+        "Filtered",
+        "FilterOptions",
+        "MassiveCache",
+        "MassiveType",
+        "MasterCascadeDelete",
+        "MasterDataSet",
+        "OnGetDataError",
+        "RaiseErrors",
+        "ReflectChanges",
+        "RelationFields.Strings",
+        "SequenceField",
+        "SequenceName"
+      ],
+      "apoio": "RALMigRDWClient",
+      "ligacoes": [
+        "MassiveCache",
+        "MasterDataSet"
+      ]
     },
     {
       "id": "2.0/rdw-db-tipo-trestdwtable",
@@ -3827,21 +4918,82 @@
         "form"
       ],
       "de": "TRESTDWMemTable",
-      "para": "TRALDBFDMemTable",
-      "unit": "RALDBFiredacMemTable",
+      "para": "TFDMemTable",
+      "unit": "FireDAC.Comp.Client",
       "propriedades": {},
-      "para-lfm": "TRALDBBufDataset",
-      "unit-lfm": "RALDBBufDataset",
+      "para-lfm": "TBufDataset",
+      "unit-lfm": "BufDataset",
       "descricao": {
-        "pt-BR": "O TRESTDWMemTable do REST DataWare 2.1 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
-        "en-US": "The REST DataWare 2.1 TRESTDWMemTable becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRESTDWMemTable de REST DataWare 2.1 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRESTDWMemTable é uma tabela só em memória: vira TFDMemTable no Delphi e TBufDataset no Lazarus.",
+        "en-US": "TRESTDWMemTable is an in-memory table: it becomes TFDMemTable on Delphi and TBufDataset on Lazarus.",
+        "es-ES": "TRESTDWMemTable es una tabla solo en memoria: pasa a ser TFDMemTable en Delphi y TBufDataset en Lazarus."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "manter": [
+        "AutoCalcFields",
+        "BeforeOpen",
+        "AfterOpen",
+        "BeforeClose",
+        "AfterClose",
+        "BeforeInsert",
+        "AfterInsert",
+        "BeforeEdit",
+        "AfterEdit",
+        "BeforePost",
+        "AfterPost",
+        "BeforeCancel",
+        "AfterCancel",
+        "BeforeDelete",
+        "AfterDelete",
+        "BeforeScroll",
+        "AfterScroll",
+        "BeforeRefresh",
+        "AfterRefresh",
+        "OnCalcFields",
+        "OnDeleteError",
+        "OnEditError",
+        "OnFilterRecord",
+        "OnNewRecord",
+        "OnPostError",
+        "FieldDefs",
+        "Filter",
+        "Filtered",
+        "IndexFieldNames",
+        "StoreDefs"
+      ],
+      "padroes": {
+        "Active": "*",
+        "FilterOptions": "[]",
+        "MasterFields": "''"
+      },
+      "sem-efeito": [
+        "ActionCursor",
+        "Aggregates",
+        "BinaryCompatibleMode",
+        "BinaryRequest",
+        "CacheUpdateRecords",
+        "Capacity",
+        "DataCache",
+        "Datapacks",
+        "DatasetClosed",
+        "EncodeStrings",
+        "FetchOptions.*",
+        "FieldOptions.*",
+        "FormatOptions.*",
+        "InBlockEvents",
+        "IndexDefs",
+        "MaxIndexesCount",
+        "Options",
+        "ResourceOptions.*",
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
+        "UpdateOptions.*"
+      ]
     },
     {
       "id": "2.0/rdw-db-tipo-trestdwmemtable",
@@ -3853,7 +5005,7 @@
         "lpr"
       ],
       "mapa": {
-        "TRESTDWMemTable": "TRALDBFDMemTable"
+        "TRESTDWMemTable": "TFDMemTable"
       },
       "descricao": {
         "pt-BR": "O tipo TRESTDWMemTable nas declarações do código passa a TRALDBFDMemTable.",
@@ -3866,7 +5018,7 @@
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       },
       "mapa-lazarus": {
-        "TRESTDWMemTable": "TRALDBBufDataset"
+        "TRESTDWMemTable": "TBufDataset"
       }
     },
     {
@@ -3947,7 +5099,9 @@
       "para": "TRALClient",
       "unit": "RALClient",
       "propriedades": {
-        "RequestTimeOut": "RequestTimeout"
+        "RequestTimeOut": "RequestTimeout",
+        "ConnectTimeOut": "ConnectTimeout",
+        "UserAgent": "UserAgent"
       },
       "descricao": {
         "pt-BR": "O cliente TRESTClientPooler do REST DataWare 1.4 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
@@ -3966,9 +5120,105 @@
         "Port"
       ],
       "url-ssl": [
+        "TypeRequest",
         "UseSSL"
       ],
-      "url-porta-padrao": "8082"
+      "url-porta-padrao": "8082",
+      "padroes": {
+        "AuthenticationOptions.AuthorizationOption": "rdwAONone",
+        "AuthenticationOptions.OptionParams.AuthDialog": "*",
+        "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404TitleMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404BodyMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "*",
+        "AuthenticationOptions.OptionParams.AutoGetToken": "*",
+        "AuthenticationOptions.OptionParams.AutoRenewToken": "*",
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.LifeCycle": "*",
+        "AuthenticationOptions.OptionParams.ServerSignature": "*",
+        "AuthenticationOptions.OptionParams.TokenHash": "*",
+        "AuthenticationOptions.OptionParams.TokenRequestType": "*",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.TokenName": "*",
+        "AuthenticationOptions.OptionParams.Token": "*",
+        "Active": "*",
+        "AccessTag": "''",
+        "WelcomeMessage": "''",
+        "AllowCookies": "*",
+        "CriptOptions.Use": "False",
+        "CriptOptions.Key": "*",
+        "ClientConnectionDefs.Active": "False",
+        "Context": "'restdataware'|''",
+        "DataRoute": "'/'|''",
+        "ServerContext": "''",
+        "PoolerURL": "''",
+        "PoolerPrefix": "''",
+        "FailOver": "False",
+        "FailOverConnections": "<>",
+        "FailOverReplaceDefaults": "*",
+        "IgnoreEchoPooler": "*",
+        "MyIP": "*",
+        "PoolerNotFoundMessage": "*",
+        "Proxy": "False",
+        "ProxyOptions.Port": "*",
+        "ProxyOptions.ProxyPort": "*",
+        "ProxyOptions.BasicAuthentication": "False",
+        "ProxyOptions.Login": "''",
+        "ProxyOptions.Server": "''",
+        "ProxyOptions.Password": "''",
+        "StateConnection.AutoCheck": "False",
+        "StateConnection.InTime": "*",
+        "StrsEmpty2Null": "False",
+        "StrsTrim": "False",
+        "StrsTrim2Len": "*",
+        "TypeRequest": "trHttp",
+        "UseSSL": "False",
+        "ThreadRequest": "False",
+        "ParamCreate": "*",
+        "SSLMethod": "*",
+        "SSLMode": "*",
+        "SSLVersions": "*",
+        "VerifyCert": "*",
+        "CertMode": "*",
+        "PortCert": "*",
+        "CertFile": "''",
+        "KeyFile": "''"
+      },
+      "sem-efeito": [
+        "BinaryRequest",
+        "BinaryCompatibleMode",
+        "Charset",
+        "Compression",
+        "ContentEncoding",
+        "AcceptEncoding",
+        "Accept",
+        "DatabaseCharSet",
+        "DataCompression",
+        "EncodedStrings",
+        "EncodeStrings",
+        "Encoding",
+        "HandleRedirects",
+        "hEncodeStrings",
+        "MaxAuthRetries",
+        "RedirectMaximum",
+        "UseTaurus"
+      ],
+      "fixas": {
+        "EngineType": "'Indy'"
+      },
+      "unidades": [
+        "RALIndyClient"
+      ],
+      "auth-usuario": [
+        "UserName",
+        "Login"
+      ],
+      "auth-senha": [
+        "Password"
+      ]
     },
     {
       "id": "2.0/rdw-cliente-tipo-trestclientpooler",
@@ -4004,7 +5254,9 @@
       "para": "TRALClient",
       "unit": "RALClient",
       "propriedades": {
-        "RequestTimeOut": "RequestTimeout"
+        "RequestTimeOut": "RequestTimeout",
+        "ConnectTimeOut": "ConnectTimeout",
+        "UserAgent": "UserAgent"
       },
       "descricao": {
         "pt-BR": "O cliente TDWClientREST do REST DataWare 1.4 vira um TRALClient. RequestTimeOut passa a RequestTimeout; Host e Porta viram a BaseURL e a autenticação vira um plugin de cliente, e o que não tem equivalente sai do formulário e aparece como item para você.",
@@ -4023,9 +5275,105 @@
         "Port"
       ],
       "url-ssl": [
+        "TypeRequest",
         "UseSSL"
       ],
-      "url-porta-padrao": "8082"
+      "url-porta-padrao": "8082",
+      "padroes": {
+        "AuthenticationOptions.AuthorizationOption": "rdwAONone",
+        "AuthenticationOptions.OptionParams.AuthDialog": "*",
+        "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404TitleMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404BodyMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "*",
+        "AuthenticationOptions.OptionParams.AutoGetToken": "*",
+        "AuthenticationOptions.OptionParams.AutoRenewToken": "*",
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.LifeCycle": "*",
+        "AuthenticationOptions.OptionParams.ServerSignature": "*",
+        "AuthenticationOptions.OptionParams.TokenHash": "*",
+        "AuthenticationOptions.OptionParams.TokenRequestType": "*",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.TokenName": "*",
+        "AuthenticationOptions.OptionParams.Token": "*",
+        "Active": "*",
+        "AccessTag": "''",
+        "WelcomeMessage": "''",
+        "AllowCookies": "*",
+        "CriptOptions.Use": "False",
+        "CriptOptions.Key": "*",
+        "ClientConnectionDefs.Active": "False",
+        "Context": "'restdataware'|''",
+        "DataRoute": "'/'|''",
+        "ServerContext": "''",
+        "PoolerURL": "''",
+        "PoolerPrefix": "''",
+        "FailOver": "False",
+        "FailOverConnections": "<>",
+        "FailOverReplaceDefaults": "*",
+        "IgnoreEchoPooler": "*",
+        "MyIP": "*",
+        "PoolerNotFoundMessage": "*",
+        "Proxy": "False",
+        "ProxyOptions.Port": "*",
+        "ProxyOptions.ProxyPort": "*",
+        "ProxyOptions.BasicAuthentication": "False",
+        "ProxyOptions.Login": "''",
+        "ProxyOptions.Server": "''",
+        "ProxyOptions.Password": "''",
+        "StateConnection.AutoCheck": "False",
+        "StateConnection.InTime": "*",
+        "StrsEmpty2Null": "False",
+        "StrsTrim": "False",
+        "StrsTrim2Len": "*",
+        "TypeRequest": "trHttp",
+        "UseSSL": "False",
+        "ThreadRequest": "False",
+        "ParamCreate": "*",
+        "SSLMethod": "*",
+        "SSLMode": "*",
+        "SSLVersions": "*",
+        "VerifyCert": "*",
+        "CertMode": "*",
+        "PortCert": "*",
+        "CertFile": "''",
+        "KeyFile": "''"
+      },
+      "sem-efeito": [
+        "BinaryRequest",
+        "BinaryCompatibleMode",
+        "Charset",
+        "Compression",
+        "ContentEncoding",
+        "AcceptEncoding",
+        "Accept",
+        "DatabaseCharSet",
+        "DataCompression",
+        "EncodedStrings",
+        "EncodeStrings",
+        "Encoding",
+        "HandleRedirects",
+        "hEncodeStrings",
+        "MaxAuthRetries",
+        "RedirectMaximum",
+        "UseTaurus"
+      ],
+      "fixas": {
+        "EngineType": "'Indy'"
+      },
+      "unidades": [
+        "RALIndyClient"
+      ],
+      "auth-usuario": [
+        "UserName",
+        "Login"
+      ],
+      "auth-senha": [
+        "Password"
+      ]
     },
     {
       "id": "2.0/rdw-cliente-tipo-tdwclientrest",
@@ -4264,9 +5612,9 @@
       "unit": "RALDBConnection",
       "propriedades": {},
       "descricao": {
-        "pt-BR": "O TRESTDWDataBase do REST DataWare 1.4 vira a conexão do cliente com o módulo de banco: TRALDBConnection. O que não tem par direto sai do formulário e aparece como item para você. Crie um TRALClient com a URL e a porta do servidor e ligue-o à conexão (Client); PoolerURL, PoolerPort, proxy e autenticação do RDW passam para o TRALClient.",
-        "en-US": "The REST DataWare 1.4 TRESTDWDataBase becomes the client connection to the database module: TRALDBConnection. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRESTDWDataBase de REST DataWare 1.4 pasa a ser la conexión del cliente con el módulo de base de datos: TRALDBConnection. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRESTDWDataBase vira um TRALDBConnection com o seu TRALClient: endereço, tempos limite e usuário vão para o cliente, e o pooler vira ModuleRoute. Os eventos e o que o código usa (Active, PoolerService, PoolerPort, OnBeforeConnect...) continuam funcionando pela unit RALMigRDWClient, criada no seu projeto.",
+        "en-US": "TRESTDWDataBase becomes a TRALDBConnection with its TRALClient: address, timeouts and user go to the client, and the pooler becomes ModuleRoute. The events and what the code uses (Active, PoolerService, PoolerPort, OnBeforeConnect...) keep working through the unit RALMigRDWClient, created in your project.",
+        "es-ES": "TRESTDWDataBase pasa a ser un TRALDBConnection con su TRALClient: dirección, tiempos límite y usuario van al cliente, y el pooler pasa a ModuleRoute. Los eventos y lo que usa el código (Active, PoolerService, PoolerPort, OnBeforeConnect...) siguen funcionando por la unit RALMigRDWClient, creada en su proyecto."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
@@ -4281,11 +5629,128 @@
         "PoolerPort"
       ],
       "url-ssl": [
+        "TypeRequest",
         "UseSSL"
       ],
       "url-cliente": "Client",
       "url-ligacao": "Client",
-      "url-porta-padrao": "8082"
+      "url-porta-padrao": "8082",
+      "padroes": {
+        "AuthenticationOptions.AuthorizationOption": "rdwAONone",
+        "AuthenticationOptions.OptionParams.AuthDialog": "*",
+        "AuthenticationOptions.OptionParams.CustomDialogAuthMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404TitleMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404BodyMessage": "*",
+        "AuthenticationOptions.OptionParams.Custom404FooterMessage": "*",
+        "AuthenticationOptions.OptionParams.AutoGetToken": "*",
+        "AuthenticationOptions.OptionParams.AutoRenewToken": "*",
+        "AuthenticationOptions.OptionParams.GetTokenEvent": "*",
+        "AuthenticationOptions.OptionParams.GetTokenRoutes": "*",
+        "AuthenticationOptions.OptionParams.Key": "*",
+        "AuthenticationOptions.OptionParams.CryptType": "*",
+        "AuthenticationOptions.OptionParams.LifeCycle": "*",
+        "AuthenticationOptions.OptionParams.ServerSignature": "*",
+        "AuthenticationOptions.OptionParams.TokenHash": "*",
+        "AuthenticationOptions.OptionParams.TokenRequestType": "*",
+        "AuthenticationOptions.OptionParams.TokenType": "*",
+        "AuthenticationOptions.OptionParams.TokenName": "*",
+        "AuthenticationOptions.OptionParams.Token": "*",
+        "Active": "*",
+        "AccessTag": "''",
+        "WelcomeMessage": "''",
+        "AllowCookies": "*",
+        "CriptOptions.Use": "False",
+        "CriptOptions.Key": "*",
+        "ClientConnectionDefs.Active": "False",
+        "Context": "'restdataware'|''",
+        "DataRoute": "'/'|''",
+        "ServerContext": "''",
+        "PoolerURL": "''",
+        "PoolerPrefix": "''",
+        "FailOver": "False",
+        "FailOverConnections": "<>",
+        "FailOverReplaceDefaults": "*",
+        "IgnoreEchoPooler": "*",
+        "MyIP": "*",
+        "PoolerNotFoundMessage": "*",
+        "Proxy": "False",
+        "ProxyOptions.Port": "*",
+        "ProxyOptions.ProxyPort": "*",
+        "ProxyOptions.BasicAuthentication": "False",
+        "ProxyOptions.Login": "''",
+        "ProxyOptions.Server": "''",
+        "ProxyOptions.Password": "''",
+        "StateConnection.AutoCheck": "False",
+        "StateConnection.InTime": "*",
+        "StrsEmpty2Null": "False",
+        "StrsTrim": "False",
+        "StrsTrim2Len": "*",
+        "TypeRequest": "trHttp",
+        "UseSSL": "False",
+        "ThreadRequest": "False",
+        "ParamCreate": "*",
+        "SSLMethod": "*",
+        "SSLMode": "*",
+        "SSLVersions": "*",
+        "VerifyCert": "*",
+        "CertMode": "*",
+        "PortCert": "*",
+        "CertFile": "''",
+        "KeyFile": "''"
+      },
+      "sem-efeito": [
+        "BinaryRequest",
+        "BinaryCompatibleMode",
+        "Charset",
+        "Compression",
+        "ContentEncoding",
+        "AcceptEncoding",
+        "Accept",
+        "DatabaseCharSet",
+        "DataCompression",
+        "EncodedStrings",
+        "EncodeStrings",
+        "Encoding",
+        "HandleRedirects",
+        "hEncodeStrings",
+        "MaxAuthRetries",
+        "RedirectMaximum",
+        "UseTaurus"
+      ],
+      "url-host-padrao": "127.0.0.1",
+      "cliente-fixas": {
+        "EngineType": "'Indy'"
+      },
+      "cliente-propriedades": {
+        "RequestTimeOut": "RequestTimeout",
+        "ConnectTimeOut": "ConnectTimeout",
+        "UserAgent": "UserAgent"
+      },
+      "unidades": [
+        "RALIndyClient"
+      ],
+      "rota-partes": [
+        "DataRoute",
+        "ServerContext",
+        "PoolerName"
+      ],
+      "rota-para": "ModuleRoute",
+      "armazenamento-classe": "TRALStorageBINLink",
+      "armazenamento-unit": "RALStorageBIN",
+      "por-codigo": [
+        "OnBeforeConnect",
+        "OnConnection",
+        "DataRoute",
+        "ServerContext"
+      ],
+      "apoio": "RALMigRDWClient",
+      "auth-usuario": [
+        "UserName",
+        "Login"
+      ],
+      "auth-senha": [
+        "Password"
+      ]
     },
     {
       "id": "2.0/rdw-db-tipo-trestdwdatabase",
@@ -4322,20 +5787,115 @@
       "unit": "RALDBFiredacMemTable",
       "propriedades": {
         "DataBase": "RALConnection",
-        "UpdateTableName": "UpdateTable"
+        "UpdateTableName": "UpdateTable",
+        "ParamCreate": "ParamCheck"
       },
       "para-lfm": "TRALDBBufDataset",
       "unit-lfm": "RALDBBufDataset",
       "descricao": {
-        "pt-BR": "O TRESTDWClientSQL do REST DataWare 1.4 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
-        "en-US": "The REST DataWare 1.4 TRESTDWClientSQL becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRESTDWClientSQL de REST DataWare 1.4 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRESTDWClientSQL vira o dataset remoto do RAL (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus), com o mesmo SQL e os mesmos parâmetros. ApplyUpdates(Erro), ExecSQL(Erro), RaiseErrors, AutoCommitData, MasterDataSet e SequenceName continuam funcionando pela unit RALMigRDWClient, criada no seu projeto.",
+        "en-US": "TRESTDWClientSQL becomes the RAL remote dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus), with the same SQL and params. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet and SequenceName keep working through the unit RALMigRDWClient, created in your project.",
+        "es-ES": "TRESTDWClientSQL pasa a ser el dataset remoto de RAL (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus), con el mismo SQL y los mismos parámetros. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet y SequenceName siguen funcionando por la unit RALMigRDWClient, creada en su proyecto."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "padroes": {
+        "Active": "*",
+        "AutoCommitData": "False",
+        "AutoRefreshAfterCommit": "False",
+        "Filtered": "False",
+        "Filter": "''",
+        "FilterOptions": "[]",
+        "Inactive": "*",
+        "MassiveType": "mtMassiveCache",
+        "MasterCascadeDelete": "True",
+        "MasterFields": "''",
+        "RaiseErrors": "True",
+        "ReflectChanges": "False",
+        "RelationFields.Strings": "()",
+        "SequenceField": "''",
+        "SequenceName": "''",
+        "ThreadRequest": "False"
+      },
+      "sem-efeito": [
+        "ActionCursor",
+        "Aggregates",
+        "BinaryCompatibleMode",
+        "BinaryRequest",
+        "CacheUpdateRecords",
+        "Capacity",
+        "DataCache",
+        "Datapacks",
+        "DatasetClosed",
+        "EncodeStrings",
+        "FetchOptions.*",
+        "FieldDefs",
+        "FieldOptions.*",
+        "FormatOptions.*",
+        "InBlockEvents",
+        "IndexDefs",
+        "MaxIndexesCount",
+        "Options",
+        "ResourceOptions.*",
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
+        "StoreDefs",
+        "UpdateOptions.*"
+      ],
+      "herdadas": [
+        "AutoCalcFields",
+        "BeforeOpen",
+        "AfterOpen",
+        "BeforeClose",
+        "AfterClose",
+        "BeforeInsert",
+        "AfterInsert",
+        "BeforeEdit",
+        "AfterEdit",
+        "BeforePost",
+        "AfterPost",
+        "BeforeCancel",
+        "AfterCancel",
+        "BeforeDelete",
+        "AfterDelete",
+        "BeforeScroll",
+        "AfterScroll",
+        "BeforeRefresh",
+        "AfterRefresh",
+        "OnCalcFields",
+        "OnDeleteError",
+        "OnEditError",
+        "OnFilterRecord",
+        "OnNewRecord",
+        "OnPostError"
+      ],
+      "armazenamento-de": "DataBase",
+      "por-codigo": [
+        "AutoCommitData",
+        "AutoRefreshAfterCommit",
+        "Filter",
+        "Filtered",
+        "FilterOptions",
+        "MassiveCache",
+        "MassiveType",
+        "MasterCascadeDelete",
+        "MasterDataSet",
+        "OnGetDataError",
+        "RaiseErrors",
+        "ReflectChanges",
+        "RelationFields.Strings",
+        "SequenceField",
+        "SequenceName"
+      ],
+      "apoio": "RALMigRDWClient",
+      "ligacoes": [
+        "MassiveCache",
+        "MasterDataSet"
+      ]
     },
     {
       "id": "2.0/rdw-db-trestdwstoredproc",
@@ -4348,20 +5908,116 @@
       "para": "TRALDBFDMemTable",
       "unit": "RALDBFiredacMemTable",
       "propriedades": {
-        "DataBase": "RALConnection"
+        "DataBase": "RALConnection",
+        "UpdateTableName": "UpdateTable",
+        "ParamCreate": "ParamCheck"
       },
       "para-lfm": "TRALDBBufDataset",
       "unit-lfm": "RALDBBufDataset",
       "descricao": {
-        "pt-BR": "O TRESTDWStoredProc do REST DataWare 1.4 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
-        "en-US": "The REST DataWare 1.4 TRESTDWStoredProc becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TRESTDWStoredProc de REST DataWare 1.4 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TRESTDWStoredProc vira o dataset remoto do RAL (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus), com o mesmo SQL e os mesmos parâmetros. ApplyUpdates(Erro), ExecSQL(Erro), RaiseErrors, AutoCommitData, MasterDataSet e SequenceName continuam funcionando pela unit RALMigRDWClient, criada no seu projeto.",
+        "en-US": "TRESTDWStoredProc becomes the RAL remote dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus), with the same SQL and params. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet and SequenceName keep working through the unit RALMigRDWClient, created in your project.",
+        "es-ES": "TRESTDWStoredProc pasa a ser el dataset remoto de RAL (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus), con el mismo SQL y los mismos parámetros. ApplyUpdates(Error), ExecSQL(Error), RaiseErrors, AutoCommitData, MasterDataSet y SequenceName siguen funcionando por la unit RALMigRDWClient, creada en su proyecto."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "padroes": {
+        "Active": "*",
+        "AutoCommitData": "False",
+        "AutoRefreshAfterCommit": "False",
+        "Filtered": "False",
+        "Filter": "''",
+        "FilterOptions": "[]",
+        "Inactive": "*",
+        "MassiveType": "mtMassiveCache",
+        "MasterCascadeDelete": "True",
+        "MasterFields": "''",
+        "RaiseErrors": "True",
+        "ReflectChanges": "False",
+        "RelationFields.Strings": "()",
+        "SequenceField": "''",
+        "SequenceName": "''",
+        "ThreadRequest": "False"
+      },
+      "sem-efeito": [
+        "ActionCursor",
+        "Aggregates",
+        "BinaryCompatibleMode",
+        "BinaryRequest",
+        "CacheUpdateRecords",
+        "Capacity",
+        "DataCache",
+        "Datapacks",
+        "DatasetClosed",
+        "EncodeStrings",
+        "FetchOptions.*",
+        "FieldDefs",
+        "FieldOptions.*",
+        "FormatOptions.*",
+        "InBlockEvents",
+        "IndexDefs",
+        "MaxIndexesCount",
+        "Options",
+        "ResourceOptions.*",
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
+        "StoreDefs",
+        "UpdateOptions.*"
+      ],
+      "herdadas": [
+        "AutoCalcFields",
+        "BeforeOpen",
+        "AfterOpen",
+        "BeforeClose",
+        "AfterClose",
+        "BeforeInsert",
+        "AfterInsert",
+        "BeforeEdit",
+        "AfterEdit",
+        "BeforePost",
+        "AfterPost",
+        "BeforeCancel",
+        "AfterCancel",
+        "BeforeDelete",
+        "AfterDelete",
+        "BeforeScroll",
+        "AfterScroll",
+        "BeforeRefresh",
+        "AfterRefresh",
+        "OnCalcFields",
+        "OnDeleteError",
+        "OnEditError",
+        "OnFilterRecord",
+        "OnNewRecord",
+        "OnPostError"
+      ],
+      "armazenamento-de": "DataBase",
+      "por-codigo": [
+        "AutoCommitData",
+        "AutoRefreshAfterCommit",
+        "Filter",
+        "Filtered",
+        "FilterOptions",
+        "MassiveCache",
+        "MassiveType",
+        "MasterCascadeDelete",
+        "MasterDataSet",
+        "OnGetDataError",
+        "RaiseErrors",
+        "ReflectChanges",
+        "RelationFields.Strings",
+        "SequenceField",
+        "SequenceName"
+      ],
+      "apoio": "RALMigRDWClient",
+      "ligacoes": [
+        "MassiveCache",
+        "MasterDataSet"
+      ]
     },
     {
       "id": "2.0/rdw-db-tipo-trestdwstoredproc",
@@ -4397,21 +6053,82 @@
         "form"
       ],
       "de": "TDWMemtable",
-      "para": "TRALDBFDMemTable",
-      "unit": "RALDBFiredacMemTable",
+      "para": "TFDMemTable",
+      "unit": "FireDAC.Comp.Client",
       "propriedades": {},
-      "para-lfm": "TRALDBBufDataset",
-      "unit-lfm": "RALDBBufDataset",
+      "para-lfm": "TBufDataset",
+      "unit-lfm": "BufDataset",
       "descricao": {
-        "pt-BR": "O TDWMemtable do REST DataWare 1.4 vira o dataset de consulta (TRALDBFDMemTable no Delphi, TRALDBBufDataset no Lazarus): TRALDBFDMemTable. O que não tem par direto sai do formulário e aparece como item para você. Confira SQL, Params e a ligação com a conexão (RALConnection).",
-        "en-US": "The REST DataWare 1.4 TDWMemtable becomes the query dataset (TRALDBFDMemTable on Delphi, TRALDBBufDataset on Lazarus): TRALDBFDMemTable. What has no direct counterpart leaves the form and shows up as an item for you.",
-        "es-ES": "El TDWMemtable de REST DataWare 1.4 pasa a ser el dataset de consulta (TRALDBFDMemTable en Delphi, TRALDBBufDataset en Lazarus): TRALDBFDMemTable. Lo que no tiene par directo sale del formulario y aparece como ítem para usted."
+        "pt-BR": "O TDWMemtable é uma tabela só em memória: vira TFDMemTable no Delphi e TBufDataset no Lazarus.",
+        "en-US": "TDWMemtable is an in-memory table: it becomes TFDMemTable on Delphi and TBufDataset on Lazarus.",
+        "es-ES": "TDWMemtable es una tabla solo en memoria: pasa a ser TFDMemTable en Delphi y TBufDataset en Lazarus."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, componente %nome%: a propriedade %propriedade% (valor %valor%) não existe em %componente%. Configure o equivalente no RAL (plugin de CORS, de autenticação, de cripto ou TLS, ou o módulo de rotas) e confira o wiki de migração.",
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
-      }
+      },
+      "manter": [
+        "AutoCalcFields",
+        "BeforeOpen",
+        "AfterOpen",
+        "BeforeClose",
+        "AfterClose",
+        "BeforeInsert",
+        "AfterInsert",
+        "BeforeEdit",
+        "AfterEdit",
+        "BeforePost",
+        "AfterPost",
+        "BeforeCancel",
+        "AfterCancel",
+        "BeforeDelete",
+        "AfterDelete",
+        "BeforeScroll",
+        "AfterScroll",
+        "BeforeRefresh",
+        "AfterRefresh",
+        "OnCalcFields",
+        "OnDeleteError",
+        "OnEditError",
+        "OnFilterRecord",
+        "OnNewRecord",
+        "OnPostError",
+        "FieldDefs",
+        "Filter",
+        "Filtered",
+        "IndexFieldNames",
+        "StoreDefs"
+      ],
+      "padroes": {
+        "Active": "*",
+        "FilterOptions": "[]",
+        "MasterFields": "''"
+      },
+      "sem-efeito": [
+        "ActionCursor",
+        "Aggregates",
+        "BinaryCompatibleMode",
+        "BinaryRequest",
+        "CacheUpdateRecords",
+        "Capacity",
+        "DataCache",
+        "Datapacks",
+        "DatasetClosed",
+        "EncodeStrings",
+        "FetchOptions.*",
+        "FieldOptions.*",
+        "FormatOptions.*",
+        "InBlockEvents",
+        "IndexDefs",
+        "MaxIndexesCount",
+        "Options",
+        "ResourceOptions.*",
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
+        "UpdateOptions.*"
+      ]
     },
     {
       "id": "2.0/rdw-db-tipo-tdwmemtable",
@@ -4423,7 +6140,7 @@
         "lpr"
       ],
       "mapa": {
-        "TDWMemtable": "TRALDBFDMemTable"
+        "TDWMemtable": "TFDMemTable"
       },
       "descricao": {
         "pt-BR": "O tipo TDWMemtable nas declarações do código passa a TRALDBFDMemTable.",
@@ -4436,7 +6153,7 @@
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       },
       "mapa-lazarus": {
-        "TDWMemtable": "TRALDBBufDataset"
+        "TDWMemtable": "TBufDataset"
       }
     },
     {
@@ -4800,7 +6517,9 @@
         "RALDBModule",
         "RALDBConnection",
         "RALDBBase",
-        "RALDBPool"
+        "RALDBPool",
+        "RALMigRDWDatabase",
+        "RALMigRDWClient"
       ],
       "pacote": "RALDBPackage",
       "pacote-lazarus": "raldbpackage",
@@ -4828,7 +6547,8 @@
       ],
       "ide": "delphi",
       "units": [
-        "RALDBFiredacMemTable"
+        "RALDBFiredacMemTable",
+        "RALDBFireDAC"
       ],
       "pacote": "RALDBFireDACPackage",
       "pacote-lazarus": "raldbfiredacpackage",
@@ -4836,6 +6556,35 @@
         "pt-BR": "O projeto migrado usa o dataset FireDAC e precisa do pacote RALDBFireDACPackage do RAL 2.0.",
         "en-US": "The migrated project uses o dataset FireDAC and needs the RAL 2.0 package RALDBFireDACPackage.",
         "es-ES": "El proyecto migrado usa o dataset FireDAC y necesita el paquete RALDBFireDACPackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db-zeos",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "delphi",
+      "units": [
+        "RALDBZeos",
+        "RALDBZeosMemTable"
+      ],
+      "pacote": "RALDBZeosPackage",
+      "pacote-lazarus": "raldbzeospackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o dataset Zeos e precisa do pacote RALDBZeosPackage do RAL 2.0.",
+        "en-US": "The migrated project uses o dataset Zeos and needs the RAL 2.0 package RALDBZeosPackage.",
+        "es-ES": "El proyecto migrado usa o dataset Zeos y necesita el paquete RALDBZeosPackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
@@ -4856,7 +6605,8 @@
       ],
       "ide": "lazarus",
       "units": [
-        "RALDBBufDataset"
+        "RALDBBufDataset",
+        "RALDBSQLDB"
       ],
       "pacote": "raldbsqldbpackage",
       "pacote-lazarus": "raldbsqldbpackage",
@@ -4946,7 +6696,9 @@
         "OnMassiveAfterBeforeCommit",
         "OnMassiveAfterAfterCommit",
         "OnMassiveEnd",
-        "OnWelcomeMessage"
+        "OnWelcomeMessage",
+        "OnUserTokenAuth",
+        "OnGetToken"
       ],
       "prefixos": [
         "ClientInfo"
@@ -5106,7 +6858,9 @@
         "OnMassiveAfterBeforeCommit",
         "OnMassiveAfterAfterCommit",
         "OnMassiveEnd",
-        "OnWelcomeMessage"
+        "OnWelcomeMessage",
+        "OnUserTokenAuth",
+        "OnGetToken"
       ],
       "prefixos": [
         "ClientInfo"
@@ -5156,14 +6910,12 @@
       "classes": [
         "TRALRESTDWClientEvents",
         "TRALRESTDWFireDACDriver",
-        "TRALRESTDWMassiveCache",
         "TRALRESTDWPoolerDB",
         "TRALRESTDWServerContext",
         "TDWCGIRunner",
         "TDWClientEvents",
         "TDWContextRules",
         "TDWISAPIRunner",
-        "TDWMassiveCache",
         "TDWMassiveSQLCache",
         "TDWResponseTranslator",
         "TDWServerContext",
@@ -5202,7 +6954,6 @@
         "TRESTDWInterbaseDriver",
         "TRESTDWLazDriver",
         "TRESTDWLazarusDriver",
-        "TRESTDWMassiveCache",
         "TRESTDWMassiveSQLCache",
         "TRESTDWMyDACDriver",
         "TRESTDWNativeDriver",
@@ -5253,7 +7004,6 @@
         "TRESTDWIdServerRoutes",
         "TRESTDWInterbaseDriver",
         "TRESTDWLazarusDriver",
-        "TRESTDWMassiveCache",
         "TRESTDWMassiveSQLCache",
         "TRESTDWMyDACDriver",
         "TRESTDWNativeDriver",
@@ -5281,7 +7031,6 @@
         "TDWClientEvents",
         "TDWContextRules",
         "TDWISAPIRunner",
-        "TDWMassiveCache",
         "TDWMassiveSQLCache",
         "TDWResponseTranslator",
         "TDWServerContext",
@@ -5334,7 +7083,13 @@
         "pt-BR": "Confira o uso de %de%: na RAL a constante é %para% (versão da RAL, não a do RDW).",
         "en-US": "Check the use of %de%: in RAL the constant is %para% (the RAL version, not RDW's).",
         "es-ES": "Revise el uso de %de%: en RAL la constante es %para% (versión de RAL, no la de RDW)."
-      }
+      },
+      "qualificadores": [
+        "uDWConsts",
+        "uRESTDWConsts",
+        "RESTDWConsts",
+        "uRALRESTDWConsts"
+      ]
     },
     {
       "id": "2.0/rdw-uses-ralconsts",
@@ -5420,6 +7175,164 @@
         "en-US": "In the form that returns the text, an answer of 400 or more raises ERALMigRestHTTP (RDW raised EIdHTTPProtocolException). The stream forms give the code back as before. The BaseURL and the request of the client are restored at the end of each call; the OnBeforeGet/OnAfterRequest events of the old client are not called.",
         "es-ES": "En la forma que devuelve el texto, una respuesta de 400 o más levanta la excepción ERALMigRestHTTP (RDW levantaba EIdHTTPProtocolException). Las formas con stream devuelven el código como antes. El BaseURL y la solicitud del cliente se restauran al final de cada llamada; los eventos OnBeforeGet/OnAfterRequest del cliente antiguo no se llaman."
       }
+    },
+    {
+      "id": "2.0/rdw-cliente-sem-efeito",
+      "topico": "rdw-banco",
+      "acao": "atribuicao-remover",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "propriedades": [
+        "BinaryRequest",
+        "BinaryCompatibleMode",
+        "CacheUpdateRecords",
+        "Compression",
+        "DataCache",
+        "DataCompression",
+        "Datapacks",
+        "EncodedStrings",
+        "EncodeStrings",
+        "Encoding",
+        "HandleRedirects",
+        "hEncodeStrings",
+        "IgnoreEchoPooler",
+        "InBlockEvents",
+        "PoolerNotFoundMessage",
+        "RedirectMaximum",
+        "StrsTrim2Len"
+      ],
+      "classes": [
+        "TRALClient",
+        "TRALDBConnection",
+        "TRALDBFDMemTable",
+        "TRALDBBufDataset"
+      ],
+      "silenciosa": true,
+      "descricao": {
+        "pt-BR": "Saíram do código as atribuições de propriedades do REST DataWare que o RAL não precisa: formato binário, codificação e compactação são negociados entre o cliente e o servidor.",
+        "en-US": "The assignments of REST DataWare properties RAL does not need left the code: binary format, encoding and compression are agreed between client and server.",
+        "es-ES": "Salieron del código las asignaciones de propiedades de REST DataWare que RAL no necesita: formato binario, codificación y compresión se acuerdan entre el cliente y el servidor."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, confira %nome%.",
+        "en-US": "In %arquivo%, check %nome%.",
+        "es-ES": "En %arquivo%, revise %nome%."
+      },
+      "wiki": "migrar-do-rdw.md"
+    },
+    {
+      "id": "2.0/rdw-cliente-motor",
+      "topico": "rdw-cliente",
+      "acao": "criacao-completar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "classes": [
+        "TRALClient"
+      ],
+      "atribuicoes": {
+        "EngineType": "'Indy'"
+      },
+      "unit": "RALIndyClient",
+      "descricao": {
+        "pt-BR": "O TRALClient criado em código recebe o motor HTTP Indy, o mesmo que o REST DataWare usava.",
+        "en-US": "The TRALClient created in code gets the Indy HTTP engine, the one REST DataWare used.",
+        "es-ES": "El TRALClient creado en código recibe el motor HTTP Indy, el mismo que usaba REST DataWare."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, confira %nome%.",
+        "en-US": "In %arquivo%, check %nome%.",
+        "es-ES": "En %arquivo%, revise %nome%."
+      },
+      "wiki": "migrar-do-rdw.md"
+    },
+    {
+      "id": "2.0/rdw-cliente-apoio",
+      "topico": "rdw-banco",
+      "acao": "apoio-usar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr"
+      ],
+      "unit": "RALMigRDWClient",
+      "classes": [
+        "TRALDBConnection",
+        "TRALDBFDMemTable",
+        "TRALDBBufDataset"
+      ],
+      "membros": [
+        "Active",
+        "ApplyUpdates",
+        "AutoCommitData",
+        "AutoRefreshAfterCommit",
+        "ClearMassive",
+        "Close",
+        "ConnectTimeOut",
+        "Connected",
+        "DataBase",
+        "DataRoute",
+        "ExecOrOpen",
+        "ExecProc",
+        "ExecSQL",
+        "GetFieldNames",
+        "GetKeyFieldNames",
+        "GetTableNames",
+        "InsertMySQLReturnID",
+        "Login",
+        "MassiveCache",
+        "MassiveCount",
+        "MassiveType",
+        "MasterCascadeDelete",
+        "MasterDataSet",
+        "OnBeforeConnect",
+        "OnConnection",
+        "OnGetDataError",
+        "Open",
+        "OpenDatasets",
+        "ParamCount",
+        "Password",
+        "PoolerName",
+        "PoolerPort",
+        "PoolerService",
+        "RaiseErrors",
+        "ReflectChanges",
+        "Refresh",
+        "RelationFields",
+        "RequestTimeOut",
+        "SequenceField",
+        "SequenceName",
+        "ServerContext",
+        "TableName",
+        "TypeRequest",
+        "UpdateTableName"
+      ],
+      "identificadores": [
+        "TTypeRequest",
+        "trHttp",
+        "trHttps",
+        "TMassiveType",
+        "mtMassiveCache",
+        "mtMassiveObject",
+        "TDWMassiveCache",
+        "TRESTDWMassiveCache"
+      ],
+      "descricao": {
+        "pt-BR": "O que o seu código usa na conexão e nos datasets remotos (Active, PoolerService, ApplyUpdates(Erro), ExecSQL(Erro)...) vem da unit RALMigRDWClient, criada no seu projeto sobre os componentes do RAL.",
+        "en-US": "What your code uses on the connection and the remote datasets (Active, PoolerService, ApplyUpdates(Error), ExecSQL(Error)...) comes from the unit RALMigRDWClient, created in your project on top of the RAL components.",
+        "es-ES": "Lo que su código usa en la conexión y en los datasets remotos (Active, PoolerService, ApplyUpdates(Error), ExecSQL(Error)...) viene de la unit RALMigRDWClient, creada en su proyecto sobre los componentes de RAL."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, confira %nome%.",
+        "en-US": "In %arquivo%, check %nome%.",
+        "es-ES": "En %arquivo%, revise %nome%."
+      },
+      "wiki": "migrar-do-rdw.md"
     },
     {
       "id": "2.0/rdw-metodos-desativar",
@@ -5570,7 +7483,6 @@
         "TDWJSONViewer",
         "TDWJsonParserItem",
         "TDWMarkRequest",
-        "TDWMassiveCache",
         "TDWMassiveCacheDatasetList",
         "TDWMassiveCacheList",
         "TDWMassiveCacheSQLList",
@@ -5791,7 +7703,6 @@
         "TMassiveReplyCache",
         "TMassiveReplyValue",
         "TMassiveSQLMode",
-        "TMassiveType",
         "TMassiveValue",
         "TMassiveValues",
         "TMasterDetailItem",
@@ -5950,7 +7861,6 @@
         "TRALRESTDWJSONParam",
         "TRALRESTDWMIMEType",
         "TRALRESTDWMassiveAplicar",
-        "TRALRESTDWMassiveCache",
         "TRALRESTDWMassiveContar",
         "TRALRESTDWMassiveDatasetBuffer",
         "TRALRESTDWMassiveEvent",
@@ -6409,7 +8319,6 @@
         "TRESTDWMIMEBoundaryStrings",
         "TRESTDWMIMEType",
         "TRESTDWMarkRequest",
-        "TRESTDWMassiveCache",
         "TRESTDWMassiveCacheDatasetList",
         "TRESTDWMassiveCacheList",
         "TRESTDWMassiveCacheSQLList",
@@ -6791,8 +8700,6 @@
         "TTokenValue",
         "TTopBottom",
         "TTypeObject",
-        "TTypeRequest",
-        "TTyperequest",
         "TUCS2Array",
         "TUCS2String",
         "TUCS4Array",
@@ -6947,7 +8854,9 @@
       "classes-dados": [
         "TRALClient",
         "TRALDBBufDataset",
-        "TRALDBFDMemTable"
+        "TRALDBFDMemTable",
+        "TDWMassiveCache",
+        "TRESTDWMassiveCache"
       ],
       "membros-rdw": [
         "ApplyUpdates",
@@ -6981,7 +8890,9 @@
         "RelationFields",
         "SendEvent",
         "ThreadRequest",
-        "UpdateTableName"
+        "UpdateTableName",
+        "ToJSON",
+        "ProcessChanges"
       ],
       "descricao-instrucao": {
         "pt-BR": "Atribuição a uma propriedade que o RAL não tem fica entre {$IFDEF RALMIG_RDW}…{$ENDIF}; o resto do método continua ativo.",
@@ -6992,6 +8903,13 @@
         "pt-BR": "Em %arquivo%: a instrução que começa em %nome% (%trecho%) usa uma propriedade que o RAL não tem e foi desativada com {$IFDEF RALMIG_RDW}; o resto do método continua ativo. Configure o equivalente no RAL (por exemplo no componente ou no plugin).",
         "en-US": "In %arquivo%: the statement that starts at %nome% (%trecho%) uses a property RAL does not have and was disabled with {$IFDEF RALMIG_RDW}; the rest of the method stays active. Set the RAL equivalent (for instance on the component or the plugin).",
         "es-ES": "En %arquivo%: la instrucción que empieza en %nome% (%trecho%) usa una propiedad que RAL no tiene y fue desactivada con {$IFDEF RALMIG_RDW}; el resto del método sigue activo. Configure el equivalente de RAL (por ejemplo en el componente o en el plugin)."
+      },
+      "membros-apoio": {
+        "TRALDBConnection": "Active,Connected,Open,Close,ApplyUpdates,OpenDatasets,GetTableNames,GetFieldNames,GetKeyFieldNames,PoolerService,PoolerPort,PoolerName,DataRoute,ServerContext,TypeRequest,RequestTimeOut,ConnectTimeOut,OnBeforeConnect,OnConnection,Login,Password",
+        "TRALDBFDMemTable": "Active,Open,ApplyUpdates,ExecSQL,ExecOrOpen,ExecProc,InsertMySQLReturnID,ParamCount,Refresh,DataBase,UpdateTableName,TableName,ClearMassive,MassiveCache,MassiveCount,MassiveType,ReflectChanges,RaiseErrors,AutoCommitData,AutoRefreshAfterCommit,OnGetDataError,MasterDataSet,MasterCascadeDelete,RelationFields,SequenceField,SequenceName",
+        "TRALDBBufDataset": "Active,Open,ApplyUpdates,ExecSQL,ExecOrOpen,ExecProc,InsertMySQLReturnID,ParamCount,Refresh,DataBase,UpdateTableName,TableName,ClearMassive,MassiveCache,MassiveCount,MassiveType,ReflectChanges,RaiseErrors,AutoCommitData,AutoRefreshAfterCommit,OnGetDataError,MasterDataSet,MasterCascadeDelete,RelationFields,SequenceField,SequenceName",
+        "TDWMassiveCache": "Clear,MassiveCount,MassiveType,ReflectChanges",
+        "TRESTDWMassiveCache": "Clear,MassiveCount,MassiveType,ReflectChanges"
       }
     },
     {

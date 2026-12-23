@@ -223,6 +223,23 @@ type
     property Metodos[AIndex: integer]: TMetodoDecl read GetMetodo;
   end;
 
+  { TIndiceComponentes }
+
+  /// The components of the project's forms, for `OtherForm.Component.Member`,
+  /// which the analysis of one unit cannot follow
+  TIndiceComponentes = class
+  private
+    FItens: TStringList;
+    procedure Ler(ANo: TNoFormulario; const AForm, AClasse: string);
+  public
+    constructor Create(AContexto: TContextoMigracao);
+    destructor Destroy; override;
+    /// Class of the component of the form (its name or its class), '' when unknown
+    function Tipo(const AForm, AComponente: string): string;
+    /// Class of the designator at the tokens a..b
+    function TipoDesignador(AAn: TAnalise; a, b: integer): string;
+  end;
+
 const
   /// Verdicts of TAnalise.Veredito
   vSim = 1;
@@ -257,10 +274,10 @@ function PluginEmCodigo(ARegra: TRegraMigracao; AContexto: TContextoMigracao): i
 /// the engine consolidates produce a single entry.
 procedure UsesUmaVez(ATexto: TTextoOriginal; const AUnit: string; ASecao: TSecaoUses;
   const AArquivo: string = '');
-
-/// Writes the support unit AUnit (a template of RALMig.Modelos) next to the
-/// project file and lists it there; nothing when it is already in the project
-procedure GerarUnitDeApoio(AContexto: TContextoMigracao; const AUnit: string);
+/// Writes the unit AUnit of src/modelos next to each project that has AArq (the
+/// file that now uses it) and lists it there; a folder may hold several projects
+procedure GerarUnitDeApoio(AContexto: TContextoMigracao; const AUnit: string;
+  AArq: TArquivoMigrado);
 
 { what the other action units use of the analysis }
 
@@ -284,6 +301,8 @@ function ListaDeRegra(ARegra: TRegraMigracao; const ANome: string): TStringList;
 function DoOutro(ARegra: TRegraMigracao; const AParam: string; AAn: TAnalise; ATok: integer): boolean;
 /// Whether an unqualified TJSONValue in this file is Delphi's own (System.JSON)
 function JsonNativo(AArq: TArquivoMigrado): boolean;
+/// Whether the list has the name, in any case
+function TemNaLista(ALista: TStrings; const ANome: string): boolean;
 /// The spaces before the text at the offset; '' when something else comes first
 function RecuoEm(ATexto: TTextoOriginal; AOffset: integer): string;
 
@@ -294,6 +313,7 @@ resourcestring
   rsCodRestUrl = 'The call with a full URL (%de%) now goes through %para% (unit RALMigRest, generated in your project), which splits the URL into the BaseURL and the route of the RAL client.';
   rsCodClasseForm = 'The class of %nome% changed from %de% to %para%.';
   rsCodMovido = '%de% is now %para%.';
+  rsCodSemEfeito = 'Removed: %nome% (RAL does not need it).';
   rsCodRemovido = '%nome% no longer exists on the server; the line was removed.';
   rsCodFazerPlugin = 'In %arquivo%, line %linha%: %variavel% no longer has these properties; create %componente% (unit %unit%) next to where the server is created, set its Server to %variavel% and move the values to it, then delete the old lines.';
   rsCodFazerRemover = 'In %arquivo%, line %linha%: %nome% no longer exists on the server; delete this use.';
@@ -670,24 +690,66 @@ begin
   inherited Destroy;
 end;
 
-procedure GerarUnitDeApoio(AContexto: TContextoMigracao; const AUnit: string);
+/// Whether the project lists the file: same unit name and, with `in '...'`, same path
+function ProjetoTem(AProjeto, AArq: TArquivoMigrado): boolean;
+var
+  vEd: TEditorUses;
+  vItem: TItemUses;
+begin
+  Result := AProjeto = AArq;
+  if Result then
+    Exit;
+  vEd := TEditorUses.Create(AProjeto.Texto);
+  try
+    vItem := vEd.Achar(ChangeFileExt(ExtractFileName(AArq.Caminho), ''));
+    if vItem = nil then
+      Exit;
+    if vItem.Arquivo = '' then
+      Exit(SameText(ExtractFilePath(AProjeto.Caminho), ExtractFilePath(AArq.Caminho)));
+    Result := SameText(AArq.Caminho, ExpandFileName(ExtractFilePath(AProjeto.Caminho) +
+      StringReplace(vItem.Arquivo, '\', PathDelim, [rfReplaceAll])));
+  finally
+    vEd.Free;
+  end;
+end;
+
+procedure GerarUnitDeApoio(AContexto: TContextoMigracao; const AUnit: string;
+  AArq: TArquivoMigrado);
 var
   vDpr: TList;
-  vProjeto: TArquivoMigrado;
+  vInt: integer;
+  vFez: boolean;
+
+  procedure Gerar(AProjeto: TArquivoMigrado);
+  begin
+    vFez := True;
+    if AContexto.Conjunto.Buscar(ExtractFilePath(AProjeto.Caminho) + AUnit + '.pas') = nil then
+      AContexto.Conjunto.CriarArquivo(ExtractFilePath(AProjeto.Relativo) + AUnit + '.pas',
+        ModeloDeUnit(AUnit)).Apoio := True;
+    if AProjeto.Tipo = taDpr then
+      UsesUmaVez(AProjeto.Texto, AUnit, suPrograma, AUnit + '.pas')
+    else
+      UsesUmaVez(AProjeto.Texto, AUnit, suPrograma);
+  end;
+
 begin
+  vFez := False;
   vDpr := TList.Create;
   try
     AContexto.Conjunto.Listar([taDpr, taLpr], vDpr);
-    if vDpr.Count = 0 then
-      Exit;
-    vProjeto := TArquivoMigrado(vDpr[0]);
-    if AContexto.Conjunto.Buscar(ExtractFilePath(vProjeto.Caminho) + AUnit + '.pas') = nil then
-      AContexto.Conjunto.CriarArquivo(ExtractFilePath(vProjeto.Relativo) + AUnit + '.pas',
-        ModeloDeUnit(AUnit)).Apoio := True;
-    if vProjeto.Tipo = taDpr then
-      UsesUmaVez(vProjeto.Texto, AUnit, suPrograma, AUnit + '.pas')
-    else
-      UsesUmaVez(vProjeto.Texto, AUnit, suPrograma);
+    for vInt := 0 to vDpr.Count - 1 do
+      if ProjetoTem(TArquivoMigrado(vDpr[vInt]), AArq) then
+        Gerar(TArquivoMigrado(vDpr[vInt]));
+    // a unit no project lists, found by the search path: the projects of its
+    // folder or of a folder above it
+    if not vFez then
+      for vInt := 0 to vDpr.Count - 1 do
+        if SameText(Copy(AArq.Caminho, 1, Length(ExtractFilePath(TArquivoMigrado(vDpr[vInt]).Caminho))),
+           ExtractFilePath(TArquivoMigrado(vDpr[vInt]).Caminho)) then
+          Gerar(TArquivoMigrado(vDpr[vInt]));
+    if not vFez then
+      for vInt := 0 to vDpr.Count - 1 do
+        Gerar(TArquivoMigrado(vDpr[vInt]));
   finally
     vDpr.Free;
   end;
@@ -1887,6 +1949,7 @@ var
   vForm: TArquivoMigrado;
   i, vInd: integer;
   vNome, vNovo: string;
+  vIni: integer;
 begin
   Result := 0;
   vMapa := ARegra.Mapa('mapa');
@@ -1916,16 +1979,23 @@ begin
       if vInd < 0 then
         Continue;
       vNovo := vMapa.ValueFromIndex[vInd];
-      if vAn.EhSimb(vAn.Toks.Anterior(i), '.') and not ParteAntesDoPonto(vAn, i, vMapa) and
-         not ((vRecept.Count > 0) and AceitaReceptor(vAn, i, vRecept, vNome)) then
-        Continue;
+      vIni := i;
+      if vAn.EhSimb(vAn.Toks.Anterior(i), '.') then
+      begin
+        // OldUnit.Name: the unit is gone with the name
+        if TemNaLista(ARegra.Lista('qualificadores'), vAn.N(vAn.Toks.Anterior(vAn.Toks.Anterior(i)))) then
+          vIni := vAn.Toks.Anterior(vAn.Toks.Anterior(i))
+        else if not ParteAntesDoPonto(vAn, i, vMapa) and
+           not ((vRecept.Count > 0) and AceitaReceptor(vAn, i, vRecept, vNome)) then
+          Continue;
+      end;
       if not NovoValidoNaApi(ARegra, AContexto, vNovo) then
         Continue;
       if vAn.Toks.Texto(i)[1] = '&' then
         vNovo := '&' + vNovo;
-      AArq.Texto.AdicionarEdicao(vAn.Toks[i].Inicio, vAn.Toks[i].Tamanho, vNovo);
+      AArq.Texto.AdicionarEdicao(vAn.Toks[vIni].Inicio, vAn.Toks[i].Fim - vAn.Toks[vIni].Inicio, vNovo);
       AddFeito(AContexto, ARegra, vAn, i,
-        PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', vNovo]));
+        PreencherMarcas(rsCodRenomeado, ['de', vAn.Fatia(vIni, i), 'para', vNovo]));
       Inc(Result);
     end;
   finally
@@ -2648,6 +2718,26 @@ end;
 var
   GEcoLidos: TList;
   GArqAtual: TArquivoMigrado;
+  /// the handlers of the unit being read, in lower case: they all get the RAL signature
+  GRotinasHandler: TStringList;
+
+function NomeDoFormulario(AContexto: TContextoMigracao; AArq: TArquivoMigrado): string;
+var
+  vForm: TArquivoMigrado;
+begin
+  Result := '';
+  vForm := AContexto.Conjunto.FormularioDe(AArq);
+  if vForm <> nil then
+    Result := vForm.Relativo;
+end;
+
+/// RALMigRDWData in the project and in the uses of the file
+procedure UsarUnitDeDados(AContexto: TContextoMigracao; AArq: TArquivoMigrado);
+begin
+  GerarUnitDeApoio(AContexto, 'RALMigRDW', AArq);
+  GerarUnitDeApoio(AContexto, 'RALMigRDWData', AArq);
+  UsesUmaVez(AArq.Texto, 'RALMigRDWData', suImplementation);
+end;
 
 function ConverterCopyFrom(ARegra: TRegraMigracao; AContexto: TContextoMigracao; AAn: TAnalise;
   AArq: TArquivoMigrado; AIni: integer; const ANome: string): boolean;
@@ -3024,6 +3114,236 @@ begin
   end;
 end;
 
+/// Whether the token is a type the dataset converter of the other framework has
+function TipoJsonDoOutro(AAn: TAnalise; ATok: integer): boolean;
+begin
+  Result := AAn.EhId(ATok) and (SameText(AAn.N(ATok), 'TJSONValue') or
+    SameText(AAn.N(ATok), 'TRESTDWJSONParam') or SameText(AAn.N(ATok), 'TRALRESTDWJSONParam'));
+end;
+
+/// What ConverterJsonRaw leaves because it is only known at run time (the mode of the
+/// event, an encoded value, RDW's own document asked for by name): the object becomes
+/// the TRALMigRDWDataValue of the support unit RALMigRDWData, which writes the same
+/// text. Each declaration by itself, all or nothing.
+procedure ConverterJsonDados(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
+  AAn: TAnalise; AArq: TArquivoMigrado; AIni, AFim: integer);
+type
+  TTrecho = record
+    Ini, Fim: integer;  // tokens
+    Txt: string;
+  end;
+var
+  vTrechos: array of TTrecho;
+  vNomes: TStringList;
+  k, t, vMem, vFim, vAbre, vNum, vPri: integer;
+  vCarrega, vOk: boolean;
+  vNome: string;
+
+  procedure Troca(AIni2, AFim2: integer; const ATxt: string);
+  var
+    n: integer;
+  begin
+    n := Length(vTrechos);
+    SetLength(vTrechos, n + 1);
+    vTrechos[n].Ini := AIni2;
+    vTrechos[n].Fim := AFim2;
+    vTrechos[n].Txt := ATxt;
+  end;
+
+  /// How many arguments the call has; the encode and mode ones have to be what they
+  /// are in the overload with a single dataset
+  function Argumentos(AAbre2: integer): integer;
+  var
+    q, d, vFecha, vArg: integer;
+    vTxt: string;
+  begin
+    vFecha := AAn.Fecha(AAbre2);
+    Result := 1;
+    d := 0;
+    q := AAn.Toks.Proximo(AAbre2);
+    vArg := q;
+    while (q >= 0) and (q <= vFecha) do
+    begin
+      if (q = vFecha) or ((d = 0) and AAn.EhSimb(q, ',')) then
+      begin
+        vTxt := LowerCase(AAn.Fatia(vArg, AAn.Toks.Anterior(q)));
+        if (Pos('tdwjson', vTxt) = 1) or (Pos('trestdwjson', vTxt) = 1) or
+           ((Result = 4) and (Pos('mode', vTxt) = 0) and (Pos('jm', vTxt) <> 1) and (Pos('dm', vTxt) <> 1)) then
+          Exit(100);
+        if q < vFecha then
+        begin
+          Inc(Result);
+          vArg := AAn.Toks.Proximo(q);
+        end;
+      end
+      else if AAn.EhSimb(q, '(') or AAn.EhSimb(q, '[') then
+        Inc(d)
+      else if AAn.EhSimb(q, ')') or AAn.EhSimb(q, ']') then
+        Dec(d);
+      q := AAn.Toks.Proximo(q);
+    end;
+  end;
+
+begin
+  vNomes := TStringList.Create;
+  try
+    k := AIni;
+    while (k >= 0) and (k <= AFim) do
+    begin
+      if not (TipoJsonDoOutro(AAn, k) and AAn.EhSimb(AAn.Toks.Anterior(k), ':') and
+              AAn.EhSimb(AAn.Toks.Proximo(k), ';')) or JsonConsumido(k) then
+      begin
+        k := AAn.Toks.Proximo(k);
+        Continue;
+      end;
+      // A, B: TJSONValue;
+      vNomes.Clear;
+      SetLength(vTrechos, 0);
+      t := AAn.Toks.Anterior(AAn.Toks.Anterior(k));
+      vPri := t;
+      while AAn.EhId(t) do
+      begin
+        vNomes.Add(LowerCase(AAn.N(t)));
+        vPri := t;
+        if not AAn.EhSimb(AAn.Toks.Anterior(t), ',') then
+          Break;
+        t := AAn.Toks.Anterior(AAn.Toks.Anterior(t));
+      end;
+      Troca(k, k, 'TRALMigRDWDataValue');
+      vOk := vNomes.Count > 0;
+      vCarrega := False;
+      vNum := 0;
+      t := AAn.Toks.Proximo(k);
+      while vOk and (t >= 0) and (t <= AFim) do
+      begin
+        if not (AAn.EhId(t) and (vNomes.IndexOf(LowerCase(AAn.N(t))) >= 0)) or
+           AAn.EhSimb(AAn.Toks.Anterior(t), '.') then
+        begin
+          t := AAn.Toks.Proximo(t);
+          Continue;
+        end;
+        vAbre := AAn.Toks.Proximo(t);
+        vMem := AAn.Toks.Proximo(vAbre);
+        if AAn.EhSimb(vAbre, ':=') then
+        begin
+          // J := TJSONValue.Create
+          vOk := TipoJsonDoOutro(AAn, vMem) and AAn.EhSimb(AAn.Toks.Proximo(vMem), '.') and
+            AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(vMem)), 'Create');
+          if vOk then
+            Troca(vMem, vMem, 'TRALMigRDWDataValue');
+        end
+        else if AAn.EhSimb(vAbre, '.') then
+        begin
+          vNome := LowerCase(AAn.N(vMem));
+          if (vNome = 'encoding') or (vNome = 'utf8specialchars') or (vNome = 'databasecharset') then
+          begin
+            // the text always leaves in UTF-8: nothing to choose
+            vOk := AAn.EhSimb(AAn.Toks.Proximo(vMem), ':=');
+            if vOk then
+            begin
+              vFim := AAn.FimDoComando(t);
+              Troca(t, vFim, '');
+              vMem := vFim;
+            end;
+          end
+          else if vNome = 'loadfromdataset' then
+          begin
+            vCarrega := True;
+            vAbre := AAn.Toks.Proximo(vMem);
+            vNum := 0;
+            if AAn.EhSimb(vAbre, '(') then
+              vNum := Argumentos(vAbre);
+            // the Lazarus version has the charset in the seventh place
+            vOk := (vNum >= 2) and (vNum <= 8) and
+              ((vNum < 7) or (Pos('.lfm', LowerCase(NomeDoFormulario(AContexto, AArq))) = 0));
+          end
+          else
+            vOk := (vNome = 'tojson') or (vNome = 'free') or (vNome = 'jsonmode') or (vNome = 'datamode');
+        end
+        else
+          vOk := AAn.EhSimb(vAbre, ')') and AAn.EhSimb(AAn.Toks.Anterior(t), '(') and
+            AAn.IdIs(AAn.Toks.Anterior(AAn.Toks.Anterior(t)), 'FreeAndNil');
+        if not vOk then
+          DbgJson('DADOS', AAn, t);
+        t := AAn.Toks.Proximo(vMem);
+      end;
+      if vOk and vCarrega then
+      begin
+        JsonConsumir(vPri, k);
+        for t := 0 to High(vTrechos) do
+        begin
+          JsonConsumir(vTrechos[t].Ini, vTrechos[t].Fim);
+          if GHandlerSeco then
+            Continue;
+          if (vTrechos[t].Txt = '') and not (AAn.EhSimb(AAn.Toks.Anterior(vTrechos[t].Ini), ';') or
+             AAn.EhPal(AAn.Toks.Anterior(vTrechos[t].Ini), 'begin') or
+             AAn.EhPal(AAn.Toks.Anterior(vTrechos[t].Ini), 'try')) then
+            vTrechos[t].Txt := 'begin end'
+          else if (vTrechos[t].Txt = '') and AAn.EhSimb(AAn.Toks.Proximo(vTrechos[t].Fim), ';') then
+            vTrechos[t].Fim := AAn.Toks.Proximo(vTrechos[t].Fim);
+          AArq.Texto.AdicionarEdicao(AAn.Toks[vTrechos[t].Ini].Inicio,
+            AAn.Toks[vTrechos[t].Fim].Fim - AAn.Toks[vTrechos[t].Ini].Inicio, vTrechos[t].Txt);
+        end;
+        if not GHandlerSeco then
+        begin
+          UsarUnitDeDados(AContexto, AArq);
+          AddFeito(AContexto, ARegra, AAn, k, PreencherMarcas(rsCodRenomeado,
+            ['de', AAn.N(k) + '.LoadFromDataset', 'para', 'TRALMigRDWDataValue (RALMigRDWData)']));
+        end;
+      end;
+      k := AAn.Toks.Proximo(k);
+    end;
+  finally
+    vNomes.Free;
+  end;
+end;
+
+/// A call that hands the parameters of this handler on to another handler of the
+/// unit - Other(Params, Params.JsonMode, Result): the token of the ')' , or -1
+function RepasseAOutroHandler(AAn: TAnalise; ATok: integer; const AInfo: THandlerInfo): integer;
+var
+  vAbre, vFecha, q: integer;
+  vParams: boolean;
+  vN: string;
+begin
+  Result := -1;
+  vAbre := AAn.Toks.Proximo(ATok);
+  if (GRotinasHandler = nil) or (GRotinasHandler.IndexOf(LowerCase(AAn.N(ATok))) < 0) or
+     not AAn.EhSimb(vAbre, '(') then
+    Exit;
+  vFecha := AAn.Fecha(vAbre);
+  vParams := False;
+  q := AAn.Toks.Proximo(vAbre);
+  while (q >= 0) and (q < vFecha) do
+  begin
+    if not AAn.EhId(q) then
+      Exit;
+    vN := AAn.N(q);
+    if SameText(vN, AInfo.ParamsNome) then
+    begin
+      if AAn.EhSimb(AAn.Toks.Proximo(q), '.') then
+      begin
+        q := AAn.Toks.Proximo(AAn.Toks.Proximo(q));
+        if not (AAn.IdIs(q, 'JsonMode') or AAn.IdIs(q, 'DataMode')) then
+          Exit;
+      end
+      else
+        vParams := True;
+    end
+    else if not (SameText(vN, AInfo.ResultNome) or SameText(vN, AInfo.ContentTypeNome) or
+       SameText(vN, AInfo.StatusCodeNome) or SameText(vN, AInfo.RequestTypeNome) or
+       (AInfo.OutrosNomes.IndexOf(vN) >= 0)) then
+      Exit;
+    q := AAn.Toks.Proximo(q);
+    if AAn.EhSimb(q, ',') then
+      q := AAn.Toks.Proximo(q)
+    else if q <> vFecha then
+      Exit;
+  end;
+  if vParams then
+    Result := vFecha;
+end;
+
 procedure CorpoDoHandler(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
   AAn: TAnalise; AArq: TArquivoMigrado; AIni, AFim: integer; const AInfo: THandlerInfo);
 var
@@ -3034,7 +3354,8 @@ var
 begin
   SetLength(GJsonIni, 0);
   SetLength(GJsonFim, 0);
-  ConverterJsonRaw(ARegra, AContexto, AAn, AArq, AIni, AFim);
+  if not ConverterJsonRaw(ARegra, AContexto, AAn, AArq, AIni, AFim) then
+    ConverterJsonDados(ARegra, AContexto, AAn, AArq, AIni, AFim);
   i := AIni;
   while (i < AFim) and (i >= 0) do
   begin
@@ -3088,6 +3409,48 @@ begin
         AddFeito(AContexto, ARegra, AAn, i,
           PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', 'RAL']));
       end;
+      i := AAn.Toks.Proximo(i);
+      Continue;
+    end;
+    // the parameters handed on to another handler of the unit
+    vPos := RepasseAOutroHandler(AAn, i, AInfo);
+    if vPos >= 0 then
+    begin
+      vAbre := AAn.Toks.Proximo(i);
+      if not GHandlerSeco then
+      begin
+        AArq.Texto.AdicionarEdicao(AAn.Toks[vAbre].Inicio, AAn.Toks[vPos].Fim - AAn.Toks[vAbre].Inicio,
+          '(ARequest, AResponse)');
+        AddFeito(AContexto, ARegra, AAn, i,
+          PreencherMarcas(rsCodRenomeado, ['de', AAn.Fatia(i, vPos), 'para', vNome + '(ARequest, AResponse)']));
+      end;
+      i := AAn.Toks.Proximo(vPos);
+      Continue;
+    end;
+    // how the event answers: Params.JsonMode, the parameter dJsonMode and their values
+    vMembro := -1;
+    if SameText(vNome, AInfo.ParamsNome) and AAn.EhSimb(AAn.Toks.Proximo(i), '.') then
+      vMembro := AAn.Toks.Proximo(AAn.Toks.Proximo(i))
+    else if SameText(vNome, 'dJsonMode') and (AInfo.OutrosNomes.IndexOf(vNome) >= 0) then
+      vMembro := i;
+    if (vMembro >= 0) and ((vMembro = i) or AAn.IdIs(vMembro, 'JsonMode') or AAn.IdIs(vMembro, 'DataMode')) and
+       not AAn.EhSimb(AAn.Toks.Proximo(vMembro), ':=') then
+    begin
+      if not GHandlerSeco then
+      begin
+        AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'RDWJsonMode');
+        UsarUnitDeDados(AContexto, AArq);
+        AddFeito(AContexto, ARegra, AAn, i,
+          PreencherMarcas(rsCodRenomeado, ['de', AAn.Fatia(i, vMembro), 'para', 'RDWJsonMode (RALMigRDWData)']));
+      end;
+      i := AAn.Toks.Proximo(vMembro);
+      Continue;
+    end;
+    if SameText(vNome, 'jmPureJSON') or SameText(vNome, 'jmDataware') or SameText(vNome, 'dmRAW') or
+       SameText(vNome, 'dmDataware') then
+    begin
+      if not GHandlerSeco then
+        UsarUnitDeDados(AContexto, AArq);
       i := AAn.Toks.Proximo(i);
       Continue;
     end;
@@ -3177,7 +3540,7 @@ begin
           vDepois2 := AAn.Toks.Proximo(AAn.Toks.Proximo(vPos));
           // Params.ItemsString['x'].AsXxx := value  ->  AResponse.Params.AddParam('x', value)
           if AAn.EhSimb(vDepois2, ':=') and
-             (Pos(',' + LowerCase(vMem) + ',', ',asstring,asinteger,asboolean,asfloat,asdatetime,aslargeint,ascurrency,aswidestring,') > 0) then
+             (Pos(',' + LowerCase(vMem) + ',', ',asstring,asinteger,asboolean,asfloat,asdatetime,aslargeint,ascurrency,aswidestring,asobject,value,') > 0) then
           begin
             if not GHandlerSeco then
             begin
@@ -3197,13 +3560,22 @@ begin
              SameText(vMem, 'AsBoolean') or SameText(vMem, 'AsStream') or
              SameText(vMem, 'AsFloat') or SameText(vMem, 'Value') or
              SameText(vMem, 'AsDateTime') or SameText(vMem, 'AsLargeInt') or
-             SameText(vMem, 'AsCurrency') or SameText(vMem, 'AsWideString') then
+             SameText(vMem, 'AsCurrency') or SameText(vMem, 'AsWideString') or
+             SameText(vMem, 'AsObject') then
           begin
             if not GHandlerSeco then
             begin
               AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio,
-                AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Params.Get');
-              if SameText(vMem, 'AsFloat') or SameText(vMem, 'AsCurrency') then
+                AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio,
+                IfThen(SameText(vMem, 'AsDateTime'), 'RDWDateTime(', '') + 'ARequest.Params.Get');
+              if SameText(vMem, 'AsDateTime') then
+              begin
+                AArq.Texto.AdicionarEdicao(AAn.Toks[vPos].Inicio,
+                  AAn.Toks[AAn.Toks.Proximo(vPos)].Fim - AAn.Toks[vPos].Inicio, ')');
+                UsesUmaVez(AArq.Texto, 'RALMigRDWJSON', suImplementation);
+                GerarUnitDeApoio(AContexto, 'RALMigRDWJSON', AArq);
+              end
+              else if SameText(vMem, 'AsFloat') or SameText(vMem, 'AsCurrency') then
                 AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
                   AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsDouble')
               else if SameText(vMem, 'AsLargeInt') then
@@ -3212,14 +3584,14 @@ begin
               else if SameText(vMem, 'AsWideString') then
                 AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
                   AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsString')
-              else if SameText(vMem, 'Value') then
+              else if SameText(vMem, 'Value') or SameText(vMem, 'AsObject') then
                 AArq.Texto.AdicionarEdicao(AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio,
                   AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, 'AsString');
             end;
             if not GHandlerSeco then AddFeito(AContexto, ARegra, AAn, i,
               PreencherMarcas(rsCodRenomeado, ['de', vNome + '.ItemsString[...].' + vMem,
                 'para', 'ARequest.Params.Get[...].' + IfThen(SameText(vMem, 'AsFloat'), 'AsDouble',
-                  IfThen(SameText(vMem, 'Value'), 'AsString', vMem))]));
+                  IfThen(SameText(vMem, 'Value') or SameText(vMem, 'AsObject'), 'AsString', vMem))]));
             i := AAn.Toks.Proximo(AAn.Toks.Proximo(vPos));
             Continue;
           end;
@@ -3377,6 +3749,18 @@ begin
       vTipos[i] := LowerCase(vTipos[i]);
     vDeclarou := False;
     vEmImpl := False;
+    GRotinasHandler.Clear;
+    for i := 0 to vAn.Toks.Count - 1 do
+      if vAn.EhPal(i, 'procedure') and not JaDesativado(AArq, vAn.Toks[i].Inicio) then
+      begin
+        j := vAn.Toks.Proximo(i);
+        while vAn.EhId(j) and vAn.EhSimb(vAn.Toks.Proximo(j), '.') do
+          j := vAn.Toks.Proximo(vAn.Toks.Proximo(j));
+        vFecha := vAn.Toks.Proximo(j);
+        if vAn.EhId(j) and vAn.EhSimb(vFecha, '(') and
+           LerAssinaturaHandler(vAn, vFecha, vAn.Fecha(vFecha), vTipos, vInfo) then
+          GRotinasHandler.Add(LowerCase(vAn.N(j)));
+      end;
     i := 0;
     while i < vAn.Toks.Count do
     begin
@@ -4766,9 +5150,20 @@ var
   vArq: TArquivoMigrado;
   vAn: TAnalise;
   vNome: string;
+  vComps: TIndiceComponentes;
+  vA, vB: integer;
+
+  /// Whether the receiver has a class of the rule; any receiver without the list
+  function DaClasse(AIni, AMembro: integer): boolean;
+  begin
+    Result := (ARegra.Lista('classes').Count = 0) or
+      TemNaLista(ARegra.Lista('classes'), vComps.TipoDesignador(vAn, AIni, vAn.Toks.Anterior(vAn.Toks.Anterior(AMembro))));
+  end;
+
 begin
   Result := True;
   vArqs := TList.Create;
+  vComps := TIndiceComponentes.Create(AContexto);
   try
     AContexto.Conjunto.Listar(TiposDaRegra(ARegra), vArqs);
     for vInt := 0 to vArqs.Count - 1 do
@@ -4781,10 +5176,11 @@ begin
         i := 0;
         while (i >= 0) and (i < vAn.Toks.Count) do
         begin
-          if vAn.EhId(i) and (ARegra.Lista('propriedades').IndexOf(vAn.Fatia(i, i)) >= 0) and
+          if vAn.EhId(i) and TemNaLista(ARegra.Lista('propriedades'), vAn.Fatia(i, i)) and
              (vAn.Toks.Anterior(i) >= 0) and (vAn.Toks.Anterior(i) < vAn.Toks.Count) and vAn.EhSimb(vAn.Toks.Anterior(i), '.') and
              (vAn.Toks.Proximo(i) >= 0) and (vAn.Toks.Proximo(i) < vAn.Toks.Count) and
-             vAn.EhSimb(vAn.Toks.Proximo(i), ':=') then
+             vAn.EhSimb(vAn.Toks.Proximo(i), ':=') and not DentroDeDesativado(vArq, vAn.Toks[i].Inicio) and
+             DaClasse(vAn.InicioDesignador(i), i) then
           begin
             // back to the start of obj.obj.Prop
             vIni := i;
@@ -4794,10 +5190,35 @@ begin
             vFim := vAn.FimDoComando(i);
             vPv := vAn.Toks.Proximo(vFim);
             vNome := vAn.Fatia(i, i);
-            ManualHandler(ARegra, AContexto, vAn, vIni, vFim, vNome);
-            if (vPv >= 0) and vAn.EhSimb(vPv, ';') then
+            if ARegra.ParamBool('silenciosa', False) then
+              AddFeito(AContexto, ARegra, vAn, vIni, PreencherMarcas(rsCodSemEfeito, ['nome', vAn.Fatia(vIni, vFim)]))
+            else
+              ManualHandler(ARegra, AContexto, vAn, vIni, vFim, vNome);
+            // the `;` stays when the statement hangs from a then, an else or a do
+            vA := vAn.Toks.Anterior(vIni);
+            if vAn.EhSimb(vPv, ';') and (vAn.EhSimb(vA, ';') or vAn.EhPal(vA, 'begin') or vAn.EhPal(vA, 'try') or
+               vAn.EhPal(vA, 'finally') or vAn.EhPal(vA, 'except') or vAn.EhPal(vA, 'repeat')) then
               vFim := vPv;
-            vArq.Texto.AdicionarEdicao(vAn.Toks[vIni].Inicio, vAn.Toks[vFim].Fim - vAn.Toks[vIni].Inicio, '');
+            vA := vAn.Toks[vIni].Inicio;
+            vB := vAn.Toks[vFim].Fim;
+            // alone in its lines, the lines go too
+            if vAn.IniciaLinha(vIni) and vAn.EhSimb(vFim, ';') then
+            begin
+              while (vB <= Length(vArq.Texto.Bytes)) and (vArq.Texto.Bytes[vB] in [' ', #9]) do
+                Inc(vB);
+              if (vB <= Length(vArq.Texto.Bytes)) and (vArq.Texto.Bytes[vB] in [#13, #10]) then
+              begin
+                if vArq.Texto.Bytes[vB] = #13 then
+                  Inc(vB);
+                if (vB <= Length(vArq.Texto.Bytes)) and (vArq.Texto.Bytes[vB] = #10) then
+                  Inc(vB);
+                while (vA > 1) and (vArq.Texto.Bytes[vA - 1] in [' ', #9]) do
+                  Dec(vA);
+              end
+              else
+                vB := vAn.Toks[vFim].Fim;
+            end;
+            vArq.Texto.AdicionarEdicao(vA, vB - vA, '');
             i := vFim;
           end;
           i := vAn.Toks.Proximo(i);
@@ -4807,6 +5228,7 @@ begin
       end;
     end;
   finally
+    vComps.Free;
     vArqs.Free;
   end;
 end;
@@ -4856,7 +5278,96 @@ begin
   Result := vVirgulas <= 1;
 end;
 
+{ TIndiceComponentes }
+
+constructor TIndiceComponentes.Create(AContexto: TContextoMigracao);
 var
+  vForms: TList;
+  vInt: integer;
+  vFrm: TFormulario;
+begin
+  inherited Create;
+  FItens := TStringList.Create;
+  FItens.CaseSensitive := False;
+  vForms := TList.Create;
+  try
+    AContexto.Conjunto.Listar([taForm], vForms);
+    for vInt := 0 to vForms.Count - 1 do
+    begin
+      vFrm := nil;
+      try
+        try
+          vFrm := TFormulario.Create(TArquivoMigrado(vForms[vInt]).Texto);
+          if vFrm.RaizCount > 0 then
+            Ler(vFrm.Raiz, vFrm.Raiz.Nome, vFrm.Raiz.Classe);
+        except
+          on EFormularioInvalido do ;
+        end;
+      finally
+        vFrm.Free;
+      end;
+    end;
+  finally
+    vForms.Free;
+  end;
+  FItens.Sorted := True;
+end;
+
+destructor TIndiceComponentes.Destroy;
+begin
+  FItens.Free;
+  inherited Destroy;
+end;
+
+procedure TIndiceComponentes.Ler(ANo: TNoFormulario; const AForm, AClasse: string);
+var
+  vInt: integer;
+begin
+  for vInt := 0 to ANo.FilhoCount - 1 do
+  begin
+    FItens.Add(AForm + '|' + ANo.Filhos[vInt].Nome + '=' + ANo.Filhos[vInt].Classe);
+    if not SameText(AForm, AClasse) then
+      FItens.Add(AClasse + '|' + ANo.Filhos[vInt].Nome + '=' + ANo.Filhos[vInt].Classe);
+    Ler(ANo.Filhos[vInt], AForm, AClasse);
+  end;
+end;
+
+function TIndiceComponentes.Tipo(const AForm, AComponente: string): string;
+begin
+  Result := FItens.Values[AForm + '|' + AComponente];
+end;
+
+function TIndiceComponentes.TipoDesignador(AAn: TAnalise; a, b: integer): string;
+var
+  vPonto, vDono: integer;
+begin
+  Result := AAn.TipoDesignador(a, b);
+  if (Result <> '') or (a >= b) or not AAn.EhId(b) then
+    Exit;
+  vPonto := AAn.Toks.Anterior(b);
+  if not AAn.EhSimb(vPonto, '.') then
+    Exit;
+  vDono := AAn.Toks.Anterior(vPonto);
+  Result := Tipo(AAn.TipoDesignador(a, vDono), AAn.N(b));
+  if (Result = '') and AAn.EhId(vDono) then
+    Result := Tipo(AAn.N(vDono), AAn.N(b));
+end;
+
+/// Whether the support unit of the project gives the member to the class: the map
+/// `membros-apoio` of the rule. The ApplyUpdates of a connection only as
+/// `ApplyUpdates([Dataset, ...], ...)`; the massive cache one has no counterpart
+function TemNoApoio(ARegra: TRegraMigracao; AAn: TAnalise; const ATipo: string; AMembro: integer): boolean;
+var
+  vMapa: TStringList;
+begin
+  vMapa := ARegra.Mapa('membros-apoio');
+  Result := (vMapa.IndexOfName(ATipo) >= 0) and
+    (Pos(',' + LowerCase(AAn.N(AMembro)) + ',', ',' + LowerCase(vMapa.Values[ATipo]) + ',') > 0);
+end;
+
+var
+  /// components of the forms, while metodo-desativar runs
+  GComponentes: TIndiceComponentes;
   /// token ranges a client-event conversion takes over: the statement-level
   /// disabling leaves them alone
   GConsIni: array of integer;
@@ -4923,9 +5434,23 @@ begin
       Continue;
     vDecl := AAn.CampoDe(vDono, AAn.Fatia(k, k));
     if vDecl = nil then
+      vDecl := AAn.BuscarDecl(AAn.Fatia(k, k), k);
+    vTipo := '';
+    if vDecl <> nil then
+      vTipo := vDecl.Tipo;
+    // `OtherForm.Component.Member`
+    if (GComponentes <> nil) and AAn.EhSimb(AAn.Toks.Proximo(vM), '.') and
+       AAn.EhId(AAn.Toks.Proximo(AAn.Toks.Proximo(vM))) and
+       (ARegra.Lista('classes-dados').IndexOf(vTipo) < 0) and (ARegra.Lista('classes-membros').IndexOf(vTipo) < 0) then
+    begin
+      vTipo := GComponentes.TipoDesignador(AAn, k, vM);
+      vM := AAn.Toks.Proximo(AAn.Toks.Proximo(vM));
+    end;
+    if vTipo = '' then
       Continue;
-    vTipo := vDecl.Tipo;
     vMembro := AAn.Fatia(vM, vM);
+    if TemNoApoio(ARegra, AAn, vTipo, vM) then
+      Continue;
     // datasets: the API does not follow their VCL/LCL ancestors, so only the
     // members the rule lists as RDW's are flagged
     if ARegra.Lista('classes-dados').IndexOf(vTipo) >= 0 then
@@ -5238,6 +5763,8 @@ begin
           vDecl2 := AAn.CampoDe(AAn.DonoDaRotina(AIni), AAn.Fatia(k, k));
           if (vDecl2 = nil) or not (SameText(vDecl2.Tipo, 'TRALClient') or SameText(vDecl2.Tipo, 'TRALDBConnection')) then
             Continue;
+          if TemNoApoio(ARegra, AAn, vDecl2.Tipo, vEcoM) then
+            Continue;
           // head of the statement it belongs to
           vEcoJ := k;
           while (AAn.Toks.Anterior(vEcoJ) > AIni) and not (AAn.EhSimb(AAn.Toks.Anterior(vEcoJ), ';') or
@@ -5284,7 +5811,8 @@ begin
            AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(k))), 'Active') then
         begin
           vDecl2 := AAn.CampoDe(AAn.DonoDaRotina(AIni), AAn.Fatia(AAn.Toks.Proximo(k), AAn.Toks.Proximo(k)));
-          if (vDecl2 <> nil) and SameText(vDecl2.Tipo, 'TRALDBConnection') and not JaDesativado(AArq, AAn.Toks[k].Inicio) and
+          if (vDecl2 <> nil) and SameText(vDecl2.Tipo, 'TRALDBConnection') and
+             (ARegra.Mapa('membros-apoio').IndexOfName('TRALDBConnection') < 0) and not JaDesativado(AArq, AAn.Toks[k].Inicio) and
              ProtegeSoConfiguracao(AAn, k, AFimRot) then
           begin
             vEcoM := AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(k)));
@@ -5659,7 +6187,7 @@ var
   vArgIni, vArgFim: array of integer;
   vDepth, vAsync, vAntes: integer;
   vEhAsync, vPrimeiro, vAchouDecl: boolean;
-  vTxt: string;
+  vTxt, vRDWData: string;
   vCons: integer;
 
   function ArgsDe(AAbre, AFecha: integer): integer;
@@ -5818,11 +6346,7 @@ begin
           vTxt := 'begin' + #10 +
             '  FreeAndNil(' + vResp + ');' + #10 +
             '  ' + vCli + '.' + vMet + '(''' + vRota + ''', ' + vResp + ');' + #10 +
-            '  ' + vErr + ' := '''';' + #10 +
-            '  if ' + vResp + '.TransportError <> rteNone then' + #10 +
-            '    ' + vErr + ' := ''connection failed (''' + ' + IntToStr(Ord(' + vResp + '.TransportError)) + '')''' + #10 +
-            '  else if (' + vResp + '.StatusCode < 200) or (' + vResp + '.StatusCode >= 300) then' + #10 +
-            '    ' + vErr + ' := IntToStr(' + vResp + '.StatusCode) + '' '' + ' + vResp + '.ResponseText;' + #10;
+            '  ' + vErr + ' := RDWError(' + vResp + ');' + #10;
           if vNat <> '' then
             vTxt := vTxt + '  ' + vNat + ' := ' + vResp + '.ResponseText;' + #10;
           vTxt := vTxt + 'end;';
@@ -5903,6 +6427,17 @@ begin
           'para', 'True (RAL sends params the one way)']));
         k := vMembro;
       end
+      // FreeAndNil(P);
+      else if SameText(AAn.N(k), 'FreeAndNil') and AAn.EhSimb(AAn.Toks.Proximo(k), '(') and
+        AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(k)), vPar) then
+      begin
+        vSemi := FimComPontoVirgula(k);
+        if (vSemi < 0) or not AAn.ComandoSimples(k) then
+          begin DbgEvento('FreeAndNil(P)', AAn, k); Exit; end;
+        PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+        PlanoConsumo(P, k, vSemi);
+        k := vSemi;
+      end
       else if SameText(AAn.N(k), vPar) then
       begin
         vPonto := AAn.Toks.Proximo(k);
@@ -5917,7 +6452,8 @@ begin
           k := vSemi;
         end
         // P.Free;
-        else if AAn.EhSimb(vPonto, '.') and AAn.IdIs(AAn.Toks.Proximo(vPonto), 'Free') then
+        else if AAn.EhSimb(vPonto, '.') and (AAn.IdIs(AAn.Toks.Proximo(vPonto), 'Free') or
+          AAn.IdIs(AAn.Toks.Proximo(vPonto), 'DisposeOf')) then
         begin
           vSemi := FimComPontoVirgula(k);
           if (vSemi < 0) or not AAn.ComandoSimples(k) then
@@ -5939,7 +6475,8 @@ begin
           begin
             if AAn.EhSimb(vPos, ':=') or (k < vFirstSend) then
               begin DbgEvento('ItemsString solto', AAn, k); Exit; end;
-            PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[k].Inicio, vResp + '.Params.Get');
+            PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vFechaIdx].Fim - AAn.Toks[k].Inicio, 'RDWParam(' + vResp + ', ' +
+                AAn.Fatia(AAn.Toks.Proximo(vAbreIdx), AAn.Toks.Anterior(vFechaIdx)) + ')');
             PlanoConsumo(P, k, vFechaIdx);
             k := vFechaIdx;
           end
@@ -5976,8 +6513,8 @@ begin
             else if (k > vFirstSend) and
               (Pos(',' + LowerCase(vMem) + ',', ',asstring,asinteger,asboolean,asfloat,asdatetime,aslargeint,ascurrency,aswidestring,asstream,value,') > 0) then
             begin
-              PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[k].Inicio, vResp + '.Params.Get');
               vTxt := '';
+              vRDWData := '';
               if SameText(vMem, 'AsFloat') or SameText(vMem, 'AsCurrency') then
                 vTxt := 'AsDouble'
               else if SameText(vMem, 'AsLargeInt') then
@@ -5992,11 +6529,18 @@ begin
                 if AAn.EhSimb(vAntes, '(') and AAn.IdIs(AAn.Toks.Anterior(vAntes), 'DateTimeToStr') then
                   vTxt := 'AsDateTime';
               end;
-              if vTxt <> '' then
+              if SameText(vMem, 'AsDateTime') or (vTxt = 'AsDateTime') then
+              begin
+                vRDWData := 'RDWDateTime(';
+                PlanoEdicao(P, AAn.Toks[vPos].Inicio, AAn.Toks[AAn.Toks.Proximo(vPos)].Fim - AAn.Toks[vPos].Inicio, ')');
+              end
+              else if vTxt <> '' then
                 PlanoEdicao(P, AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio, AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, vTxt);
+              PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vFechaIdx].Fim - AAn.Toks[k].Inicio, vRDWData + 'RDWParam(' + vResp + ', ' +
+                AAn.Fatia(AAn.Toks.Proximo(vAbreIdx), AAn.Toks.Anterior(vFechaIdx)) + ')');
               PlanoConsumo(P, k, AAn.Toks.Proximo(vPos));
               PlanoFeito(P, k, PreencherMarcas(rsCodRenomeado, ['de', vPar + '.ItemsString[...].' + vMem,
-                'para', vResp + '.Params.Get[...]']));
+                'para', 'RDWParam(' + vResp + ', ...)']));
               k := AAn.Toks.Proximo(vPos);
             end
             else
@@ -6039,11 +6583,22 @@ procedure AplicarPlanoEvento(AContexto: TContextoMigracao; ARegra: TRegraMigraca
   AAn: TAnalise; AArq: TArquivoMigrado; const P: TPlanoEvento);
 var
   q: integer;
+  vParam: boolean;
 begin
+  vParam := False;
   for q := 0 to High(P.Pos) do
+  begin
     AArq.Texto.AdicionarEdicao(P.Pos[q], P.Len[q], P.Txt[q]);
+    vParam := vParam or (Pos('RDWParam(', P.Txt[q]) = 1) or (Pos('RDWDateTime(', P.Txt[q]) = 1) or
+      (Pos(':= RDWError(', P.Txt[q]) > 0);
+  end;
   for q := 0 to High(P.Feitos) do
     AddFeito(AContexto, ARegra, AAn, P.FeitoTok[q], P.Feitos[q]);
+  if vParam then
+  begin
+    UsesUmaVez(AArq.Texto, 'RALMigRDWJSON', suImplementation);
+    GerarUnitDeApoio(AContexto, 'RALMigRDWJSON', AArq);
+  end;
   // the interface section of a form unit always has its uses clause
   if P.UsaResp then
   begin
@@ -6382,6 +6937,7 @@ begin
   Result := True;
   vArqs := TList.Create;
   vFuncoes := TStringList.Create;
+  GComponentes := TIndiceComponentes.Create(AContexto);
   try
     AContexto.Conjunto.Listar(TiposDaRegra(ARegra), vArqs);
     for vInt := 0 to vArqs.Count - 1 do
@@ -6592,6 +7148,7 @@ begin
       end;
     end;
   finally
+    FreeAndNil(GComponentes);
     vFuncoes.Free;
     vArqs.Free;
   end;
@@ -6647,7 +7204,7 @@ const
   CMax = 8;
 var
   vArqs: TList;
-  vInt, i, vAbre, vFecha, t, d, vIni, vFimCliente, vQtd, vUso: integer;
+  vInt, i, vAbre, vFecha, t, d, vIni, vFimCliente, vQtd: integer;
   vArq: TArquivoMigrado;
   vAn: TAnalise;
   vIniA, vFimA: array[0..CMax] of integer;
@@ -6655,7 +7212,6 @@ var
 begin
   Result := True;
   vUnit := ARegra.Param('unit');
-  vUso := 0;
   vArqs := TList.Create;
   try
     AContexto.Conjunto.Listar(TiposDaRegra(ARegra), vArqs);
@@ -6780,7 +7336,8 @@ begin
                 AddFeito(AContexto, ARegra, vAn, i,
                   PreencherMarcas(rsCodRestUrl, ['de', vCliente + '.' + vAn.Fatia(i, i), 'para', vFuncao]));
                 UsesUmaVez(vArq.Texto, vUnit, suImplementation);
-                Inc(vUso);
+                // the unit the calls use: written next to the project file, listed in it
+                GerarUnitDeApoio(AContexto, vUnit, vArq);
                 i := vFecha;
               end;
             end;
@@ -6794,15 +7351,12 @@ begin
   finally
     vArqs.Free;
   end;
-  if vUso = 0 then
-    Exit;
-  // the unit the calls use: written next to the project file, listed in it
-  GerarUnitDeApoio(AContexto, vUnit);
 end;
 
 
 initialization
   GEcoLidos := TList.Create;
+  GRotinasHandler := TStringList.Create;
   RegistrarAcao(arChamadaRestUrl, TAcaoChamadaRestUrl);
   RegistrarAcao(arMetodoDesativar, TAcaoMetodoDesativar);
   RegistrarAcao(arAtribuicaoRemover, TAcaoAtribuicaoRemover);
@@ -6812,6 +7366,7 @@ initialization
 
 finalization
   FreeAndNil(GEcoLidos);
+  FreeAndNil(GRotinasHandler);
   FreeAndNil(GUsesPedidas);
 
 end.

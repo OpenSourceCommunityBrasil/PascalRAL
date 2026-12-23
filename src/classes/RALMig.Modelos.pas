@@ -102,7 +102,19 @@ const
     'function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;' + LineEnding +
     '  const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;' + LineEnding +
     '' + LineEnding +
+    '{ Whether the event that is running in this thread was declared to answer plain' + LineEnding +
+    '  JSON (jmPureJSON) }' + LineEnding +
+    'function RALMigRDWPureJSON: Boolean;' + LineEnding +
+    '' + LineEnding +
     'implementation' + LineEnding +
+    '' + LineEnding +
+    'threadvar' + LineEnding +
+    '  GPureJSON: Boolean;' + LineEnding +
+    '' + LineEnding +
+    'function RALMigRDWPureJSON: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := GPureJSON;' + LineEnding +
+    'end;' + LineEnding +
     '' + LineEnding +
     'function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;' + LineEnding +
     '  const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;' + LineEnding +
@@ -216,6 +228,7 @@ const
     '  vModule: TComponent;' + LineEnding +
     '  vMethod: TMethod;' + LineEnding +
     '  vField: ^TObject;' + LineEnding +
+    '  vPure: Boolean;' + LineEnding +
     'begin' + LineEnding +
     '  if mroRefuse in FOptions then' + LineEnding +
     '  begin' + LineEnding +
@@ -225,6 +238,8 @@ const
     '    Exit;' + LineEnding +
     '  end;' + LineEnding +
     '  CreateMissingParams(ARequest);' + LineEnding +
+    '  vPure := GPureJSON;' + LineEnding +
+    '  GPureJSON := mroPureJSON in FOptions;' + LineEnding +
     '  vModule := FRoutes.FClass.Create(nil);' + LineEnding +
     '  try' + LineEnding +
     '    // the component left the form: code that names it finds these routes' + LineEnding +
@@ -238,6 +253,7 @@ const
     '       (AResponse.Params.Count(rpkBODY) = 0) then' + LineEnding +
     '      AResponse.ResponseText := ''{}'';' + LineEnding +
     '  finally' + LineEnding +
+    '    GPureJSON := vPure;' + LineEnding +
     '    FreeAndNil(vModule);' + LineEnding +
     '  end;' + LineEnding +
     'end;' + LineEnding +
@@ -695,6 +711,2955 @@ const
     'end.' + LineEnding;
 
 const
+  Modelo_RALMigRDWClient =
+    '{ Support unit created by the RAL migrator. What the client code of REST DataWare' + LineEnding +
+    '  uses on its database connection and remote datasets, on top of the RAL ones:' + LineEnding +
+    '' + LineEnding +
+    '    RESTDWDataBase1.PoolerService := ''10.0.0.1'';' + LineEnding +
+    '    RESTDWDataBase1.Active := True;' + LineEnding +
+    '    if not RESTDWClientSQL1.ApplyUpdates(vError) then ...' + LineEnding +
+    '' + LineEnding +
+    '  They are class helpers: a unit sees them when this one is in its uses. The unit' + LineEnding +
+    '  belongs to the project: change it, or replace each use with the RAL property it' + LineEnding +
+    '  names and leave it out. }' + LineEnding +
+    'unit RALMigRDWClient;' + LineEnding +
+    '' + LineEnding +
+    '{$IFDEF FPC}' + LineEnding +
+    '  {$mode Delphi}{$H+}' + LineEnding +
+    '{$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'interface' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils, DB,' + LineEnding +
+    '  RALTypes, RALAuthentication, RALClient, RALIndyClient, RALResponse, RALDBConnection, RALStorage, RALStorageBIN,' + LineEnding +
+    '  RALStorageTypes, RALDBSQLCache,' + LineEnding +
+    '  {$IFDEF FPC}' + LineEnding +
+    '  RALDBBufDataset;' + LineEnding +
+    '  {$ELSE}' + LineEnding +
+    '  RALDBFiredacMemTable;' + LineEnding +
+    '  {$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  /// The remote dataset of the compiler: over the FireDAC memtable or TBufDataset.' + LineEnding +
+    '  TRALMigRDWDataSet = {$IFDEF FPC}TRALDBBufDataset{$ELSE}TRALDBFDMemTable{$ENDIF};' + LineEnding +
+    '' + LineEnding +
+    '  TTypeRequest = (trHttp, trHttps);' + LineEnding +
+    '' + LineEnding +
+    '  TMassiveType = (mtMassiveCache, mtMassiveObject);' + LineEnding +
+    '' + LineEnding +
+    '  { The datasets whose pending changes go to the server together, in one' + LineEnding +
+    '    transaction: DataBase.ApplyUpdates(Cache, Error, Message). A dataset joins it by' + LineEnding +
+    '    its MassiveCache property }' + LineEnding +
+    '  TDWMassiveCache = class(TComponent)' + LineEnding +
+    '  private' + LineEnding +
+    '    { The statements of the changes, in the order they were made: they are kept when a' + LineEnding +
+    '      dataset opens again, as the detail does when its master moves }' + LineEnding +
+    '    FCommands: TRALDBSQLCache;' + LineEnding +
+    '    FDataSets: TList;' + LineEnding +
+    '    FError: string;' + LineEnding +
+    '    FMassiveType: TMassiveType;' + LineEnding +
+    '    FReflectChanges: Boolean;' + LineEnding +
+    '  protected' + LineEnding +
+    '    procedure CommandAnswers(ACache: TRALDBSQLCache; AFirst, ACount: IntegerRAL);' + LineEnding +
+    '    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;' + LineEnding +
+    '  public' + LineEnding +
+    '    constructor Create(AOwner: TComponent); override;' + LineEnding +
+    '    destructor Destroy; override;' + LineEnding +
+    '    /// Gives up the changes that were not sent.' + LineEnding +
+    '    procedure Clear;' + LineEnding +
+    '    /// Records changed and not sent yet.' + LineEnding +
+    '    function MassiveCount: Integer;' + LineEnding +
+    '    property MassiveType: TMassiveType read FMassiveType write FMassiveType;' + LineEnding +
+    '    /// Reads the datasets again after the changes went to the server.' + LineEnding +
+    '    property ReflectChanges: Boolean read FReflectChanges write FReflectChanges;' + LineEnding +
+    '  end;' + LineEnding +
+    '  TRESTDWMassiveCache = TDWMassiveCache;' + LineEnding +
+    '' + LineEnding +
+    '  TRALMigRDWBeforeConnect = procedure(Sender: TComponent) of object;' + LineEnding +
+    '  TRALMigRDWResult = procedure(Sucess: Boolean; const Error: string) of object;' + LineEnding +
+    '' + LineEnding +
+    '  { What RDW kept in the component and RAL has no place for. It is a child of the' + LineEnding +
+    '    component, and dies with it }' + LineEnding +
+    '  TRALMigRDWEvents = array[0..16] of TDataSetNotifyEvent;' + LineEnding +
+    '' + LineEnding +
+    '  /// What a field of the form has, set aside while the rows come in.' + LineEnding +
+    '  TRALMigRDWFieldEvents = record' + LineEnding +
+    '    Field: TField;' + LineEnding +
+    '    OnChange: TFieldNotifyEvent;' + LineEnding +
+    '    OnValidate: TFieldNotifyEvent;' + LineEnding +
+    '    ReadOnly: Boolean;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '  TRALMigRDWState = class(TComponent)' + LineEnding +
+    '  private' + LineEnding +
+    '    // connection' + LineEnding +
+    '    FActive: Boolean;' + LineEnding +
+    '    FConnectError: string;' + LineEnding +
+    '    FConnecting: Boolean;' + LineEnding +
+    '    FContext: string;' + LineEnding +
+    '    FDataRoute: string;' + LineEnding +
+    '    FOnBeforeConnect: TRALMigRDWBeforeConnect;' + LineEnding +
+    '    FOnConnection: TRALMigRDWResult;' + LineEnding +
+    '    FPooler: string;' + LineEnding +
+    '    FStorage: TRALStorageLink;' + LineEnding +
+    '    // dataset' + LineEnding +
+    '    FAutoCommit: Boolean;' + LineEnding +
+    '    FAutoRefresh: Boolean;' + LineEnding +
+    '    FCaptured: TRALDBSQLCache;' + LineEnding +
+    '    FCascade: Boolean;' + LineEnding +
+    '    /// What ExecSQL kept for ApplyUpdates (MassiveType = mtMassiveObject).' + LineEnding +
+    '    FCommands: TRALDBSQLCache;' + LineEnding +
+    '    { The states of the datasets that have this one in MasterDataSet }' + LineEnding +
+    '    FDetails: TList;' + LineEnding +
+    '    FEvents: TRALMigRDWEvents;' + LineEnding +
+    '    FFieldEvents: array of TRALMigRDWFieldEvents;' + LineEnding +
+    '    FHooked: Boolean;' + LineEnding +
+    '    /// The key of FKeysSQL, one field a line.' + LineEnding +
+    '    FKeys: TStringList;' + LineEnding +
+    '    FKeysSQL: string;' + LineEnding +
+    '    { No UpdateTableName: what is edited stays in the memory, as in RDW }' + LineEnding +
+    '    FLocal: Boolean;' + LineEnding +
+    '    FMassiveCache: TDWMassiveCache;' + LineEnding +
+    '    FMaster: TRALMigRDWState;' + LineEnding +
+    '    FMassiveType: TMassiveType;' + LineEnding +
+    '    FMuted: Integer;' + LineEnding +
+    '    FOldBeforeDelete: TDataSetNotifyEvent;' + LineEnding +
+    '    FOldBeforePost: TDataSetNotifyEvent;' + LineEnding +
+    '    FOldClose: TDataSetNotifyEvent;' + LineEnding +
+    '    FOldDelete: TDataSetNotifyEvent;' + LineEnding +
+    '    FOldPost: TDataSetNotifyEvent;' + LineEnding +
+    '    FOldScroll: TDataSetNotifyEvent;' + LineEnding +
+    '    FOldError: TRALDBTableOnError;' + LineEnding +
+    '    FOpenError: string;' + LineEnding +
+    '    FOnGetDataError: TRALMigRDWResult;' + LineEnding +
+    '    FPending: Integer;' + LineEnding +
+    '    FQuiet: Integer;' + LineEnding +
+    '    FRaiseErrors: Boolean;' + LineEnding +
+    '    FRelation: TStringList;' + LineEnding +
+    '    FSequenceField: string;' + LineEnding +
+    '    FSequenceName: string;' + LineEnding +
+    '    /// The form of the statement that asks for the next value, once it worked.' + LineEnding +
+    '    FSequenceSQL: string;' + LineEnding +
+    '    procedure AfterClose(ADataSet: TDataSet);' + LineEnding +
+    '    procedure AfterDelete(ADataSet: TDataSet);' + LineEnding +
+    '    procedure AfterPost(ADataSet: TDataSet);' + LineEnding +
+    '    procedure AfterScroll(ADataSet: TDataSet);' + LineEnding +
+    '    procedure BeforeDelete(ADataSet: TDataSet);' + LineEnding +
+    '    procedure BeforePost(ADataSet: TDataSet);' + LineEnding +
+    '    { The statement of the change about to be made, and its way to the cache once it was }' + LineEnding +
+    '    procedure Capture(const AStatement: StringRAL);' + LineEnding +
+    '    procedure Captured;' + LineEnding +
+    '    procedure CatchError(Sender: TObject; AException: StringRAL);' + LineEnding +
+    '    procedure CommandAnswers(ACache: TRALDBSQLCache; AFirst, ACount: IntegerRAL);' + LineEnding +
+    '    procedure DeleteDetails;' + LineEnding +
+    '    procedure Hook;' + LineEnding +
+    '    { Gives the params of the details the values of the current record and opens again' + LineEnding +
+    '      the ones that changed }' + LineEnding +
+    '    procedure OpenDetails;' + LineEnding +
+    '    procedure SetMaster(AValue: TRALMigRDWState);' + LineEnding +
+    '    { Between Mute and Unmute the events of the dataset and of its fields are quiet:' + LineEnding +
+    '      RDW fired none of them for the rows that come from the server }' + LineEnding +
+    '    procedure Mute;' + LineEnding +
+    '    procedure SwapEvents;' + LineEnding +
+    '    procedure Unmute;' + LineEnding +
+    '    { Watch keeps the errors the dataset only tells to OnError, until Unwatch }' + LineEnding +
+    '    procedure RaiseWatched;' + LineEnding +
+    '    { What OnConnection of RDW told: each command, and whether it went well }' + LineEnding +
+    '    procedure Tell(const AError, ADone: string);' + LineEnding +
+    '    procedure Unwatch;' + LineEnding +
+    '    procedure Watch;' + LineEnding +
+    '  public' + LineEnding +
+    '    constructor Create(AOwner: TComponent); override;' + LineEnding +
+    '    destructor Destroy; override;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '  TRALMigRDWConnectionHelper = class helper for TRALDBConnection' + LineEnding +
+    '  private' + LineEnding +
+    '    function GetActive: Boolean;' + LineEnding +
+    '    function GetConnectTimeOut: Integer;' + LineEnding +
+    '    function GetDataRoute: string;' + LineEnding +
+    '    function GetLogin: string;' + LineEnding +
+    '    function GetOnBeforeConnect: TRALMigRDWBeforeConnect;' + LineEnding +
+    '    function GetOnConnection: TRALMigRDWResult;' + LineEnding +
+    '    function GetPassword: string;' + LineEnding +
+    '    function GetPoolerName: string;' + LineEnding +
+    '    function GetPoolerPort: Integer;' + LineEnding +
+    '    function GetPoolerService: string;' + LineEnding +
+    '    function GetRequestTimeOut: Integer;' + LineEnding +
+    '    function GetServerContext: string;' + LineEnding +
+    '    function GetTypeRequest: TTypeRequest;' + LineEnding +
+    '    procedure SetActive(AValue: Boolean);' + LineEnding +
+    '    procedure SetAddress(const AHost: string; APort: Integer; ASSL: Boolean);' + LineEnding +
+    '    procedure SetConnectTimeOut(AValue: Integer);' + LineEnding +
+    '    procedure SetDataRoute(const AValue: string);' + LineEnding +
+    '    procedure SetLogin(const AValue: string);' + LineEnding +
+    '    procedure SetOnBeforeConnect(const AValue: TRALMigRDWBeforeConnect);' + LineEnding +
+    '    procedure SetOnConnection(const AValue: TRALMigRDWResult);' + LineEnding +
+    '    procedure SetPassword(const AValue: string);' + LineEnding +
+    '    procedure SetPoolerName(const AValue: string);' + LineEnding +
+    '    procedure SetPoolerPort(AValue: Integer);' + LineEnding +
+    '    procedure SetPoolerService(const AValue: string);' + LineEnding +
+    '    procedure SetRequestTimeOut(AValue: Integer);' + LineEnding +
+    '    procedure SetServerContext(const AValue: string);' + LineEnding +
+    '    procedure SetTypeRequest(AValue: TTypeRequest);' + LineEnding +
+    '  public' + LineEnding +
+    '    /// The client of the connection, created when there is none.' + LineEnding +
+    '    function RDWClient: TRALClient;' + LineEnding +
+    '    /// Its Basic authentication, created when there is none.' + LineEnding +
+    '    function RDWLogin: TRALClientBasicAuth;' + LineEnding +
+    '    function RDWState: TRALMigRDWState;' + LineEnding +
+    '    /// The storage of the datasets linked by DataBase.' + LineEnding +
+    '    function RDWStorage: TRALStorageLink;' + LineEnding +
+    '    procedure Close;' + LineEnding +
+    '    procedure Open;' + LineEnding +
+    '' + LineEnding +
+    '    { The pending changes of the datasets in one transaction of the server }' + LineEnding +
+    '    procedure ApplyUpdates(const ADataSets: array of TObject; var AError: Boolean;' + LineEnding +
+    '      var AMessage: string); overload;' + LineEnding +
+    '    procedure ApplyUpdates(ACache: TDWMassiveCache; var AError: Boolean;' + LineEnding +
+    '      var AMessage: string); overload;' + LineEnding +
+    '    /// The same, raising the error.' + LineEnding +
+    '    procedure ApplyUpdates(ACache: TDWMassiveCache); overload;' + LineEnding +
+    '    procedure OpenDatasets(const ADataSets: array of TObject); overload;' + LineEnding +
+    '    procedure OpenDatasets(const ADataSets: array of TObject; var AError: Boolean;' + LineEnding +
+    '      var AMessage: string; ABinary: Boolean = True); overload;' + LineEnding +
+    '    function GetFieldNames(ATable: string; var ANames: TStringList): Boolean;' + LineEnding +
+    '    function GetKeyFieldNames(ATable: string; var ANames: TStringList): Boolean;' + LineEnding +
+    '    function GetTableNames(var ANames: TStringList): Boolean;' + LineEnding +
+    '' + LineEnding +
+    '    { True asks the server whether the pooler answers, as RDW did; an error goes to' + LineEnding +
+    '      OnConnection, or is raised when it has no handler }' + LineEnding +
+    '    property Active: Boolean read GetActive write SetActive;' + LineEnding +
+    '    property Connected: Boolean read GetActive write SetActive;' + LineEnding +
+    '    property ConnectTimeOut: Integer read GetConnectTimeOut write SetConnectTimeOut;' + LineEnding +
+    '    property DataRoute: string read GetDataRoute write SetDataRoute;' + LineEnding +
+    '    property Login: string read GetLogin write SetLogin;' + LineEnding +
+    '    property Password: string read GetPassword write SetPassword;' + LineEnding +
+    '    /// ''Class.Pooler'' of the server: the ModuleRoute.' + LineEnding +
+    '    property PoolerName: string read GetPoolerName write SetPoolerName;' + LineEnding +
+    '    property PoolerPort: Integer read GetPoolerPort write SetPoolerPort;' + LineEnding +
+    '    property PoolerService: string read GetPoolerService write SetPoolerService;' + LineEnding +
+    '    property RequestTimeOut: Integer read GetRequestTimeOut write SetRequestTimeOut;' + LineEnding +
+    '    property ServerContext: string read GetServerContext write SetServerContext;' + LineEnding +
+    '    property TypeRequest: TTypeRequest read GetTypeRequest write SetTypeRequest;' + LineEnding +
+    '    property OnBeforeConnect: TRALMigRDWBeforeConnect read GetOnBeforeConnect write SetOnBeforeConnect;' + LineEnding +
+    '    property OnConnection: TRALMigRDWResult read GetOnConnection write SetOnConnection;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '  TRALMigRDWDataSetHelper = class helper for {$IFDEF FPC}TRALDBBufDataset{$ELSE}TRALDBFDMemTable{$ENDIF}' + LineEnding +
+    '  private' + LineEnding +
+    '    function GetAutoCommitData: Boolean;' + LineEnding +
+    '    function GetAutoRefresh: Boolean;' + LineEnding +
+    '    function GetDataBase: TRALDBConnection;' + LineEnding +
+    '    function GetIsActive: Boolean;' + LineEnding +
+    '    function GetMassiveCache: TDWMassiveCache;' + LineEnding +
+    '    function GetMassiveType: TMassiveType;' + LineEnding +
+    '    function GetOnGetDataError: TRALMigRDWResult;' + LineEnding +
+    '    function GetMasterCascade: Boolean;' + LineEnding +
+    '    function GetMasterDataSet: TRALMigRDWDataSet;' + LineEnding +
+    '    function GetRaiseErrors: Boolean;' + LineEnding +
+    '    function GetRelationFields: TStringList;' + LineEnding +
+    '    function GetSequenceField: string;' + LineEnding +
+    '    function GetSequenceName: string;' + LineEnding +
+    '    function GetTableName: string;' + LineEnding +
+    '    function GetUpdateTableName: string;' + LineEnding +
+    '    procedure SetAutoCommitData(AValue: Boolean);' + LineEnding +
+    '    procedure SetAutoRefresh(AValue: Boolean);' + LineEnding +
+    '    procedure SetDataBase(AValue: TRALDBConnection);' + LineEnding +
+    '    procedure SetIsActive(AValue: Boolean);' + LineEnding +
+    '    procedure SetMassiveCache(AValue: TDWMassiveCache);' + LineEnding +
+    '    procedure SetMassiveType(AValue: TMassiveType);' + LineEnding +
+    '    procedure SetMasterCascade(AValue: Boolean);' + LineEnding +
+    '    procedure SetMasterDataSet(AValue: TRALMigRDWDataSet);' + LineEnding +
+    '    procedure SetOnGetDataError(const AValue: TRALMigRDWResult);' + LineEnding +
+    '    procedure SetRaiseErrors(AValue: Boolean);' + LineEnding +
+    '    procedure SetRelationFields(AValue: TStringList);' + LineEnding +
+    '    procedure SetSequenceField(const AValue: string);' + LineEnding +
+    '    procedure SetSequenceName(const AValue: string);' + LineEnding +
+    '    procedure SetTableName(const AValue: string);' + LineEnding +
+    '    procedure SetUpdateTableName(const AValue: string);' + LineEnding +
+    '    function CanRefresh: Boolean;' + LineEnding +
+    '    /// False when the connection failed, which OnConnection already told.' + LineEnding +
+    '    function Connect: Boolean;' + LineEnding +
+    '    { For what writes: the failure is raised, or the caller would think it was done }' + LineEnding +
+    '    procedure ConnectOrFail;' + LineEnding +
+    '    procedure DoApply;' + LineEnding +
+    '    procedure DoExec;' + LineEnding +
+    '    { The key comes from the server and the changes are written by it: RDW did not' + LineEnding +
+    '      compare the other columns }' + LineEnding +
+    '    procedure FindKeys;' + LineEnding +
+    '    /// Whether the form has fields of its own for this dataset.' + LineEnding +
+    '    function HasFormFields: Boolean;' + LineEnding +
+    '    procedure LoadIntoFormFields;' + LineEnding +
+    '    procedure SetLocal(AValue: Boolean);' + LineEnding +
+    '    function Failed(const AMessage: string): Boolean;' + LineEnding +
+    '  public' + LineEnding +
+    '    function RDWState: TRALMigRDWState;' + LineEnding +
+    '    procedure ApplyUpdates; overload;' + LineEnding +
+    '    function ApplyUpdates(var AError: string; AReleaseCache: Boolean = True): Boolean; overload;' + LineEnding +
+    '    procedure ExecSQL; overload;' + LineEnding +
+    '    function ExecSQL(var AError: string): Boolean; overload;' + LineEnding +
+    '    /// The stored procedure of StoredProcName; its outputs come back in Params.' + LineEnding +
+    '    procedure ExecProc; overload;' + LineEnding +
+    '    function ExecProc(var AError: string): Boolean; overload;' + LineEnding +
+    '    /// Opens a SELECT and executes anything else.' + LineEnding +
+    '    procedure ExecOrOpen;' + LineEnding +
+    '    /// Executes and answers the generated key.' + LineEnding +
+    '    function InsertMySQLReturnID: Integer;' + LineEnding +
+    '    procedure Open; overload;' + LineEnding +
+    '    procedure Open(ASQL: string); overload;' + LineEnding +
+    '    /// Gives up the changes that were not sent.' + LineEnding +
+    '    procedure ClearMassive;' + LineEnding +
+    '    /// Records changed and not sent yet.' + LineEnding +
+    '    function MassiveCount: Integer;' + LineEnding +
+    '    { The next value of SequenceName: a generator of Firebird or a sequence of' + LineEnding +
+    '      PostgreSQL, as in RDW. False when the database has neither }' + LineEnding +
+    '    function NextOfSequence(out AValue: Int64): Boolean;' + LineEnding +
+    '    function ParamCount: Integer;' + LineEnding +
+    '    /// Asks the server for the rows again and goes back to the same position.' + LineEnding +
+    '    procedure Refresh;' + LineEnding +
+    '' + LineEnding +
+    '    property Active: Boolean read GetIsActive write SetIsActive;' + LineEnding +
+    '    /// Sends each Post and Delete at once, without ApplyUpdates.' + LineEnding +
+    '    property AutoCommitData: Boolean read GetAutoCommitData write SetAutoCommitData;' + LineEnding +
+    '    property AutoRefreshAfterCommit: Boolean read GetAutoRefresh write SetAutoRefresh;' + LineEnding +
+    '    /// RALConnection, with the storage of the connection when the dataset has none.' + LineEnding +
+    '    property DataBase: TRALDBConnection read GetDataBase write SetDataBase;' + LineEnding +
+    '    /// The changes go with the ones of the other datasets of the cache.' + LineEnding +
+    '    property MassiveCache: TDWMassiveCache read GetMassiveCache write SetMassiveCache;' + LineEnding +
+    '    { mtMassiveObject keeps what ExecSQL runs, and ApplyUpdates sends it all in one' + LineEnding +
+    '      transaction, before the changes of the records }' + LineEnding +
+    '    property MassiveType: TMassiveType read GetMassiveType write SetMassiveType;' + LineEnding +
+    '    { The dataset whose current record gives the params: RelationFields has the lines' + LineEnding +
+    '      ''field of the master=param'', and a param with the name of a field needs none }' + LineEnding +
+    '    property MasterDataSet: TRALMigRDWDataSet read GetMasterDataSet write SetMasterDataSet;' + LineEnding +
+    '    /// Deleting a record of the master deletes the rows of its details.' + LineEnding +
+    '    property MasterCascadeDelete: Boolean read GetMasterCascade write SetMasterCascade;' + LineEnding +
+    '    property RelationFields: TStringList read GetRelationFields write SetRelationFields;' + LineEnding +
+    '    /// The field that takes the next value of SequenceName in a new record.' + LineEnding +
+    '    property SequenceField: string read GetSequenceField write SetSequenceField;' + LineEnding +
+    '    property SequenceName: string read GetSequenceName write SetSequenceName;' + LineEnding +
+    '    /// Reads the rows again after the changes went, to show what the database filled.' + LineEnding +
+    '    property ReflectChanges: Boolean read GetAutoRefresh write SetAutoRefresh;' + LineEnding +
+    '    { True, the default as in RDW: ApplyUpdates(Error) and ExecSQL(Error) raise the' + LineEnding +
+    '      error besides answering False }' + LineEnding +
+    '    property RaiseErrors: Boolean read GetRaiseErrors write SetRaiseErrors;' + LineEnding +
+    '    /// The whole table: its SELECT and the table the changes are written to.' + LineEnding +
+    '    property TableName: string read GetTableName write SetTableName;' + LineEnding +
+    '    property UpdateTableName: string read GetUpdateTableName write SetUpdateTableName;' + LineEnding +
+    '    property OnGetDataError: TRALMigRDWResult read GetOnGetDataError write SetOnGetDataError;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'implementation' + LineEnding +
+    '' + LineEnding +
+    'function StateOf(AComponent: TComponent): TRALMigRDWState;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  for vInt := 0 to AComponent.ComponentCount - 1 do' + LineEnding +
+    '    if AComponent.Components[vInt] is TRALMigRDWState then' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := TRALMigRDWState(AComponent.Components[vInt]);' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    '  Result := TRALMigRDWState.Create(AComponent);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ splits ''http://host:port/path'' }' + LineEnding +
+    'procedure SplitURL(AURL: string; out AHost: string; out APort: Integer; out ASSL: Boolean);' + LineEnding +
+    'var' + LineEnding +
+    '  vPos: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  AURL := Trim(AURL);' + LineEnding +
+    '  ASSL := Pos(''https://'', LowerCase(AURL)) = 1;' + LineEnding +
+    '  vPos := Pos(''://'', AURL);' + LineEnding +
+    '  if vPos > 0 then' + LineEnding +
+    '    Delete(AURL, 1, vPos + 2);' + LineEnding +
+    '  vPos := Pos(''/'', AURL);' + LineEnding +
+    '  if vPos > 0 then' + LineEnding +
+    '    AURL := Copy(AURL, 1, vPos - 1);' + LineEnding +
+    '  APort := 8082;' + LineEnding +
+    '  vPos := LastDelimiter('':'', AURL);' + LineEnding +
+    '  if (vPos > 0) and (Pos('']'', Copy(AURL, vPos, MaxInt)) = 0) then' + LineEnding +
+    '  begin' + LineEnding +
+    '    APort := StrToIntDef(Copy(AURL, vPos + 1, MaxInt), APort);' + LineEnding +
+    '    AURL := Copy(AURL, 1, vPos - 1);' + LineEnding +
+    '  end;' + LineEnding +
+    '  AHost := AURL;' + LineEnding +
+    '  if AHost = '''' then' + LineEnding +
+    '    AHost := ''127.0.0.1'';' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ why AResponse is not an answer of the server, '''' when it is one }' + LineEnding +
+    'function ResponseError(AResponse: TRALResponse): string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := '''';' + LineEnding +
+    '  if AResponse.TransportError <> rteNone then' + LineEnding +
+    '    Result := ''Invalid connection''' + LineEnding +
+    '  else if AResponse.StatusCode = 401 then' + LineEnding +
+    '    Result := ''HTTP/1.1 401 Unauthorized''' + LineEnding +
+    '  else if AResponse.StatusCode = 404 then' + LineEnding +
+    '    Result := ''Pooler not found''' + LineEnding +
+    '  else if AResponse.StatusCode >= 400 then' + LineEnding +
+    '    Result := Trim(''HTTP '' + IntToStr(AResponse.StatusCode) + '' '' + string(AResponse.ResponseText));' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWState }' + LineEnding +
+    '' + LineEnding +
+    'constructor TRALMigRDWState.Create(AOwner: TComponent);' + LineEnding +
+    'begin' + LineEnding +
+    '  inherited Create(AOwner);' + LineEnding +
+    '  FRaiseErrors := True;' + LineEnding +
+    '  FCascade := True;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'destructor TRALMigRDWState.Destroy;' + LineEnding +
+    'begin' + LineEnding +
+    '  FreeAndNil(FCommands);' + LineEnding +
+    '  FreeAndNil(FKeys);' + LineEnding +
+    '  FreeAndNil(FCaptured);' + LineEnding +
+    '  SetMaster(nil);' + LineEnding +
+    '  while (FDetails <> nil) and (FDetails.Count > 0) do' + LineEnding +
+    '    TRALMigRDWState(FDetails[0]).SetMaster(nil);' + LineEnding +
+    '  FreeAndNil(FDetails);' + LineEnding +
+    '  FreeAndNil(FRelation);' + LineEnding +
+    '  inherited Destroy;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.SetMaster(AValue: TRALMigRDWState);' + LineEnding +
+    'begin' + LineEnding +
+    '  if AValue = FMaster then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  if FMaster <> nil then' + LineEnding +
+    '    FMaster.FDetails.Remove(Self);' + LineEnding +
+    '  FMaster := AValue;' + LineEnding +
+    '  if AValue = nil then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  if AValue.FDetails = nil then' + LineEnding +
+    '    AValue.FDetails := TList.Create;' + LineEnding +
+    '  AValue.FDetails.Add(Self);' + LineEnding +
+    '  AValue.Hook;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.OpenDetails;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt, vPar: Integer;' + LineEnding +
+    '  vMaster, vDetail: TRALMigRDWDataSet;' + LineEnding +
+    '  vRelation: TStrings;' + LineEnding +
+    '  vChanged: Boolean;' + LineEnding +
+    '' + LineEnding +
+    '  procedure Link(const AField, AParam: string);' + LineEnding +
+    '  var' + LineEnding +
+    '    vField: TField;' + LineEnding +
+    '    vParam: TParam;' + LineEnding +
+    '  begin' + LineEnding +
+    '    vField := vMaster.FindField(AField);' + LineEnding +
+    '    vParam := vDetail.Params.FindParam(AParam);' + LineEnding +
+    '    if (vField = nil) or (vParam = nil) then' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    if (vParam.IsNull = vField.IsNull) and (vField.IsNull or (vParam.AsString = vField.AsString)) then' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    vChanged := True;' + LineEnding +
+    '    if vField.DataType = ftAutoInc then' + LineEnding +
+    '      vParam.DataType := ftInteger' + LineEnding +
+    '    else' + LineEnding +
+    '      vParam.DataType := vField.DataType;' + LineEnding +
+    '    if vField.IsNull then' + LineEnding +
+    '      vParam.Clear' + LineEnding +
+    '    else' + LineEnding +
+    '      vParam.Value := vField.Value;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'begin' + LineEnding +
+    '  if FDetails = nil then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vMaster := TRALMigRDWDataSet(Owner);' + LineEnding +
+    '  for vInt := 0 to FDetails.Count - 1 do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vDetail := TRALMigRDWDataSet(TRALMigRDWState(FDetails[vInt]).Owner);' + LineEnding +
+    '    if not vMaster.Active then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vDetail.Active := False;' + LineEnding +
+    '      Continue;' + LineEnding +
+    '    end;' + LineEnding +
+    '    vChanged := not vDetail.Active;' + LineEnding +
+    '    vRelation := vDetail.RelationFields;' + LineEnding +
+    '    for vPar := 0 to vRelation.Count - 1 do' + LineEnding +
+    '      Link(Trim(vRelation.Names[vPar]), Trim(Copy(vRelation[vPar], Pos(''='', vRelation[vPar]) + 1, MaxInt)));' + LineEnding +
+    '    for vPar := 0 to vDetail.Params.Count - 1 do' + LineEnding +
+    '      Link(vDetail.Params[vPar].Name, vDetail.Params[vPar].Name);' + LineEnding +
+    '    if not vChanged then' + LineEnding +
+    '      Continue;' + LineEnding +
+    '    vDetail.Active := False;' + LineEnding +
+    '    vDetail.Active := True;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ a failure is raised by Commit itself }' + LineEnding +
+    'procedure TRALMigRDWState.CommandAnswers(ACache: TRALDBSQLCache; AFirst, ACount: IntegerRAL);' + LineEnding +
+    'begin' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.Watch;' + LineEnding +
+    'begin' + LineEnding +
+    '  FOpenError := '''';' + LineEnding +
+    '  FOldError := TRALMigRDWDataSet(Owner).OnError;' + LineEnding +
+    '  TRALMigRDWDataSet(Owner).OnError := CatchError;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.Tell(const AError, ADone: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  if (FQuiet > 0) or not Assigned(FOnConnection) then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  if AError <> '''' then' + LineEnding +
+    '    FOnConnection(False, AError)' + LineEnding +
+    '  else' + LineEnding +
+    '    FOnConnection(True, ADone);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.Unwatch;' + LineEnding +
+    'begin' + LineEnding +
+    '  TRALMigRDWDataSet(Owner).OnError := FOldError;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.RaiseWatched;' + LineEnding +
+    'begin' + LineEnding +
+    '  if FOpenError = '''' then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  if Assigned(FOldError) then' + LineEnding +
+    '    FOldError(Owner, StringRAL(FOpenError));' + LineEnding +
+    '  raise Exception.Create(FOpenError);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.Hook;' + LineEnding +
+    'var' + LineEnding +
+    '  vDataSet: TDataSet;' + LineEnding +
+    'begin' + LineEnding +
+    '  if FHooked then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  FHooked := True;' + LineEnding +
+    '  vDataSet := TDataSet(Owner);' + LineEnding +
+    '  FOldBeforeDelete := vDataSet.BeforeDelete;' + LineEnding +
+    '  FOldBeforePost := vDataSet.BeforePost;' + LineEnding +
+    '  FOldClose := vDataSet.AfterClose;' + LineEnding +
+    '  FOldDelete := vDataSet.AfterDelete;' + LineEnding +
+    '  FOldPost := vDataSet.AfterPost;' + LineEnding +
+    '  FOldScroll := vDataSet.AfterScroll;' + LineEnding +
+    '  vDataSet.BeforeDelete := BeforeDelete;' + LineEnding +
+    '  vDataSet.BeforePost := BeforePost;' + LineEnding +
+    '  vDataSet.AfterClose := AfterClose;' + LineEnding +
+    '  vDataSet.AfterDelete := AfterDelete;' + LineEnding +
+    '  vDataSet.AfterPost := AfterPost;' + LineEnding +
+    '  vDataSet.AfterScroll := AfterScroll;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.AfterClose(ADataSet: TDataSet);' + LineEnding +
+    'begin' + LineEnding +
+    '  OpenDetails;' + LineEnding +
+    '  if Assigned(FOldClose) then' + LineEnding +
+    '    FOldClose(ADataSet);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.AfterDelete(ADataSet: TDataSet);' + LineEnding +
+    'begin' + LineEnding +
+    '  Captured;' + LineEnding +
+    '  if FAutoCommit then' + LineEnding +
+    '    TRALMigRDWDataSet(ADataSet).ApplyUpdates;' + LineEnding +
+    '  if Assigned(FOldDelete) then' + LineEnding +
+    '    FOldDelete(ADataSet);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.AfterPost(ADataSet: TDataSet);' + LineEnding +
+    'begin' + LineEnding +
+    '  Captured;' + LineEnding +
+    '  if FAutoCommit then' + LineEnding +
+    '    TRALMigRDWDataSet(ADataSet).ApplyUpdates;' + LineEnding +
+    '  if Assigned(FOldPost) then' + LineEnding +
+    '    FOldPost(ADataSet);' + LineEnding +
+    '  OpenDetails;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.Capture(const AStatement: StringRAL);' + LineEnding +
+    'var' + LineEnding +
+    '  vDataSet: TDataSet;' + LineEnding +
+    '  vParams: TParams;' + LineEnding +
+    '  vField: TField;' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vPrefix: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  vDataSet := TDataSet(Owner);' + LineEnding +
+    '  if FCaptured = nil then' + LineEnding +
+    '    FCaptured := TRALDBSQLCache.Create;' + LineEnding +
+    '  FCaptured.Clear;' + LineEnding +
+    '  if Trim(string(AStatement)) = '''' then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vParams := TParams.Create;' + LineEnding +
+    '  try' + LineEnding +
+    '    TRALDB.ParseSQLParams(AStatement, vParams);' + LineEnding +
+    '    for vInt := 0 to vParams.Count - 1 do' + LineEnding +
+    '    begin' + LineEnding +
+    '      vPrefix := '''';' + LineEnding +
+    '      vField := vDataSet.FindField(vParams[vInt].Name);' + LineEnding +
+    '      if vField = nil then' + LineEnding +
+    '      begin' + LineEnding +
+    '        vField := vDataSet.FindField(Copy(vParams[vInt].Name, 5, MaxInt));' + LineEnding +
+    '        vPrefix := UpperCase(Copy(vParams[vInt].Name, 1, 4));' + LineEnding +
+    '      end;' + LineEnding +
+    '      if vField = nil then' + LineEnding +
+    '        Continue;' + LineEnding +
+    '      vParams[vInt].DataType := vField.DataType;' + LineEnding +
+    '      if vPrefix = ''OLD_'' then' + LineEnding +
+    '        vParams[vInt].Value := vField.OldValue' + LineEnding +
+    '      else' + LineEnding +
+    '        vParams[vInt].Value := vField.Value;' + LineEnding +
+    '    end;' + LineEnding +
+    '    FCaptured.Add(AStatement, vParams);' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vParams);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.Captured;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  if FMassiveCache = nil then' + LineEnding +
+    '  begin' + LineEnding +
+    '    Inc(FPending);' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if FCaptured = nil then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  for vInt := 0 to FCaptured.Count - 1 do' + LineEnding +
+    '    FMassiveCache.FCommands.Add(FCaptured.SQLList[vInt].SQL, FCaptured.SQLList[vInt].Params);' + LineEnding +
+    '  FCaptured.Clear;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.AfterScroll(ADataSet: TDataSet);' + LineEnding +
+    'begin' + LineEnding +
+    '  OpenDetails;' + LineEnding +
+    '  if Assigned(FOldScroll) then' + LineEnding +
+    '    FOldScroll(ADataSet);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ the rows of the details go first: each one is written by its own ApplyUpdates }' + LineEnding +
+    'procedure TRALMigRDWState.BeforeDelete(ADataSet: TDataSet);' + LineEnding +
+    'begin' + LineEnding +
+    '  if Assigned(FOldBeforeDelete) then' + LineEnding +
+    '    FOldBeforeDelete(ADataSet);' + LineEnding +
+    '  DeleteDetails;' + LineEnding +
+    '  if (FMassiveCache <> nil) and not FLocal then' + LineEnding +
+    '    with TRALMigRDWDataSet(ADataSet) do' + LineEnding +
+    '      if Trim(UpdateSQL.DeleteSQL.Text) <> '''' then' + LineEnding +
+    '        Capture(StringRAL(UpdateSQL.DeleteSQL.Text))' + LineEnding +
+    '      else' + LineEnding +
+    '        Capture(RALConnection.ConstructDeleteSQL(ADataSet, UpdateTable, UpdateMode));' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.DeleteDetails;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vDetail: TRALMigRDWDataSet;' + LineEnding +
+    'begin' + LineEnding +
+    '  if (FDetails = nil) or not FCascade then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  for vInt := 0 to FDetails.Count - 1 do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vDetail := TRALMigRDWDataSet(TRALMigRDWState(FDetails[vInt]).Owner);' + LineEnding +
+    '    if not vDetail.Active then' + LineEnding +
+    '      Continue;' + LineEnding +
+    '    vDetail.First;' + LineEnding +
+    '    while not vDetail.IsEmpty do' + LineEnding +
+    '      vDetail.Delete;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.BeforePost(ADataSet: TDataSet);' + LineEnding +
+    'var' + LineEnding +
+    '  vField: TField;' + LineEnding +
+    '  vValue: Int64;' + LineEnding +
+    '  vStatement: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  if Assigned(FOldBeforePost) then' + LineEnding +
+    '    FOldBeforePost(ADataSet);' + LineEnding +
+    '  if FLocal then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  if (ADataSet.State = dsInsert) and (FSequenceName <> '''') and (FSequenceField <> '''') then' + LineEnding +
+    '  begin' + LineEnding +
+    '    vField := ADataSet.FindField(FSequenceField);' + LineEnding +
+    '    if (vField <> nil) and TRALMigRDWDataSet(ADataSet).NextOfSequence(vValue) then' + LineEnding +
+    '      vField.AsString := IntToStr(vValue);' + LineEnding +
+    '  end;' + LineEnding +
+    '  if FMassiveCache = nil then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  with TRALMigRDWDataSet(ADataSet) do' + LineEnding +
+    '    if State = dsInsert then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vStatement := UpdateSQL.InsertSQL.Text;' + LineEnding +
+    '      if Trim(vStatement) = '''' then' + LineEnding +
+    '        vStatement := string(RALConnection.ConstructInsertSQL(ADataSet, UpdateTable));' + LineEnding +
+    '    end' + LineEnding +
+    '    else' + LineEnding +
+    '    begin' + LineEnding +
+    '      vStatement := UpdateSQL.UpdateSQL.Text;' + LineEnding +
+    '      if Trim(vStatement) = '''' then' + LineEnding +
+    '        vStatement := string(RALConnection.ConstructUpdateSQL(ADataSet, UpdateTable, UpdateMode));' + LineEnding +
+    '    end;' + LineEnding +
+    '  Capture(StringRAL(vStatement));' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ changes each event of the dataset for the one kept here }' + LineEnding +
+    'procedure TRALMigRDWState.SwapEvents;' + LineEnding +
+    'var' + LineEnding +
+    '  vDataSet: TDataSet;' + LineEnding +
+    '  vNow: TRALMigRDWEvents;' + LineEnding +
+    'begin' + LineEnding +
+    '  vDataSet := TDataSet(Owner);' + LineEnding +
+    '  vNow[0] := vDataSet.BeforeOpen;' + LineEnding +
+    '  vNow[1] := vDataSet.AfterOpen;' + LineEnding +
+    '  vNow[2] := vDataSet.BeforeClose;' + LineEnding +
+    '  vNow[3] := vDataSet.AfterClose;' + LineEnding +
+    '  vNow[4] := vDataSet.BeforeInsert;' + LineEnding +
+    '  vNow[5] := vDataSet.AfterInsert;' + LineEnding +
+    '  vNow[6] := vDataSet.BeforeEdit;' + LineEnding +
+    '  vNow[7] := vDataSet.AfterEdit;' + LineEnding +
+    '  vNow[8] := vDataSet.BeforePost;' + LineEnding +
+    '  vNow[9] := vDataSet.AfterPost;' + LineEnding +
+    '  vNow[10] := vDataSet.BeforeCancel;' + LineEnding +
+    '  vNow[11] := vDataSet.AfterCancel;' + LineEnding +
+    '  vNow[12] := vDataSet.BeforeDelete;' + LineEnding +
+    '  vNow[13] := vDataSet.AfterDelete;' + LineEnding +
+    '  vNow[14] := vDataSet.BeforeScroll;' + LineEnding +
+    '  vNow[15] := vDataSet.AfterScroll;' + LineEnding +
+    '  vNow[16] := vDataSet.OnNewRecord;' + LineEnding +
+    '  vDataSet.BeforeOpen := FEvents[0];' + LineEnding +
+    '  vDataSet.AfterOpen := FEvents[1];' + LineEnding +
+    '  vDataSet.BeforeClose := FEvents[2];' + LineEnding +
+    '  vDataSet.AfterClose := FEvents[3];' + LineEnding +
+    '  vDataSet.BeforeInsert := FEvents[4];' + LineEnding +
+    '  vDataSet.AfterInsert := FEvents[5];' + LineEnding +
+    '  vDataSet.BeforeEdit := FEvents[6];' + LineEnding +
+    '  vDataSet.AfterEdit := FEvents[7];' + LineEnding +
+    '  vDataSet.BeforePost := FEvents[8];' + LineEnding +
+    '  vDataSet.AfterPost := FEvents[9];' + LineEnding +
+    '  vDataSet.BeforeCancel := FEvents[10];' + LineEnding +
+    '  vDataSet.AfterCancel := FEvents[11];' + LineEnding +
+    '  vDataSet.BeforeDelete := FEvents[12];' + LineEnding +
+    '  vDataSet.AfterDelete := FEvents[13];' + LineEnding +
+    '  vDataSet.BeforeScroll := FEvents[14];' + LineEnding +
+    '  vDataSet.AfterScroll := FEvents[15];' + LineEnding +
+    '  vDataSet.OnNewRecord := FEvents[16];' + LineEnding +
+    '  FEvents := vNow;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.Mute;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vField: TField;' + LineEnding +
+    'begin' + LineEnding +
+    '  Inc(FMuted);' + LineEnding +
+    '  if FMuted > 1 then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  FillChar(FEvents, SizeOf(FEvents), 0);' + LineEnding +
+    '  SwapEvents;' + LineEnding +
+    '  for vInt := 0 to TDataSet(Owner).Fields.Count - 1 do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vField := TDataSet(Owner).Fields[vInt];' + LineEnding +
+    '    // the ones the dataset made for itself go with the load' + LineEnding +
+    '    if vField.Owner = Owner then' + LineEnding +
+    '      Continue;' + LineEnding +
+    '    SetLength(FFieldEvents, Length(FFieldEvents) + 1);' + LineEnding +
+    '    with FFieldEvents[High(FFieldEvents)] do' + LineEnding +
+    '    begin' + LineEnding +
+    '      Field := vField;' + LineEnding +
+    '      OnChange := vField.OnChange;' + LineEnding +
+    '      OnValidate := vField.OnValidate;' + LineEnding +
+    '      ReadOnly := vField.ReadOnly;' + LineEnding +
+    '    end;' + LineEnding +
+    '    vField.OnChange := nil;' + LineEnding +
+    '    vField.OnValidate := nil;' + LineEnding +
+    '    vField.ReadOnly := False;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.Unmute;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Dec(FMuted);' + LineEnding +
+    '  if FMuted > 0 then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  SwapEvents;' + LineEnding +
+    '  for vInt := 0 to High(FFieldEvents) do' + LineEnding +
+    '  begin' + LineEnding +
+    '    FFieldEvents[vInt].Field.OnChange := FFieldEvents[vInt].OnChange;' + LineEnding +
+    '    FFieldEvents[vInt].Field.OnValidate := FFieldEvents[vInt].OnValidate;' + LineEnding +
+    '    FFieldEvents[vInt].Field.ReadOnly := FFieldEvents[vInt].ReadOnly;' + LineEnding +
+    '  end;' + LineEnding +
+    '  SetLength(FFieldEvents, 0);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWFormLoader }' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  { Fills the fields of the form from another dataset, each value in the type of the' + LineEnding +
+    '    field: RDW took the types of the form, whatever the column was }' + LineEnding +
+    '  TRALMigRDWFormLoader = class(TRALStorage)' + LineEnding +
+    '  private' + LineEnding +
+    '    FSource: TDataSet;' + LineEnding +
+    '  public' + LineEnding +
+    '    procedure LoadFromStream(ADataset: TDataSet; AStream: TStream); override;' + LineEnding +
+    '    procedure SaveToStream(ADataset: TDataSet; AStream: TStream); override;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '  TRALMigRDWFormLoaderLink = class(TRALStorageLink)' + LineEnding +
+    '  private' + LineEnding +
+    '    FSource: TDataSet;' + LineEnding +
+    '  public' + LineEnding +
+    '    function GetStorage: TRALStorage; override;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWFormLoaderLink.GetStorage: TRALStorage;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := TRALMigRDWFormLoader.Create;' + LineEnding +
+    '  TRALMigRDWFormLoader(Result).FSource := FSource;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function IsText(AField: TField): Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := AField.DataType in [ftString, ftFixedChar, ftWideString, ftFixedWideChar, ftMemo,' + LineEnding +
+    '    ftFmtMemo, ftWideMemo];' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure CopyValue(AFrom, ATo: TField);' + LineEnding +
+    'var' + LineEnding +
+    '  vStream: TMemoryStream;' + LineEnding +
+    'begin' + LineEnding +
+    '  if AFrom.IsNull then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  if IsText(ATo) then' + LineEnding +
+    '    ATo.AsString := AFrom.AsString' + LineEnding +
+    '  else if (ATo is TBlobField) and (AFrom is TBlobField) then' + LineEnding +
+    '  begin' + LineEnding +
+    '    vStream := TMemoryStream.Create;' + LineEnding +
+    '    try' + LineEnding +
+    '      TBlobField(AFrom).SaveToStream(vStream);' + LineEnding +
+    '      vStream.Position := 0;' + LineEnding +
+    '      TBlobField(ATo).LoadFromStream(vStream);' + LineEnding +
+    '    finally' + LineEnding +
+    '      FreeAndNil(vStream);' + LineEnding +
+    '    end;' + LineEnding +
+    '  end' + LineEnding +
+    '  else if ATo is TBooleanField then' + LineEnding +
+    '  begin' + LineEnding +
+    '    if AFrom is TBooleanField then' + LineEnding +
+    '      ATo.AsBoolean := AFrom.AsBoolean' + LineEnding +
+    '    else if IsText(AFrom) then' + LineEnding +
+    '      ATo.AsBoolean := (AFrom.AsString <> '''') and' + LineEnding +
+    '        (Pos(UpperCase(Copy(AFrom.AsString, 1, 1)), ''TSY1'') > 0)' + LineEnding +
+    '    else' + LineEnding +
+    '      ATo.AsBoolean := AFrom.AsFloat <> 0;' + LineEnding +
+    '  end' + LineEnding +
+    '  else if (AFrom is TBooleanField) and (ATo is TNumericField) then' + LineEnding +
+    '    ATo.AsInteger := Ord(AFrom.AsBoolean)' + LineEnding +
+    '  else if ATo.DataType in [ftDate, ftTime, ftDateTime, ftTimeStamp] then' + LineEnding +
+    '    ATo.AsDateTime := AFrom.AsDateTime' + LineEnding +
+    '  else if ATo.DataType in [ftFloat, ftCurrency] then' + LineEnding +
+    '    ATo.AsFloat := AFrom.AsFloat' + LineEnding +
+    '  else' + LineEnding +
+    '    ATo.Value := AFrom.Value;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWFormLoader.LoadFromStream(ADataset: TDataSet; AStream: TStream);' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vField, vFrom: TField;' + LineEnding +
+    '  vDef: TFieldDef;' + LineEnding +
+    '  vTo: array of TField;' + LineEnding +
+    'begin' + LineEnding +
+    '  if ADataset.Active then' + LineEnding +
+    '    ADataset.Close;' + LineEnding +
+    '  ADataset.FieldDefs.Clear;' + LineEnding +
+    '  for vInt := 0 to ADataset.Fields.Count - 1 do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vField := ADataset.Fields[vInt];' + LineEnding +
+    '    if vField.FieldKind <> fkData then' + LineEnding +
+    '      Continue;' + LineEnding +
+    '    vFrom := FSource.FindField(vField.FieldName);' + LineEnding +
+    '    if (vField is TStringField) and (vFrom is TStringField) and (vFrom.Size > vField.Size) then' + LineEnding +
+    '      vField.Size := vFrom.Size;' + LineEnding +
+    '    vField.Required := False;' + LineEnding +
+    '    vDef := ADataset.FieldDefs.AddFieldDef;' + LineEnding +
+    '    vDef.Name := vField.FieldName;' + LineEnding +
+    '    // the values are the ones of the server' + LineEnding +
+    '    if vField.DataType = ftAutoInc then' + LineEnding +
+    '      vDef.DataType := ftInteger' + LineEnding +
+    '    else' + LineEnding +
+    '      vDef.DataType := vField.DataType;' + LineEnding +
+    '    if vField.DataType in [ftString, ftFixedChar, ftWideString, ftFixedWideChar, ftBCD, ftFMTBcd,' + LineEnding +
+    '      ftBytes, ftVarBytes] then' + LineEnding +
+    '      vDef.Size := vField.Size;' + LineEnding +
+    '    if vField is TFMTBCDField then' + LineEnding +
+    '      vDef.Precision := TFMTBCDField(vField).Precision' + LineEnding +
+    '    else if vField is TBCDField then' + LineEnding +
+    '      vDef.Precision := TBCDField(vField).Precision;' + LineEnding +
+    '  end;' + LineEnding +
+    '  RALStorageOpen(ADataset);' + LineEnding +
+    '' + LineEnding +
+    '  SetLength(vTo, FSource.Fields.Count);' + LineEnding +
+    '  for vInt := 0 to High(vTo) do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vTo[vInt] := ADataset.FindField(FSource.Fields[vInt].FieldName);' + LineEnding +
+    '    if (vTo[vInt] <> nil) and (vTo[vInt].FieldKind <> fkData) then' + LineEnding +
+    '      vTo[vInt] := nil;' + LineEnding +
+    '  end;' + LineEnding +
+    '  FSource.First;' + LineEnding +
+    '  while not FSource.Eof do' + LineEnding +
+    '  begin' + LineEnding +
+    '    ADataset.Append;' + LineEnding +
+    '    for vInt := 0 to High(vTo) do' + LineEnding +
+    '      if vTo[vInt] <> nil then' + LineEnding +
+    '        CopyValue(FSource.Fields[vInt], vTo[vInt]);' + LineEnding +
+    '    ADataset.Post;' + LineEnding +
+    '    RALStoragePosted(ADataset);' + LineEnding +
+    '    FSource.Next;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWFormLoader.SaveToStream(ADataset: TDataSet; AStream: TStream);' + LineEnding +
+    'begin' + LineEnding +
+    '  raise Exception.Create(''RALMigRDWClient: this storage only loads'');' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWState.CatchError(Sender: TObject; AException: StringRAL);' + LineEnding +
+    'begin' + LineEnding +
+    '  if FOpenError = '''' then' + LineEnding +
+    '    FOpenError := string(AException);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TDWMassiveCache }' + LineEnding +
+    '' + LineEnding +
+    'constructor TDWMassiveCache.Create(AOwner: TComponent);' + LineEnding +
+    'begin' + LineEnding +
+    '  inherited Create(AOwner);' + LineEnding +
+    '  FCommands := TRALDBSQLCache.Create;' + LineEnding +
+    '  FDataSets := TList.Create;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'destructor TDWMassiveCache.Destroy;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  for vInt := 0 to FDataSets.Count - 1 do' + LineEnding +
+    '    TRALMigRDWDataSet(FDataSets[vInt]).RDWState.FMassiveCache := nil;' + LineEnding +
+    '  FreeAndNil(FDataSets);' + LineEnding +
+    '  FreeAndNil(FCommands);' + LineEnding +
+    '  inherited Destroy;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TDWMassiveCache.Notification(AComponent: TComponent; AOperation: TOperation);' + LineEnding +
+    'begin' + LineEnding +
+    '  inherited Notification(AComponent, AOperation);' + LineEnding +
+    '  if (AOperation = opRemove) and (FDataSets <> nil) then' + LineEnding +
+    '    FDataSets.Remove(AComponent);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TDWMassiveCache.Clear;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  FCommands.Clear;' + LineEnding +
+    '  for vInt := 0 to FDataSets.Count - 1 do' + LineEnding +
+    '    TRALMigRDWDataSet(FDataSets[vInt]).ClearMassive;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ a change that found no record is an error, as it was in RDW }' + LineEnding +
+    'procedure TDWMassiveCache.CommandAnswers(ACache: TRALDBSQLCache; AFirst, ACount: IntegerRAL);' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  for vInt := AFirst to AFirst + ACount - 1 do' + LineEnding +
+    '    if (FError = '''') and (ACache.SQLList[vInt].Response.RowsAffected = 0) then' + LineEnding +
+    '      FError := ''Record not found to update...'';' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TDWMassiveCache.MassiveCount: Integer;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := FCommands.Count;' + LineEnding +
+    '  for vInt := 0 to FDataSets.Count - 1 do' + LineEnding +
+    '    Inc(Result, TRALMigRDWDataSet(FDataSets[vInt]).MassiveCount);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWConnectionHelper }' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.RDWState: TRALMigRDWState;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := StateOf(Self);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.RDWClient: TRALClient;' + LineEnding +
+    'begin' + LineEnding +
+    '  if Client = nil then' + LineEnding +
+    '  begin' + LineEnding +
+    '    Client := TRALClient.Create(Self);' + LineEnding +
+    '    Client.BaseURL.Text := ''http://127.0.0.1:8082'';' + LineEnding +
+    '  end;' + LineEnding +
+    '  // RDW spoke through Indy' + LineEnding +
+    '  if Client.EngineType = '''' then' + LineEnding +
+    '    Client.EngineType := ''Indy'';' + LineEnding +
+    '  Result := Client;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.RDWLogin: TRALClientBasicAuth;' + LineEnding +
+    'var' + LineEnding +
+    '  vClient: TRALClient;' + LineEnding +
+    'begin' + LineEnding +
+    '  vClient := RDWClient;' + LineEnding +
+    '  if not (vClient.Authentication is TRALClientBasicAuth) then' + LineEnding +
+    '    vClient.Authentication := TRALClientBasicAuth.Create(Self);' + LineEnding +
+    '  Result := TRALClientBasicAuth(vClient.Authentication);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetLogin: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(RDWLogin.UserName);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetLogin(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWLogin.UserName := StringRAL(AValue);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetPassword: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(RDWLogin.Password);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetPassword(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWLogin.Password := StringRAL(AValue);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.RDWStorage: TRALStorageLink;' + LineEnding +
+    'var' + LineEnding +
+    '  vState: TRALMigRDWState;' + LineEnding +
+    'begin' + LineEnding +
+    '  vState := RDWState;' + LineEnding +
+    '  if vState.FStorage = nil then' + LineEnding +
+    '    vState.FStorage := TRALStorageBINLink.Create(vState);' + LineEnding +
+    '  Result := vState.FStorage;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetAddress(const AHost: string; APort: Integer; ASSL: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  if ASSL then' + LineEnding +
+    '    RDWClient.BaseURL.Text := ''https://'' + AHost + '':'' + IntToStr(APort)' + LineEnding +
+    '  else' + LineEnding +
+    '    RDWClient.BaseURL.Text := ''http://'' + AHost + '':'' + IntToStr(APort);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetPoolerService: string;' + LineEnding +
+    'var' + LineEnding +
+    '  vPort: Integer;' + LineEnding +
+    '  vSSL: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  SplitURL(RDWClient.BaseURL.Text, Result, vPort, vSSL);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetPoolerService(const AValue: string);' + LineEnding +
+    'var' + LineEnding +
+    '  vHost: string;' + LineEnding +
+    '  vPort: Integer;' + LineEnding +
+    '  vSSL: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  SplitURL(RDWClient.BaseURL.Text, vHost, vPort, vSSL);' + LineEnding +
+    '  SetAddress(Trim(AValue), vPort, vSSL);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetPoolerPort: Integer;' + LineEnding +
+    'var' + LineEnding +
+    '  vHost: string;' + LineEnding +
+    '  vSSL: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  SplitURL(RDWClient.BaseURL.Text, vHost, Result, vSSL);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetPoolerPort(AValue: Integer);' + LineEnding +
+    'var' + LineEnding +
+    '  vHost: string;' + LineEnding +
+    '  vPort: Integer;' + LineEnding +
+    '  vSSL: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  SplitURL(RDWClient.BaseURL.Text, vHost, vPort, vSSL);' + LineEnding +
+    '  SetAddress(vHost, AValue, vSSL);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetTypeRequest: TTypeRequest;' + LineEnding +
+    'var' + LineEnding +
+    '  vHost: string;' + LineEnding +
+    '  vPort: Integer;' + LineEnding +
+    '  vSSL: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  SplitURL(RDWClient.BaseURL.Text, vHost, vPort, vSSL);' + LineEnding +
+    '  if vSSL then' + LineEnding +
+    '    Result := trHttps' + LineEnding +
+    '  else' + LineEnding +
+    '    Result := trHttp;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetTypeRequest(AValue: TTypeRequest);' + LineEnding +
+    'var' + LineEnding +
+    '  vHost: string;' + LineEnding +
+    '  vPort: Integer;' + LineEnding +
+    '  vSSL: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  SplitURL(RDWClient.BaseURL.Text, vHost, vPort, vSSL);' + LineEnding +
+    '  SetAddress(vHost, vPort, AValue = trHttps);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetConnectTimeOut: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWClient.ConnectTimeout;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetConnectTimeOut(AValue: Integer);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWClient.ConnectTimeout := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetRequestTimeOut: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWClient.RequestTimeout;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetRequestTimeOut(AValue: Integer);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWClient.RequestTimeout := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ the route of the pooler: [/DataRoute][/ServerContext]/Class.Pooler }' + LineEnding +
+    'procedure FixModuleRoute(AConnection: TRALDBConnection; AState: TRALMigRDWState);' + LineEnding +
+    '' + LineEnding +
+    '  function Part(AText: string): string;' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := '''';' + LineEnding +
+    '    while (AText <> '''') and (AText[1] = ''/'') do' + LineEnding +
+    '      Delete(AText, 1, 1);' + LineEnding +
+    '    while (AText <> '''') and (AText[Length(AText)] = ''/'') do' + LineEnding +
+    '      Delete(AText, Length(AText), 1);' + LineEnding +
+    '    if AText <> '''' then' + LineEnding +
+    '      Result := ''/'' + AText;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'begin' + LineEnding +
+    '  AConnection.ModuleRoute := StringRAL(Part(AState.FDataRoute) + Part(AState.FContext) +' + LineEnding +
+    '    Part(AState.FPooler));' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetPoolerName: string;' + LineEnding +
+    'var' + LineEnding +
+    '  vPos: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FPooler;' + LineEnding +
+    '  if Result <> '''' then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  Result := string(ModuleRoute);' + LineEnding +
+    '  vPos := LastDelimiter(''/'', Result);' + LineEnding +
+    '  Delete(Result, 1, vPos);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetPoolerName(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FPooler := Trim(AValue);' + LineEnding +
+    '  FixModuleRoute(Self, RDWState);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetDataRoute: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FDataRoute;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetDataRoute(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FPooler := PoolerName;' + LineEnding +
+    '  RDWState.FDataRoute := Trim(AValue);' + LineEnding +
+    '  FixModuleRoute(Self, RDWState);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetServerContext: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FContext;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetServerContext(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FPooler := PoolerName;' + LineEnding +
+    '  RDWState.FContext := Trim(AValue);' + LineEnding +
+    '  FixModuleRoute(Self, RDWState);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetOnBeforeConnect: TRALMigRDWBeforeConnect;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FOnBeforeConnect;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetOnBeforeConnect(const AValue: TRALMigRDWBeforeConnect);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FOnBeforeConnect := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetOnConnection: TRALMigRDWResult;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FOnConnection;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetOnConnection(const AValue: TRALMigRDWResult);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FOnConnection := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetActive: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FActive;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.SetActive(AValue: Boolean);' + LineEnding +
+    'var' + LineEnding +
+    '  vState: TRALMigRDWState;' + LineEnding +
+    '  vResponse: TRALResponse;' + LineEnding +
+    '  vError: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  vState := RDWState;' + LineEnding +
+    '  if not AValue then' + LineEnding +
+    '  begin' + LineEnding +
+    '    vState.FActive := False;' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  // the handler of OnBeforeConnect may use the connection' + LineEnding +
+    '  if vState.FActive or vState.FConnecting then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vState.FConnecting := True;' + LineEnding +
+    '  try' + LineEnding +
+    '    if Assigned(vState.FOnBeforeConnect) then' + LineEnding +
+    '      vState.FOnBeforeConnect(Self);' + LineEnding +
+    '    vError := '''';' + LineEnding +
+    '    vResponse := nil;' + LineEnding +
+    '    try' + LineEnding +
+    '      try' + LineEnding +
+    '        RDWClient.Request.Clear;' + LineEnding +
+    '        RDWClient.Get(ModuleRoute + ''/echopooler'', vResponse);' + LineEnding +
+    '        // a TRALDBModule that is not of a migrated server has no echo' + LineEnding +
+    '        if (vResponse.TransportError = rteNone) and (vResponse.StatusCode = 404) then' + LineEnding +
+    '        begin' + LineEnding +
+    '          FreeAndNil(vResponse);' + LineEnding +
+    '          RDWClient.Request.Clear;' + LineEnding +
+    '          RDWClient.Get(ModuleRoute + ''/gettables'', vResponse);' + LineEnding +
+    '        end;' + LineEnding +
+    '        vError := ResponseError(vResponse);' + LineEnding +
+    '      except' + LineEnding +
+    '        on e: Exception do' + LineEnding +
+    '          vError := e.Message;' + LineEnding +
+    '      end;' + LineEnding +
+    '    finally' + LineEnding +
+    '      FreeAndNil(vResponse);' + LineEnding +
+    '    end;' + LineEnding +
+    '    vState.FActive := vError = '''';' + LineEnding +
+    '    vState.FConnectError := vError;' + LineEnding +
+    '  finally' + LineEnding +
+    '    vState.FConnecting := False;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if vError = '''' then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  // only a failure is told here: the success is told by each command' + LineEnding +
+    '  if Assigned(vState.FOnConnection) then' + LineEnding +
+    '    vState.FOnConnection(False, vError)' + LineEnding +
+    '  else' + LineEnding +
+    '    raise Exception.Create(vError);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.Close;' + LineEnding +
+    'begin' + LineEnding +
+    '  Active := False;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.Open;' + LineEnding +
+    'begin' + LineEnding +
+    '  Active := True;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.ApplyUpdates(const ADataSets: array of TObject;' + LineEnding +
+    '  var AError: Boolean; var AMessage: string);' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  AError := False;' + LineEnding +
+    '  AMessage := '''';' + LineEnding +
+    '  try' + LineEnding +
+    '    Active := True;' + LineEnding +
+    '    StartTransaction;' + LineEnding +
+    '    try' + LineEnding +
+    '      for vInt := Low(ADataSets) to High(ADataSets) do' + LineEnding +
+    '        TRALMigRDWDataSet(ADataSets[vInt]).ApplyUpdates;' + LineEnding +
+    '    except' + LineEnding +
+    '      Rollback;' + LineEnding +
+    '      raise;' + LineEnding +
+    '    end;' + LineEnding +
+    '    // sends them and hands the answers back to the datasets' + LineEnding +
+    '    for vInt := Low(ADataSets) to High(ADataSets) do' + LineEnding +
+    '      TRALMigRDWDataSet(ADataSets[vInt]).RDWState.Watch;' + LineEnding +
+    '    try' + LineEnding +
+    '      Commit;' + LineEnding +
+    '    finally' + LineEnding +
+    '      for vInt := Low(ADataSets) to High(ADataSets) do' + LineEnding +
+    '        TRALMigRDWDataSet(ADataSets[vInt]).RDWState.Unwatch;' + LineEnding +
+    '    end;' + LineEnding +
+    '    for vInt := Low(ADataSets) to High(ADataSets) do' + LineEnding +
+    '      TRALMigRDWDataSet(ADataSets[vInt]).RDWState.RaiseWatched;' + LineEnding +
+    '    for vInt := Low(ADataSets) to High(ADataSets) do' + LineEnding +
+    '      if TRALMigRDWDataSet(ADataSets[vInt]).CanRefresh then' + LineEnding +
+    '        TRALMigRDWDataSet(ADataSets[vInt]).Refresh;' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '    begin' + LineEnding +
+    '      AError := True;' + LineEnding +
+    '      AMessage := e.Message;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.ApplyUpdates(ACache: TDWMassiveCache; var AError: Boolean;' + LineEnding +
+    '  var AMessage: string);' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vState: TRALMigRDWState;' + LineEnding +
+    'begin' + LineEnding +
+    '  AError := False;' + LineEnding +
+    '  AMessage := '''';' + LineEnding +
+    '  if ACache.MassiveCount = 0 then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  ACache.FError := '''';' + LineEnding +
+    '  try' + LineEnding +
+    '    try' + LineEnding +
+    '      Active := True;' + LineEnding +
+    '      if not Active then' + LineEnding +
+    '        raise Exception.Create(RDWState.FConnectError);' + LineEnding +
+    '      StartTransaction;' + LineEnding +
+    '      try' + LineEnding +
+    '        // what ExecSQL kept (MassiveType = mtMassiveObject) goes before the changes' + LineEnding +
+    '        for vInt := 0 to ACache.FDataSets.Count - 1 do' + LineEnding +
+    '        begin' + LineEnding +
+    '          vState := TRALMigRDWDataSet(ACache.FDataSets[vInt]).RDWState;' + LineEnding +
+    '          if (vState.FCommands <> nil) and (vState.FCommands.Count > 0) then' + LineEnding +
+    '            Enqueue(vState.FCommands, vState.CommandAnswers);' + LineEnding +
+    '        end;' + LineEnding +
+    '        Enqueue(ACache.FCommands, ACache.CommandAnswers);' + LineEnding +
+    '      except' + LineEnding +
+    '        Rollback;' + LineEnding +
+    '        raise;' + LineEnding +
+    '      end;' + LineEnding +
+    '      Commit;' + LineEnding +
+    '      if ACache.FError <> '''' then' + LineEnding +
+    '        raise Exception.Create(ACache.FError);' + LineEnding +
+    '    finally' + LineEnding +
+    '      ACache.Clear;' + LineEnding +
+    '    end;' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '    begin' + LineEnding +
+    '      AError := True;' + LineEnding +
+    '      AMessage := e.Message;' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    '  // RDW told nothing of these: the values came in the answer of the changes' + LineEnding +
+    '  Inc(RDWState.FQuiet);' + LineEnding +
+    '  try' + LineEnding +
+    '    for vInt := 0 to ACache.FDataSets.Count - 1 do' + LineEnding +
+    '      if TRALMigRDWDataSet(ACache.FDataSets[vInt]).Active and' + LineEnding +
+    '         (ACache.ReflectChanges or TRALMigRDWDataSet(ACache.FDataSets[vInt]).ReflectChanges) then' + LineEnding +
+    '        TRALMigRDWDataSet(ACache.FDataSets[vInt]).Refresh;' + LineEnding +
+    '  finally' + LineEnding +
+    '    Dec(RDWState.FQuiet);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.ApplyUpdates(ACache: TDWMassiveCache);' + LineEnding +
+    'var' + LineEnding +
+    '  vError: Boolean;' + LineEnding +
+    '  vMessage: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  ApplyUpdates(ACache, vError, vMessage);' + LineEnding +
+    '  if vError then' + LineEnding +
+    '    raise Exception.Create(vMessage);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.OpenDatasets(const ADataSets: array of TObject);' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Active := True;' + LineEnding +
+    '  for vInt := Low(ADataSets) to High(ADataSets) do' + LineEnding +
+    '  begin' + LineEnding +
+    '    TRALMigRDWDataSet(ADataSets[vInt]).Close;' + LineEnding +
+    '    TRALMigRDWDataSet(ADataSets[vInt]).Open;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWConnectionHelper.OpenDatasets(const ADataSets: array of TObject;' + LineEnding +
+    '  var AError: Boolean; var AMessage: string; ABinary: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  AError := False;' + LineEnding +
+    '  AMessage := '''';' + LineEnding +
+    '  try' + LineEnding +
+    '    OpenDatasets(ADataSets);' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '    begin' + LineEnding +
+    '      AError := True;' + LineEnding +
+    '      AMessage := e.Message;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetTableNames(var ANames: TStringList): Boolean;' + LineEnding +
+    'var' + LineEnding +
+    '  vTables: TRALDBInfoTables;' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  if ANames = nil then' + LineEnding +
+    '    ANames := TStringList.Create;' + LineEnding +
+    '  ANames.Clear;' + LineEnding +
+    '  Active := True;' + LineEnding +
+    '  vTables := GetTables;' + LineEnding +
+    '  try' + LineEnding +
+    '    Result := vTables <> nil;' + LineEnding +
+    '    if Result then' + LineEnding +
+    '      for vInt := 0 to vTables.Count - 1 do' + LineEnding +
+    '        if not vTables.Table[vInt].IsSystem then' + LineEnding +
+    '          ANames.Add(string(vTables.Table[vInt].Name));' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vTables);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ the names of the fields of a table, or only those of its key }' + LineEnding +
+    'function FieldNames(AConnection: TRALDBConnection; const ATable: string; ANames: TStringList;' + LineEnding +
+    '  AKeys: Boolean): Boolean;' + LineEnding +
+    'const' + LineEnding +
+    '  cInKey = 8;  // TRALDB.GetFieldProviderFlags' + LineEnding +
+    'var' + LineEnding +
+    '  vFields: TRALDBInfoFields;' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  ANames.Clear;' + LineEnding +
+    '  AConnection.Active := True;' + LineEnding +
+    '  vFields := AConnection.InfoFieldsFromSQL(StringRAL(''select * from '' + ATable));' + LineEnding +
+    '  try' + LineEnding +
+    '    Result := vFields <> nil;' + LineEnding +
+    '    if Result then' + LineEnding +
+    '      for vInt := 0 to vFields.Count - 1 do' + LineEnding +
+    '        if (not AKeys) or ((vFields.Field[vInt].Flags and cInKey) > 0) then' + LineEnding +
+    '          ANames.Add(string(vFields.Field[vInt].FieldName));' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vFields);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetFieldNames(ATable: string; var ANames: TStringList): Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  if ANames = nil then' + LineEnding +
+    '    ANames := TStringList.Create;' + LineEnding +
+    '  Result := FieldNames(Self, ATable, ANames, False);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWConnectionHelper.GetKeyFieldNames(ATable: string; var ANames: TStringList): Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  if ANames = nil then' + LineEnding +
+    '    ANames := TStringList.Create;' + LineEnding +
+    '  Result := FieldNames(Self, ATable, ANames, True);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWDataSetHelper }' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.RDWState: TRALMigRDWState;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := StateOf(Self);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.Connect: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  if RALConnection = nil then' + LineEnding +
+    '    raise Exception.Create(''No database is set in DataBase'');' + LineEnding +
+    '  RALConnection.Active := True;' + LineEnding +
+    '  Result := RALConnection.Active;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.ConnectOrFail;' + LineEnding +
+    'begin' + LineEnding +
+    '  if not Connect then' + LineEnding +
+    '    raise Exception.Create(RALConnection.RDWState.FConnectError);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ inside a transaction of the connection nothing went to the server yet }' + LineEnding +
+    'function TRALMigRDWDataSetHelper.CanRefresh: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FAutoRefresh and Active and not RALConnection.InTransaction;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ tells OnGetDataError; True when the error is to be raised }' + LineEnding +
+    'function TRALMigRDWDataSetHelper.Failed(const AMessage: string): Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  if Assigned(RDWState.FOnGetDataError) then' + LineEnding +
+    '    RDWState.FOnGetDataError(False, AMessage);' + LineEnding +
+    '  Result := RDWState.FRaiseErrors;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ all of it or nothing, as the pooler of RDW did: the changes go in one transaction }' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.DoApply;' + LineEnding +
+    'var' + LineEnding +
+    '  vState: TRALMigRDWState;' + LineEnding +
+    '  vOwn: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  vState := RDWState;' + LineEnding +
+    '  if (vState.FLocal or (vState.FMassiveCache <> nil)) and ((vState.FCommands = nil) or (vState.FCommands.Count = 0)) then' + LineEnding +
+    '  begin' + LineEnding +
+    '    ClearMassive;' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  ConnectOrFail;' + LineEnding +
+    '  vOwn := (RALConnection <> nil) and not RALConnection.InTransaction;' + LineEnding +
+    '  if vOwn then' + LineEnding +
+    '  begin' + LineEnding +
+    '    RALConnection.StartTransaction;' + LineEnding +
+    '    vState.Watch;' + LineEnding +
+    '  end;' + LineEnding +
+    '  try' + LineEnding +
+    '    try' + LineEnding +
+    '      if (vState.FCommands <> nil) and (vState.FCommands.Count > 0) then' + LineEnding +
+    '      begin' + LineEnding +
+    '        RALConnection.Enqueue(vState.FCommands, vState.CommandAnswers);' + LineEnding +
+    '        vState.FCommands.Clear;' + LineEnding +
+    '      end;' + LineEnding +
+    '      inherited ApplyUpdates;' + LineEnding +
+    '    except' + LineEnding +
+    '      if vOwn then' + LineEnding +
+    '        RALConnection.Rollback;' + LineEnding +
+    '      raise;' + LineEnding +
+    '    end;' + LineEnding +
+    '    vState.FPending := 0;' + LineEnding +
+    '    if vOwn then' + LineEnding +
+    '      RALConnection.Commit;' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '    begin' + LineEnding +
+    '      if vOwn then' + LineEnding +
+    '      begin' + LineEnding +
+    '        vState.Unwatch;' + LineEnding +
+    '        RALConnection.RDWState.Tell(e.Message, '''');' + LineEnding +
+    '      end;' + LineEnding +
+    '      raise;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if not vOwn then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vState.Unwatch;' + LineEnding +
+    '  RALConnection.RDWState.Tell(vState.FOpenError, ''ApplyUpdates Ok'');' + LineEnding +
+    '  vState.RaiseWatched;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.DoExec;' + LineEnding +
+    'var' + LineEnding +
+    '  vState: TRALMigRDWState;' + LineEnding +
+    'begin' + LineEnding +
+    '  vState := RDWState;' + LineEnding +
+    '  if vState.FMassiveType <> mtMassiveObject then' + LineEnding +
+    '  begin' + LineEnding +
+    '    ConnectOrFail;' + LineEnding +
+    '    try' + LineEnding +
+    '      inherited ExecSQL;' + LineEnding +
+    '    except' + LineEnding +
+    '      on e: Exception do' + LineEnding +
+    '      begin' + LineEnding +
+    '        RALConnection.RDWState.Tell(e.Message, '''');' + LineEnding +
+    '        raise;' + LineEnding +
+    '      end;' + LineEnding +
+    '    end;' + LineEnding +
+    '    RALConnection.RDWState.Tell('''', ''ExecuteCommand Ok'');' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if vState.FCommands = nil then' + LineEnding +
+    '    vState.FCommands := TRALDBSQLCache.Create;' + LineEnding +
+    '  vState.FCommands.Add(StringRAL(SQL.Text), Params);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.ApplyUpdates;' + LineEnding +
+    'begin' + LineEnding +
+    '  try' + LineEnding +
+    '    DoApply;' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '      if Failed(e.Message) then' + LineEnding +
+    '        raise;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if CanRefresh then' + LineEnding +
+    '    Refresh;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.ApplyUpdates(var AError: string; AReleaseCache: Boolean): Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  AError := '''';' + LineEnding +
+    '  Result := True;' + LineEnding +
+    '  try' + LineEnding +
+    '    DoApply;' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := False;' + LineEnding +
+    '      AError := e.Message;' + LineEnding +
+    '      if Failed(e.Message) then' + LineEnding +
+    '        raise;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if Result and CanRefresh then' + LineEnding +
+    '    Refresh;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.ExecSQL;' + LineEnding +
+    'begin' + LineEnding +
+    '  try' + LineEnding +
+    '    DoExec;' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '      if Failed(e.Message) then' + LineEnding +
+    '        raise;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.ExecSQL(var AError: string): Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  AError := '''';' + LineEnding +
+    '  Result := True;' + LineEnding +
+    '  try' + LineEnding +
+    '    DoExec;' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := False;' + LineEnding +
+    '      AError := e.Message;' + LineEnding +
+    '      if Failed(e.Message) then' + LineEnding +
+    '        raise;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.ExecProc;' + LineEnding +
+    'var' + LineEnding +
+    '  vError: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  ExecProc(vError);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.ExecProc(var AError: string): Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  AError := '''';' + LineEnding +
+    '  Result := True;' + LineEnding +
+    '  try' + LineEnding +
+    '    ConnectOrFail;' + LineEnding +
+    '    try' + LineEnding +
+    '      inherited ExecProc;' + LineEnding +
+    '    except' + LineEnding +
+    '      on e: Exception do' + LineEnding +
+    '      begin' + LineEnding +
+    '        RALConnection.RDWState.Tell(e.Message, '''');' + LineEnding +
+    '        raise;' + LineEnding +
+    '      end;' + LineEnding +
+    '    end;' + LineEnding +
+    '    RALConnection.RDWState.Tell('''', ''ExecuteCommand Ok'');' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := False;' + LineEnding +
+    '      AError := e.Message;' + LineEnding +
+    '      if Failed(e.Message) then' + LineEnding +
+    '        raise;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.ExecOrOpen;' + LineEnding +
+    'begin' + LineEnding +
+    '  if Pos(''SELECT'', UpperCase(Trim(SQL.Text))) = 1 then' + LineEnding +
+    '    Open' + LineEnding +
+    '  else' + LineEnding +
+    '    ExecSQL;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.InsertMySQLReturnID: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  ExecSQL;' + LineEnding +
+    '  Result := LastId;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.Open;' + LineEnding +
+    'begin' + LineEnding +
+    '  Active := True;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.Open(ASQL: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  Active := False;' + LineEnding +
+    '  SQL.Text := ASQL;' + LineEnding +
+    '  Active := True;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.ParamCount: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := Params.Count;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.Refresh;' + LineEnding +
+    'var' + LineEnding +
+    '  vRecNo: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  if not Active then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  if Assigned(BeforeRefresh) then' + LineEnding +
+    '    BeforeRefresh(Self);' + LineEnding +
+    '  vRecNo := 0;' + LineEnding +
+    '  if RecordCount > 0 then' + LineEnding +
+    '    vRecNo := RecNo;' + LineEnding +
+    '  DisableControls;' + LineEnding +
+    '  try' + LineEnding +
+    '    // it does not close and open to the form' + LineEnding +
+    '    RDWState.Mute;' + LineEnding +
+    '    try' + LineEnding +
+    '      Active := False;' + LineEnding +
+    '      Active := True;' + LineEnding +
+    '      if Active and (vRecNo > 1) and (RecordCount > 0) then' + LineEnding +
+    '        MoveBy(vRecNo - 1);' + LineEnding +
+    '    finally' + LineEnding +
+    '      RDWState.Unmute;' + LineEnding +
+    '    end;' + LineEnding +
+    '  finally' + LineEnding +
+    '    EnableControls;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if Assigned(AfterRefresh) then' + LineEnding +
+    '    AfterRefresh(Self);' + LineEnding +
+    '  if Active and (not IsEmpty) and Assigned(AfterScroll) then' + LineEnding +
+    '    AfterScroll(Self);' + LineEnding +
+    '  // the details of an empty master are emptied too' + LineEnding +
+    '  if RDWState.FMuted = 0 then' + LineEnding +
+    '    RDWState.OpenDetails;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.HasFormFields: Boolean;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := False;' + LineEnding +
+    '  for vInt := 0 to Fields.Count - 1 do' + LineEnding +
+    '    if (Fields[vInt].Owner <> TComponent(Self)) and (Fields[vInt].FieldKind = fkData) then' + LineEnding +
+    '      Result := True;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ the rows come into a dataset with the fields of the server, and from it into the ones' + LineEnding +
+    '  of the form }' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.LoadIntoFormFields;' + LineEnding +
+    'var' + LineEnding +
+    '  vRows: TRALMigRDWDataSet;' + LineEnding +
+    '  vLink: TRALMigRDWFormLoaderLink;' + LineEnding +
+    '  vResponse: TRALDBSQLResponse;' + LineEnding +
+    '  vStorage: TRALStorageLink;' + LineEnding +
+    '  vFiltered: Boolean;' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vField: TField;' + LineEnding +
+    'begin' + LineEnding +
+    '  vLink := nil;' + LineEnding +
+    '  vResponse := nil;' + LineEnding +
+    '  vRows := TRALMigRDWDataSet(TComponentClass(ClassType).Create(nil));' + LineEnding +
+    '  try' + LineEnding +
+    '    vRows.RALConnection := RALConnection;' + LineEnding +
+    '    vRows.Storage := Storage;' + LineEnding +
+    '    vRows.OnError := RDWState.CatchError;' + LineEnding +
+    '    vRows.SQL.Text := SQL.Text;' + LineEnding +
+    '    vRows.Params.Assign(Params);' + LineEnding +
+    '    TDataSet(vRows).Active := True;' + LineEnding +
+    '    if RDWState.FOpenError <> '''' then' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    vLink := TRALMigRDWFormLoaderLink.Create(nil);' + LineEnding +
+    '    vLink.FSource := vRows;' + LineEnding +
+    '    vResponse := TRALDBSQLResponse.Create;' + LineEnding +
+    '    // an answer needs something in it; the loader reads vRows instead' + LineEnding +
+    '    vResponse.Stream.Size := 1;' + LineEnding +
+    '    vStorage := Storage;' + LineEnding +
+    '    vFiltered := Filtered;' + LineEnding +
+    '    Storage := vLink;' + LineEnding +
+    '    try' + LineEnding +
+    '      Filtered := False;' + LineEnding +
+    '      LoadProcResultSet(vResponse, 0);' + LineEnding +
+    '      Filtered := vFiltered;' + LineEnding +
+    '    finally' + LineEnding +
+    '      Storage := vStorage;' + LineEnding +
+    '    end;' + LineEnding +
+    '    for vInt := 0 to vRows.Fields.Count - 1 do' + LineEnding +
+    '      if pfInKey in vRows.Fields[vInt].ProviderFlags then' + LineEnding +
+    '      begin' + LineEnding +
+    '        vField := FindField(vRows.Fields[vInt].FieldName);' + LineEnding +
+    '        if vField <> nil then' + LineEnding +
+    '          vField.ProviderFlags := [pfInUpdate, pfInWhere, pfInKey];' + LineEnding +
+    '      end;' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vResponse);' + LineEnding +
+    '    FreeAndNil(vLink);' + LineEnding +
+    '    FreeAndNil(vRows);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.FindKeys;' + LineEnding +
+    'const' + LineEnding +
+    '  cInKey = 8;  // TRALDB.GetFieldProviderFlags' + LineEnding +
+    'var' + LineEnding +
+    '  vState: TRALMigRDWState;' + LineEnding +
+    '  vFields: TRALDBInfoFields;' + LineEnding +
+    '  vField: TField;' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  UpdateMode := upWhereAll;' + LineEnding +
+    '  for vInt := 0 to Fields.Count - 1 do' + LineEnding +
+    '    if pfInKey in Fields[vInt].ProviderFlags then' + LineEnding +
+    '      UpdateMode := upWhereKeyOnly;' + LineEnding +
+    '  if UpdateMode = upWhereKeyOnly then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vState := RDWState;' + LineEnding +
+    '  if (vState.FKeys = nil) or (vState.FKeysSQL <> SQL.Text) then' + LineEnding +
+    '  begin' + LineEnding +
+    '    if vState.FKeys = nil then' + LineEnding +
+    '      vState.FKeys := TStringList.Create;' + LineEnding +
+    '    vState.FKeys.Clear;' + LineEnding +
+    '    vState.FKeysSQL := SQL.Text;' + LineEnding +
+    '    vFields := nil;' + LineEnding +
+    '    try' + LineEnding +
+    '      try' + LineEnding +
+    '        vFields := RALConnection.InfoFieldsFromSQL(StringRAL(SQL.Text));' + LineEnding +
+    '        if vFields <> nil then' + LineEnding +
+    '          for vInt := 0 to vFields.Count - 1 do' + LineEnding +
+    '            if (vFields.Field[vInt].Flags and cInKey) > 0 then' + LineEnding +
+    '              vState.FKeys.Add(string(vFields.Field[vInt].FieldName));' + LineEnding +
+    '      except' + LineEnding +
+    '        // without the key every column is compared' + LineEnding +
+    '        vState.FKeys.Clear;' + LineEnding +
+    '      end;' + LineEnding +
+    '    finally' + LineEnding +
+    '      FreeAndNil(vFields);' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    '  for vInt := 0 to vState.FKeys.Count - 1 do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vField := FindField(vState.FKeys[vInt]);' + LineEnding +
+    '    if vField <> nil then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vField.ProviderFlags := [pfInUpdate, pfInWhere, pfInKey];' + LineEnding +
+    '      UpdateMode := upWhereKeyOnly;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ RAL refuses a Post with no table to write to: a comment is a statement that the' + LineEnding +
+    '  dataset keeps and DoApply gives up }' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetLocal(AValue: Boolean);' + LineEnding +
+    'const' + LineEnding +
+    '  cNothing = ''-- UpdateTableName is empty'';' + LineEnding +
+    '' + LineEnding +
+    '  procedure Change(ASQL: TStrings);' + LineEnding +
+    '  begin' + LineEnding +
+    '    if AValue and (Trim(ASQL.Text) = '''') then' + LineEnding +
+    '      ASQL.Text := cNothing' + LineEnding +
+    '    else if (not AValue) and (Trim(ASQL.Text) = cNothing) then' + LineEnding +
+    '      ASQL.Clear;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'begin' + LineEnding +
+    '  if RDWState.FLocal = AValue then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  RDWState.FLocal := AValue;' + LineEnding +
+    '  Change(UpdateSQL.InsertSQL);' + LineEnding +
+    '  Change(UpdateSQL.UpdateSQL);' + LineEnding +
+    '  Change(UpdateSQL.DeleteSQL);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetIsActive: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := inherited Active;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ an open that failed is only told to OnError in RAL; RDW raises it }' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetIsActive(AValue: Boolean);' + LineEnding +
+    'var' + LineEnding +
+    '  vState: TRALMigRDWState;' + LineEnding +
+    '  {$IFDEF FPC}' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  {$ENDIF}' + LineEnding +
+    'begin' + LineEnding +
+    '  if not AValue then' + LineEnding +
+    '  begin' + LineEnding +
+    '    inherited Active := False;' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if inherited Active then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  // before the request: it is where the params are set. A Refresh has it quiet' + LineEnding +
+    '  if Assigned(BeforeOpen) then' + LineEnding +
+    '    BeforeOpen(Self);' + LineEnding +
+    '  try' + LineEnding +
+    '    if not Connect then' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    vState := RDWState;' + LineEnding +
+    '    vState.Hook;' + LineEnding +
+    '    vState.FPending := 0;' + LineEnding +
+    '    SetLocal((Trim(UpdateTableName) = '''') and (vState.FLocal or' + LineEnding +
+    '      (Trim(UpdateSQL.InsertSQL.Text + UpdateSQL.UpdateSQL.Text + UpdateSQL.DeleteSQL.Text) = '''')));' + LineEnding +
+    '    vState.Watch;' + LineEnding +
+    '    vState.Mute;' + LineEnding +
+    '    try' + LineEnding +
+    '      if (StoredProcName = '''') and HasFormFields then' + LineEnding +
+    '        LoadIntoFormFields' + LineEnding +
+    '      else' + LineEnding +
+    '        inherited Active := True;' + LineEnding +
+    '    except' + LineEnding +
+    '      on e: Exception do' + LineEnding +
+    '        if vState.FOpenError = '''' then' + LineEnding +
+    '          vState.FOpenError := e.Message;' + LineEnding +
+    '    end;' + LineEnding +
+    '    vState.Unmute;' + LineEnding +
+    '    vState.Unwatch;' + LineEnding +
+    '    RALConnection.RDWState.Tell(vState.FOpenError, ''ExecuteCommand Ok'');' + LineEnding +
+    '    vState.RaiseWatched;' + LineEnding +
+    '    // the database checks what is required, as in RDW: it may fill the key itself' + LineEnding +
+    '    {$IFDEF FPC}' + LineEnding +
+    '    for vInt := 0 to Fields.Count - 1 do' + LineEnding +
+    '      Fields[vInt].Required := False;' + LineEnding +
+    '    {$ELSE}' + LineEnding +
+    '    UpdateOptions.CheckRequired := False;' + LineEnding +
+    '    {$ENDIF}' + LineEnding +
+    '    if vState.FLocal then' + LineEnding +
+    '      UpdateTable := ''''' + LineEnding +
+    '    else' + LineEnding +
+    '      FindKeys;' + LineEnding +
+    '  except' + LineEnding +
+    '    on e: Exception do' + LineEnding +
+    '      if Failed(e.Message) then' + LineEnding +
+    '        raise;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if not inherited Active then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  if Assigned(AfterOpen) then' + LineEnding +
+    '    AfterOpen(Self);' + LineEnding +
+    '  if Active and (not IsEmpty) and Assigned(AfterScroll) then' + LineEnding +
+    '    AfterScroll(Self);' + LineEnding +
+    '  // the details of an empty master are emptied too' + LineEnding +
+    '  if RDWState.FMuted = 0 then' + LineEnding +
+    '    RDWState.OpenDetails;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetMassiveCache: TDWMassiveCache;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FMassiveCache;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetMassiveCache(AValue: TDWMassiveCache);' + LineEnding +
+    'var' + LineEnding +
+    '  vState: TRALMigRDWState;' + LineEnding +
+    'begin' + LineEnding +
+    '  vState := RDWState;' + LineEnding +
+    '  if vState.FMassiveCache = AValue then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  if vState.FMassiveCache <> nil then' + LineEnding +
+    '    vState.FMassiveCache.FDataSets.Remove(Self);' + LineEnding +
+    '  vState.FMassiveCache := AValue;' + LineEnding +
+    '  if AValue = nil then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  AValue.FDataSets.Add(Self);' + LineEnding +
+    '  Self.FreeNotification(AValue);' + LineEnding +
+    '  vState.Hook;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetMassiveType: TMassiveType;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FMassiveType;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetMassiveType(AValue: TMassiveType);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FMassiveType := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.MassiveCount: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := 0;' + LineEnding +
+    '  if not RDWState.FLocal then' + LineEnding +
+    '    Result := RDWState.FPending;' + LineEnding +
+    '  if RDWState.FCommands <> nil then' + LineEnding +
+    '    Inc(Result, RDWState.FCommands.Count);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.ClearMassive;' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FPending := 0;' + LineEnding +
+    '  FreeAndNil(RDWState.FCommands);' + LineEnding +
+    '  if (RALConnection = nil) or RALConnection.InTransaction then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  // the queue of the changes leaves the dataset with the transaction, which is not sent' + LineEnding +
+    '  RALConnection.StartTransaction;' + LineEnding +
+    '  try' + LineEnding +
+    '    inherited ApplyUpdates;' + LineEnding +
+    '  finally' + LineEnding +
+    '    RALConnection.Rollback;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetAutoCommitData: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FAutoCommit;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetAutoCommitData(AValue: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FAutoCommit := AValue;' + LineEnding +
+    '  if AValue then' + LineEnding +
+    '    RDWState.Hook;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetAutoRefresh: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FAutoRefresh;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetAutoRefresh(AValue: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FAutoRefresh := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetDataBase: TRALDBConnection;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RALConnection;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetDataBase(AValue: TRALDBConnection);' + LineEnding +
+    'begin' + LineEnding +
+    '  RALConnection := AValue;' + LineEnding +
+    '  if (AValue <> nil) and (Storage = nil) then' + LineEnding +
+    '    Storage := AValue.RDWStorage;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetOnGetDataError: TRALMigRDWResult;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FOnGetDataError;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetOnGetDataError(const AValue: TRALMigRDWResult);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FOnGetDataError := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetMasterCascade: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FCascade;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetMasterCascade(AValue: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FCascade := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetMasterDataSet: TRALMigRDWDataSet;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := nil;' + LineEnding +
+    '  if RDWState.FMaster <> nil then' + LineEnding +
+    '    Result := TRALMigRDWDataSet(RDWState.FMaster.Owner);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetMasterDataSet(AValue: TRALMigRDWDataSet);' + LineEnding +
+    'begin' + LineEnding +
+    '  if (AValue = nil) or (TObject(AValue) = TObject(Self)) then' + LineEnding +
+    '    RDWState.SetMaster(nil)' + LineEnding +
+    '  else' + LineEnding +
+    '    RDWState.SetMaster(AValue.RDWState);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetRelationFields: TStringList;' + LineEnding +
+    'begin' + LineEnding +
+    '  if RDWState.FRelation = nil then' + LineEnding +
+    '    RDWState.FRelation := TStringList.Create;' + LineEnding +
+    '  Result := RDWState.FRelation;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetRelationFields(AValue: TStringList);' + LineEnding +
+    'begin' + LineEnding +
+    '  RelationFields.Assign(AValue);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetSequenceField: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FSequenceField;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetSequenceField(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FSequenceField := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetSequenceName: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FSequenceName;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetSequenceName(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FSequenceName := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.NextOfSequence(out AValue: Int64): Boolean;' + LineEnding +
+    'const' + LineEnding +
+    '  CForms: array[0..1] of string = (''select gen_id(%s, 1) as genid from rdb$database'',' + LineEnding +
+    '    ''select nextval(''''%s'''') as genid'');' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '' + LineEnding +
+    '  function Ask(const AForm: string): Boolean;' + LineEnding +
+    '  var' + LineEnding +
+    '    vRows: TRALMigRDWDataSet;' + LineEnding +
+    '  begin' + LineEnding +
+    '    vRows := TRALMigRDWDataSet(TComponentClass(ClassType).Create(nil));' + LineEnding +
+    '    Inc(RALConnection.RDWState.FQuiet);' + LineEnding +
+    '    try' + LineEnding +
+    '      vRows.DataBase := RALConnection;' + LineEnding +
+    '      vRows.SQL.Text := Format(AForm, [SequenceName]);' + LineEnding +
+    '      vRows.RaiseErrors := False;' + LineEnding +
+    '      vRows.Active := True;' + LineEnding +
+    '      Result := vRows.Active and not vRows.IsEmpty;' + LineEnding +
+    '      if Result then' + LineEnding +
+    '        AValue := StrToInt64Def(vRows.Fields[0].AsString, 0);' + LineEnding +
+    '    finally' + LineEnding +
+    '      Dec(RALConnection.RDWState.FQuiet);' + LineEnding +
+    '      FreeAndNil(vRows);' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'begin' + LineEnding +
+    '  AValue := 0;' + LineEnding +
+    '  Result := False;' + LineEnding +
+    '  if RDWState.FSequenceSQL <> '''' then' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := Ask(RDWState.FSequenceSQL);' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  for vInt := Low(CForms) to High(CForms) do' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := Ask(CForms[vInt]);' + LineEnding +
+    '    if Result then' + LineEnding +
+    '    begin' + LineEnding +
+    '      RDWState.FSequenceSQL := CForms[vInt];' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetRaiseErrors: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FRaiseErrors;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetRaiseErrors(AValue: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FRaiseErrors := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetUpdateTableName: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(UpdateTable);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetTableName: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := string(UpdateTable);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetTableName(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  Active := False;' + LineEnding +
+    '  UpdateTableName := Trim(AValue);' + LineEnding +
+    '  SQL.Text := ''select * from '' + Trim(AValue);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetUpdateTableName(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  UpdateTable := StringRAL(AValue);' + LineEnding +
+    '  if Trim(AValue) <> '''' then' + LineEnding +
+    '    SetLocal(False);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'end.' + LineEnding;
+
+const
+  Modelo_RALMigRDWData =
+    '{ RALMigRDWData - written by the PascalRAL migrator.' + LineEnding +
+    '' + LineEnding +
+    '  REST DataWare turns a dataset into JSON text with its TJSONValue' + LineEnding +
+    '  (LoadFromDataset and ToJSON). This unit writes that same text, so whoever reads' + LineEnding +
+    '  the answers of your events today keeps reading them:' + LineEnding +
+    '    - jmPureJSON: an array of objects, one for each record;' + LineEnding +
+    '    - jmDataware: RDW''s own document, with the fields and the lines.' + LineEnding +
+    '' + LineEnding +
+    '  For something new, RAL has TRALStorageJSON_RAW (the same array of objects) and' + LineEnding +
+    '  TRALDBModule with the RAL datasets, which bring the whole dataset to the client. }' + LineEnding +
+    'unit RALMigRDWData;' + LineEnding +
+    '' + LineEnding +
+    '{$IFDEF FPC}' + LineEnding +
+    '  {$MODE DELPHI}' + LineEnding +
+    '  {$H+}' + LineEnding +
+    '{$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'interface' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils, DB;' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  /// How the text is written.' + LineEnding +
+    '  TRALMigRDWJsonMode = (jmDataware, jmPureJSON, jmUndefined);' + LineEnding +
+    '' + LineEnding +
+    'const' + LineEnding +
+    '  dmDataware = jmDataware;' + LineEnding +
+    '  dmRAW = jmPureJSON;' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  /// The records of a dataset as the JSON text of RDW''s TJSONValue.' + LineEnding +
+    '  TRALMigRDWDataValue = class' + LineEnding +
+    '  private' + LineEnding +
+    '    FEncoded: Boolean;' + LineEnding +
+    '    FJsonMode: TRALMigRDWJsonMode;' + LineEnding +
+    '    FName: string;' + LineEnding +
+    '    FText: string;' + LineEnding +
+    '    function FieldHeader(AField: TField): string;' + LineEnding +
+    '    function FieldValue(AField: TField; const ADateFormat, ADecimalSeparator: string): string;' + LineEnding +
+    '  public' + LineEnding +
+    '    { Reads every record of ADataSet, opening it when it is closed, and leaves it at' + LineEnding +
+    '      the first one. AName is the name the records get in the text; AEncoded sends' + LineEnding +
+    '      the strings in base64; without ADateFormat a date is a count of milliseconds;' + LineEnding +
+    '      ADecimalSeparator other than ''.'' writes the numbers with decimals as text. }' + LineEnding +
+    '    procedure LoadFromDataset(const AName: string; ADataSet: TDataSet; AEncoded: Boolean = True;' + LineEnding +
+    '      AMode: TRALMigRDWJsonMode = jmDataware; const ADateFormat: string = '''';' + LineEnding +
+    '      const ADecimalSeparator: string = ''''; ATyped: Boolean = False; ALowerCase: Boolean = False);' + LineEnding +
+    '    /// The text of the last LoadFromDataset.' + LineEnding +
+    '    function ToJSON: string;' + LineEnding +
+    '    property JsonMode: TRALMigRDWJsonMode read FJsonMode write FJsonMode;' + LineEnding +
+    '    property DataMode: TRALMigRDWJsonMode read FJsonMode write FJsonMode;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '{ How the event that is running answers, as set in the event: jmPureJSON or' + LineEnding +
+    '  jmDataware. }' + LineEnding +
+    'function RDWJsonMode: TRALMigRDWJsonMode;' + LineEnding +
+    '' + LineEnding +
+    'implementation' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  TypInfo, RALBase64, RALTypes, RALMigRDW;' + LineEnding +
+    '' + LineEnding +
+    'function RDWJsonMode: TRALMigRDWJsonMode;' + LineEnding +
+    'begin' + LineEnding +
+    '  if RALMigRDWPureJSON then' + LineEnding +
+    '    Result := jmPureJSON' + LineEnding +
+    '  else' + LineEnding +
+    '    Result := jmDataware;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ AFormat without the parts of the date (AKeepTime) or of the time; '''' when' + LineEnding +
+    '  nothing is left }' + LineEnding +
+    'function PartOfFormat(const AFormat: string; AKeepTime: Boolean): string;' + LineEnding +
+    'var' + LineEnding +
+    '  vPos: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := AFormat;' + LineEnding +
+    '  vPos := Pos(''h'', LowerCase(AFormat));' + LineEnding +
+    '  if vPos = 0 then' + LineEnding +
+    '  begin' + LineEnding +
+    '    if AKeepTime then' + LineEnding +
+    '      Result := '''';' + LineEnding +
+    '  end' + LineEnding +
+    '  else if AKeepTime then' + LineEnding +
+    '    Result := Trim(Copy(AFormat, vPos, MaxInt))' + LineEnding +
+    '  else' + LineEnding +
+    '    Result := Trim(Copy(AFormat, 1, vPos - 1));' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function EscapeText(const AText: string): string;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := '''';' + LineEnding +
+    '  for vInt := 1 to Length(AText) do' + LineEnding +
+    '    case AText[vInt] of' + LineEnding +
+    '      ''"'': Result := Result + ''\"'';' + LineEnding +
+    '      ''\'': Result := Result + ''\\'';' + LineEnding +
+    '      #8: Result := Result + ''\b'';' + LineEnding +
+    '      #9: Result := Result + ''\t'';' + LineEnding +
+    '      #10: Result := Result + ''\n'';' + LineEnding +
+    '      #12: Result := Result + ''\f'';' + LineEnding +
+    '      #13: Result := Result + ''\r'';' + LineEnding +
+    '    else' + LineEnding +
+    '      if AText[vInt] < '' '' then' + LineEnding +
+    '        Result := Result + ''\u'' + IntToHex(Ord(AText[vInt]), 4)' + LineEnding +
+    '      else' + LineEnding +
+    '        Result := Result + AText[vInt];' + LineEnding +
+    '    end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWDataValue }' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataValue.FieldHeader(AField: TField): string;' + LineEnding +
+    'const' + LineEnding +
+    '  CYes: array[Boolean] of Char = (''N'', ''S'');' + LineEnding +
+    'var' + LineEnding +
+    '  vSize, vPrecision: Integer;' + LineEnding +
+    '  vType: string;' + LineEnding +
+    '  vAuto: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  vSize := AField.Size;' + LineEnding +
+    '  vPrecision := 0;' + LineEnding +
+    '  if AField is TBCDField then' + LineEnding +
+    '  begin' + LineEnding +
+    '    vSize := TBCDField(AField).Precision;' + LineEnding +
+    '    vPrecision := AField.Size;' + LineEnding +
+    '  end' + LineEnding +
+    '  else if AField is TFMTBCDField then' + LineEnding +
+    '  begin' + LineEnding +
+    '    vSize := TFMTBCDField(AField).Precision;' + LineEnding +
+    '    vPrecision := AField.Size;' + LineEnding +
+    '  end' + LineEnding +
+    '  else if AField is TFloatField then' + LineEnding +
+    '  begin' + LineEnding +
+    '    vSize := TFloatField(AField).Precision;' + LineEnding +
+    '    vPrecision := 0;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if AField.DataType = ftWideString then' + LineEnding +
+    '    vType := ''ftString''' + LineEnding +
+    '  else' + LineEnding +
+    '    vType := GetEnumName(TypeInfo(TFieldType), Ord(AField.DataType));' + LineEnding +
+    '  vAuto := AField.DataType = ftAutoInc;' + LineEnding +
+    '  {$IFNDEF FPC}' + LineEnding +
+    '  if AField.AutoGenerateValue = arAutoInc then' + LineEnding +
+    '    vAuto := True;' + LineEnding +
+    '  {$ENDIF}' + LineEnding +
+    '  Result := Format(''{"Field":"%s", "Type":"%s", "Primary":"%s", "Required":"%s", "Size":%d, '' +' + LineEnding +
+    '    ''"Precision":%d, "ReadOnly":"%s", "Autogeneration":"%s"}'',' + LineEnding +
+    '    [AField.FieldName, vType, CYes[pfInKey in AField.ProviderFlags], CYes[AField.Required],' + LineEnding +
+    '     vSize, vPrecision, CYes[not AField.CanModify], CYes[vAuto]]);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataValue.FieldValue(AField: TField; const ADateFormat,' + LineEnding +
+    '  ADecimalSeparator: string): string;' + LineEnding +
+    'var' + LineEnding +
+    '  vFormat: string;' + LineEnding +
+    '  vStream: TMemoryStream;' + LineEnding +
+    'begin' + LineEnding +
+    '  if AField.IsNull then' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := ''null'';' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if AField is TBlobField then' + LineEnding +
+    '  begin' + LineEnding +
+    '    if AField.DataType in [ftMemo, ftFmtMemo{$IFDEF FPC}, ftWideMemo{$ELSE}, ftWideMemo{$ENDIF}] then' + LineEnding +
+    '    begin' + LineEnding +
+    '      if FEncoded or (FJsonMode <> jmPureJSON) then' + LineEnding +
+    '        Result := ''"'' + string(TRALBase64.Encode(StringRAL(AField.AsString))) + ''"''' + LineEnding +
+    '      else' + LineEnding +
+    '        Result := ''"'' + EscapeText(AField.AsString) + ''"'';' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    '    vStream := TMemoryStream.Create;' + LineEnding +
+    '    try' + LineEnding +
+    '      TBlobField(AField).SaveToStream(vStream);' + LineEnding +
+    '      vStream.Position := 0;' + LineEnding +
+    '      Result := ''"'' + string(TRALBase64.Encode(vStream)) + ''"'';' + LineEnding +
+    '    finally' + LineEnding +
+    '      FreeAndNil(vStream);' + LineEnding +
+    '    end;' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  end;' + LineEnding +
+    '  if (AField is TBCDField) or (AField is TFMTBCDField) or (AField is TFloatField)' + LineEnding +
+    '     {$IFNDEF FPC} or (AField is TExtendedField) or (AField is TSingleField) {$ENDIF} then' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := FloatToStr(AField.AsFloat);' + LineEnding +
+    '    Result := StringReplace(Result, {$IFDEF FPC}DefaultFormatSettings{$ELSE}FormatSettings{$ENDIF}.DecimalSeparator,' + LineEnding +
+    '      ''.'', []);' + LineEnding +
+    '    if FJsonMode <> jmPureJSON then' + LineEnding +
+    '      Result := ''"'' + StringReplace(Result, ''.'', ''D'', []) + ''"''' + LineEnding +
+    '    else if (ADecimalSeparator <> '''') and (ADecimalSeparator <> ''.'') then' + LineEnding +
+    '      Result := ''"'' + StringReplace(Result, ''.'', ADecimalSeparator, []) + ''"'';' + LineEnding +
+    '  end' + LineEnding +
+    '  else if AField is TBooleanField then' + LineEnding +
+    '  begin' + LineEnding +
+    '    if AField.AsBoolean then' + LineEnding +
+    '      Result := ''true''' + LineEnding +
+    '    else' + LineEnding +
+    '      Result := ''false'';' + LineEnding +
+    '  end' + LineEnding +
+    '  else if (AField is TNumericField) then' + LineEnding +
+    '    Result := AField.AsString' + LineEnding +
+    '  else if AField.DataType in [ftDate, ftTime, ftDateTime, ftTimeStamp] then' + LineEnding +
+    '  begin' + LineEnding +
+    '    vFormat := ADateFormat;' + LineEnding +
+    '    if AField.DataType = ftTime then' + LineEnding +
+    '      vFormat := PartOfFormat(ADateFormat, True)' + LineEnding +
+    '    else if AField.DataType = ftDate then' + LineEnding +
+    '      vFormat := PartOfFormat(ADateFormat, False);' + LineEnding +
+    '    if vFormat <> '''' then' + LineEnding +
+    '      Result := ''"'' + FormatDateTime(vFormat, AField.AsDateTime) + ''"''' + LineEnding +
+    '    else' + LineEnding +
+    '      Result := ''"'' + IntToStr(Round(Double(AField.AsDateTime) * 86400000)) + ''"'';' + LineEnding +
+    '  end' + LineEnding +
+    '  else if FEncoded and (AField is TStringField) then' + LineEnding +
+    '    Result := ''"'' + string(TRALBase64.Encode(StringRAL(AField.AsString))) + ''"''' + LineEnding +
+    '  else' + LineEnding +
+    '    Result := ''"'' + EscapeText(AField.AsString) + ''"'';' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataValue.LoadFromDataset(const AName: string; ADataSet: TDataSet;' + LineEnding +
+    '  AEncoded: Boolean; AMode: TRALMigRDWJsonMode; const ADateFormat, ADecimalSeparator: string;' + LineEnding +
+    '  ATyped, ALowerCase: Boolean);' + LineEnding +
+    'var' + LineEnding +
+    '  vText: TStringStream;' + LineEnding +
+    '  vInt, vLine: Integer;' + LineEnding +
+    '  vName, vDecimal: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  FEncoded := AEncoded;' + LineEnding +
+    '  FJsonMode := AMode;' + LineEnding +
+    '  FName := LowerCase(Trim(AName));' + LineEnding +
+    '  if (FName = '''') and (AMode <> jmPureJSON) then' + LineEnding +
+    '    FName := ''rdwtable'';' + LineEnding +
+    '  vDecimal := ADecimalSeparator;' + LineEnding +
+    '  if ATyped then' + LineEnding +
+    '    vDecimal := ''.'';' + LineEnding +
+    '  vText := TStringStream.Create(''''{$IFNDEF FPC}, TEncoding.Unicode{$ENDIF});' + LineEnding +
+    '  ADataSet.DisableControls;' + LineEnding +
+    '  try' + LineEnding +
+    '    if not ADataSet.Active then' + LineEnding +
+    '      ADataSet.Open;' + LineEnding +
+    '    if AMode = jmPureJSON then' + LineEnding +
+    '      vText.WriteString(''['')' + LineEnding +
+    '    else' + LineEnding +
+    '    begin' + LineEnding +
+    '      vText.WriteString(''{"fields":['');' + LineEnding +
+    '      for vInt := 0 to ADataSet.Fields.Count - 1 do' + LineEnding +
+    '      begin' + LineEnding +
+    '        if vInt > 0 then' + LineEnding +
+    '          vText.WriteString('', '');' + LineEnding +
+    '        if ALowerCase then' + LineEnding +
+    '          vText.WriteString(LowerCase(FieldHeader(ADataSet.Fields[vInt])))' + LineEnding +
+    '        else' + LineEnding +
+    '          vText.WriteString(FieldHeader(ADataSet.Fields[vInt]));' + LineEnding +
+    '      end;' + LineEnding +
+    '      vText.WriteString(''], "buildside":"'' + {$IFDEF FPC}''L''{$ELSE}''D''{$ENDIF} + ''"}, {"lines":['');' + LineEnding +
+    '    end;' + LineEnding +
+    '    ADataSet.First;' + LineEnding +
+    '    vLine := 0;' + LineEnding +
+    '    while not ADataSet.Eof do' + LineEnding +
+    '    begin' + LineEnding +
+    '      if vLine > 0 then' + LineEnding +
+    '        vText.WriteString('', '');' + LineEnding +
+    '      if AMode = jmPureJSON then' + LineEnding +
+    '        vText.WriteString(''{'')' + LineEnding +
+    '      else' + LineEnding +
+    '        vText.WriteString(''{"line'' + IntToStr(vLine) + ''":['');' + LineEnding +
+    '      for vInt := 0 to ADataSet.Fields.Count - 1 do' + LineEnding +
+    '      begin' + LineEnding +
+    '        if vInt > 0 then' + LineEnding +
+    '          vText.WriteString('', '');' + LineEnding +
+    '        if AMode = jmPureJSON then' + LineEnding +
+    '        begin' + LineEnding +
+    '          vName := ADataSet.Fields[vInt].FieldName;' + LineEnding +
+    '          if ALowerCase then' + LineEnding +
+    '            vName := LowerCase(vName);' + LineEnding +
+    '          vText.WriteString(''"'' + vName + ''": '');' + LineEnding +
+    '        end;' + LineEnding +
+    '        vText.WriteString(FieldValue(ADataSet.Fields[vInt], ADateFormat, vDecimal));' + LineEnding +
+    '      end;' + LineEnding +
+    '      if AMode = jmPureJSON then' + LineEnding +
+    '        vText.WriteString(''}'')' + LineEnding +
+    '      else' + LineEnding +
+    '        vText.WriteString('']}'');' + LineEnding +
+    '      Inc(vLine);' + LineEnding +
+    '      ADataSet.Next;' + LineEnding +
+    '    end;' + LineEnding +
+    '    ADataSet.First;' + LineEnding +
+    '    if AMode = jmPureJSON then' + LineEnding +
+    '      vText.WriteString('']'')' + LineEnding +
+    '    else' + LineEnding +
+    '      vText.WriteString('']}'');' + LineEnding +
+    '    FText := vText.DataString;' + LineEnding +
+    '  finally' + LineEnding +
+    '    ADataSet.EnableControls;' + LineEnding +
+    '    FreeAndNil(vText);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataValue.ToJSON: string;' + LineEnding +
+    'const' + LineEnding +
+    '  CEncoded: array[Boolean] of string = (''false'', ''true'');' + LineEnding +
+    'begin' + LineEnding +
+    '  if FJsonMode = jmPureJSON then' + LineEnding +
+    '  begin' + LineEnding +
+    '    if FName = '''' then' + LineEnding +
+    '      Result := FText' + LineEnding +
+    '    else' + LineEnding +
+    '      Result := ''{"'' + FName + ''": '' + FText + ''}'';' + LineEnding +
+    '  end' + LineEnding +
+    '  else' + LineEnding +
+    '    Result := ''{"ObjectType":"toDataset", "Direction":"odINOUT", "Encoded":"'' + CEncoded[FEncoded] +' + LineEnding +
+    '      ''", "ValueType":"ovDataSet", "'' + FName + ''":['' + FText + '']}'';' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'end.' + LineEnding;
+
+const
+  Modelo_RALMigRDWDatabase =
+    '{ RALMigRDWDatabase - written by the PascalRAL migrator.' + LineEnding +
+    '' + LineEnding +
+    '  In REST DataWare a TRESTDWPoolerDB of the server data module lets the remote' + LineEnding +
+    '  datasets of the clients reach the database, through the connection component the' + LineEnding +
+    '  driver points to. In RAL that is a TRALDBModule linked to the server, with its own' + LineEnding +
+    '  connections. This unit makes that module from what your data module already has:' + LineEnding +
+    '    - it answers at /DataModuleClass.PoolerName, the name the clients already use;' + LineEnding +
+    '    - each connection takes its settings from the connection component of a new data' + LineEnding +
+    '      module, after its BeforeConnect, so the code that chooses the database keeps' + LineEnding +
+    '      working; AfterConnect is called with the connection that was opened;' + LineEnding +
+    '    - RDWPooler(DataModule, ''Name'').Active switches the access on and off.' + LineEnding +
+    '' + LineEnding +
+    '  AllowAnySQL is on because the clients of RDW send their own SQL: whoever passes the' + LineEnding +
+    '  authentication of the server can run any statement the database user can. Write' + LineEnding +
+    '  OnValidateSQL to say which ones are accepted. }' + LineEnding +
+    'unit RALMigRDWDatabase;' + LineEnding +
+    '' + LineEnding +
+    '{$IFDEF FPC}' + LineEnding +
+    '  {$MODE DELPHI}' + LineEnding +
+    '  {$H+}' + LineEnding +
+    '{$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'interface' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils, SyncObjs,' + LineEnding +
+    '  RALServer, RALTypes, RALDBBase, RALDBModule;' + LineEnding +
+    '' + LineEnding +
+    'type' + LineEnding +
+    '  /// The switch of one pooler of a data module class, on every server it is linked to.' + LineEnding +
+    '  TRALMigRDWPooler = class' + LineEnding +
+    '  private' + LineEnding +
+    '    FActive: Boolean;' + LineEnding +
+    '    FClass: TClass;' + LineEnding +
+    '    FName: string;' + LineEnding +
+    '    FOffMessage: string;' + LineEnding +
+    '  public' + LineEnding +
+    '    /// False: the requests of the remote datasets are answered with PoolerOffMessage.' + LineEnding +
+    '    property Active: Boolean read FActive write FActive;' + LineEnding +
+    '    property PoolerOffMessage: string read FOffMessage write FOffMessage;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '  /// The database module of one pooler.' + LineEnding +
+    '  TRALMigRDWDatabase = class(TRALDBModule)' + LineEnding +
+    '  private' + LineEnding +
+    '    FClass: TComponentClass;' + LineEnding +
+    '    FConnection: string;' + LineEnding +
+    '    FLock: TCriticalSection;' + LineEnding +
+    '    FPooler: TRALMigRDWPooler;' + LineEnding +
+    '    procedure EchoPooler(ARequest: TRALDBRequest; AResponse: TRALDBResponse);' + LineEnding +
+    '    function FindConnection(AModule: TComponent): TComponent;' + LineEnding +
+    '    function NewConnection(ASender: TObject): TRALDBBase;' + LineEnding +
+    '    procedure ReadLibrary(AModule: TComponent; const AKind: string);' + LineEnding +
+    '    procedure ReadSettings(AModule, AConnection: TComponent);' + LineEnding +
+    '  public' + LineEnding +
+    '    constructor Create(AOwner: TComponent); override;' + LineEnding +
+    '    destructor Destroy; override;' + LineEnding +
+    '    property Pooler: TRALMigRDWPooler read FPooler;' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    '{ The database module of the pooler APooler of the data module class AClass, on' + LineEnding +
+    '  AServer; made on the first call. AConnection is the connection component of that' + LineEnding +
+    '  data module (''Name'', or ''OtherModule.Name''), ADatabaseLink the RAL driver: FireDAC,' + LineEnding +
+    '  Zeos or SQLDB. APrefixes is a list separated by commas (''/'', ''/,/context''). Answers' + LineEnding +
+    '  the module of the last prefix. }' + LineEnding +
+    'function RALMigRDWDatabaseLink(AServer: TRALServer; AClass: TComponentClass;' + LineEnding +
+    '  const APooler, AConnection, ADatabaseLink, APrefixes: string): TRALMigRDWDatabase;' + LineEnding +
+    '' + LineEnding +
+    '/// The switch of the pooler AName of the class of AModule.' + LineEnding +
+    'function RDWPooler(AModule: TComponent; const AName: string): TRALMigRDWPooler;' + LineEnding +
+    '' + LineEnding +
+    'implementation' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  TypInfo, RALMIMETypes, RALStorageBIN, RALStorageJSON;' + LineEnding +
+    '' + LineEnding +
+    'var' + LineEnding +
+    '  GPoolers: TList;' + LineEnding +
+    '  GPoolersLock: TCriticalSection;' + LineEnding +
+    '' + LineEnding +
+    'function PoolerOf(AClass: TClass; const AName: string): TRALMigRDWPooler;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  GPoolersLock.Enter;' + LineEnding +
+    '  try' + LineEnding +
+    '    for vInt := 0 to GPoolers.Count - 1 do' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := TRALMigRDWPooler(GPoolers[vInt]);' + LineEnding +
+    '      if (Result.FClass = AClass) and SameText(Result.FName, AName) then' + LineEnding +
+    '        Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    '    Result := TRALMigRDWPooler.Create;' + LineEnding +
+    '    Result.FActive := True;' + LineEnding +
+    '    Result.FClass := AClass;' + LineEnding +
+    '    Result.FName := AName;' + LineEnding +
+    '    Result.FOffMessage := ''RESTPooler not active.'';' + LineEnding +
+    '    GPoolers.Add(Result);' + LineEnding +
+    '  finally' + LineEnding +
+    '    GPoolersLock.Leave;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function RDWPooler(AModule: TComponent; const AName: string): TRALMigRDWPooler;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := PoolerOf(AModule.ClassType, AName);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function RALMigRDWDatabaseLink(AServer: TRALServer; AClass: TComponentClass;' + LineEnding +
+    '  const APooler, AConnection, ADatabaseLink, APrefixes: string): TRALMigRDWDatabase;' + LineEnding +
+    'var' + LineEnding +
+    '  vPrefixes: TStringList;' + LineEnding +
+    '  vInt, vPos: Integer;' + LineEnding +
+    '  vDomain: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  if AServer = nil then' + LineEnding +
+    '    raise Exception.Create(''RALMigRDWDatabase: the server was not created yet'');' + LineEnding +
+    '  // ApplyUpdates(Error) of the clients shows the message of the database, as in RDW' + LineEnding +
+    '  AServer.HideErrorDetails := False;' + LineEnding +
+    '  Result := nil;' + LineEnding +
+    '  vPrefixes := TStringList.Create;' + LineEnding +
+    '  try' + LineEnding +
+    '    vPrefixes.Delimiter := '','';' + LineEnding +
+    '    vPrefixes.StrictDelimiter := True;' + LineEnding +
+    '    vPrefixes.DelimitedText := APrefixes;' + LineEnding +
+    '    for vPos := 0 to vPrefixes.Count - 1 do' + LineEnding +
+    '    begin' + LineEnding +
+    '      vDomain := Trim(vPrefixes[vPos]);' + LineEnding +
+    '      while (vDomain <> '''') and (vDomain[Length(vDomain)] = ''/'') do' + LineEnding +
+    '        Delete(vDomain, Length(vDomain), 1);' + LineEnding +
+    '      vDomain := vDomain + ''/'' + AClass.ClassName + ''.'' + APooler;' + LineEnding +
+    '      Result := nil;' + LineEnding +
+    '      for vInt := 0 to AServer.ComponentCount - 1 do' + LineEnding +
+    '        if (AServer.Components[vInt] is TRALMigRDWDatabase) and' + LineEnding +
+    '           SameText(string(TRALMigRDWDatabase(AServer.Components[vInt]).Domain), vDomain) then' + LineEnding +
+    '          Result := TRALMigRDWDatabase(AServer.Components[vInt]);' + LineEnding +
+    '      if Result <> nil then' + LineEnding +
+    '        Continue;' + LineEnding +
+    '      Result := TRALMigRDWDatabase.Create(AServer);' + LineEnding +
+    '      Result.FClass := AClass;' + LineEnding +
+    '      Result.FConnection := AConnection;' + LineEnding +
+    '      Result.FPooler := PoolerOf(AClass, APooler);' + LineEnding +
+    '      Result.DatabaseLink := ADatabaseLink;' + LineEnding +
+    '      Result.AllowAnySQL := True;' + LineEnding +
+    '      // TRESTDWStoredProc called any procedure of the database' + LineEnding +
+    '      Result.ProcOptions.Enabled := True;' + LineEnding +
+    '      Result.Domain := StringRAL(vDomain);' + LineEnding +
+    '      Result.Server := AServer;' + LineEnding +
+    '    end;' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vPrefixes);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function HasProp(AObject: TObject; const AName: string): Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := (AObject <> nil) and IsPublishedProp(AObject, AName);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ the first of ANames that AObject publishes, as text }' + LineEnding +
+    'function TextProp(AObject: TObject; const ANames: array of string): string;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := '''';' + LineEnding +
+    '  for vInt := Low(ANames) to High(ANames) do' + LineEnding +
+    '    if HasProp(AObject, ANames[vInt]) then' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := GetStrProp(AObject, ANames[vInt]);' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function ListProp(AObject: TObject; const AName: string): TStrings;' + LineEnding +
+    'var' + LineEnding +
+    '  vList: TObject;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := nil;' + LineEnding +
+    '  if not HasProp(AObject, AName) then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vList := GetObjectProp(AObject, AName);' + LineEnding +
+    '  if vList is TStrings then' + LineEnding +
+    '    Result := TStrings(vList);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ calls the event AName of AConnection, if there is one, with ASender }' + LineEnding +
+    'procedure Fire(AConnection: TComponent; const AName: string; ASender: TObject);' + LineEnding +
+    'var' + LineEnding +
+    '  vMethod: TMethod;' + LineEnding +
+    'begin' + LineEnding +
+    '  if not HasProp(AConnection, AName) then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vMethod := GetMethodProp(AConnection, AName);' + LineEnding +
+    '  if vMethod.Code <> nil then' + LineEnding +
+    '    TNotifyEvent(vMethod)(ASender);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ the options FireDAC keeps in the connection (map rules, macros, transactions) }' + LineEnding +
+    'procedure CopyOptions(ASource, ADest: TComponent);' + LineEnding +
+    'const' + LineEnding +
+    '  COptions: array[0..3] of string = (''FormatOptions'', ''ResourceOptions'', ''TxOptions'', ''UpdateOptions'');' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vFrom, vTo: TObject;' + LineEnding +
+    'begin' + LineEnding +
+    '  if (ADest = nil) or (ASource.ClassType <> ADest.ClassType) then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  for vInt := Low(COptions) to High(COptions) do' + LineEnding +
+    '    if HasProp(ASource, COptions[vInt]) then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vFrom := GetObjectProp(ASource, COptions[vInt]);' + LineEnding +
+    '      vTo := GetObjectProp(ADest, COptions[vInt]);' + LineEnding +
+    '      if (vFrom is TPersistent) and (vTo is TPersistent) then' + LineEnding +
+    '        TPersistent(vTo).Assign(TPersistent(vFrom));' + LineEnding +
+    '    end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ RDW sent every NUMERIC and DECIMAL column as a float, and the persistent fields of the' + LineEnding +
+    '  forms are TFloatField. FireDAC would send them as BCD, which such a field refuses. The' + LineEnding +
+    '  rules of the project itself, copied before, come first }' + LineEnding +
+    'procedure NumbersAsFloat(AConnection: TComponent);' + LineEnding +
+    'const' + LineEnding +
+    '  CTypes: array[0..1] of string = (''dtBCD'', ''dtFmtBCD'');' + LineEnding +
+    'var' + LineEnding +
+    '  vFormat, vRules: TObject;' + LineEnding +
+    '  vRule: TCollectionItem;' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  if not HasProp(AConnection, ''FormatOptions'') then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vFormat := GetObjectProp(AConnection, ''FormatOptions'');' + LineEnding +
+    '  if not HasProp(vFormat, ''MapRules'') then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  // first: without rules of its own the connection answers with those of FDManager' + LineEnding +
+    '  SetOrdProp(vFormat, ''OwnMapRules'', 1);' + LineEnding +
+    '  vRules := GetObjectProp(vFormat, ''MapRules'');' + LineEnding +
+    '  if not (vRules is TCollection) then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  for vInt := Low(CTypes) to High(CTypes) do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vRule := TCollection(vRules).Add;' + LineEnding +
+    '    SetEnumProp(vRule, ''SourceDataType'', CTypes[vInt]);' + LineEnding +
+    '    SetEnumProp(vRule, ''TargetDataType'', ''dtDouble'');' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ TRALMigRDWDatabase }' + LineEnding +
+    '' + LineEnding +
+    'constructor TRALMigRDWDatabase.Create(AOwner: TComponent);' + LineEnding +
+    'begin' + LineEnding +
+    '  inherited Create(AOwner);' + LineEnding +
+    '  FLock := TCriticalSection.Create;' + LineEnding +
+    '  Pool.OnCreateConnection := NewConnection;' + LineEnding +
+    '  // what the client asks when its connection is opened' + LineEnding +
+    '  CreateDBRoute(''echopooler'', EchoPooler, ''Whether the pooler is on'').AllowedMethods := [amGET, amOPTIONS];' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDatabase.EchoPooler(ARequest: TRALDBRequest; AResponse: TRALDBResponse);' + LineEnding +
+    'begin' + LineEnding +
+    '  if FPooler.Active then' + LineEnding +
+    '    AResponse.Core.Answer(200, ARequest.Core.ClientInfo.IP, rctTEXTPLAIN)' + LineEnding +
+    '  else' + LineEnding +
+    '    AResponse.Core.Answer(503, StringRAL(FPooler.PoolerOffMessage), rctTEXTPLAIN);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'destructor TRALMigRDWDatabase.Destroy;' + LineEnding +
+    'begin' + LineEnding +
+    '  { out of the server first: no request is left using what is freed here }' + LineEnding +
+    '  Server := nil;' + LineEnding +
+    '  inherited Destroy;' + LineEnding +
+    '  FreeAndNil(FLock);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDatabase.FindConnection(AModule: TComponent): TComponent;' + LineEnding +
+    'var' + LineEnding +
+    '  vPos: Integer;' + LineEnding +
+    '  vOwner: TComponent;' + LineEnding +
+    'begin' + LineEnding +
+    '  vPos := Pos(''.'', FConnection);' + LineEnding +
+    '  if vPos = 0 then' + LineEnding +
+    '    Result := AModule.FindComponent(FConnection)' + LineEnding +
+    '  else' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := nil;' + LineEnding +
+    '    vOwner := {$IFDEF FPC}FindGlobalComponent{$ELSE}Classes.FindGlobalComponent{$ENDIF}(Copy(FConnection, 1, vPos - 1));' + LineEnding +
+    '    if vOwner <> nil then' + LineEnding +
+    '      Result := vOwner.FindComponent(Copy(FConnection, vPos + 1, MaxInt));' + LineEnding +
+    '  end;' + LineEnding +
+    '  if Result = nil then' + LineEnding +
+    '    raise Exception.CreateFmt(''RALMigRDWDatabase: %s has no connection called %s'',' + LineEnding +
+    '      [FClass.ClassName, FConnection]);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    '{ the client library named in a FireDAC driver link of the data module }' + LineEnding +
+    'procedure TRALMigRDWDatabase.ReadLibrary(AModule: TComponent; const AKind: string);' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    '  vText: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  LibLocation := '''';' + LineEnding +
+    '  for vInt := 0 to AModule.ComponentCount - 1 do' + LineEnding +
+    '    if Pos(''phys'' + AKind + ''driverlink'', LowerCase(AModule.Components[vInt].ClassName)) > 0 then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vText := TextProp(AModule.Components[vInt], [''VendorLib'']);' + LineEnding +
+    '      if vText <> '''' then' + LineEnding +
+    '        LibLocation := vText;' + LineEnding +
+    '    end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDatabase.ReadSettings(AModule, AConnection: TComponent);' + LineEnding +
+    'var' + LineEnding +
+    '  vParams: TStrings;' + LineEnding +
+    '  vKind, vText: string;' + LineEnding +
+    '' + LineEnding +
+    '  function Param(const AName: string): string;' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := '''';' + LineEnding +
+    '    if vParams <> nil then' + LineEnding +
+    '      Result := Trim(vParams.Values[AName]);' + LineEnding +
+    '  end;' + LineEnding +
+    '' + LineEnding +
+    'begin' + LineEnding +
+    '  vParams := ListProp(AConnection, ''Params'');' + LineEnding +
+    '  if vParams = nil then' + LineEnding +
+    '    vParams := ListProp(AConnection, ''Properties'');' + LineEnding +
+    '  if vParams <> nil then' + LineEnding +
+    '    ConnectionParams.Assign(vParams)' + LineEnding +
+    '  else' + LineEnding +
+    '    ConnectionParams.Clear;' + LineEnding +
+    '  if SameText(DatabaseLink, ''FireDAC'') then' + LineEnding +
+    '  begin' + LineEnding +
+    '    if (Param(''ConnectionDef'') <> '''') or (TextProp(AConnection, [''ConnectionDefName'']) <> '''') then' + LineEnding +
+    '      raise Exception.CreateFmt(''RALMigRDWDatabase: %s uses ConnectionDefName: write its settings in Params'',' + LineEnding +
+    '        [AConnection.Name]);' + LineEnding +
+    '    vKind := Param(''DriverID'');' + LineEnding +
+    '    if vKind = '''' then' + LineEnding +
+    '      vKind := TextProp(AConnection, [''DriverName'']);' + LineEnding +
+    '    Database := StringRAL(Param(''Database''));' + LineEnding +
+    '    Hostname := StringRAL(Param(''Server''));' + LineEnding +
+    '    Username := StringRAL(Param(''User_Name''));' + LineEnding +
+    '    Password := StringRAL(Param(''Password''));' + LineEnding +
+    '    Port := StrToIntDef(Param(''Port''), 0);' + LineEnding +
+    '    CharacterSet := StringRAL(Param(''CharacterSet''));' + LineEnding +
+    '    // without a charset the connection of the project used none' + LineEnding +
+    '    if (CharacterSet = '''') and (SameText(vKind, ''FB'') or SameText(vKind, ''IB'')) then' + LineEnding +
+    '      CharacterSet := ''NONE'';' + LineEnding +
+    '    ReadLibrary(AModule, LowerCase(vKind));' + LineEnding +
+    '  end' + LineEnding +
+    '  else' + LineEnding +
+    '  begin' + LineEnding +
+    '    vKind := TextProp(AConnection, [''Protocol'', ''ConnectorType'']);' + LineEnding +
+    '    if vKind = '''' then' + LineEnding +
+    '      vKind := AConnection.ClassName;' + LineEnding +
+    '    Database := StringRAL(TextProp(AConnection, [''Database'', ''DatabaseName'']));' + LineEnding +
+    '    Hostname := StringRAL(TextProp(AConnection, [''HostName'']));' + LineEnding +
+    '    Username := StringRAL(TextProp(AConnection, [''User'', ''UserName'']));' + LineEnding +
+    '    Password := StringRAL(TextProp(AConnection, [''Password'']));' + LineEnding +
+    '    CharacterSet := StringRAL(TextProp(AConnection, [''ClientCodepage'', ''CharSet'']));' + LineEnding +
+    '    if (CharacterSet = '''') and (Param(''codepage'') <> '''') then' + LineEnding +
+    '      CharacterSet := StringRAL(Param(''codepage''));' + LineEnding +
+    '    vText := TextProp(AConnection, [''LibraryLocation'']);' + LineEnding +
+    '    if vText <> '''' then' + LineEnding +
+    '      LibLocation := vText;' + LineEnding +
+    '    Port := StrToIntDef(Param(''Port''), 0);' + LineEnding +
+    '    if HasProp(AConnection, ''Port'') then' + LineEnding +
+    '      Port := GetOrdProp(AConnection, ''Port'');' + LineEnding +
+    '  end;' + LineEnding +
+    '  vKind := LowerCase(vKind);' + LineEnding +
+    '  if Pos(''sqlite'', vKind) > 0 then' + LineEnding +
+    '    DatabaseType := dtSQLite' + LineEnding +
+    '  else if (Pos(''mysql'', vKind) > 0) or (Pos(''maria'', vKind) > 0) then' + LineEnding +
+    '    DatabaseType := dtMySQL' + LineEnding +
+    '  else if (Pos(''pg'', vKind) = 1) or (Pos(''postgre'', vKind) > 0) or (Pos(''tpq'', vKind) = 1) then' + LineEnding +
+    '    DatabaseType := dtPostgreSQL' + LineEnding +
+    '  else' + LineEnding +
+    '    DatabaseType := dtFirebird;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDatabase.NewConnection(ASender: TObject): TRALDBBase;' + LineEnding +
+    'var' + LineEnding +
+    '  vModule, vConnection, vNative: TComponent;' + LineEnding +
+    'begin' + LineEnding +
+    '  vModule := FClass.Create(nil);' + LineEnding +
+    '  try' + LineEnding +
+    '    if not FPooler.Active then' + LineEnding +
+    '      raise Exception.Create(FPooler.PoolerOffMessage);' + LineEnding +
+    '    vConnection := FindConnection(vModule);' + LineEnding +
+    '    // open already: the event ran when it opened' + LineEnding +
+    '    if not (HasProp(vConnection, ''Connected'') and (GetOrdProp(vConnection, ''Connected'') <> 0)) then' + LineEnding +
+    '      Fire(vConnection, ''BeforeConnect'', vConnection);' + LineEnding +
+    '    FLock.Enter;' + LineEnding +
+    '    try' + LineEnding +
+    '      ReadSettings(vModule, vConnection);' + LineEnding +
+    '      Result := FindDatabaseDriver(nil, nil);' + LineEnding +
+    '    finally' + LineEnding +
+    '      FLock.Leave;' + LineEnding +
+    '    end;' + LineEnding +
+    '    try' + LineEnding +
+    '      // connected on the way out' + LineEnding +
+    '      vNative := Result.GetNativeConnection;' + LineEnding +
+    '      CopyOptions(vConnection, vNative);' + LineEnding +
+    '      NumbersAsFloat(vNative);' + LineEnding +
+    '      if vNative <> nil then' + LineEnding +
+    '        Fire(vConnection, ''AfterConnect'', vNative);' + LineEnding +
+    '    except' + LineEnding +
+    '      FreeAndNil(Result);' + LineEnding +
+    '      raise;' + LineEnding +
+    '    end;' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vModule);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure FreePoolers;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  for vInt := 0 to GPoolers.Count - 1 do' + LineEnding +
+    '    TObject(GPoolers[vInt]).Free;' + LineEnding +
+    '  FreeAndNil(GPoolers);' + LineEnding +
+    '  FreeAndNil(GPoolersLock);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'initialization' + LineEnding +
+    '  GPoolers := TList.Create;' + LineEnding +
+    '  GPoolersLock := TCriticalSection.Create;' + LineEnding +
+    '' + LineEnding +
+    'finalization' + LineEnding +
+    '  FreePoolers;' + LineEnding +
+    '' + LineEnding +
+    'end.' + LineEnding;
+
+const
   Modelo_RALMigRDWFiles =
     '{ RALMigRDWFiles - written by the PascalRAL migrator.' + LineEnding +
     '' + LineEnding +
@@ -797,6 +3762,9 @@ const
     '  server and the client of your project keep understanding each other, even when' + LineEnding +
     '  only one of them was migrated.' + LineEnding +
     '' + LineEnding +
+    '  RDWParam reads an answered param by name: an event with one output answers it as' + LineEnding +
+    '  the whole body, without a name, and one with several as a form.' + LineEnding +
+    '' + LineEnding +
     '  With RAL on both sides there is a shorter way: AResponse.ResponseStream on the' + LineEnding +
     '  server and the stream of the response on the client, with no base64. }' + LineEnding +
     'unit RALMigRDWJSON;' + LineEnding +
@@ -809,7 +3777,7 @@ const
     'interface' + LineEnding +
     '' + LineEnding +
     'uses' + LineEnding +
-    '  Classes, SysUtils;' + LineEnding +
+    '  Classes, SysUtils, RALParams, RALResponse;' + LineEnding +
     '' + LineEnding +
     'type' + LineEnding +
     '  /// A file or another stream inside a JSON text, as RDW sends it: an object with' + LineEnding +
@@ -830,10 +3798,50 @@ const
     '    function ToJSON: string;' + LineEnding +
     '  end;' + LineEnding +
     '' + LineEnding +
+    '/// The param AName of AResponse, or its whole body when the answer has only one param;' + LineEnding +
+    '/// nil when there is neither.' + LineEnding +
+    'function RDWParam(AResponse: TRALResponse; const AName: string): TRALParam;' + LineEnding +
+    '' + LineEnding +
+    '/// The error message of an event: '''' when AResponse is a success.' + LineEnding +
+    'function RDWError(AResponse: TRALResponse): string;' + LineEnding +
+    '' + LineEnding +
+    '/// The date of a param, in ISO 8601 as the migrated code sends it or in the format of' + LineEnding +
+    '/// this machine; 0 when it holds no date.' + LineEnding +
+    'function RDWDateTime(AParam: TRALParam): TDateTime;' + LineEnding +
+    '' + LineEnding +
     'implementation' + LineEnding +
     '' + LineEnding +
     'uses' + LineEnding +
-    '  RALTypes, RALBase64, RALJson;' + LineEnding +
+    '  RALTypes, RALBase64, RALJson, RALResponsePages, RALTools;' + LineEnding +
+    '' + LineEnding +
+    'function RDWParam(AResponse: TRALResponse; const AName: string): TRALParam;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := AResponse.Params.Get[StringRAL(AName)];' + LineEnding +
+    '  if (Result = nil) and (AResponse.StatusCode >= 200) and (AResponse.StatusCode < 300) then' + LineEnding +
+    '    Result := AResponse.Body;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function RDWError(AResponse: TRALResponse): string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := '''';' + LineEnding +
+    '  if AResponse.TransportError <> rteNone then' + LineEnding +
+    '    Result := ''connection failed ('' + IntToStr(Ord(AResponse.TransportError)) + '')''' + LineEnding +
+    '  else if (AResponse.StatusCode < 200) or (AResponse.StatusCode >= 300) then' + LineEnding +
+    '  begin' + LineEnding +
+    '    Result := string(AResponse.ResponseText);' + LineEnding +
+    '    // the page of an error is not a message' + LineEnding +
+    '    if (Trim(Result) = '''') or (Pos(''<'', Trim(Result)) = 1) then' + LineEnding +
+    '      Result := ''HTTP/1.1 '' + IntToStr(AResponse.StatusCode) + '' '' + string(RALHTTPReason(AResponse.StatusCode))' + LineEnding +
+    '    else' + LineEnding +
+    '      Result := IntToStr(AResponse.StatusCode) + '' '' + Result;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function RDWDateTime(AParam: TRALParam): TDateTime;' + LineEnding +
+    'begin' + LineEnding +
+    '  if (AParam = nil) or not RALTryISO8601ToDateTime(AParam.AsString, Result) then' + LineEnding +
+    '    Result := AParam.AsDateTime;' + LineEnding +
+    'end;' + LineEnding +
     '' + LineEnding +
     '{ TRALMigRDWValue }' + LineEnding +
     '' + LineEnding +
@@ -1393,6 +4401,12 @@ begin
     Result := Modelo_RALMigRDW;
   if SameText(ANome, 'RALMigRDWAuth') then
     Result := Modelo_RALMigRDWAuth;
+  if SameText(ANome, 'RALMigRDWClient') then
+    Result := Modelo_RALMigRDWClient;
+  if SameText(ANome, 'RALMigRDWData') then
+    Result := Modelo_RALMigRDWData;
+  if SameText(ANome, 'RALMigRDWDatabase') then
+    Result := Modelo_RALMigRDWDatabase;
   if SameText(ANome, 'RALMigRDWFiles') then
     Result := Modelo_RALMigRDWFiles;
   if SameText(ANome, 'RALMigRDWJSON') then

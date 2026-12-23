@@ -36,7 +36,8 @@ type
     arObjetoSemEquivalente, arPadraoAvisar, arPacoteDesignParaRuntime,
     arUnitRemover, arPacoteRemover, arCaminhoRemover, arDefinirRemover, arClasseSubstituir, arHandlerReescrever,
     arBaseSubstituir, arAtribuicaoRemover, arMetodoDesativar, arChamadaRestUrl,
-    arServidorClasseLigar, arPropriedadeApoio, arTipoApoio);
+    arServidorClasseLigar, arPropriedadeApoio, arTipoApoio, arBancoServidorLigar, arApoioUsar,
+    arCriacaoCompletar);
 
   /// The closed vocabulary of conditions.
   TTipoCondicao = (
@@ -283,7 +284,8 @@ const
     'pacote-design-para-runtime', 'unit-remover', 'pacote-remover', 'caminho-remover',
     'definir-remover', 'classe-substituir', 'handler-reescrever', 'base-substituir',
     'atribuicao-remover', 'metodo-desativar', 'chamada-rest-url',
-    'servidor-classe-ligar', 'propriedade-apoio', 'tipo-apoio');
+    'servidor-classe-ligar', 'propriedade-apoio', 'tipo-apoio', 'banco-servidor-ligar', 'apoio-usar',
+    'criacao-completar');
   CondicaoNomes: array[TTipoCondicao] of string = (
     'sempre', 'tem-propriedade', 'valor-igual', 'valor-diferente',
     'valor-nao-vazio', 'classe-descende-de', 'unit-no-uses', 'set-contem',
@@ -928,7 +930,7 @@ begin
     arUsesAdicionar:
       Result := 'unit:s!;quando-identificador:l!';
     arIdentificadorRenomear:
-      Result := 'mapa:m!;enumerado:s;mapa-lazarus:m;receptores:l';
+      Result := 'mapa:m!;enumerado:s;mapa-lazarus:m;receptores:l;qualificadores:l';
     arPropriedadeRenomear:
       Result := 'classe:s!;propriedade:s!;para:s!';
     arPropriedadeParaComponente:
@@ -954,19 +956,28 @@ begin
     arDefinirRemover:
       Result := 'definicoes:l!';
     arClasseSubstituir:
-      Result := 'de:s!;para:s!;unit:s!;propriedades:m;padroes:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s;para-lfm:s;unit-lfm:s;url-host:l;url-porta:l;url-ssl:l;url-cliente:s;url-porta-padrao:s;url-ligacao:s';
+      Result := 'de:s!;para:s!;unit:s!;propriedades:m;padroes:m;descartar:l;colecao-de:s;colecao-para:s;item-nome:l;item-evento:l;item-evento-para:s;para-lfm:s;unit-lfm:s;url-host:l;url-porta:l;url-ssl:l;url-cliente:s;url-porta-padrao:s;url-ligacao:s;' +
+        'url-host-padrao:s;fixas:m;cliente-fixas:m;cliente-propriedades:m;unidades:l;rota-partes:l;rota-para:s;' +
+        'armazenamento-classe:s;armazenamento-unit:s;armazenamento-de:s;por-codigo:l;apoio:s;sem-efeito:l;' +
+        'manter:l;herdadas:l;sql-da-tabela:s;auth-usuario:l;auth-senha:l;em-codigo:b;ligacoes:l';
     arHandlerReescrever:
       Result := 'tipos:l!;trecho:s;identificadores:l';
     arMetodoDesativar:
-      Result := 'tipos:l!;trecho:s;identificadores:l;classes-membros:l;classes-dados:l;membros-rdw:l;descricao-instrucao:t;manual-instrucao:t';
+      Result := 'tipos:l!;trecho:s;identificadores:l;classes-membros:l;classes-dados:l;membros-rdw:l;membros-apoio:m;descricao-instrucao:t;manual-instrucao:t';
     arAtribuicaoRemover:
-      Result := 'propriedades:l!;trecho:s';
+      Result := 'propriedades:l!;trecho:s;classes:l;silenciosa:b';
     arChamadaRestUrl:
       Result := 'tipos:l!;unit:s!';
     arPropriedadeApoio:
       Result := 'mapa:m!;receptores:l!;unit:s!';
     arTipoApoio:
       Result := 'tipos:l!;qualificadores:l;para:s!;unit:s!;membros:l!';
+    arBancoServidorLigar:
+      Result := 'poolers:l!;drivers:m!';
+    arApoioUsar:
+      Result := 'unit:s!;classes:l!;membros:l!;identificadores:l';
+    arCriacaoCompletar:
+      Result := 'classes:l!;atribuicoes:m!;unit:s';
     arServidorClasseLigar:
       Result := 'propriedade:s!;metodo:s;contexto:s';
     arBaseSubstituir:

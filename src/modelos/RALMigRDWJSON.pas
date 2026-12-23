@@ -5,6 +5,9 @@
   server and the client of your project keep understanding each other, even when
   only one of them was migrated.
 
+  RDWParam reads an answered param by name: an event with one output answers it as
+  the whole body, without a name, and one with several as a form.
+
   With RAL on both sides there is a shorter way: AResponse.ResponseStream on the
   server and the stream of the response on the client, with no base64. }
 unit RALMigRDWJSON;
@@ -17,7 +20,7 @@ unit RALMigRDWJSON;
 interface
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, RALParams, RALResponse;
 
 type
   /// A file or another stream inside a JSON text, as RDW sends it: an object with
@@ -38,10 +41,50 @@ type
     function ToJSON: string;
   end;
 
+/// The param AName of AResponse, or its whole body when the answer has only one param;
+/// nil when there is neither.
+function RDWParam(AResponse: TRALResponse; const AName: string): TRALParam;
+
+/// The error message of an event: '' when AResponse is a success.
+function RDWError(AResponse: TRALResponse): string;
+
+/// The date of a param, in ISO 8601 as the migrated code sends it or in the format of
+/// this machine; 0 when it holds no date.
+function RDWDateTime(AParam: TRALParam): TDateTime;
+
 implementation
 
 uses
-  RALTypes, RALBase64, RALJson;
+  RALTypes, RALBase64, RALJson, RALResponsePages, RALTools;
+
+function RDWParam(AResponse: TRALResponse; const AName: string): TRALParam;
+begin
+  Result := AResponse.Params.Get[StringRAL(AName)];
+  if (Result = nil) and (AResponse.StatusCode >= 200) and (AResponse.StatusCode < 300) then
+    Result := AResponse.Body;
+end;
+
+function RDWError(AResponse: TRALResponse): string;
+begin
+  Result := '';
+  if AResponse.TransportError <> rteNone then
+    Result := 'connection failed (' + IntToStr(Ord(AResponse.TransportError)) + ')'
+  else if (AResponse.StatusCode < 200) or (AResponse.StatusCode >= 300) then
+  begin
+    Result := string(AResponse.ResponseText);
+    // the page of an error is not a message
+    if (Trim(Result) = '') or (Pos('<', Trim(Result)) = 1) then
+      Result := 'HTTP/1.1 ' + IntToStr(AResponse.StatusCode) + ' ' + string(RALHTTPReason(AResponse.StatusCode))
+    else
+      Result := IntToStr(AResponse.StatusCode) + ' ' + Result;
+  end;
+end;
+
+function RDWDateTime(AParam: TRALParam): TDateTime;
+begin
+  if (AParam = nil) or not RALTryISO8601ToDateTime(AParam.AsString, Result) then
+    Result := AParam.AsDateTime;
+end;
 
 { TRALMigRDWValue }
 

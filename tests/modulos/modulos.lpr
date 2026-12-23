@@ -637,10 +637,11 @@ begin
     Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
     Conferir(vMotor.Gravar(False), 'grava');
     vTexto := LerTudo(vPasta + 'Unit1.pas');
-    Conferir(Pos('if True then', vTexto) > 0, 'Not Conn.Active que so protege a configuracao virou True');
-    Conferir(Pos('Banco.Client.BaseURL.Text', vTexto) > 0, 'host e porta viraram BaseURL');
-    Conferir(Pos('if not Banco.Active then', vTexto) > 0, 'com else o Not Conn.Active fica como estava');
-    Conferir(Pos('if Banco.Active then', vTexto) > 0, 'Active lido fora da guarda: o metodo fica como estava');
+    Conferir(Pos('Banco.PoolerService := ''h'';', vTexto) > 0, 'PoolerService continua como estava');
+    Conferir((Pos('RALMigRDWClient', vTexto) > 0) and FileExists(vPasta + 'RALMigRDWClient.pas') and
+      (Pos('RALMigRDWClient', LerTudo(vPasta + 'app.dpr')) > 0), 'pela unit RALMigRDWClient, no uses, na pasta e no dpr');
+    Conferir(Pos('if not Banco.Active then', vTexto) > 0, 'Not Conn.Active fica como estava');
+    Conferir(Pos('if Banco.Active then', vTexto) > 0, 'e Conn.Active tambem');
     Conferir(Pos('Banco.Client.Authentication := nil;', vTexto) > 0, 'rdwAONone virou Authentication := nil');
     Conferir(Pos('Banco.Client.Authentication is TRALClientBasicAuth) then Banco.Client.Authentication := TRALClientBasicAuth.Create(Self)', vTexto) > 0,
       'rdwAOBasic cria o TRALClientBasicAuth quando falta');
@@ -648,8 +649,8 @@ begin
     Conferir(Pos('TRALClientBasicAuth(Banco.Client.Authentication).Username := Edit1.Text', vTexto) > 0, 'o cast do Basic virou o plugin do cliente');
     Conferir(Pos('TRDWAuthOptionBearerClient', vTexto) > Pos('{$IFDEF RALMIG_RDW}', vTexto), 'o ramo Bearer/Token fica desativado');
     Conferir(Pos('{$IFDEF RALMIG_RDW}' + LineEnding + 'procedure TForm1.Login', StringReplace(vTexto, #10, LineEnding, [rfReplaceAll])) = 0, 'o metodo Login nao foi desativado inteiro');
-    Conferir(Pos('{$IFDEF RALMIG_RDW}' + LineEnding + 'procedure TForm1.LeFora', StringReplace(vTexto, #10, LineEnding, [rfReplaceAll])) > 0,
-      'e esse metodo inteiro fica desativado');
+    Conferir(Pos('{$IFDEF RALMIG_RDW}' + LineEnding + 'procedure TForm1.LeFora', StringReplace(vTexto, #10, LineEnding, [rfReplaceAll])) = 0,
+      'nenhum metodo que liga e desliga a conexao foi desativado');
     vTexto := LerTudo(vPasta + 'Unit1.dfm');
     Conferir(Pos('Banco: TRALDBConnection', vTexto) > 0, 'DataBase virou TRALDBConnection');
     Conferir(Pos('PoolerPort', vTexto) = 0, 'PoolerPort saiu');
@@ -663,6 +664,193 @@ begin
   finally
     vMotor.Free;
   end;
+end;
+
+{ migrates the RDW 1.4 project of APasta }
+procedure MigrarRDW14(const APasta: string);
+var
+  vMotor: TMotorMigracao;
+begin
+  vMotor := TMotorMigracao.Create;
+  try
+    vMotor.Pasta := APasta;
+    vMotor.Origem := 'RDW';
+    vMotor.De := '1.4';
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    if vMotor.Resultado.Erros.Count > 0 then
+      WriteLn('        erro: ', vMotor.Resultado.Erros[0]);
+    Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+    Conferir(vMotor.Gravar(False), 'grava');
+  finally
+    vMotor.Free;
+  end;
+end;
+
+procedure TestarDataset(const ARaiz: string);
+const
+  NL = LineEnding;
+var
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw: o que o RDW guardava no formulario passa para o codigo');
+  vPasta := ARaiz + 'ds14' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + NL + 'uses Forms, Unit1 in ''Unit1.pas'' {Form1};' + NL + 'begin end.');
+  Gravar(vPasta + 'Unit1.pas',
+    'unit Unit1;' + NL + 'interface' + NL + 'uses' + NL + '  Classes, Forms, uDWConstsData, uRESTDWPoolerDB, uDWMassiveBuffer;' + NL +
+    'type' + NL + '  TForm1 = class(TForm)' + NL + '    Banco: TRESTDWDataBase;' + NL + '    Vendas: TRESTDWClientSQL;' + NL +
+    '    Itens: TRESTDWClientSQL;' + NL + '    Cache: TDWMassiveCache;' + NL + '    procedure Grava;' + NL + '  end;' + NL +
+    'var' + NL + '  Form1: TForm1;' + NL + 'implementation' + NL + '{$R *.dfm}' + NL +
+    'procedure TForm1.Grava;' + NL + 'var' + NL + '  vErro: Boolean;' + NL + '  vMsg: string;' + NL + 'begin' + NL +
+    '  Banco.Login := ''u'';' + NL + '  Banco.Password := ''p'';' + NL + '  Itens.BinaryRequest := True;' + NL +
+    '  Itens.MasterDataSet := Vendas;' + NL + '  if Cache.MassiveCount > 0 then' + NL +
+    '    Banco.ApplyUpdates(Cache, vErro, vMsg);' + NL + 'end;' + NL + 'end.');
+  Gravar(vPasta + 'Unit1.dfm',
+    'object Form1: TForm1' + NL + '  object Banco: TRESTDWDataBase' + NL + '    PoolerService = ''srv''' + NL +
+    '    PoolerPort = 8082' + NL + '  end' + NL +
+    '  object Vendas: TRESTDWClientSQL' + NL + '    MasterCascadeDelete = True' + NL + '    DataBase = Banco' + NL +
+    '    SequenceName = ''GEN_VENDAS''' + NL + '    SequenceField = ''ID''' + NL + '    MassiveCache = Cache' + NL +
+    '    UpdateTableName = ''vendas''' + NL + '  end' + NL +
+    '  object Itens: TRESTDWClientSQL' + NL + '    MasterDataSet = Vendas' + NL + '    MasterCascadeDelete = False' + NL +
+    '    DataBase = Banco' + NL + '    RaiseErrors = False' + NL + '    RelationFields.Strings = (' + NL +
+    '      ''ID=ID_VENDA''' + NL + '      ''LOJA=LOJA'')' + NL + '    UpdateTableName = ''itens''' + NL + '  end' + NL +
+    '  object Cache: TDWMassiveCache' + NL + '  end' + NL + 'end' + NL);
+  MigrarRDW14(vPasta);
+  vTexto := LerTudo(vPasta + 'Unit1.pas');
+  Conferir(Pos('  RALMigRDWLoaded;', vTexto) > 0, 'o Loaded do formulario chama RALMigRDWLoaded');
+  Conferir(Pos('Itens.MasterDataSet := Vendas;', vTexto) > 0, 'MasterDataSet');
+  Conferir(Pos('Itens.RelationFields.Text := ''ID=ID_VENDA'' + sLineBreak + ''LOJA=LOJA'';', vTexto) > 0,
+    'RelationFields com duas linhas');
+  Conferir((Pos('Vendas.SequenceName := ''GEN_VENDAS'';', vTexto) > 0) and
+    (Pos('Vendas.SequenceField := ''ID'';', vTexto) > 0), 'a sequencia');
+  Conferir((Pos('Itens.MasterCascadeDelete := False;', vTexto) > 0) and (Pos('Vendas.MasterCascadeDelete', vTexto) = 0),
+    'MasterCascadeDelete so quando sai do padrao');
+  Conferir(Pos('Itens.RaiseErrors := False;', vTexto) > 0, 'RaiseErrors');
+  Conferir((Pos('Cache := TDWMassiveCache.Create(Self);', vTexto) > 0) and
+    (Pos('Cache := TDWMassiveCache.Create(Self);', vTexto) < Pos('Vendas.MassiveCache := Cache;', vTexto)),
+    'o cache massivo nasce antes de ser ligado');
+  Conferir((Pos('Banco.Login := ''u'';', vTexto) > 0) and (Pos('Banco.ApplyUpdates(Cache, vErro, vMsg);', vTexto) > 0) and
+    (Pos('RALMIG_RDW}', vTexto) = 0), 'Login, Password e ApplyUpdates do cache continuam no codigo');
+  Conferir(Pos('BinaryRequest', vTexto) = 0, 'BinaryRequest sai do codigo');
+  vTexto := LerTudo(vPasta + 'Unit1.dfm');
+  Conferir((Pos('MasterDataSet', vTexto) = 0) and (Pos('RelationFields', vTexto) = 0) and (Pos('Sequence', vTexto) = 0) and
+    (Pos('MassiveCache', vTexto) = 0), 'nada disso fica no dfm');
+end;
+
+procedure TestarPooler(const ARaiz: string);
+const
+  NL = LineEnding;
+var
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw: o pooler do servidor');
+  vPasta := ARaiz + 'pool14' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + NL +
+    'uses Forms, Unit1 in ''Unit1.pas'' {Form1}, uDm in ''uDm.pas'' {DM: TServerMethodDataModule};' + NL + 'begin end.');
+  Gravar(vPasta + 'uDm.pas',
+    'unit uDm;' + NL + 'interface' + NL + 'uses' + NL +
+    '  Classes, SysUtils, FireDAC.Comp.Client, uDWDatamodule, uRESTDWPoolerDB, uRESTDWDriverFD;' + NL +
+    'type' + NL + '  TDM = class(TServerMethodDataModule)' + NL + '    Pooler: TRESTDWPoolerDB;' + NL +
+    '    Driver: TRESTDWDriverFD;' + NL + '    Conn: TFDConnection;' + NL +
+    '    procedure ConnBeforeConnect(Sender: TObject);' + NL + '  end;' + NL + 'var' + NL + '  DM: TDM;' + NL +
+    'implementation' + NL + '{$R *.dfm}' + NL + 'procedure TDM.ConnBeforeConnect(Sender: TObject);' + NL + 'begin' + NL +
+    '  Conn.Params.Values[''Database''] := ''x.fdb'';' + NL + 'end;' + NL + 'end.');
+  Gravar(vPasta + 'uDm.dfm',
+    'object DM: TDM' + NL + '  object Pooler: TRESTDWPoolerDB' + NL + '    RESTDriver = Driver' + NL +
+    '    Compression = True' + NL + '    Active = True' + NL + '  end' + NL +
+    '  object Driver: TRESTDWDriverFD' + NL + '    Connection = Conn' + NL + '  end' + NL +
+    '  object Conn: TFDConnection' + NL + '    Params.Strings = (' + NL + '      ''DriverID=FB'')' + NL +
+    '    BeforeConnect = ConnBeforeConnect' + NL + '  end' + NL + 'end' + NL);
+  Gravar(vPasta + 'Unit1.pas',
+    'unit Unit1;' + NL + 'interface' + NL + 'uses' + NL + '  Classes, Forms, uRESTDWBase, uDm;' + NL + 'type' + NL +
+    '  TForm1 = class(TForm)' + NL + '    Srv: TRESTServicePooler;' + NL + '    procedure FormCreate(Sender: TObject);' + NL +
+    '  end;' + NL + 'var' + NL + '  Form1: TForm1;' + NL + 'implementation' + NL + '{$R *.dfm}' + NL +
+    'procedure TForm1.FormCreate(Sender: TObject);' + NL + 'begin' + NL + '  Srv.ServerMethodClass := TDM;' + NL +
+    '  Srv.Active := True;' + NL + 'end;' + NL + 'end.');
+  Gravar(vPasta + 'Unit1.dfm',
+    'object Form1: TForm1' + NL + '  OnCreate = FormCreate' + NL + '  object Srv: TRESTServicePooler' + NL +
+    '    ServicePort = 8082' + NL + '  end' + NL + 'end' + NL);
+  MigrarRDW14(vPasta);
+  vTexto := LerTudo(vPasta + 'uDm.pas');
+  Conferir(FileExists(vPasta + 'RALMigRDWDatabase.pas'), 'a unit do pooler foi escrita ao lado do projeto');
+  Conferir(Pos('RALMigRDWDatabase', vTexto) > 0, 'o DataModule usa a unit');
+  Conferir((Pos('TRESTDWPoolerDB', vTexto) = 0) and (Pos('TRESTDWDriverFD', vTexto) = 0), 'pooler e driver do RDW sairam');
+  Conferir(Pos('Conn.Params.Values[''Database''] := ''x.fdb'';', vTexto) > 0, 'a conexao continua com o BeforeConnect dela');
+  vTexto := LerTudo(vPasta + 'uDm.dfm');
+  Conferir((Pos('Conn: TFDConnection', vTexto) > 0) and (Pos('TRESTDW', vTexto) = 0), 'no dfm fica so a conexao');
+end;
+
+procedure TestarEventosCliente(const ARaiz: string);
+const
+  NL = LineEnding;
+var
+  vPasta, vTexto: string;
+begin
+  WriteLn('rdw: SendEvent do cliente');
+  vPasta := ARaiz + 'evc14' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + NL + 'uses Forms, Unit1 in ''Unit1.pas'' {Form1};' + NL + 'begin end.');
+  Gravar(vPasta + 'Unit1.pas',
+    'unit Unit1;' + NL + 'interface' + NL + 'uses' + NL +
+    '  Classes, SysUtils, Forms, uDWJSONObject, uRESTDWBase, uRESTDWServerEvents;' + NL + 'type' + NL +
+    '  TForm1 = class(TForm)' + NL + '    Cli: TRESTClientPooler;' + NL + '    Eventos: TDWClientEvents;' + NL +
+    '    procedure Hora;' + NL + '  end;' + NL + 'var' + NL + '  Form1: TForm1;' + NL + 'implementation' + NL + '{$R *.dfm}' + NL +
+    'procedure TForm1.Hora;' + NL + 'var' + NL + '  dwParams: TDWParams;' + NL + '  vNativo, vErro: string;' + NL + 'begin' + NL +
+    '  Eventos.CreateDWParams(''servertime'', dwParams);' + NL + '  dwParams.ItemsString[''entrada''].AsString := ''x'';' + NL +
+    '  Eventos.SendEvent(''servertime'', dwParams, vErro, vNativo);' + NL + '  if vErro = '''' then' + NL +
+    '    Caption := dwParams.ItemsString[''result''].AsString;' + NL + '  FreeAndNil(dwParams);' + NL + 'end;' + NL + 'end.');
+  Gravar(vPasta + 'Unit1.dfm',
+    'object Form1: TForm1' + NL + '  object Cli: TRESTClientPooler' + NL + '    Host = ''srv''' + NL + '    Port = 8082' + NL +
+    '  end' + NL + '  object Eventos: TDWClientEvents' + NL + '    ServerEventName = ''TDM.Eventos''' + NL +
+    '    RESTClientPooler = Cli' + NL + '    Events = <' + NL + '      item' + NL + '        Routes = [crAll]' + NL +
+    '        DWParams = <' + NL + '          item' + NL + '            ObjectDirection = odOUT' + NL +
+    '            ObjectValue = ovString' + NL + '            ParamName = ''result''' + NL + '          end' + NL +
+    '          item' + NL + '            ObjectDirection = odIN' + NL + '            ObjectValue = ovString' + NL +
+    '            ParamName = ''entrada''' + NL + '          end>' + NL + '        JsonMode = jmDataware' + NL +
+    '        Name = ''servertime''' + NL + '      end>' + NL + '  end' + NL + 'end' + NL);
+  MigrarRDW14(vPasta);
+  vTexto := LerTudo(vPasta + 'Unit1.pas');
+  Conferir(Pos('vErro := RDWError(', vTexto) > 0, 'o erro vem de RDWError');
+  Conferir(Pos('RDWParam(', vTexto) > 0, 'o retorno vem de RDWParam');
+  Conferir((Pos('RALMigRDWJSON', vTexto) > 0) and FileExists(vPasta + 'RALMigRDWJSON.pas'),
+    'com a unit de apoio no uses e na pasta');
+  Conferir(Pos('SendEvent', vTexto) = 0, 'SendEvent virou chamada do TRALClient');
+end;
+
+procedure TestarDoisProjetos(const ARaiz: string);
+const
+  NL = LineEnding;
+var
+  vPasta: string;
+
+  procedure Projeto(const ANome: string);
+  var
+    vBase: string;
+  begin
+    vBase := vPasta + ANome + PathDelim;
+    Gravar(vBase + ANome + '.dpr', 'program ' + ANome + ';' + NL +
+      'uses Forms, U' + ANome + ' in ''U' + ANome + '.pas'' {F};' + NL + 'begin end.');
+    Gravar(vBase + 'U' + ANome + '.pas', 'unit U' + ANome + ';' + NL + 'interface' + NL + 'uses' + NL +
+      '  Classes, Forms, uRESTDWPoolerDB;' + NL + 'type' + NL + '  TF = class(TForm)' + NL + '    Banco: TRESTDWDataBase;' + NL +
+      '    procedure Abre;' + NL + '  end;' + NL + 'implementation' + NL + '{$R *.dfm}' + NL + 'procedure TF.Abre;' + NL +
+      'begin' + NL + '  Banco.Active := True;' + NL + 'end;' + NL + 'end.');
+    Gravar(vBase + 'U' + ANome + '.dfm', 'object F: TF' + NL + '  object Banco: TRESTDWDataBase' + NL +
+      '    PoolerPort = 8082' + NL + '  end' + NL + 'end' + NL);
+  end;
+
+  function Aponta(const ANome: string): boolean;
+  begin
+    Result := FileExists(vPasta + ANome + PathDelim + 'RALMigRDWClient.pas') and
+      (Pos('RALMigRDWClient', LerTudo(vPasta + ANome + PathDelim + ANome + '.dpr')) > 0);
+  end;
+
+begin
+  WriteLn('rdw: dois projetos na mesma pasta');
+  vPasta := ARaiz + 'dois14' + PathDelim;
+  Projeto('um');
+  Projeto('dois');
+  MigrarRDW14(vPasta);
+  Conferir(Aponta('um') and Aponta('dois'), 'cada projeto recebe a sua unit de apoio, e o dpr aponta para ela');
 end;
 
 procedure TestarRestdw2ral(const ARaiz: string);
@@ -756,6 +944,10 @@ begin
     TestarPlugins21(vRaiz);
     TestarHandlers(vRaiz);
     TestarBanco(vRaiz);
+    TestarDataset(vRaiz);
+    TestarPooler(vRaiz);
+    TestarEventosCliente(vRaiz);
+    TestarDoisProjetos(vRaiz);
     TestarServidorCodigo(vRaiz);
     TestarExecucao(vRaiz);
     TestarRestUrl(vRaiz);

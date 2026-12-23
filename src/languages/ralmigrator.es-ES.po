@@ -3134,3 +3134,71 @@ msgstr "Los eventos de %s solo respondían a quien enviaba el AccessTag %s. RAL 
 #: ralmig.acoes.formulario.sfazerrotatag
 msgid "Confira se a autenticação do servidor basta para proteger essas rotas."
 msgstr "Revise si la autenticación del servidor basta para proteger esas rutas."
+
+#: ralmig.acoes.apoio.sapoiounit
+msgid "A unit %s, criada no seu projeto, entrou no uses: ela mantém em %s o que o seu código usava no REST DataWare"
+msgstr "La unit %s, creada en su proyecto, entró en el uses: mantiene en %s lo que su código usaba en REST DataWare"
+
+#: ralmig.acoes.apoio.scriacaocompleta
+msgid "%s: acrescentado %s"
+msgstr "%s: agregado %s"
+
+#: ralmig.acoes.formulario.sfeitorota
+msgid "%s: o pooler %s virou %s = %s"
+msgstr "%s: el pooler %s pasó a ser %s = %s"
+
+#: ralmig.acoes.formulario.sfeitocodigo
+msgid "%s: %s passou a ser definido em código, em %s"
+msgstr "%s: %s ahora se define en código, en %s"
+
+#: ralmig.acoes.formulario.sfeitocliente
+msgid "%s: %s foi para o TRALClient %s"
+msgstr "%s: %s pasó al TRALClient %s"
+
+#: ralmig.acoes.banco.sbancofeito
+msgid "%s e %s viraram um módulo de banco no servidor RAL, em /%s, criado em %s: a conexão continua a ser %s, com o BeforeConnect dela"
+msgstr "%s y %s pasaron a ser un módulo de base de datos en el servidor RAL, en /%s, creado en %s: la conexión sigue siendo %s, con su BeforeConnect"
+
+#: ralmig.acoes.banco.sbancocodigo
+msgid "%s agora é %s: a unit RALMigRDWDatabase, criada no seu projeto, liga e desliga o acesso ao banco"
+msgstr "%s ahora es %s: la unit RALMigRDWDatabase, creada en su proyecto, activa y desactiva el acceso a la base de datos"
+
+#: ralmig.acoes.banco.sbancomotor
+msgid "A conexão %s usa %s, e os módulos de banco da RAL trabalham com Firebird, SQLite, MySQL/MariaDB e PostgreSQL."
+msgstr "La conexión %s usa %s, y los módulos de base de datos de RAL trabajan con Firebird, SQLite, MySQL/MariaDB y PostgreSQL."
+
+#: ralmig.acoes.banco.sbancomotorfazer
+msgid "Teste os datasets remotos com esse banco; se não atenderem, troque-os por rotas que respondem as consultas."
+msgstr "Pruebe los datasets remotos con esa base de datos; si no sirven, cámbielos por rutas que respondan las consultas."
+
+#: ralmig.acoes.banco.sbancodef
+msgid "A conexão %s usa ConnectionDefName (%s), que o módulo de banco da RAL não lê."
+msgstr "La conexión %s usa ConnectionDefName (%s), que el módulo de base de datos de RAL no lee."
+
+#: ralmig.acoes.banco.sbancodeffazer
+msgid "Escreva em Params de %s as configurações dessa definição (DriverID, Database, Server, User_Name, Password)."
+msgstr "Escriba en Params de %s la configuración de esa definición (DriverID, Database, Server, User_Name, Password)."
+
+#: ralmig.acoes.codigo.rscodsemefeito
+msgid "Removed: %nome% (RAL does not need it)."
+msgstr "Quitado: %nome% (RAL no lo necesita)."
+
+#: ralmig.acoes.formulario.sfeitosemefeito
+msgid "%s: saíram as propriedades sem efeito no RAL: %s"
+msgstr "%s: salieron las propiedades sin efecto en RAL: %s"
+
+#: ralmig.acoes.formulario.sfeitotabela
+msgid "%s: a tabela %s virou SQL (%s)"
+msgstr "%s: la tabla %s pasó a ser SQL (%s)"
+
+#: ralmig.acoes.formulario.sfeitoarmazenamento
+msgid "%s: criado %s (%s), o formato em que os dados viajam"
+msgstr "%s: creado %s (%s), el formato en que viajan los datos"
+
+#: ralmig.acoes.formulario.sprobcodigosemunit
+msgid "O formulário não tem a unit par no conjunto: estas linhas não foram escritas: %s"
+msgstr "El formulario no tiene la unit par en el conjunto: estas líneas no se escribieron: %s"
+
+#: ralmig.acoes.formulario.sfazercodigosemunit
+msgid "Escreva as linhas no Loaded da classe do formulário, com a unit %s no uses."
+msgstr "Escriba las líneas en el Loaded de la clase del formulario, con la unit %s en el uses."

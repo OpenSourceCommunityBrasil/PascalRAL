@@ -64,6 +64,9 @@ type
     procedure Feito(AArq: TArquivoMigrado; ALinha: integer; const ATexto: string);
     procedure Manual(AArq: TArquivoMigrado; ALinha: integer; const AProblema,
       ANome, AClasse, APropriedade, AValor, AComponente, ATrecho: string);
+    /// The object leaves the form and its field leaves the class
+    procedure RemoverObjetoESeuCampo(AArq: TArquivoMigrado; AFrm: TFormulario; AObj: TNoFormulario;
+      AVaiParaCodigo: boolean = False);
   public
     destructor Destroy; override;
     function Aplicar(ARegra: TRegraMigracao; AContexto: TContextoMigracao): boolean; override;
@@ -82,6 +85,21 @@ type
   protected
     /// True when the client's Basic authentication became a plugin object
     FAutenticacaoFeita: boolean;
+    /// Lines the form runs when it finished loading: what the new class only has
+    /// in code, through the support unit of the rule
+    FCodigo: TStringList;
+    /// The object of the form, or of the other form `Form.Object` names
+    function AcharNoProjeto(AFrm: TFormulario; const ANome: string): TNoFormulario;
+    /// Writes FCodigo to a method of the form class called by its Loaded
+    procedure EscreverCodigo(AArq: TArquivoMigrado; AFrm: TFormulario);
+    /// `em-codigo`: the object leaves the form and RALMigRDWLoaded creates it
+    procedure ObjetoEmCodigo(AArq: TArquivoMigrado; AFrm: TFormulario; AObj: TNoFormulario);
+    /// `X.Prop := value;` for a property of the list `por-codigo`
+    procedure PropriedadeEmCodigo(AArq: TArquivoMigrado; AObj: TNoFormulario; AProp: TPropriedadeForm);
+    /// The parts of the server route (`rota-partes`), as one property
+    function RotaDoModulo(AObj: TNoFormulario): string;
+    /// The storage component of a connection, and its link on the datasets
+    procedure LigarArmazenamento(AArq: TArquivoMigrado; AFrm: TFormulario; AObj: TNoFormulario);
     /// A component created in the form file needs its field in the form class, or
     /// the form cannot load it
     procedure DeclararCampoNoForm(AArq: TArquivoMigrado; AFrm: TFormulario;
@@ -121,7 +139,6 @@ type
   /// objeto-sem-equivalente
   TAcaoObjetoSemEquivalente = class(TAcaoFormBase)
   protected
-    procedure RemoverObjetoESeuCampo(AArq: TArquivoMigrado; AFrm: TFormulario; AObj: TNoFormulario);
     procedure Executar; override;
   end;
 
@@ -209,6 +226,14 @@ resourcestring
   SFeitoAutenticacao = '%s: a autenticação Basic virou o plugin %s (%s)';
   SProbSemPropriedade = 'A propriedade %s de %s (valor %s) não tem equivalente em %s: foi removida do formulário.';
   SProbAnsi = 'O valor de %s tem caracteres fora do ASCII num arquivo ANSI: o plugin não foi criado.';
+  SFeitoRota = '%s: o pooler %s virou %s = %s';
+  SFeitoCodigo = '%s: %s passou a ser definido em código, em %s';
+  SFeitoCliente = '%s: %s foi para o TRALClient %s';
+  SFeitoSemEfeito = '%s: saíram as propriedades sem efeito no RAL: %s';
+  SFeitoTabela = '%s: a tabela %s virou SQL (%s)';
+  SFeitoArmazenamento = '%s: criado %s (%s), o formato em que os dados viajam';
+  SProbCodigoSemUnit = 'O formulário não tem a unit par no conjunto: estas linhas não foram escritas: %s';
+  SFazerCodigoSemUnit = 'Escreva as linhas no Loaded da classe do formulário, com a unit %s no uses.';
   SProbSemClasse = 'A classe %s não foi achada na unit do formulário: acrescente o campo à mão.';
   SProbSemUnit = 'O formulário %s não tem a unit par no conjunto: acrescente o campo e a unit à mão.';
 
@@ -1025,8 +1050,8 @@ end;
 
 { objeto-sem-equivalente }
 
-procedure TAcaoObjetoSemEquivalente.RemoverObjetoESeuCampo(AArq: TArquivoMigrado;
-  AFrm: TFormulario; AObj: TNoFormulario);
+procedure TAcaoFormBase.RemoverObjetoESeuCampo(AArq: TArquivoMigrado;
+  AFrm: TFormulario; AObj: TNoFormulario; AVaiParaCodigo: boolean);
 var
   vPas: TArquivoMigrado;
   vBytes, vBaixo, vAlvo: string;
@@ -1041,7 +1066,8 @@ begin
          (GEventosCliente.IndexOfName(AObj.Nome) < 0) then
         GEventosCliente.Add(AObj.Nome + '=' + Trim(AObj.Propriedades[vPos].ValorBruto));
   AFrm.TirarObjeto(AObj);
-  if GObjetosRemovidos.IndexOf(AObj.Nome) < 0 then
+  // the methods that use it stay: the code creates it
+  if not AVaiParaCodigo and (GObjetosRemovidos.IndexOf(AObj.Nome) < 0) then
     GObjetosRemovidos.Add(AObj.Nome);
   vPas := FCtx.Conjunto.UnidadeDe(AArq);
   if vPas = nil then
@@ -2033,10 +2059,21 @@ var
   vPas: TArquivoMigrado;
 begin
   Result := '';
-  if not SameText(AObj.Valor('AuthenticationOptions.AuthorizationOption'), 'rdwAOBasic') then
-    Exit;
-  vUser := AObj.Valor('AuthenticationOptions.OptionParams.Username');
-  vSenha := AObj.Valor('AuthenticationOptions.OptionParams.Password');
+  if SameText(AObj.Valor('AuthenticationOptions.AuthorizationOption'), 'rdwAOBasic') then
+  begin
+    vUser := AObj.Valor('AuthenticationOptions.OptionParams.Username');
+    vSenha := AObj.Valor('AuthenticationOptions.OptionParams.Password');
+  end
+  else
+  begin
+    // the older versions kept them in properties of the component itself
+    if AObj.Propriedade('AuthenticationOptions.AuthorizationOption') <> nil then
+      Exit;
+    vUser := AObj.Valor(PrimeiraPresente(AObj, FRegra.Lista('auth-usuario')));
+    vSenha := AObj.Valor(PrimeiraPresente(AObj, FRegra.Lista('auth-senha')));
+    if (vUser = '') or (vUser = #39#39) then
+      Exit;
+  end;
   vNome := AObj.Nome + 'Auth';
   vTexto := 'object ' + vNome + ': TRALClientBasicAuth' + #10;
   if vUser <> '' then
@@ -2054,22 +2091,292 @@ begin
   Feito(AArq, AObj.LinhaInicio, Format(SFeitoAutenticacao, [AObj.Nome, vNome, 'TRALClientBasicAuth']));
 end;
 
+function TAcaoClasseSubstituir.AcharNoProjeto(AFrm: TFormulario; const ANome: string): TNoFormulario;
+var
+  vForms: TList;
+  vInt, vPonto: integer;
+  vFrm: TFormulario;
+begin
+  Result := nil;
+  vPonto := Pos('.', ANome);
+  if ANome = '' then
+    Exit;
+  if vPonto = 0 then
+    Exit(AFrm.AcharObjeto(ANome));
+  vForms := TList.Create;
+  try
+    ListarFormularios(vForms);
+    for vInt := 0 to vForms.Count - 1 do
+    begin
+      vFrm := Formulario(TArquivoMigrado(vForms[vInt]));
+      if (vFrm <> nil) and (vFrm.RaizCount > 0) and SameText(vFrm.Raiz.Nome, Copy(ANome, 1, vPonto - 1)) then
+        Result := vFrm.AcharObjeto(Copy(ANome, vPonto + 1, MaxInt));
+      if Result <> nil then
+        Exit;
+    end;
+  finally
+    vForms.Free;
+  end;
+end;
+
+/// The first token of the method in the implementation, -1 when it is not there
+function InicioDoMetodo(AAn: TAnalise; const AClasse, ANome: string): integer;
+var
+  i, vPonto: integer;
+begin
+  Result := -1;
+  for i := 0 to AAn.Toks.Count - 1 do
+    if AAn.EhPal(i, 'procedure') and AAn.IdIs(AAn.Toks.Proximo(i), AClasse) then
+    begin
+      vPonto := AAn.Toks.Proximo(AAn.Toks.Proximo(i));
+      if AAn.EhSimb(vPonto, '.') and AAn.IdIs(AAn.Toks.Proximo(vPonto), ANome) and (AAn.FimDaRotina(i) > i) then
+        Exit(i);
+    end;
+end;
+
+{ the lines of a string list of the form, ( 'a' 'b' ), as one Pascal expression }
+function TextoDaLista(const AValor: string): string;
+var
+  vLinhas: TStringList;
+  vLinha: string;
+  vInt: integer;
+begin
+  Result := '';
+  vLinhas := LinhasDoValor(Copy(AValor, 2, Length(AValor) - 2));
+  try
+    for vInt := 0 to vLinhas.Count - 1 do
+    begin
+      vLinha := Trim(vLinhas[vInt]);
+      if vLinha = '' then
+        Continue;
+      if Result = '' then
+        Result := vLinha
+      else if Result[Length(Result)] = '+' then
+        // a long line goes on in the next one
+        Result := Result + ' ' + vLinha
+      else
+        Result := Result + ' + sLineBreak + ' + vLinha;
+    end;
+  finally
+    FreeAndNil(vLinhas);
+  end;
+  if Result = '' then
+    Result := '''''';
+end;
+
+procedure TAcaoClasseSubstituir.PropriedadeEmCodigo(AArq: TArquivoMigrado; AObj: TNoFormulario;
+  AProp: TPropriedadeForm);
+var
+  vValor, vPrefixo, vNome: string;
+  vPas: TArquivoMigrado;
+begin
+  vValor := Trim(AProp.ValorBruto);
+  vNome := AProp.Nome;
+  if AProp.EhLista then
+  begin
+    // 'X.Strings = (...)' is X.Text in code
+    vNome := Copy(vNome, 1, Pos('.', vNome + '.') - 1) + '.Text';
+    vValor := TextoDaLista(vValor);
+  end;
+  if SameText(Copy(AProp.Nome, 1, 2), 'On') then
+  begin
+    // the ObjFPC mode of Lazarus takes the address of a method with @
+    vPas := FCtx.Conjunto.UnidadeDe(AArq);
+    if SameText(ExtractFileExt(AArq.Relativo), '.lfm') and ((vPas = nil) or
+       (Pos('{$mode delphi', LowerCase(vPas.Texto.Bytes)) = 0)) then
+      vValor := '@' + vValor;
+  end;
+  vPrefixo := '';
+  if TemNaLista(FRegra.Lista('ligacoes'), AProp.Nome) and (Pos('.', vValor) > 0) then
+    vPrefixo := 'if ' + Copy(vValor, 1, Pos('.', vValor) - 1) + ' <> nil then ';
+  FCodigo.Add(vPrefixo + AObj.Nome + '.' + vNome + ' := ' + vValor + ';');
+  Feito(AArq, AProp.LinhaInicio, Format(SFeitoCodigo, [AObj.Nome, AProp.Nome, 'RALMigRDWLoaded']));
+end;
+
+function ValorPadrao(AMapa: TStrings; AProp: TPropriedadeForm): boolean; forward;
+
+procedure TAcaoClasseSubstituir.ObjetoEmCodigo(AArq: TArquivoMigrado; AFrm: TFormulario; AObj: TNoFormulario);
+var
+  vPas: TArquivoMigrado;
+  vProp: TPropriedadeForm;
+  vInt, vFim: integer;
+begin
+  FCodigo.Add(AObj.Nome + ' := ' + FRegra.Param('para') + '.Create(Self);');
+  for vInt := 0 to AObj.PropriedadeCount - 1 do
+  begin
+    vProp := AObj.Propriedades[vInt];
+    if TemNaLista(FRegra.Lista('por-codigo'), vProp.Nome) and not ValorPadrao(FRegra.Mapa('padroes'), vProp) then
+      PropriedadeEmCodigo(AArq, AObj, vProp);
+  end;
+  RemoverObjetoESeuCampo(AArq, AFrm, AObj, True);
+  Feito(AArq, AObj.LinhaInicio, Format(SFeitoCodigo, [AObj.Nome, FRegra.Param('para'), 'RALMigRDWLoaded']));
+  vPas := FCtx.Conjunto.UnidadeDe(AArq);
+  if vPas = nil then
+    Exit;
+  // public, not published: the IDE looks in the form for every published field
+  vFim := FimDaDeclaracao(vPas.Texto.Bytes, AFrm.Raiz.Classe);
+  if vFim > 0 then
+    vPas.Texto.AdicionarEdicao(vFim, 0, vPas.Texto.NormalizarFimDeLinha(
+      '  public' + #10 + '    ' + AObj.Nome + ': ' + FRegra.Param('para') + ';' + #10));
+end;
+
+procedure TAcaoClasseSubstituir.EscreverCodigo(AArq: TArquivoMigrado; AFrm: TFormulario);
+const
+  CMetodo = 'RALMigRDWLoaded';
+var
+  vPas: TArquivoMigrado;
+  vAn: TAnalise;
+  vClasse, vLinhas, vDecl, vCorpo: string;
+  vInt, vNosso, vDele, vFim, k: integer;
+begin
+  if FCodigo.Count = 0 then
+    Exit;
+  vPas := FCtx.Conjunto.UnidadeDe(AArq);
+  vClasse := AFrm.Raiz.Classe;
+  vLinhas := '';
+  for vInt := 0 to FCodigo.Count - 1 do
+    vLinhas := vLinhas + '  ' + FCodigo[vInt] + #10;
+  if (vPas = nil) or (FimDaDeclaracao(vPas.Texto.Bytes, vClasse) <= 0) then
+  begin
+    FCtx.Resultado.AdicionarManual(FRegra.Id, AArq.Relativo, AFrm.Raiz.LinhaInicio,
+      Format(SProbCodigoSemUnit, [Trim(StringReplace(vLinhas, #10, ' ', [rfReplaceAll]))]),
+      Format(SFazerCodigoSemUnit, [FRegra.Param('apoio')]), Trim(vLinhas), FRegra.Wiki);
+    Exit;
+  end;
+  vAn := NovaAnalise(vPas, FCtx);
+  try
+    vNosso := InicioDoMetodo(vAn, vClasse, CMetodo);
+    vDele := InicioDoMetodo(vAn, vClasse, 'Loaded');
+    if vNosso >= 0 then
+    begin
+      // another rule already made the method: before its end
+      vFim := vAn.FimDaRotina(vNosso);
+      while (vFim > vNosso) and not vAn.EhPal(vFim, 'end') do
+        Dec(vFim);
+      vPas.Texto.AdicionarEdicao(vAn.Toks[vFim].Inicio, 0, vPas.Texto.NormalizarFimDeLinha(vLinhas));
+    end
+    else
+    begin
+      vDecl := 'procedure ' + CMetodo + ';';
+      vCorpo := '{ what the REST DataWare components had in the form and RAL has in code }' + #10 +
+        'procedure ' + vClasse + '.' + CMetodo + ';' + #10 + 'begin' + #10 + vLinhas + 'end;' + #10;
+      if vDele < 0 then
+      begin
+        vDecl := 'procedure Loaded; override;' + #10 + '    ' + vDecl;
+        vCorpo := 'procedure ' + vClasse + '.Loaded;' + #10 + 'begin' + #10 + '  inherited Loaded;' + #10 +
+          '  ' + CMetodo + ';' + #10 + 'end;' + #10 + #10 + vCorpo;
+      end
+      else
+      begin
+        // after the inherited of the Loaded the class has, or before its end
+        vFim := vAn.FimDaRotina(vDele);
+        k := vDele;
+        while (k < vFim) and not vAn.EhPal(k, 'inherited') do
+          Inc(k);
+        if k < vFim then
+        begin
+          k := vAn.FimDoComando(k);
+          if vAn.EhSimb(vAn.Toks.Proximo(k), ';') then
+            k := vAn.Toks.Proximo(k);
+          vPas.Texto.AdicionarEdicao(vAn.Toks[k].Fim, 0, vPas.Texto.NormalizarFimDeLinha(#10 + '  ' + CMetodo + ';'));
+        end
+        else
+        begin
+          while (vFim > vDele) and not vAn.EhPal(vFim, 'end') do
+            Dec(vFim);
+          vPas.Texto.AdicionarEdicao(vAn.Toks[vFim].Inicio, 0, vPas.Texto.NormalizarFimDeLinha('  ' + CMetodo + ';' + #10));
+        end;
+      end;
+      AcrescentarMetodo(vPas, vClasse, vDecl, vCorpo);
+    end;
+  finally
+    vAn.Free;
+  end;
+  if FRegra.Param('apoio') <> '' then
+  begin
+    AcrescentarUses(vPas, FRegra.Param('apoio'));
+    GerarUnitDeApoio(FCtx, FRegra.Param('apoio'), vPas);
+  end;
+end;
+
+function TAcaoClasseSubstituir.RotaDoModulo(AObj: TNoFormulario): string;
+var
+  vInt: integer;
+  vParte: string;
+  vPartes: TStringList;
+begin
+  Result := '';
+  vPartes := FRegra.Lista('rota-partes');
+  // the last part is the name of the module: without it the code sets the rest
+  if (vPartes.Count = 0) or (Length(AObj.Valor(vPartes[vPartes.Count - 1])) < 3) then
+    Exit;
+  for vInt := 0 to vPartes.Count - 1 do
+  begin
+    vParte := AObj.Valor(vPartes[vInt]);
+    if (Length(vParte) < 3) or (vParte[1] <> #39) then
+      Continue;
+    vParte := Copy(vParte, 2, Length(vParte) - 2);
+    while (vParte <> '') and (vParte[1] = '/') do
+      Delete(vParte, 1, 1);
+    while (vParte <> '') and (vParte[Length(vParte)] = '/') do
+      SetLength(vParte, Length(vParte) - 1);
+    if vParte <> '' then
+      Result := Result + '/' + vParte;
+  end;
+end;
+
+procedure TAcaoClasseSubstituir.LigarArmazenamento(AArq: TArquivoMigrado; AFrm: TFormulario; AObj: TNoFormulario);
+var
+  vNome: string;
+  vPas: TArquivoMigrado;
+begin
+  if FRegra.Param('armazenamento-classe') <> '' then
+  begin
+    vNome := AObj.Nome + 'Storage';
+    if AFrm.AcharObjeto(vNome) <> nil then
+      Exit;
+    AFrm.InserirObjeto(AObj.Pai, AObj, 'object ' + vNome + ': ' + FRegra.Param('armazenamento-classe') + #10 + 'end');
+    DeclararCampoNoForm(AArq, AFrm, vNome, FRegra.Param('armazenamento-classe'));
+    vPas := FCtx.Conjunto.UnidadeDe(AArq);
+    if vPas <> nil then
+      AcrescentarUses(vPas, FRegra.Param('armazenamento-unit'));
+    Feito(AArq, AObj.LinhaInicio, Format(SFeitoArmazenamento, [AObj.Nome, vNome, FRegra.Param('armazenamento-classe')]));
+  end;
+  if FRegra.Param('armazenamento-de') <> '' then
+  begin
+    vNome := Trim(AObj.Valor(FRegra.Param('armazenamento-de')));
+    if vNome = '' then
+      Exit;
+    if AcharNoProjeto(AFrm, vNome + 'Storage') <> nil then
+      AFrm.InserirPropriedade(AObj, 'Storage = ' + vNome + 'Storage')
+    else if FRegra.Param('apoio') <> '' then
+      // the helper links the storage of the connection
+      FCodigo.Add(AObj.Nome + '.' + FRegra.Param('armazenamento-de') + ' := ' + vNome + ';');
+  end;
+end;
+
 function TAcaoClasseSubstituir.EnderecoParaBaseUrl(AArq: TArquivoMigrado; AFrm: TFormulario;
   AObj: TNoFormulario; const APara: string): boolean;
 var
-  vHost, vPorta, vSsl, vValor, vUrl, vNomeCli, vAuth, vLigaAuth: string;
+  vHost, vPorta, vSsl, vValor, vUrl, vNomeCli, vAuth, vLigaAuth, vMais: string;
   vPas: TArquivoMigrado;
+  vMapa: TStringList;
+  vInt: integer;
 begin
   Result := False;
   vHost := PrimeiraPresente(AObj, FRegra.Lista('url-host'));
-  if vHost = '' then
+  if vHost <> '' then
+    vValor := AObj.Valor(vHost)
+  else if (FRegra.Param('url-host-padrao') <> '') and (AObj.Tipo <> tnInherited) then
+    // the code sets it: the client still has to exist
+    vValor := #39 + FRegra.Param('url-host-padrao') + #39
+  else
     Exit;
-  vValor := AObj.Valor(vHost);
   if (Length(vValor) < 3) or (vValor[1] <> #39) or (vValor[Length(vValor)] <> #39) then
     Exit;  // not a literal: stays as a manual item
   vUrl := Copy(vValor, 2, Length(vValor) - 2);
   vSsl := PrimeiraPresente(AObj, FRegra.Lista('url-ssl'));
-  if (vSsl <> '') and SameText(AObj.Valor(vSsl), 'True') then
+  if (vSsl <> '') and (SameText(AObj.Valor(vSsl), 'True') or SameText(AObj.Valor(vSsl), 'trHttps')) then
     vUrl := 'https://' + vUrl
   else
     vUrl := 'http://' + vUrl;
@@ -2092,9 +2399,21 @@ begin
     vLigaAuth := '';
     if vAuth <> '' then
       vLigaAuth := '  Authentication = ' + vAuth + #10;
+    vMais := '';
+    vMapa := FRegra.Mapa('cliente-fixas');
+    for vInt := 0 to vMapa.Count - 1 do
+      vMais := vMais + '  ' + vMapa.Names[vInt] + ' = ' + vMapa.ValueFromIndex[vInt] + #10;
+    vMapa := FRegra.Mapa('cliente-propriedades');
+    for vInt := 0 to vMapa.Count - 1 do
+      if AObj.Propriedade(vMapa.Names[vInt]) <> nil then
+      begin
+        vMais := vMais + '  ' + vMapa.ValueFromIndex[vInt] + ' = ' + AObj.Valor(vMapa.Names[vInt]) + #10;
+        Feito(AArq, AObj.Propriedade(vMapa.Names[vInt]).LinhaInicio, Format(SFeitoCliente,
+          [AObj.Nome, vMapa.Names[vInt], vNomeCli]));
+      end;
     DeclararCampoNoForm(AArq, AFrm, vNomeCli, 'TRALClient');
     AFrm.InserirObjeto(AObj.Pai, AObj, 'object ' + vNomeCli + ': TRALClient' + #10 + vLigaAuth +
-      '  BaseURL.Strings = (' + #10 + '    ' + #39 + vUrl + #39 + #10 + '  )' + #10 + 'end');
+      '  BaseURL.Strings = (' + #10 + '    ' + #39 + vUrl + #39 + #10 + '  )' + #10 + vMais + 'end');
     AFrm.InserirPropriedade(AObj, FRegra.Param('url-ligacao', 'Client') + ' = ' + vNomeCli);
     vPas := FCtx.Conjunto.UnidadeDe(AArq);
     if vPas <> nil then
@@ -2214,7 +2533,7 @@ begin
     AcrescentarUses(vPas, 'RALServer');
     AcrescentarUses(vPas, 'RALTypes');
     UsesUmaVez(vPas.Texto, 'RALMigRDW', suImplementation);
-    GerarUnitDeApoio(FCtx, 'RALMigRDW');
+    GerarUnitDeApoio(FCtx, 'RALMigRDW', vPas);
     AFrm.TirarObjeto(AObj);
     Feito(AArq, AProp.LinhaInicio, Format(SFeitoRotas, [AObj.Nome, vTotal, vClasseForm + '.' + vMetodo]));
     if vEnvelope <> '' then
@@ -2249,13 +2568,15 @@ var
   vNome, vPrimeiro: string;
   vPonto: integer;
   vTem: boolean;
-  vPara, vUnit: string;
+  vPara, vUnit, vRota, vTirou, vTabela: string;
   vUrlFeito: boolean;
+  vK: integer;
 begin
   vForms := TList.Create;
   vNos := TList.Create;
   vProps := TList.Create;
   vPublicadas := CriarListaMembros;
+  FCodigo := TStringList.Create;
   try
     vMapa := FRegra.Mapa('propriedades');
     vClasse := nil;
@@ -2285,6 +2606,7 @@ begin
       if vClasse <> nil then
         FCtx.ApiPara.Publicadas(vClasse, vPublicadas);
       vNos.Clear;
+      FCodigo.Clear;
       ColetarNos(vFrm.Raiz, vNos);
       for vNo := 0 to vNos.Count - 1 do
       begin
@@ -2295,6 +2617,11 @@ begin
         if (FRegra.Param('colecao-de') <> '') and (vObj.Propriedade(FRegra.Param('colecao-de')) <> nil) and
            EventosParaRotas(vArq, vFrm, vObj, vObj.Propriedade(FRegra.Param('colecao-de'))) then
           Continue;
+        if FRegra.Param('em-codigo') <> '' then
+        begin
+          ObjetoEmCodigo(vArq, vFrm, vObj);
+          Continue;
+        end;
         FAutenticacaoFeita := False;
         vUrlFeito := (FRegra.Lista('url-host').Count > 0) and EnderecoParaBaseUrl(vArq, vFrm, vObj, vPara);
         vProps.Clear;
@@ -2303,6 +2630,29 @@ begin
         vFrm.TrocarClasse(vObj, vPara);
         Feito(vArq, vObj.LinhaInicio, Format(SFeitoClasse,
           [vObj.Nome, FRegra.Param('de'), vPara]));
+        for vK := 0 to FRegra.Mapa('fixas').Count - 1 do
+          if vObj.Tipo <> tnInherited then
+            vFrm.InserirPropriedade(vObj, FRegra.Mapa('fixas').Names[vK] + ' = ' + FRegra.Mapa('fixas').ValueFromIndex[vK]);
+        vRota := RotaDoModulo(vObj);
+        if vRota <> '' then
+        begin
+          vFrm.InserirPropriedade(vObj, FRegra.Param('rota-para') + ' = ' + #39 + vRota + #39);
+          Feito(vArq, vObj.LinhaInicio, Format(SFeitoRota, [vObj.Nome,
+            vObj.Valor(FRegra.Lista('rota-partes')[FRegra.Lista('rota-partes').Count - 1]), FRegra.Param('rota-para'), vRota]));
+        end;
+        if vObj.Tipo <> tnInherited then
+          LigarArmazenamento(vArq, vFrm, vObj);
+        if FRegra.Param('sql-da-tabela') <> '' then
+        begin
+          vTabela := vObj.Valor(FRegra.Param('sql-da-tabela'));
+          if (Length(vTabela) > 2) and (vTabela[1] = #39) then
+          begin
+            vTabela := 'select * from ' + Trim(Copy(vTabela, 2, Length(vTabela) - 2));
+            vFrm.InserirPropriedade(vObj, 'SQL.Strings = (' + #10 + '  ' + #39 + vTabela + #39 + ')');
+            Feito(vArq, vObj.LinhaInicio, Format(SFeitoTabela, [vObj.Nome, vObj.Valor(FRegra.Param('sql-da-tabela')), vTabela]));
+          end;
+        end;
+        vTirou := '';
         for vP := 0 to vProps.Count - 1 do
         begin
           vProp := TPropriedadeForm(vProps[vP]);
@@ -2315,8 +2665,24 @@ begin
             Continue;
           end;
           // the Basic authentication became its own plugin object
-          if FAutenticacaoFeita and (Pos('authenticationoptions.', LowerCase(vProp.Nome)) = 1) then
+          if FAutenticacaoFeita and ((Pos('authenticationoptions.', LowerCase(vProp.Nome)) = 1) or
+             TemNaLista(FRegra.Lista('auth-usuario'), vProp.Nome) or TemNaLista(FRegra.Lista('auth-senha'), vProp.Nome)) then
           begin
+            vFrm.TirarPropriedade(vProp);
+            Continue;
+          end;
+          // went to the client of the connection, or to the route of the module
+          if (vUrlFeito and (FRegra.Mapa('cliente-propriedades').IndexOfName(vProp.Nome) >= 0)) or
+             ((vRota <> '') and TemNaLista(FRegra.Lista('rota-partes'), vProp.Nome)) then
+          begin
+            vFrm.TirarPropriedade(vProp);
+            Continue;
+          end;
+          // the support unit has it, in code
+          if TemNaLista(FRegra.Lista('por-codigo'), vProp.Nome) then
+          begin
+            if not ValorPadrao(FRegra.Mapa('padroes'), vProp) then
+              PropriedadeEmCodigo(vArq, vObj, vProp);
             vFrm.TirarPropriedade(vProp);
             Continue;
           end;
@@ -2338,14 +2704,28 @@ begin
                   (vPublicadas.IndexOf(vPrimeiro + '=') >= 0);
           // the design position of a non-visual component is kept by the IDE
           if SameText(vPrimeiro, 'Left') or SameText(vPrimeiro, 'Top') then
-            vTem := True;
+            vTem := True
+          else if FRegra.Lista('manter').Count > 0 then
+            vTem := TemNaLista(FRegra.Lista('manter'), vPrimeiro)
+          // published by the VCL/LCL ancestor, which the API of RAL does not list
+          else if not vTem then
+            vTem := TemNaLista(FRegra.Lista('herdadas'), vPrimeiro);
           // a value that asked nothing of the old component asks nothing here
-          if (vClasse <> nil) and not vTem and ValorPadrao(FRegra.Mapa('padroes'), vProp) then
+          if not vTem and ValorPadrao(FRegra.Mapa('padroes'), vProp) then
           begin
             vFrm.TirarPropriedade(vProp);
             Continue;
           end;
-          if (vClasse <> nil) and not vTem then
+          if not vTem and (TemNaLista(FRegra.Lista('sem-efeito'), vProp.Nome) or
+             TemNaLista(FRegra.Lista('sem-efeito'), vPrimeiro + '.*')) then
+          begin
+            if vTirou <> '' then
+              vTirou := vTirou + ', ';
+            vTirou := vTirou + vProp.Nome;
+            vFrm.TirarPropriedade(vProp);
+            Continue;
+          end;
+          if not vTem then
           begin
             vTem := False;
             vNome := vProp.Nome;
@@ -2355,12 +2735,20 @@ begin
             vFrm.TirarPropriedade(vProp);
           end;
         end;
+        if vTirou <> '' then
+          Feito(vArq, vObj.LinhaInicio, Format(SFeitoSemEfeito, [vObj.Nome, vTirou]));
         vPas := FCtx.Conjunto.UnidadeDe(vArq);
         if vPas <> nil then
+        begin
           AcrescentarUses(vPas, vUnit);
+          for vK := 0 to FRegra.Lista('unidades').Count - 1 do
+            AcrescentarUses(vPas, FRegra.Lista('unidades')[vK]);
+        end;
       end;
+      EscreverCodigo(vArq, vFrm);
     end;
   finally
+    FreeAndNil(FCodigo);
     vPublicadas.Free;
     vProps.Free;
     vNos.Free;
