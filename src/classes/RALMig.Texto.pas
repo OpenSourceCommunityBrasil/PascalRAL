@@ -14,7 +14,7 @@ unit RALMig.Texto;
 interface
 
 uses
-  Classes, SysUtils, Contnrs;
+  Classes, SysUtils, StrUtils, Contnrs;
 
 type
   /// How the file is encoded.
@@ -80,6 +80,9 @@ type
     procedure AdicionarEdicao(AOffset, ATamanho: integer; const ANovo: RawByteString);
     /// Inserts ANovo before the byte at AOffset
     procedure Inserir(AOffset: integer; const ANovo: RawByteString);
+    /// Puts ATexto (UTF-8) before the last AAntesDe of the text the edit number
+    /// AOrdem writes; see ProximaOrdem
+    procedure EmendarEdicao(AOrdem: integer; const AAntesDe: string; const ATexto: RawByteString);
     /// Removes the lines AIni..AFim with their line breaks
     procedure RemoverLinhas(AIni, AFim: integer);
     /// Inserts text (any line break, it gets the one of the file) as whole
@@ -119,6 +122,8 @@ type
     /// Settable, for text of a new file that has no clue
     property Codificacao: TCodificacao read FCodificacao write FCodificacao;
     property EdicaoCount: integer read GetEdicaoCount;
+    /// The number the next edit gets
+    property ProximaOrdem: integer read FProximaOrdem;
     /// Dominant line break of the file: #13#10, #10 or #13
     property FimDeLinha: string read FFimDeLinha;
     /// Offset of the first byte after the BOM (1 without BOM)
@@ -440,6 +445,25 @@ end;
 procedure TTextoOriginal.Inserir(AOffset: integer; const ANovo: RawByteString);
 begin
   AdicionarEdicao(AOffset, 0, ANovo);
+end;
+
+procedure TTextoOriginal.EmendarEdicao(AOrdem: integer; const AAntesDe: string;
+  const ATexto: RawByteString);
+var
+  i, vPos: integer;
+  vEd: TEdicao;
+begin
+  for i := 0 to FEdicoes.Count - 1 do
+  begin
+    vEd := TEdicao(FEdicoes[i]);
+    if vEd.Ordem <> AOrdem then
+      Continue;
+    vPos := RPos(AAntesDe, vEd.Novo);
+    if vPos > 0 then
+      vEd.Novo := Copy(vEd.Novo, 1, vPos - 1) + ParaCodificacao(ATexto) + Copy(vEd.Novo, vPos, MaxInt);
+    FResultadoValido := False;
+    Exit;
+  end;
 end;
 
 procedure TTextoOriginal.RemoverLinhas(AIni, AFim: integer);

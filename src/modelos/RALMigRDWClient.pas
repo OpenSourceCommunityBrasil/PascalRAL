@@ -1,5 +1,7 @@
-{ Support unit created by the RAL migrator. What the client code of REST DataWare
-  uses on its database connection and remote datasets, on top of the RAL ones:
+{ RALMigRDWClient - written by the PascalRAL migrator.
+
+  What the client code of REST DataWare uses on its database connection and
+  remote datasets, on top of the RAL ones:
 
     RESTDWDataBase1.PoolerService := '10.0.0.1';
     RESTDWDataBase1.Active := True;

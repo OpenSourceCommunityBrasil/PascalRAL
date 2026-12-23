@@ -518,6 +518,9 @@ type
     Id: QWord;
     Geracao: integer;
     Nome: string;
+    Secao: TSecaoUses;
+    /// the edit that created the clause of the section; -1 when it already existed
+    Edicao: integer;
   end;
 
 var
@@ -623,7 +626,10 @@ var
   vEd: TEditorUses;
   vInt: integer;
   vReg: TRegistroUses;
+  vCriada: TRegistroUses;
+  vTexto: string;
 begin
+  vCriada := nil;
   if GUsesPedidas = nil then
     GUsesPedidas := TObjectList.Create(True);
   { o que foi pedido a uma geracao anterior deste texto ja' foi consolidado }
@@ -634,15 +640,34 @@ begin
   for vInt := 0 to GUsesPedidas.Count - 1 do
   begin
     vReg := TRegistroUses(GUsesPedidas[vInt]);
-    if (vReg.Id = ATexto.Id) and SameText(vReg.Nome, AUnit) then
+    if vReg.Id <> ATexto.Id then
+      Continue;
+    if SameText(vReg.Nome, AUnit) then
       Exit;
+    if (vReg.Edicao >= 0) and (vReg.Secao = ASecao) then
+      vCriada := vReg;
   end;
   vEd := TEditorUses.Create(ATexto);
   try
     if not vEd.Contem(AUnit) then
     begin
-      vEd.Acrescentar(AUnit, ASecao, AArquivo);
       vReg := TRegistroUses.Create;
+      vReg.Secao := ASecao;
+      vReg.Edicao := -1;
+      if vCriada <> nil then
+      begin
+        // the clause was created a moment ago and is not in the text yet: one more item in it
+        vTexto := AUnit;
+        if AArquivo <> '' then
+          vTexto := vTexto + ' in ''' + AArquivo + '''';
+        ATexto.EmendarEdicao(vCriada.Edicao, ';', ', ' + vTexto);
+      end
+      else
+      begin
+        if (vEd.Clausula(ASecao) = nil) and (ASecao in [suInterface, suImplementation, suPrograma]) then
+          vReg.Edicao := ATexto.ProximaOrdem;
+        vEd.Acrescentar(AUnit, ASecao, AArquivo);
+      end;
       vReg.Id := ATexto.Id;
       vReg.Geracao := ATexto.Geracao;
       vReg.Nome := AUnit;
@@ -5249,15 +5274,16 @@ end;
 
 /// `Cliente.Get/Post/Put/Patch/Delete(route [, response])` as the RAL client has it:
 /// one or two arguments. The other framework's REST client takes three or more.
+/// The Post and the Delete of a dataset are not verbs: they stay
 function VerboDoClienteRAL(AAn: TAnalise; const ATipo: string; AMembro: integer): boolean;
 var
   vAbre, vFecha, t, d, vVirgulas: integer;
 begin
   Result := False;
-  if not SameText(ATipo, 'TRALClient') then
-    Exit;
   if Pos(',' + LowerCase(AAn.Fatia(AMembro, AMembro)) + ',', ',get,post,put,patch,delete,') = 0 then
     Exit;
+  if not SameText(ATipo, 'TRALClient') then
+    Exit(True);
   vAbre := AAn.Toks.Proximo(AMembro);
   if (vAbre < 0) or (vAbre >= AAn.Toks.Count) or not AAn.EhSimb(vAbre, '(') then
     Exit;

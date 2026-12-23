@@ -712,8 +712,10 @@ const
 
 const
   Modelo_RALMigRDWClient =
-    '{ Support unit created by the RAL migrator. What the client code of REST DataWare' + LineEnding +
-    '  uses on its database connection and remote datasets, on top of the RAL ones:' + LineEnding +
+    '{ RALMigRDWClient - written by the PascalRAL migrator.' + LineEnding +
+    '' + LineEnding +
+    '  What the client code of REST DataWare uses on its database connection and' + LineEnding +
+    '  remote datasets, on top of the RAL ones:' + LineEnding +
     '' + LineEnding +
     '    RESTDWDataBase1.PoolerService := ''10.0.0.1'';' + LineEnding +
     '    RESTDWDataBase1.Active := True;' + LineEnding +

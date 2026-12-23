@@ -688,6 +688,55 @@ begin
   end;
 end;
 
+{ A migracao rodada de novo sobre o projeto ja migrado nao muda arquivo nenhum:
+  nem os do projeto, nem as units de apoio que ela mesma escreveu }
+procedure MigrarDeNovo(const APasta, AProjeto: string);
+var
+  vAntes, vDepois: TStringList;
+
+  procedure Ler(ALista: TStringList);
+  var
+    vArqs: TStringList;
+    vInt: integer;
+  begin
+    vArqs := FindAllFiles(APasta, '*.pas;*.dpr;*.dfm', True);
+    try
+      vArqs.Sort;
+      for vInt := 0 to vArqs.Count - 1 do
+        ALista.Add(vArqs[vInt] + LineEnding + LerTudo(vArqs[vInt]));
+    finally
+      vArqs.Free;
+    end;
+  end;
+
+begin
+  vAntes := TStringList.Create;
+  vDepois := TStringList.Create;
+  try
+    Ler(vAntes);
+    MigrarRDW14(APasta);
+    Ler(vDepois);
+    Conferir((vAntes.Count > 0) and (vAntes.Text = vDepois.Text), AProjeto + ': rodar de novo nao muda nada');
+  finally
+    vDepois.Free;
+    vAntes.Free;
+  end;
+end;
+
+{ A marca no comeco de cada modelo e o que faz a segunda migracao deixa-lo em paz }
+procedure TestarModelos;
+const
+  CModelos: array[0..8] of string = ('RALMigRDW', 'RALMigRDWAuth', 'RALMigRDWClient', 'RALMigRDWData',
+    'RALMigRDWDatabase', 'RALMigRDWFiles', 'RALMigRDWJSON', 'RALMigRDWTLS', 'RALMigRest');
+var
+  vInt: integer;
+begin
+  WriteLn('units de apoio');
+  for vInt := 0 to High(CModelos) do
+    Conferir(Pos('{ ' + CModelos[vInt] + ' - written by the PascalRAL migrator.', ModeloDeUnit(CModelos[vInt])) = 1,
+      CModelos[vInt] + ' comeca com a marca do migrador');
+end;
+
 procedure TestarDataset(const ARaiz: string);
 const
   NL = LineEnding;
@@ -705,7 +754,8 @@ begin
     'procedure TForm1.Grava;' + NL + 'var' + NL + '  vErro: Boolean;' + NL + '  vMsg: string;' + NL + 'begin' + NL +
     '  Banco.Login := ''u'';' + NL + '  Banco.Password := ''p'';' + NL + '  Itens.BinaryRequest := True;' + NL +
     '  Itens.MasterDataSet := Vendas;' + NL + '  if Cache.MassiveCount > 0 then' + NL +
-    '    Banco.ApplyUpdates(Cache, vErro, vMsg);' + NL + 'end;' + NL + 'end.');
+    '    Banco.ApplyUpdates(Cache, vErro, vMsg);' + NL + '  Vendas.Edit;' + NL + '  Vendas.Post;' + NL + '  Itens.Delete;' + NL +
+    'end;' + NL + 'end.');
   Gravar(vPasta + 'Unit1.dfm',
     'object Form1: TForm1' + NL + '  object Banco: TRESTDWDataBase' + NL + '    PoolerService = ''srv''' + NL +
     '    PoolerPort = 8082' + NL + '  end' + NL +
@@ -733,9 +783,12 @@ begin
   Conferir((Pos('Banco.Login := ''u'';', vTexto) > 0) and (Pos('Banco.ApplyUpdates(Cache, vErro, vMsg);', vTexto) > 0) and
     (Pos('RALMIG_RDW}', vTexto) = 0), 'Login, Password e ApplyUpdates do cache continuam no codigo');
   Conferir(Pos('BinaryRequest', vTexto) = 0, 'BinaryRequest sai do codigo');
+  Conferir((Pos('  Vendas.Post;', vTexto) > 0) and (Pos('  Itens.Delete;', vTexto) > 0),
+    'o Post e o Delete do dataset nao sao os do cliente REST: continuam ativos');
   vTexto := LerTudo(vPasta + 'Unit1.dfm');
   Conferir((Pos('MasterDataSet', vTexto) = 0) and (Pos('RelationFields', vTexto) = 0) and (Pos('Sequence', vTexto) = 0) and
     (Pos('MassiveCache', vTexto) = 0), 'nada disso fica no dfm');
+  MigrarDeNovo(vPasta, 'cliente de banco');
 end;
 
 procedure TestarPooler(const ARaiz: string);
@@ -774,11 +827,13 @@ begin
   MigrarRDW14(vPasta);
   vTexto := LerTudo(vPasta + 'uDm.pas');
   Conferir(FileExists(vPasta + 'RALMigRDWDatabase.pas'), 'a unit do pooler foi escrita ao lado do projeto');
-  Conferir(Pos('RALMigRDWDatabase', vTexto) > 0, 'o DataModule usa a unit');
+  Conferir(Pos('uses' + NL + '  RALMigRDWDatabase, RALDBFireDAC;', vTexto) > 0,
+    'o DataModule sem uses no implementation ganha um so, com as duas units');
   Conferir((Pos('TRESTDWPoolerDB', vTexto) = 0) and (Pos('TRESTDWDriverFD', vTexto) = 0), 'pooler e driver do RDW sairam');
   Conferir(Pos('Conn.Params.Values[''Database''] := ''x.fdb'';', vTexto) > 0, 'a conexao continua com o BeforeConnect dela');
   vTexto := LerTudo(vPasta + 'uDm.dfm');
   Conferir((Pos('Conn: TFDConnection', vTexto) > 0) and (Pos('TRESTDW', vTexto) = 0), 'no dfm fica so a conexao');
+  MigrarDeNovo(vPasta, 'servidor de banco');
 end;
 
 procedure TestarEventosCliente(const ARaiz: string);
@@ -815,6 +870,7 @@ begin
   Conferir((Pos('RALMigRDWJSON', vTexto) > 0) and FileExists(vPasta + 'RALMigRDWJSON.pas'),
     'com a unit de apoio no uses e na pasta');
   Conferir(Pos('SendEvent', vTexto) = 0, 'SendEvent virou chamada do TRALClient');
+  MigrarDeNovo(vPasta, 'cliente de eventos');
 end;
 
 procedure TestarDoisProjetos(const ARaiz: string);
@@ -937,6 +993,7 @@ begin
   WriteLn('modulos: ', QuantidadeModulos, ' modulo(s) registrado(s)');
   Conferir(BuscarModulo(ModuloRDW) <> nil, 'o modulo rdw esta registrado');
   TestarNomes;
+  TestarModelos;
   vRaiz := IncludeTrailingPathDelimiter(GetTempDir) + 'ralmig-modulos-' + IntToStr(GetProcessID) + PathDelim;
   try
     TestarSintetico(vRaiz);

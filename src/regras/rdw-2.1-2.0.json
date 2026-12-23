@@ -3574,7 +3574,9 @@
         "DataCache",
         "Datapacks",
         "DatasetClosed",
+        "DatabaseCharSet",
         "EncodeStrings",
+        "Encoding",
         "FetchOptions.*",
         "FieldDefs",
         "FieldOptions.*",
@@ -3769,7 +3771,9 @@
         "DataCache",
         "Datapacks",
         "DatasetClosed",
+        "DatabaseCharSet",
         "EncodeStrings",
+        "Encoding",
         "FetchOptions.*",
         "FieldDefs",
         "FieldOptions.*",
@@ -3918,7 +3922,9 @@
         "DataCache",
         "Datapacks",
         "DatasetClosed",
+        "DatabaseCharSet",
         "EncodeStrings",
+        "Encoding",
         "FetchOptions.*",
         "FieldDefs",
         "FieldOptions.*",
@@ -4081,7 +4087,9 @@
         "DataCache",
         "Datapacks",
         "DatasetClosed",
+        "DatabaseCharSet",
         "EncodeStrings",
+        "Encoding",
         "FetchOptions.*",
         "FieldOptions.*",
         "FormatOptions.*",
@@ -4173,7 +4181,9 @@
       "units": [
         "RALAuthentication",
         "RALDigest",
-        "RALOAuth2"
+        "RALOAuth2",
+        "RALMigRDWAuth",
+        "RALMigRDWClient"
       ],
       "pacote": "RALPluginAuthPackage",
       "pacote-lazarus": "ralpluginauthpackage",
@@ -4234,7 +4244,9 @@
         "RALStorageCSV",
         "RALStorage",
         "RALStorageTypes",
-        "RALDBTypes"
+        "RALDBTypes",
+        "RALMigRDWClient",
+        "RALMigRDWDatabase"
       ],
       "pacote": "RALStoragePackage",
       "pacote-lazarus": "ralstoragepackage",
@@ -4263,7 +4275,8 @@
       "ide": "ambos",
       "units": [
         "RALIndyServer",
-        "RALIndyClient"
+        "RALIndyClient",
+        "RALMigRDWClient"
       ],
       "pacote": "IndyRAL",
       "pacote-lazarus": "indyral",
@@ -4540,7 +4553,7 @@
         "lpi",
         "lpk"
       ],
-      "ide": "delphi",
+      "ide": "ambos",
       "units": [
         "RALDBZeos",
         "RALDBZeosMemTable"
@@ -6301,7 +6314,8 @@
         "RALAuthentication",
         "RALDigest",
         "RALOAuth2",
-        "RALMigRDWAuth"
+        "RALMigRDWAuth",
+        "RALMigRDWClient"
       ],
       "pacote": "RALPluginAuthPackage",
       "pacote-lazarus": "ralpluginauthpackage",
@@ -6334,7 +6348,9 @@
         "RALStorageCSV",
         "RALStorage",
         "RALStorageTypes",
-        "RALDBTypes"
+        "RALDBTypes",
+        "RALMigRDWClient",
+        "RALMigRDWDatabase"
       ],
       "pacote": "RALStoragePackage",
       "pacote-lazarus": "ralstoragepackage",
@@ -6400,6 +6416,194 @@
         "pt-BR": "O TRALSSLPlugin, que guarda o certificado do servidor, fica no pacote RALPluginSSLPackage. Um projeto que usa essa unit e liga pacotes de runtime (Delphi) ou lista os pacotes exigidos (Lazarus) precisa exigi-lo.",
         "en-US": "TRALSSLPlugin, which holds the server certificate, is in the RALPluginSSLPackage package. A project that uses this unit and links runtime packages (Delphi) or lists required packages (Lazarus) must require it.",
         "es-ES": "El TRALSSLPlugin, que guarda el certificado del servidor, está en el paquete RALPluginSSLPackage. Un proyecto que usa esa unit y enlaza paquetes de runtime (Delphi) o lista los paquetes requeridos (Lazarus) debe requerirlo."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-core-depois",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALServer",
+        "RALClient",
+        "RALRoutes",
+        "RALParams",
+        "RALTypes",
+        "RALRequest",
+        "RALResponse",
+        "RALDBPool",
+        "RALDBConnection",
+        "RALDBBase",
+        "RALContent",
+        "RALCORS",
+        "RALSecurity",
+        "RALPlugin"
+      ],
+      "pacote": "pascalral",
+      "descricao": {
+        "pt-BR": "No Lazarus, quem usa as units do núcleo precisa exigir o pacote pascalral explicitamente; os samples da 2.0 fazem isso até em projetos que só usam o pool de banco.",
+        "en-US": "In Lazarus, anyone who uses the core units must require the pascalral package explicitly; the 2.0 samples do so even in projects that only use the database pool.",
+        "es-ES": "En Lazarus, quien usa las units del núcleo debe requerir el paquete pascalral de forma explícita; los samples de la 2.0 lo hacen incluso en proyectos que solo usan el pool de base de datos."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-indy-depois",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALIndyServer",
+        "RALIndyClient",
+        "RALMigRDWClient"
+      ],
+      "pacote": "IndyRAL",
+      "pacote-lazarus": "indyral",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o servidor ou cliente Indy e precisa do pacote IndyRAL do RAL 2.0.",
+        "en-US": "The migrated project uses o servidor ou cliente Indy and needs the RAL 2.0 package IndyRAL.",
+        "es-ES": "El proyecto migrado usa o servidor ou cliente Indy y necesita el paquete IndyRAL de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db-depois",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALDBModule",
+        "RALDBConnection",
+        "RALDBBase",
+        "RALDBPool",
+        "RALMigRDWDatabase",
+        "RALMigRDWClient"
+      ],
+      "pacote": "RALDBPackage",
+      "pacote-lazarus": "raldbpackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o módulo de banco e precisa do pacote RALDBPackage do RAL 2.0.",
+        "en-US": "The migrated project uses o módulo de banco and needs the RAL 2.0 package RALDBPackage.",
+        "es-ES": "El proyecto migrado usa o módulo de banco y necesita el paquete RALDBPackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db-fd-depois",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "delphi",
+      "units": [
+        "RALDBFiredacMemTable",
+        "RALDBFireDAC"
+      ],
+      "pacote": "RALDBFireDACPackage",
+      "pacote-lazarus": "raldbfiredacpackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o dataset FireDAC e precisa do pacote RALDBFireDACPackage do RAL 2.0.",
+        "en-US": "The migrated project uses o dataset FireDAC and needs the RAL 2.0 package RALDBFireDACPackage.",
+        "es-ES": "El proyecto migrado usa o dataset FireDAC y necesita el paquete RALDBFireDACPackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db-zeos-depois",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "ambos",
+      "units": [
+        "RALDBZeos",
+        "RALDBZeosMemTable"
+      ],
+      "pacote": "RALDBZeosPackage",
+      "pacote-lazarus": "raldbzeospackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o dataset Zeos e precisa do pacote RALDBZeosPackage do RAL 2.0.",
+        "en-US": "The migrated project uses o dataset Zeos and needs the RAL 2.0 package RALDBZeosPackage.",
+        "es-ES": "El proyecto migrado usa o dataset Zeos y necesita el paquete RALDBZeosPackage de RAL 2.0."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",
+        "en-US": "In %arquivo%, the project uses %unit%: add the package %pacote% to the required packages.",
+        "es-ES": "En %arquivo%, el proyecto usa %unit%: agregue el paquete %pacote% a los paquetes requeridos."
+      },
+      "wiki": "migrar-do-rdw.md",
+      "topico": "rdw-pacotes"
+    },
+    {
+      "id": "2.0/rdw-pacote-exigir-db-sqldb-depois",
+      "acao": "pacote-exigir-se-unit",
+      "onde": [
+        "dproj",
+        "dpk",
+        "lpi",
+        "lpk"
+      ],
+      "ide": "lazarus",
+      "units": [
+        "RALDBBufDataset",
+        "RALDBSQLDB"
+      ],
+      "pacote": "raldbsqldbpackage",
+      "pacote-lazarus": "raldbsqldbpackage",
+      "descricao": {
+        "pt-BR": "O projeto migrado usa o dataset SQLdb e precisa do pacote raldbsqldbpackage do RAL 2.0.",
+        "en-US": "The migrated project uses o dataset SQLdb and needs the RAL 2.0 package raldbsqldbpackage.",
+        "es-ES": "El proyecto migrado usa o dataset SQLdb y necesita el paquete raldbsqldbpackage de RAL 2.0."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, o projeto usa %unit%: acrescente o pacote %pacote% aos pacotes exigidos.",

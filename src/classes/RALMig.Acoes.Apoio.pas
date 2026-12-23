@@ -411,8 +411,24 @@ begin
           end
           else if vAn.EhId(i) and TemNaLista(vOutros, vAn.N(i)) then
           begin
-            vTipo := vAn.N(i);
-            vOnde := i;
+            // `Client.TypeRequest := trHttps` is of a class that does not need the unit
+            k := vAn.Toks.Anterior(i);
+            vTipo := '';
+            if vAn.EhSimb(k, ':=') or vAn.EhSimb(k, '=') or vAn.EhSimb(k, '<>') then
+            begin
+              k := vAn.Toks.Anterior(k);
+              if vAn.EhId(k) and vAn.EhSimb(vAn.Toks.Anterior(k), '.') then
+              begin
+                vIni := vAn.InicioDesignador(k);
+                if vIni >= 0 then
+                  vTipo := vComps.TipoDesignador(vAn, vIni, vAn.Toks.Anterior(vAn.Toks.Anterior(k)));
+              end;
+            end;
+            if (vTipo = '') or TemNaLista(vClasses, vTipo) then
+            begin
+              vTipo := vAn.N(i);
+              vOnde := i;
+            end;
           end
           else if vAn.EhPal(i, 'with') then
           begin
