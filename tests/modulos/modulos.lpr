@@ -429,7 +429,7 @@ begin
     'unit Unit1;' + LineEnding + 'interface' + LineEnding + 'uses' + LineEnding +
     '  Classes, uRESTDWPoolerDB;' + LineEnding +
     'type' + LineEnding + '  TForm1 = class(TForm)' + LineEnding + '    Banco: TRESTDWDataBase;' + LineEnding +
-    '    procedure Liga;' + LineEnding + '    procedure LigaOuDesliga;' + LineEnding + '    procedure LeFora;' + LineEnding + '  end;' + LineEnding +
+    '    procedure Liga;' + LineEnding + '    procedure LigaOuDesliga;' + LineEnding + '    procedure LeFora;' + LineEnding + '    procedure Login;' + LineEnding + '  end;' + LineEnding +
     'implementation' + LineEnding +
     'procedure TForm1.Liga;' + LineEnding + 'begin' + LineEnding + '  if not Banco.Active then' + LineEnding + '  begin' + LineEnding +
     '    Banco.PoolerService := ''h'';' + LineEnding + '    Banco.PoolerPort := 80;' + LineEnding + '  end;' + LineEnding + 'end;' + LineEnding +
@@ -437,6 +437,14 @@ begin
     '    Banco.PoolerService := ''h'';' + LineEnding + '    Banco.PoolerPort := 80;' + LineEnding + '  end' + LineEnding + '  else' + LineEnding + '    Banco.Close;' + LineEnding + 'end;' + LineEnding +
     'procedure TForm1.LeFora;' + LineEnding + 'begin' + LineEnding + '  if not Banco.Active then' + LineEnding + '  begin' + LineEnding +
     '    Banco.PoolerService := ''h'';' + LineEnding + '    Banco.PoolerPort := 80;' + LineEnding + '  end;' + LineEnding + '  if Banco.Active then' + LineEnding + '    Banco.Close;' + LineEnding + 'end;' + LineEnding +
+    'procedure TForm1.Login;' + LineEnding + 'begin' + LineEnding +
+    '  case Idx of' + LineEnding + '    0: Banco.AuthenticationOptions.AuthorizationOption := rdwAONone;' + LineEnding +
+    '    1: Banco.AuthenticationOptions.AuthorizationOption := rdwAOBasic;' + LineEnding +
+    '    2: Banco.AuthenticationOptions.AuthorizationOption := rdwAOBearer;' + LineEnding + '  end;' + LineEnding +
+    '  if Banco.AuthenticationOptions.AuthorizationOption in [rdwAOBearer, rdwAOToken] then' + LineEnding + '  begin' + LineEnding +
+    '    TRDWAuthOptionBearerClient(Banco.AuthenticationOptions.OptionParams).Token := Edit1.Text;' + LineEnding + '  end' + LineEnding +
+    '  else if Banco.AuthenticationOptions.AuthorizationOption = rdwAOBasic then' + LineEnding + '  begin' + LineEnding +
+    '    TRDWAuthOptionBasic(Banco.AuthenticationOptions.OptionParams).Username := Edit1.Text;' + LineEnding + '  end;' + LineEnding + 'end;' + LineEnding +
     'end.');
   Gravar(vPasta + 'Unit1.dfm',
     'object Form1: TForm1' + LineEnding + '  object Banco: TRESTDWDataBase' + LineEnding + '    PoolerService = ''srv''' + LineEnding + '    PoolerPort = 8082' + LineEnding + '  end' + LineEnding +
@@ -459,6 +467,13 @@ begin
     Conferir(Pos('Banco.Client.BaseURL.Text', vTexto) > 0, 'host e porta viraram BaseURL');
     Conferir(Pos('if not Banco.Active then', vTexto) > 0, 'com else o Not Conn.Active fica como estava');
     Conferir(Pos('if Banco.Active then', vTexto) > 0, 'Active lido fora da guarda: o metodo fica como estava');
+    Conferir(Pos('Banco.Client.Authentication := nil;', vTexto) > 0, 'rdwAONone virou Authentication := nil');
+    Conferir(Pos('Banco.Client.Authentication is TRALClientBasicAuth) then Banco.Client.Authentication := TRALClientBasicAuth.Create(Self)', vTexto) > 0,
+      'rdwAOBasic cria o TRALClientBasicAuth quando falta');
+    Conferir(Pos('if False then', vTexto) > 0, 'a condicao de Bearer/Token virou False');
+    Conferir(Pos('TRALClientBasicAuth(Banco.Client.Authentication).Username := Edit1.Text', vTexto) > 0, 'o cast do Basic virou o plugin do cliente');
+    Conferir(Pos('TRDWAuthOptionBearerClient', vTexto) > Pos('{$IFDEF RALMIG_RDW}', vTexto), 'o ramo Bearer/Token fica desativado');
+    Conferir(Pos('{$IFDEF RALMIG_RDW}' + LineEnding + 'procedure TForm1.Login', StringReplace(vTexto, #10, LineEnding, [rfReplaceAll])) = 0, 'o metodo Login nao foi desativado inteiro');
     Conferir(Pos('{$IFDEF RALMIG_RDW}' + LineEnding + 'procedure TForm1.LeFora', StringReplace(vTexto, #10, LineEnding, [rfReplaceAll])) > 0,
       'e esse metodo inteiro fica desativado');
     vTexto := LerTudo(vPasta + 'Unit1.dfm');

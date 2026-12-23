@@ -4587,6 +4587,33 @@ begin
   Result := vVirgulas <= 1;
 end;
 
+var
+  /// token ranges a client-event conversion takes over: the statement-level
+  /// disabling leaves them alone
+  GConsIni: array of integer;
+  GConsFim: array of integer;
+
+function EmConsumido(k: integer): boolean;
+var
+  q: integer;
+begin
+  Result := False;
+  for q := 0 to High(GConsIni) do
+    if (k >= GConsIni[q]) and (k <= GConsFim[q]) then
+      Exit(True);
+end;
+
+procedure Consumir(AIni, AFim: integer);
+var
+  n: integer;
+begin
+  n := Length(GConsIni);
+  SetLength(GConsIni, n + 1);
+  SetLength(GConsFim, n + 1);
+  GConsIni[n] := AIni;
+  GConsFim[n] := AFim;
+end;
+
 /// True when the routine at token AIni..AFim uses `field.Member` where the
 /// field is declared with one of the rule's classes and the new RAL class (or
 /// its ancestors, as far as the API knows them) has no such member
@@ -4622,6 +4649,8 @@ begin
     if (AAn.Toks.Anterior(k) >= 0) and AAn.EhSimb(AAn.Toks.Anterior(k), '.') then
       Continue;
     if (GArqAtual <> nil) and DentroDeDesativado(GArqAtual, AAn.Toks[k].Inicio) then
+      Continue;
+    if EmConsumido(k) then
       Continue;
     vDecl := AAn.CampoDe(vDono, AAn.Fatia(k, k));
     if vDecl = nil then
@@ -4813,33 +4842,6 @@ end;
 /// the other framework and the assigned value is not read afterwards. False
 /// (nothing written) when anything else is in the way: the caller disables the
 /// whole routine then.
-var
-  /// token ranges a client-event conversion takes over: the statement-level
-  /// disabling leaves them alone
-  GConsIni: array of integer;
-  GConsFim: array of integer;
-
-function EmConsumido(k: integer): boolean;
-var
-  q: integer;
-begin
-  Result := False;
-  for q := 0 to High(GConsIni) do
-    if (k >= GConsIni[q]) and (k <= GConsFim[q]) then
-      Exit(True);
-end;
-
-procedure Consumir(AIni, AFim: integer);
-var
-  n: integer;
-begin
-  n := Length(GConsIni);
-  SetLength(GConsIni, n + 1);
-  SetLength(GConsFim, n + 1);
-  GConsIni[n] := AIni;
-  GConsFim[n] := AFim;
-end;
-
 procedure DbgInstr(AN: integer; AAn: TAnalise; AIni: integer);
 begin
   if GetEnvironmentVariable('RALMIG_DEBUG') <> '' then
@@ -5782,6 +5784,287 @@ begin
   UsesUmaVez(AArq.Texto, 'RALParams', suInterface);
 end;
 
+type
+  /// the client login conversion planned for one routine: edits, the ranges it settles and
+  /// the branches it leaves out
+  TPlanoLogin = record
+    Base: TPlanoEvento;
+    ManTok: array of integer;
+    ManTrecho: array of string;
+  end;
+
+{ The client side of the other framework's authentication choice, in one routine:
+  `X.AuthenticationOptions.AuthorizationOption := rdwAONone|Basic`, its comparisons and the
+  Username/Password cast of the Basic options become the RAL client's Authentication (nil, or
+  a TRALClientBasicAuth made when it is not one yet). Bearer and Token have no RAL pair: what
+  chooses them becomes `nil` (the request goes without a credential and the server refuses
+  it), and the branch that fills in their token is wrapped in {$IFDEF RALMIG_RDW} and listed.
+  False, with nothing planned, when the routine does anything else with the options. }
+function PlanejarLoginCliente(AAn: TAnalise; AIni, AFimRot: integer; out P: TPlanoLogin): boolean;
+var
+  k, vC, vC2, vFim, vThen, vLast, vAbre, vE, vP, vB, vD, c0, c1: integer;
+  vDono, vSrc, vSrc2, vTxt: string;
+  vMorto, vTemMencao: boolean;
+  vTipos: string;
+
+  procedure Zerar;
+  begin
+    SetLength(P.Base.Pos, 0);
+    SetLength(P.Base.Len, 0);
+    SetLength(P.Base.Txt, 0);
+    SetLength(P.Base.ConsIni, 0);
+    SetLength(P.Base.ConsFim, 0);
+    SetLength(P.Base.Feitos, 0);
+    SetLength(P.Base.FeitoTok, 0);
+    SetLength(P.ManTok, 0);
+    SetLength(P.ManTrecho, 0);
+    P.Base.UsaResp := False;
+  end;
+
+  function Cliente(T: integer; const AProp: string; out AUltimo: integer): string;
+  var
+    vDecl: TDecl;
+    a, b, c: integer;
+  begin
+    Result := '';
+    AUltimo := T;
+    if (T < 0) or (T >= AAn.Toks.Count) or not AAn.EhId(T) then Exit;
+    if (AAn.Toks.Anterior(T) >= 0) and AAn.EhSimb(AAn.Toks.Anterior(T), '.') then Exit;
+    a := AAn.Toks.Proximo(T);
+    if (a < 0) or (a >= AAn.Toks.Count) or not AAn.EhSimb(a, '.') then Exit;
+    a := AAn.Toks.Proximo(a);
+    if (a < 0) or (a >= AAn.Toks.Count) or not AAn.IdIs(a, 'AuthenticationOptions') then Exit;
+    b := AAn.Toks.Proximo(a);
+    if (b < 0) or (b >= AAn.Toks.Count) or not AAn.EhSimb(b, '.') then Exit;
+    c := AAn.Toks.Proximo(b);
+    if (c < 0) or (c >= AAn.Toks.Count) or not AAn.IdIs(c, AProp) then Exit;
+    vDecl := AAn.CampoDe(vDono, AAn.Fatia(T, T));
+    if vDecl = nil then Exit;
+    if SameText(vDecl.Tipo, 'TRALClient') then
+      Result := AAn.Fatia(T, T)
+    else if SameText(vDecl.Tipo, 'TRALDBConnection') then
+      Result := AAn.Fatia(T, T) + '.Client';
+    AUltimo := c;
+  end;
+
+  function Enumerado(T: integer): string;
+  begin
+    Result := '';
+    if (T < 0) or (T >= AAn.Toks.Count) then Exit;
+    if AAn.IdIs(T, 'rdwAONone') then Result := 'none'
+    else if AAn.IdIs(T, 'rdwAOBasic') then Result := 'basic'
+    else if AAn.IdIs(T, 'rdwAOBearer') then Result := 'bearer'
+    else if AAn.IdIs(T, 'rdwAOToken') then Result := 'token';
+  end;
+
+  function FimDoBloco(B: integer): integer;
+  var
+    t, d: integer;
+  begin
+    Result := -1;
+    d := 0;
+    t := B;
+    while (t >= 0) and (t < AAn.Toks.Count) and (t <= AFimRot) do
+    begin
+      if AAn.EhPal(t, 'begin') or AAn.EhPal(t, 'try') or AAn.EhPal(t, 'case') then
+        Inc(d)
+      else if AAn.EhPal(t, 'end') then
+      begin
+        Dec(d);
+        if d = 0 then Exit(t);
+      end;
+      t := AAn.Toks.Proximo(t);
+    end;
+  end;
+
+  procedure Substituir(AIni2, AFim2: integer; const ATexto: string);
+  begin
+    PlanoEdicao(P.Base, AAn.Toks[AIni2].Inicio, AAn.Toks[AFim2].Fim - AAn.Toks[AIni2].Inicio, ATexto);
+    PlanoConsumo(P.Base, AIni2, AFim2);
+  end;
+
+  procedure Lembrar(ATok: integer; const ATrecho: string);
+  begin
+    SetLength(P.ManTok, Length(P.ManTok) + 1);
+    SetLength(P.ManTrecho, Length(P.ManTrecho) + 1);
+    P.ManTok[High(P.ManTok)] := ATok;
+    P.ManTrecho[High(P.ManTrecho)] := ATrecho;
+  end;
+
+  function Falha: boolean;
+  begin
+    Zerar;
+    Result := False;
+  end;
+
+begin
+  Result := False;
+  Zerar;
+  vDono := AAn.DonoDaRotina(AIni);
+  k := AIni;
+  while (k >= 0) and (k <= AFimRot) do
+  begin
+    // what an earlier run wrapped stays as it is
+    if (GArqAtual <> nil) and DentroDeDesativado(GArqAtual, AAn.Toks[k].Inicio) then
+    begin
+      k := AAn.Toks.Proximo(k);
+      Continue;
+    end;
+    // an `if` whose condition is the authentication choice
+    if AAn.EhPal(k, 'if') then
+    begin
+      vThen := AAn.Toks.Proximo(k);
+      vD := 0;
+      while (vThen >= 0) and (vThen <= AFimRot) do
+      begin
+        if AAn.EhSimb(vThen, '(') or AAn.EhSimb(vThen, '[') then Inc(vD)
+        else if AAn.EhSimb(vThen, ')') or AAn.EhSimb(vThen, ']') then Dec(vD)
+        else if (vD = 0) and AAn.EhPal(vThen, 'then') then Break;
+        vThen := AAn.Toks.Proximo(vThen);
+      end;
+      if (vThen < 0) or (vThen > AFimRot) or not AAn.EhPal(vThen, 'then') then
+        Exit(Falha);
+      c0 := AAn.Toks.Proximo(k);
+      c1 := AAn.Toks.Anterior(vThen);
+      vTemMencao := False;
+      for vP := c0 to c1 do
+        if AAn.IdIs(vP, 'AuthenticationOptions') then
+          vTemMencao := True;
+      if not vTemMencao then
+      begin
+        k := AAn.Toks.Proximo(k);
+        Continue;
+      end;
+      vSrc := Cliente(c0, 'AuthorizationOption', vC);
+      if vSrc = '' then
+        Exit(Falha);
+      vE := AAn.Toks.Proximo(vC);
+      vMorto := False;
+      if AAn.EhSimb(vE, '=') then
+      begin
+        vAbre := AAn.Toks.Proximo(vE);
+        if vAbre <> c1 then
+          Exit(Falha);
+        vTipos := Enumerado(vAbre);
+        if vTipos = 'none' then
+          vTxt := '(' + vSrc + '.Authentication = nil)'
+        else if vTipos = 'basic' then
+          vTxt := '(' + vSrc + '.Authentication is TRALClientBasicAuth)'
+        else if (vTipos = 'bearer') or (vTipos = 'token') then
+          vMorto := True
+        else
+          Exit(Falha);
+      end
+      else if AAn.IdIs(vE, 'in') or AAn.EhPal(vE, 'in') then
+      begin
+        vAbre := AAn.Toks.Proximo(vE);
+        if (vAbre < 0) or not AAn.EhSimb(vAbre, '[') or (AAn.Fecha(vAbre) <> c1) then
+          Exit(Falha);
+        vP := AAn.Toks.Proximo(vAbre);
+        vMorto := True;
+        while (vP >= 0) and (vP < c1) do
+        begin
+          if AAn.EhId(vP) then
+          begin
+            if (Enumerado(vP) <> 'bearer') and (Enumerado(vP) <> 'token') then
+              Exit(Falha);
+          end
+          else if not AAn.EhSimb(vP, ',') then
+            Exit(Falha);
+          vP := AAn.Toks.Proximo(vP);
+        end;
+      end
+      else
+        Exit(Falha);
+      if not vMorto then
+      begin
+        Substituir(c0, c1, vTxt);
+        k := AAn.Toks.Proximo(vThen);
+        Continue;
+      end;
+      // Bearer / Token: no RAL pair; the branch goes under the switch and the condition is False
+      vB := AAn.Toks.Proximo(vThen);
+      if (vB < 0) or not AAn.EhPal(vB, 'begin') then
+        Exit(Falha);
+      vD := FimDoBloco(vB);
+      if vD < 0 then
+        Exit(Falha);
+      Substituir(c0, c1, 'False');
+      if AAn.Toks.Proximo(vB) <> vD then
+      begin
+        PlanoEdicao(P.Base, AAn.Toks[AAn.Toks.Proximo(vB)].Inicio, 0, #10 + '{$IFDEF RALMIG_RDW}' + #10);
+        PlanoEdicao(P.Base, AAn.Toks[vD].Inicio, 0, #10 + '{$ENDIF}' + #10);
+        PlanoConsumo(P.Base, AAn.Toks.Proximo(vB), AAn.Toks.Anterior(vD));
+      end;
+      Lembrar(k, AAn.Fatia(k, vThen));
+      PlanoFeito(P.Base, k, AAn.Fatia(c0, c1) + ' -> False');
+      k := AAn.Toks.Proximo(vD);
+      Continue;
+    end;
+    // `X.AuthenticationOptions.AuthorizationOption := ...`
+    vSrc := Cliente(k, 'AuthorizationOption', vC);
+    if vSrc <> '' then
+    begin
+      vFim := AAn.Toks.Proximo(vC);
+      if (vFim < 0) or not AAn.EhSimb(vFim, ':=') then
+        Exit(Falha);
+      vLast := AAn.FimDoComando(k);
+      vAbre := AAn.Toks.Proximo(vFim);
+      vTipos := Enumerado(vAbre);
+      if (vAbre = vLast) and (vTipos = 'none') then
+        vTxt := vSrc + '.Authentication := nil'
+      else if (vAbre = vLast) and (vTipos = 'basic') then
+        vTxt := 'if not (' + vSrc + '.Authentication is TRALClientBasicAuth) then ' + vSrc +
+          '.Authentication := TRALClientBasicAuth.Create(Self)'
+      else if (vAbre = vLast) and ((vTipos = 'bearer') or (vTipos = 'token')) then
+      begin
+        vTxt := vSrc + '.Authentication := nil';
+        Lembrar(k, AAn.Fatia(k, vLast));
+      end
+      else
+      begin
+        vSrc2 := Cliente(vAbre, 'AuthorizationOption', vC2);
+        if (vSrc2 = '') or (vC2 <> vLast) then
+          Exit(Falha);
+        vTxt := vSrc + '.Authentication := ' + vSrc2 + '.Authentication';
+      end;
+      Substituir(k, vLast, vTxt);
+      PlanoFeito(P.Base, k, AAn.Fatia(k, vLast) + ' -> ' + vTxt);
+      k := AAn.Toks.Proximo(vLast);
+      Continue;
+    end;
+    // `TRDWAuthOptionBasic(X.AuthenticationOptions.OptionParams)`
+    if AAn.IdIs(k, 'TRDWAuthOptionBasic') and AAn.EhSimb(AAn.Toks.Proximo(k), '(') then
+    begin
+      vAbre := AAn.Toks.Proximo(k);
+      vSrc := Cliente(AAn.Toks.Proximo(vAbre), 'OptionParams', vC);
+      if (vSrc <> '') and AAn.EhSimb(AAn.Toks.Proximo(vC), ')') then
+      begin
+        Substituir(k, AAn.Toks.Proximo(vC), 'TRALClientBasicAuth(' + vSrc + '.Authentication)');
+        k := AAn.Toks.Proximo(AAn.Toks.Proximo(vC));
+        Continue;
+      end;
+    end;
+    k := AAn.Toks.Proximo(k);
+  end;
+  Result := Length(P.Base.Pos) > 0;
+end;
+
+procedure AplicarPlanoLogin(AContexto: TContextoMigracao; ARegra: TRegraMigracao;
+  AAn: TAnalise; AArq: TArquivoMigrado; const P: TPlanoLogin);
+var
+  q: integer;
+  vMarcas: TMarcas;
+begin
+  AplicarPlanoEvento(AContexto, ARegra, AAn, AArq, P.Base);
+  UsesUmaVez(AArq.Texto, 'RALAuthentication', suInterface);
+  for q := 0 to High(P.ManTok) do
+  begin
+    vMarcas := Marcas(['nome', AAn.Fatia(P.ManTok[q], P.ManTok[q]), 'trecho', P.ManTrecho[q]]);
+    AddManual(AContexto, ARegra, AAn, P.ManTok[q], vMarcas, ARegra.Param('trecho'), rsCodSemTexto, False, '-instrucao');
+  end;
+end;
+
 /// What in a routine keeps it from compiling on RAL: the first thing of the other
 /// framework it names (a type, a constant, an object removed from the form, or a
 /// member the RAL class does not have)
@@ -5821,6 +6104,8 @@ var
   vAn: TAnalise;
   vAchou, vProc, vPorTipo, vTemPlano: boolean;
   vPlano: TPlanoEvento;
+  vLogin: TPlanoLogin;
+  vTemLogin: boolean;
   vNome, vUltimo, vStub, vMotivo: string;
   vMarcasM: TMarcas;
   vFuncoes: TStringList;
@@ -5940,16 +6225,20 @@ begin
             vPorTipo := vAchou;
             vFimRot := vAn.FimDaRotina(i);
             GArqAtual := vArq;
+            SetLength(GConsIni, 0);
+            SetLength(GConsFim, 0);
+            vTemLogin := (vFimRot >= 0) and (not vPorTipo) and PlanejarLoginCliente(vAn, i, vFimRot, vLogin);
+            if vTemLogin then
+              for j := 0 to High(vLogin.Base.ConsIni) do
+                Consumir(vLogin.Base.ConsIni[j], vLogin.Base.ConsFim[j]);
             if (not vAchou) and (vFimRot >= 0) and (ARegra.Lista('identificadores').Count > 0) then
               for k := i to vFimRot do
                 if vAn.EhId(k) and (TemNaLista(ARegra.Lista('identificadores'), vAn.Fatia(k, k)) or TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(k, k)) or TemNaLista(GObjetosRemovidos, vAn.Fatia(k, k))) and
-                   not DentroDeDesativado(vArq, vAn.Toks[k].Inicio) then
+                   not DentroDeDesativado(vArq, vAn.Toks[k].Inicio) and not EmConsumido(k) then
                   vAchou := True;
             if (not vAchou) and (vFimRot >= 0) and
                ((ARegra.Lista('classes-membros').Count > 0) or (ARegra.Lista('classes-dados').Count > 0)) then
               vAchou := UsaMembroAusente(ARegra, AContexto, vAn, i, vFimRot);
-            SetLength(GConsIni, 0);
-            SetLength(GConsFim, 0);
             vTemPlano := vAchou and (not vPorTipo) and (vFimRot >= 0) and
               (GEventosCliente.Count > 0) and PlanejarEventoCliente(AContexto, vAn, i, vFimRot, vPlano);
             if vTemPlano then
@@ -5965,6 +6254,8 @@ begin
             end;
             SetLength(GConsIni, 0);
             SetLength(GConsFim, 0);
+            if vTemLogin and not vAchou then
+              AplicarPlanoLogin(AContexto, ARegra, vAn, vArq, vLogin);
             if vAchou then
             begin
               if vFimRot >= 0 then
