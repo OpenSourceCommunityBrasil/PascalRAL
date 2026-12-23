@@ -4060,6 +4060,20 @@ begin
   end;
 end;
 
+/// RDW's `ExecSQL(var Error)` and `ApplyUpdates(var Error)` take an argument the
+/// RAL dataset methods do not have
+function ChamadaDeDadosRDW(AAn: TAnalise; AMembro: integer): boolean;
+var
+  vAbre: integer;
+begin
+  Result := False;
+  if Pos(',' + LowerCase(AAn.Fatia(AMembro, AMembro)) + ',', ',execsql,applyupdates,') = 0 then
+    Exit;
+  vAbre := AAn.Toks.Proximo(AMembro);
+  Result := (vAbre >= 0) and (vAbre < AAn.Toks.Count) and AAn.EhSimb(vAbre, '(') and
+    (AAn.Toks.Proximo(vAbre) <> AAn.Fecha(vAbre));
+end;
+
 /// `Cliente.Get/Post/Put/Patch/Delete(route [, response])` as the RAL client has it:
 /// one or two arguments. The other framework's REST client takes three or more.
 function VerboDoClienteRAL(AAn: TAnalise; const ATipo: string; AMembro: integer): boolean;
@@ -4134,8 +4148,8 @@ begin
     // members the rule lists as RDW's are flagged
     if ARegra.Lista('classes-dados').IndexOf(vTipo) >= 0 then
     begin
-      if (ARegra.Lista('membros-rdw').IndexOf(vMembro) >= 0) and
-         not (VerboDoClienteRAL(AAn, vTipo, vM)) then
+      if ((ARegra.Lista('membros-rdw').IndexOf(vMembro) >= 0) and
+          not (VerboDoClienteRAL(AAn, vTipo, vM))) or ChamadaDeDadosRDW(AAn, vM) then
       begin
         if AColetar = nil then
           Exit(True);
