@@ -2532,7 +2532,9 @@ var
   vCons: array of array[0..1] of integer;
   k, j, vFim, vAbre, vFecha, vN, vD, vPonto, vMem, t: integer;
   vArgIni, vArgFim: array[0..9] of integer;
-  vOk, vTemLoad: boolean;
+  vOk, vTemLoad, vDB: boolean;
+  vTj: array of array[0..1] of integer;
+  vTipoNovo: string;
   vAnt: integer;
   vNomeMem: string;
 
@@ -2609,6 +2611,8 @@ begin
   vDsTxt := '';
   vFmtTxt := '';
   vTemLoad := False;
+  vDB := False;
+  SetLength(vTj, 0);
   vCreateStmt := -1;
   vOk := True;
   vFeitos := TStringList.Create;
@@ -2632,7 +2636,7 @@ begin
     vNomeJ := AAn.N(vNomeTok);
     if not AAn.EhSimb(AAn.Toks.Proximo(vTipoTok), ';') then
       Exit;
-    Edita(AAn.Toks[vTipoTok].Inicio, AAn.Toks[vTipoTok].Tamanho, 'TRALStorageJSON_RAW');
+    Edita(AAn.Toks[vTipoTok].Inicio, AAn.Toks[vTipoTok].Tamanho, '@@TIPO@@');
     Cons(vNomeTok, vTipoTok);
     // the body
     k := AAn.Toks.Proximo(vTipoTok);
@@ -2653,7 +2657,7 @@ begin
             vFim := AAn.FimDoComando(k);
             vCreateStmt := k;
             vCreateTipo := vD;
-            Edita(AAn.Toks[vD].Inicio, AAn.Toks[vD].Tamanho, 'TRALStorageJSON_RAW');
+            Edita(AAn.Toks[vD].Inicio, AAn.Toks[vD].Tamanho, '@@TIPO@@');
             Cons(k, vFim);
             k := AAn.Toks.Proximo(vFim);
             Continue;
@@ -2685,9 +2689,11 @@ begin
           end;
           if SameText(vNomeMem, 'ToJson') and not AAn.EhSimb(AAn.Toks.Proximo(vMem), '(') then
           begin
-            // replaced once the dataset is known
+            // replaced once the dataset (and the document kind) is known
             vOk := vTemLoad or True;
-            Edita(AAn.Toks[k].Inicio, AAn.Toks[vMem].Fim - AAn.Toks[k].Inicio, '@@TOJSON@@');
+            SetLength(vTj, Length(vTj) + 1);
+            vTj[High(vTj)][0] := k;
+            vTj[High(vTj)][1] := vMem;
             Cons(k, vMem);
             k := AAn.Toks.Proximo(vMem);
             Continue;
@@ -2702,7 +2708,32 @@ begin
             vAbre := AAn.Toks.Proximo(vMem);
             vFecha := AAn.Fecha(vAbre);
             vN := Args(vAbre, vFecha);
-            if (vN < 4) or (vN > 6) then
+            if (vN = 2) or (vN = 3) then
+            begin
+              // no mode named: the document of RAL's own database module (DBWare)
+              if (vN = 3) and not (SameText(AAn.Fatia(vArgIni[2], vArgFim[2]), 'True') or
+                                   SameText(AAn.Fatia(vArgIni[2], vArgFim[2]), 'False')) then
+              begin
+                vOk := False;
+                DbgJson('JSON-3b', AAn, k);
+                Break;
+              end;
+              if vTemLoad and ((not vDB) or (vDsTxt <> AAn.Fatia(vArgIni[1], vArgFim[1]))) then
+              begin
+                vOk := False;
+                DbgJson('JSON-8b', AAn, k);
+                Break;
+              end;
+              vDB := True;
+              vTemLoad := True;
+              vDsTxt := AAn.Fatia(vArgIni[1], vArgFim[1]);
+              vFmtTxt := '';
+              vFim := AAn.FimDoComando(k);
+              TiraComando(k, vFim);
+              k := AAn.Toks.Proximo(vFim);
+              Continue;
+            end;
+            if (vN < 4) or (vN > 6) or vDB then
             begin
               vOk := False;
               DbgJson('JSON-3', AAn, k);
@@ -2761,17 +2792,53 @@ begin
     end;
     if not vOk or not vTemLoad or (vCreateStmt < 0) then
       Exit;
-    // the format options go right after the creation
-    vFim := AAn.FimDoComando(vCreateStmt);
-    vAnt := vFim;
-    if AAn.EhSimb(AAn.Toks.Proximo(vFim), ';') then
-      vAnt := AAn.Toks.Proximo(vFim);
-    Edita(AAn.Toks[vAnt].Fim, 0, #10 + '  ' + vNomeJ + '.FormatOptions.DateTimeFormat := dtfCustom;' + #10 + '  ' + vNomeJ +
-      '.FormatOptions.CustomDateTimeFormat := ' + vFmtTxt + ';');
-    // the ToJson reads
+    if vDB then
+      vTipoNovo := 'TRALStorageJSON_DBWare'
+    else
+      vTipoNovo := 'TRALStorageJSON_RAW';
     for k := 0 to High(vEd) do
-      if vEd[k].Txt = '@@TOJSON@@' then
-        vEd[k].Txt := vNomeJ + '.DataSetToJSON(' + vDsTxt + ')';
+      if vEd[k].Txt = '@@TIPO@@' then
+        vEd[k].Txt := vTipoNovo;
+    if not vDB then
+    begin
+      // the format options go right after the creation
+      vFim := AAn.FimDoComando(vCreateStmt);
+      vAnt := vFim;
+      if AAn.EhSimb(AAn.Toks.Proximo(vFim), ';') then
+        vAnt := AAn.Toks.Proximo(vFim);
+      Edita(AAn.Toks[vAnt].Fim, 0, #10 + '  ' + vNomeJ + '.FormatOptions.DateTimeFormat := dtfCustom;' + #10 + '  ' + vNomeJ +
+        '.FormatOptions.CustomDateTimeFormat := ' + vFmtTxt + ';');
+    end;
+    // the ToJson reads
+    for k := 0 to High(vTj) do
+      if not vDB then
+        Edita(AAn.Toks[vTj[k][0]].Inicio, AAn.Toks[vTj[k][1]].Fim - AAn.Toks[vTj[k][0]].Inicio,
+          vNomeJ + '.DataSetToJSON(' + vDsTxt + ')')
+      else
+      begin
+        // the document goes straight into the response body: the whole `X := J.ToJson` statement
+        vAnt := vTj[k][0];
+        while (AAn.Toks.Anterior(vAnt) > AIni) and not (AAn.EhSimb(AAn.Toks.Anterior(vAnt), ';') or
+              AAn.EhPal(AAn.Toks.Anterior(vAnt), 'begin') or AAn.EhPal(AAn.Toks.Anterior(vAnt), 'then') or
+              AAn.EhPal(AAn.Toks.Anterior(vAnt), 'else') or AAn.EhPal(AAn.Toks.Anterior(vAnt), 'do') or
+              AAn.EhPal(AAn.Toks.Anterior(vAnt), 'try')) do
+          vAnt := AAn.Toks.Anterior(vAnt);
+        vFim := AAn.FimDoComando(vAnt);
+        if (vFim <> vTj[k][1]) or (AAn.Toks.Anterior(vTj[k][0]) < 0) or
+           not AAn.EhSimb(AAn.Toks.Anterior(vTj[k][0]), ':=') then
+        begin
+          DbgJson('JSON-10', AAn, vAnt);
+          Exit;
+        end;
+        Edita(AAn.Toks[vAnt].Inicio, AAn.Toks[vFim].Fim - AAn.Toks[vAnt].Inicio,
+          'vRALDoc := TMemoryStream.Create;' + #10 + 'try' + #10 +
+          '  ' + vNomeJ + '.SaveToStream(' + vDsTxt + ', vRALDoc);' + #10 +
+          '  AResponse.Answer(200, vRALDoc, ''application/json'');' + #10 +
+          'finally' + #10 + '  vRALDoc.Free;' + #10 + 'end');
+        Cons(vAnt, vFim);
+      end;
+    if vDB and (Length(vTj) > 0) then
+      Edita(AAn.Toks[AAn.Toks.Proximo(vTipoTok)].Fim, 0, #10 + '  vRALDoc: TMemoryStream;');
     Result := True;
     if GHandlerSeco then
     begin
@@ -2784,9 +2851,14 @@ begin
     for k := 0 to High(vCons) do
       JsonConsumir(vCons[k][0], vCons[k][1]);
     UsesUmaVez(AArq.Texto, 'RALStorageJSON', suImplementation);
-    AddFeito(AContexto, ARegra, AAn, vTipoTok, PreencherMarcas(rsCodRenomeado,
-      ['de', 'TRALRESTDWJSONParam.LoadFromDataset(..., dmRAW, ' + vFmtTxt + ')',
-       'para', 'TRALStorageJSON_RAW.DataSetToJSON']));
+    if vDB then
+      AddFeito(AContexto, ARegra, AAn, vTipoTok, PreencherMarcas(rsCodRenomeado,
+        ['de', 'TRALRESTDWJSONParam.LoadFromDataset(...) + ToJSON',
+         'para', 'TRALStorageJSON_DBWare.SaveToStream(' + vDsTxt + ', ...); AResponse.Answer']))
+    else
+      AddFeito(AContexto, ARegra, AAn, vTipoTok, PreencherMarcas(rsCodRenomeado,
+        ['de', 'TRALRESTDWJSONParam.LoadFromDataset(..., dmRAW, ' + vFmtTxt + ')',
+         'para', 'TRALStorageJSON_RAW.DataSetToJSON']));
   finally
     vFeitos.Free;
   end;
