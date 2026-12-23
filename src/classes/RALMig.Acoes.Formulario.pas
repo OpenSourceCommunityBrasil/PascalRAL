@@ -150,6 +150,7 @@ type
       const ANome: string);
     procedure Criar(AArq: TArquivoMigrado; AForm: TFormulario; ASrv: TNoFormulario;
       ANomesRemover: TStringList);
+    function CodigoAtribui(AArq: TArquivoMigrado; AForm: TFormulario; ASrv: TNoFormulario): boolean;
     procedure TratarServidor(AArq: TArquivoMigrado; AForm: TFormulario;
       ASrv: TNoFormulario);
     procedure TratarDelegado(AArq: TArquivoMigrado; AForm: TFormulario;
@@ -1546,6 +1547,44 @@ begin
     EditarPas(AArq, ASrv, vAnc, vNome);
 end;
 
+{ The code sets `Server.<param> :=` while the form carries nothing that was converted: what the code
+  chose at run time is not known here, so the server must not end up open. Only when no
+  authentication plugin is linked to it yet. }
+function TAcaoPropriedadeParaComponente.CodigoAtribui(AArq: TArquivoMigrado; AForm: TFormulario;
+  ASrv: TNoFormulario): boolean;
+var
+  vPas: TArquivoMigrado;
+  vAlvo, vTexto: string;
+  vNos: TList;
+  vInt: integer;
+  vNo: TNoFormulario;
+begin
+  Result := False;
+  vAlvo := FRegra.Param('codigo-atribui');
+  if vAlvo = '' then
+    Exit;
+  vPas := FCtx.Conjunto.UnidadeDe(AArq);
+  if vPas = nil then
+    Exit;
+  vTexto := LowerCase(vPas.Texto.Bytes);
+  if Pos(LowerCase(ASrv.Nome + '.' + vAlvo) + ' :=', vTexto) + Pos(LowerCase(ASrv.Nome + '.' + vAlvo) + ':=', vTexto) = 0 then
+    Exit;
+  vNos := TList.Create;
+  try
+    ColetarNos(AForm.Raiz, vNos);
+    for vInt := 0 to vNos.Count - 1 do
+    begin
+      vNo := TNoFormulario(vNos[vInt]);
+      if (SameText(vNo.Classe, 'TRALServerJWTAuth') or SameText(vNo.Classe, 'TRALServerBasicAuth')) and
+         SameText(Trim(vNo.Valor('Server')), ASrv.Nome) then
+        Exit;
+    end;
+  finally
+    vNos.Free;
+  end;
+  Result := True;
+end;
+
 procedure TAcaoPropriedadeParaComponente.TratarServidor(AArq: TArquivoMigrado;
   AForm: TFormulario; ASrv: TNoFormulario);
 var
@@ -1566,7 +1605,7 @@ begin
         Manual(AArq, ASrv.LinhaInicio, Format(SProbPluginExiste,
           [ASrv.Nome, FRegra.Param('componente')]), ASrv.Nome, ASrv.Classe, '', '', '', '');
     end
-    else if (FRegra.CriarQuando = nil) or Avaliar(FRegra.CriarQuando, ASrv, AArq) then
+    else if (FRegra.CriarQuando = nil) or Avaliar(FRegra.CriarQuando, ASrv, AArq) or CodigoAtribui(AArq, AForm, ASrv) then
     begin
       for vInt := 0 to vPres.Count - 1 do
         vRemover.Add(vPres[vInt]);

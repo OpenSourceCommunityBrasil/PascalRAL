@@ -390,6 +390,18 @@ begin
   Result := (Length(vAntes) >= 19) and SameText(Copy(vAntes, Length(vAntes) - 18, 19), '{$IFDEF RALMIG_RDW}');
 end;
 
+{ Whether the offset sits inside a stretch an earlier run (or this one) already wrapped in {$IFDEF RALMIG_RDW}. }
+function DentroDeDesativado(AArq: TArquivoMigrado; AOffset: integer): boolean;
+var
+  vAntes: string;
+  vIf, vEnd: integer;
+begin
+  vAntes := UpperCase(Copy(AArq.Texto.Bytes, 1, AOffset - 1));
+  vIf := RPos('{$IFDEF RALMIG_RDW}', vAntes);
+  vEnd := RPos('{$ENDIF}', vAntes);
+  Result := vIf > vEnd;
+end;
+
 function TemNaLista(ALista: TStrings; const ANome: string): boolean;
 var
   i: integer;
@@ -2476,6 +2488,7 @@ end;
 { Result.CopyFrom(S, S.Size) with S a plain identifier: the response answers a copy of S. }
 var
   GEcoLidos: TList;
+  GArqAtual: TArquivoMigrado;
 
 function ConverterCopyFrom(ARegra: TRegraMigracao; AContexto: TContextoMigracao; AAn: TAnalise;
   AArq: TArquivoMigrado; AIni: integer; const ANome: string): boolean;
@@ -4608,6 +4621,8 @@ begin
       Continue;
     if (AAn.Toks.Anterior(k) >= 0) and AAn.EhSimb(AAn.Toks.Anterior(k), '.') then
       Continue;
+    if (GArqAtual <> nil) and DentroDeDesativado(GArqAtual, AAn.Toks[k].Inicio) then
+      Continue;
     vDecl := AAn.CampoDe(vDono, AAn.Fatia(k, k));
     if vDecl = nil then
       Continue;
@@ -5924,9 +5939,11 @@ begin
             end;
             vPorTipo := vAchou;
             vFimRot := vAn.FimDaRotina(i);
+            GArqAtual := vArq;
             if (not vAchou) and (vFimRot >= 0) and (ARegra.Lista('identificadores').Count > 0) then
               for k := i to vFimRot do
-                if vAn.EhId(k) and (TemNaLista(ARegra.Lista('identificadores'), vAn.Fatia(k, k)) or TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(k, k)) or TemNaLista(GObjetosRemovidos, vAn.Fatia(k, k))) then
+                if vAn.EhId(k) and (TemNaLista(ARegra.Lista('identificadores'), vAn.Fatia(k, k)) or TemNaLista(ARegra.Lista('tipos'), vAn.Fatia(k, k)) or TemNaLista(GObjetosRemovidos, vAn.Fatia(k, k))) and
+                   not DentroDeDesativado(vArq, vAn.Toks[k].Inicio) then
                   vAchou := True;
             if (not vAchou) and (vFimRot >= 0) and
                ((ARegra.Lista('classes-membros').Count > 0) or (ARegra.Lista('classes-dados').Count > 0)) then
