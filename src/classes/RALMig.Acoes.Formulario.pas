@@ -997,6 +997,14 @@ var
   vBytes, vBaixo, vAlvo: string;
   vPos, vIni, vFim: integer;
 begin
+  // the client an events object (ClientEvents) called through
+  if Pos('clientevents', LowerCase(AObj.Classe)) > 0 then
+    for vPos := 0 to AObj.PropriedadeCount - 1 do
+      if (Pos('client', LowerCase(AObj.Propriedades[vPos].Nome)) > 0) and
+         (Pos('.', AObj.Propriedades[vPos].Nome) = 0) and
+         (Pos('events', LowerCase(AObj.Propriedades[vPos].Nome)) = 0) and
+         (GEventosCliente.IndexOfName(AObj.Nome) < 0) then
+        GEventosCliente.Add(AObj.Nome + '=' + Trim(AObj.Propriedades[vPos].ValorBruto));
   AFrm.TirarObjeto(AObj);
   if GObjetosRemovidos.IndexOf(AObj.Nome) < 0 then
     GObjetosRemovidos.Add(AObj.Nome);
@@ -1824,12 +1832,13 @@ begin
   else if FRegra.Param('url-porta-padrao') <> '' then
     vUrl := vUrl + ':' + FRegra.Param('url-porta-padrao');
   if FRegra.Param('url-cliente') = '' then
-    AFrm.InserirPropriedade(AObj, 'BaseURL = ' + #39 + vUrl + #39)
+    // BaseURL is a TStrings: its text form is the list
+    AFrm.InserirPropriedade(AObj, 'BaseURL.Strings = (' + #10 + '  ' + #39 + vUrl + #39 + #10 + ')')
   else
   begin
     vNomeCli := AObj.Nome + FRegra.Param('url-cliente');
     AFrm.InserirObjeto(AObj.Pai, AObj, 'object ' + vNomeCli + ': TRALClient' + #10 +
-      '  BaseURL = ' + #39 + vUrl + #39 + #10 + 'end');
+      '  BaseURL.Strings = (' + #10 + '    ' + #39 + vUrl + #39 + #10 + '  )' + #10 + 'end');
     AFrm.InserirPropriedade(AObj, FRegra.Param('url-ligacao', 'Client') + ' = ' + vNomeCli);
     vPas := FCtx.Conjunto.UnidadeDe(AArq);
     if vPas <> nil then

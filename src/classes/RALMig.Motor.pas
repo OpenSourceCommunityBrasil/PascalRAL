@@ -450,6 +450,7 @@ begin
       FLocalizador.IncluirFora(FExtras[vInt]);
     FConjunto := FLocalizador.Conjunto;
     GObjetosRemovidos.Clear;
+    GEventosCliente.Clear;
     FResultado.Erros.AddStrings(FLocalizador.Erros);
     AdicionarIgnorados;
     PularPassosJaFeitos(vCadeia);

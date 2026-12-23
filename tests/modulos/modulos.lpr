@@ -256,7 +256,7 @@ begin
     Conferir(vMotor.Resultado.ManualCount > 0, 'o CORS virou item manual');
     Conferir(Pos('Lote: TRESTDWBatchMove', vTexto) = 0, 'o BatchMove (sem equivalente) sai do formulario, com item manual');
     Conferir((Pos('Cliente: TRALClient', vTexto) > 0) and (Pos('RequestTimeout = 10000', vTexto) > 0) and
-             (Pos('Host', vTexto) = 0) and (Pos('BaseURL = ''http://localhost:8082''', vTexto) > 0), 'Unit1.dfm: o cliente virou TRALClient com BaseURL');
+             (Pos('Host', vTexto) = 0) and ((Pos('BaseURL.Strings = (', vTexto) > 0) and (Pos('''http://localhost:8082''', vTexto) > 0)), 'Unit1.dfm: o cliente virou TRALClient com BaseURL');
     vTexto := LerTudo(vPasta + 'Unit1.pas');
     Conferir(Pos('RALClient', vTexto) > 0, 'Unit1.pas: RALClient entrou no uses');
     Conferir(Pos('RALIndyServer', vTexto) > 0, 'Unit1.pas: RALIndyServer entrou no uses');
@@ -445,7 +445,7 @@ begin
     vTexto := LerTudo(vPasta + 'Unit1.dfm');
     Conferir(Pos('Banco: TRALDBConnection', vTexto) > 0, 'DataBase virou TRALDBConnection');
     Conferir(Pos('PoolerPort', vTexto) = 0, 'PoolerPort saiu');
-    Conferir((Pos('BancoClient: TRALClient', vTexto) > 0) and (Pos('BaseURL = ''http://srv:8082''', vTexto) > 0) and
+    Conferir((Pos('BancoClient: TRALClient', vTexto) > 0) and ((Pos('BaseURL.Strings = (', vTexto) > 0) and (Pos('''http://srv:8082''', vTexto) > 0)) and
              (Pos('Client = BancoClient', vTexto) > 0), 'o endereco virou um TRALClient ligado a conexao');
     Conferir(Pos('Q: TRALDBFDMemTable', vTexto) > 0, 'ClientSQL virou TRALDBFDMemTable no dfm');
     Conferir((Pos('RALConnection = Banco', vTexto) > 0) and (Pos('UpdateTable = ', vTexto) > 0), 'DataBase e UpdateTableName renomeados');

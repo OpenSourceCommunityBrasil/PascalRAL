@@ -195,6 +195,8 @@ var
   /// names one of them cannot compile and is disabled by `metodo-desativar`.
   /// Cleared when the engine loads a project.
   GObjetosRemovidos: TStringList;
+  /// Name=Client: the client component each removed events object (ClientEvents) was linked to
+  GEventosCliente: TStringList;
 
 type
   { TAcaoMigracao }
@@ -621,8 +623,10 @@ end;
 
 initialization
   GObjetosRemovidos := TStringList.Create;
+  GEventosCliente := TStringList.Create;
 
 finalization
   GObjetosRemovidos.Free;
+  GEventosCliente.Free;
 
 end.

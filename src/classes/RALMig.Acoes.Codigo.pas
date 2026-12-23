@@ -2503,7 +2503,7 @@ begin
               AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vDepois2].Fim - AAn.Toks[i].Inicio,
                 'AResponse.Params.AddParam(' + AAn.Fatia(AAn.Toks.Proximo(vAbre), AAn.Toks.Anterior(vFecha)) + ', ' +
                 ConversaoParaTexto(vMem, True));
-              AArq.Texto.AdicionarEdicao(AAn.Toks[vFimExpr].Fim, 0, ConversaoParaTexto(vMem, False) + ')');
+              AArq.Texto.AdicionarEdicao(AAn.Toks[vFimExpr].Fim, 0, ConversaoParaTexto(vMem, False) + ', rpkBODY)');
               AddFeito(AContexto, ARegra, AAn, i,
                 PreencherMarcas(rsCodRenomeado, ['de', vNome + '.ItemsString[...].' + vMem + ' :=',
                   'para', 'AResponse.Params.AddParam(...)']));
@@ -4060,6 +4060,37 @@ begin
   end;
 end;
 
+/// `Cliente.Get/Post/Put/Patch/Delete(route [, response])` as the RAL client has it:
+/// one or two arguments. The other framework's REST client takes three or more.
+function VerboDoClienteRAL(AAn: TAnalise; const ATipo: string; AMembro: integer): boolean;
+var
+  vAbre, vFecha, t, d, vVirgulas: integer;
+begin
+  Result := False;
+  if not SameText(ATipo, 'TRALClient') then
+    Exit;
+  if Pos(',' + LowerCase(AAn.Fatia(AMembro, AMembro)) + ',', ',get,post,put,patch,delete,') = 0 then
+    Exit;
+  vAbre := AAn.Toks.Proximo(AMembro);
+  if (vAbre < 0) or (vAbre >= AAn.Toks.Count) or not AAn.EhSimb(vAbre, '(') then
+    Exit;
+  vFecha := AAn.Fecha(vAbre);
+  d := 0;
+  vVirgulas := 0;
+  t := AAn.Toks.Proximo(vAbre);
+  while (t >= 0) and (t < vFecha) do
+  begin
+    if AAn.EhSimb(t, '(') or AAn.EhSimb(t, '[') then
+      Inc(d)
+    else if AAn.EhSimb(t, ')') or AAn.EhSimb(t, ']') then
+      Dec(d)
+    else if (d = 0) and AAn.EhSimb(t, ',') then
+      Inc(vVirgulas);
+    t := AAn.Toks.Proximo(t);
+  end;
+  Result := vVirgulas <= 1;
+end;
+
 /// True when the routine at token AIni..AFim uses `field.Member` where the
 /// field is declared with one of the rule's classes and the new RAL class (or
 /// its ancestors, as far as the API knows them) has no such member
@@ -4103,7 +4134,8 @@ begin
     // members the rule lists as RDW's are flagged
     if ARegra.Lista('classes-dados').IndexOf(vTipo) >= 0 then
     begin
-      if ARegra.Lista('membros-rdw').IndexOf(vMembro) >= 0 then
+      if (ARegra.Lista('membros-rdw').IndexOf(vMembro) >= 0) and
+         not (VerboDoClienteRAL(AAn, vTipo, vM)) then
       begin
         if AColetar = nil then
           Exit(True);
@@ -4274,6 +4306,33 @@ end;
 /// the other framework and the assigned value is not read afterwards. False
 /// (nothing written) when anything else is in the way: the caller disables the
 /// whole routine then.
+var
+  /// token ranges a client-event conversion takes over: the statement-level
+  /// disabling leaves them alone
+  GConsIni: array of integer;
+  GConsFim: array of integer;
+
+function EmConsumido(k: integer): boolean;
+var
+  q: integer;
+begin
+  Result := False;
+  for q := 0 to High(GConsIni) do
+    if (k >= GConsIni[q]) and (k <= GConsFim[q]) then
+      Exit(True);
+end;
+
+procedure Consumir(AIni, AFim: integer);
+var
+  n: integer;
+begin
+  n := Length(GConsIni);
+  SetLength(GConsIni, n + 1);
+  SetLength(GConsFim, n + 1);
+  GConsIni[n] := AIni;
+  GConsFim[n] := AFim;
+end;
+
 procedure DbgInstr(AN: integer; AAn: TAnalise; AIni: integer);
 begin
   if GetEnvironmentVariable('RALMIG_DEBUG') <> '' then
@@ -4345,7 +4404,7 @@ begin
       begin DbgInstr(2, AAn, AIni); Exit; end;
     // what an earlier run already disabled stays as it is
     for q := vTrig.Count - 1 downto 0 do
-      if JaDesativado(AArq, AAn.Toks[PtrInt(vTrig[q])].Inicio) then
+      if JaDesativado(AArq, AAn.Toks[PtrInt(vTrig[q])].Inicio) or EmConsumido(PtrInt(vTrig[q])) then
       begin
         vTrig.Delete(q);
         vJaFeito := True;
@@ -4592,6 +4651,8 @@ begin
         begin
           if (k >= vId) and (k <= vFimStmt) then
             Continue;
+          if EmConsumido(k) then
+            Continue;
           if not AAn.EhId(k) then
             Continue;
           if (AAn.Toks.Anterior(k) >= 0) and AAn.EhSimb(AAn.Toks.Anterior(k), '.') then
@@ -4637,6 +4698,467 @@ begin
   end;
 end;
 
+type
+  /// the edits a client-event conversion plans (written only when the whole
+  /// method is understood)
+  TPlanoEvento = record
+    Pos, Len: array of integer;
+    Txt: array of string;
+    Feitos: array of string;
+    FeitoTok: array of integer;
+    ConsIni, ConsFim: array of integer;
+    UsaResp: boolean;
+  end;
+
+procedure PlanoEdicao(var P: TPlanoEvento; APos, ALen: integer; const ATxt: string);
+var
+  n: integer;
+begin
+  n := Length(P.Pos);
+  SetLength(P.Pos, n + 1);
+  SetLength(P.Len, n + 1);
+  SetLength(P.Txt, n + 1);
+  P.Pos[n] := APos;
+  P.Len[n] := ALen;
+  P.Txt[n] := ATxt;
+end;
+
+procedure PlanoConsumo(var P: TPlanoEvento; AIni, AFim: integer);
+var
+  n: integer;
+begin
+  n := Length(P.ConsIni);
+  SetLength(P.ConsIni, n + 1);
+  SetLength(P.ConsFim, n + 1);
+  P.ConsIni[n] := AIni;
+  P.ConsFim[n] := AFim;
+end;
+
+procedure PlanoFeito(var P: TPlanoEvento; ATok: integer; const ATxt: string);
+var
+  n: integer;
+begin
+  n := Length(P.Feitos);
+  SetLength(P.Feitos, n + 1);
+  SetLength(P.FeitoTok, n + 1);
+  P.Feitos[n] := ATxt;
+  P.FeitoTok[n] := ATok;
+end;
+
+procedure DbgEvento(const AMsg: string; AAn: TAnalise; ATok: integer);
+begin
+  if GetEnvironmentVariable('RALMIG_DEBUG') <> '' then
+    Writeln(ErrOutput, 'EVENTO-FALHA ', AMsg, ' :: ', AAn.Fatia(ATok, AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(ATok)))), ' L', AAn.Linha(ATok));
+end;
+
+/// The client-side ways of the other framework to call a server event
+/// (`Events.CreateDWParams`, `Events.SendEvent`, reads and writes of the params
+/// object) turned into calls on the RAL client, in one method. False, with
+/// nothing planned, when anything in the method is not understood.
+function PlanejarEventoCliente(AContexto: TContextoMigracao; AAn: TAnalise;
+  AIni, AFimRot: integer; out P: TPlanoEvento): boolean;
+const
+  CVerbosOk = ',sepost,seput,sepatch,';
+var
+  k, vBegin, vVar, vFirstSend, j, vAbre, vFecha, vSemi, vFimStmt, vA, vN, vPonto, vMembro, vAbreIdx, vFechaIdx, vPos: integer;
+  vEvento, vCli, vPar, vErr, vNat, vRota, vVerbo, vMet, vMem, vResp, vNomeVar: string;
+  vArgIni, vArgFim: array of integer;
+  vDepth, vAsync, vAntes: integer;
+  vEhAsync, vPrimeiro, vAchouDecl: boolean;
+  vTxt: string;
+  vCons: integer;
+
+  function ArgsDe(AAbre, AFecha: integer): integer;
+  var
+    t, d, ini: integer;
+  begin
+    SetLength(vArgIni, 0);
+    SetLength(vArgFim, 0);
+    d := 0;
+    ini := AAn.Toks.Proximo(AAbre);
+    t := ini;
+    while (t >= 0) and (t < AFecha) do
+    begin
+      if AAn.EhSimb(t, '(') or AAn.EhSimb(t, '[') then
+        Inc(d)
+      else if AAn.EhSimb(t, ')') or AAn.EhSimb(t, ']') then
+        Dec(d)
+      else if (d = 0) and AAn.EhSimb(t, ',') then
+      begin
+        SetLength(vArgIni, Length(vArgIni) + 1);
+        SetLength(vArgFim, Length(vArgFim) + 1);
+        vArgIni[High(vArgIni)] := ini;
+        vArgFim[High(vArgIni)] := AAn.Toks.Anterior(t);
+        ini := AAn.Toks.Proximo(t);
+      end;
+      t := AAn.Toks.Proximo(t);
+    end;
+    if ini < AFecha then
+    begin
+      SetLength(vArgIni, Length(vArgIni) + 1);
+      SetLength(vArgFim, Length(vArgFim) + 1);
+      vArgIni[High(vArgIni)] := ini;
+      vArgFim[High(vArgIni)] := AAn.Toks.Anterior(AFecha);
+    end;
+    Result := Length(vArgIni);
+  end;
+
+  function SoUmId(i: integer): string;
+  begin
+    Result := '';
+    if (vArgIni[i] = vArgFim[i]) and AAn.EhId(vArgIni[i]) then
+      Result := AAn.N(vArgIni[i]);
+  end;
+
+  /// the statement starting at s, with its `;`
+  function FimComPontoVirgula(s: integer): integer;
+  var
+    e: integer;
+  begin
+    e := AAn.FimDoComando(s);
+    Result := AAn.Toks.Proximo(e);
+    if (Result < 0) or (Result >= AAn.Toks.Count) or not AAn.EhSimb(Result, ';') then
+      Result := -1;
+  end;
+
+begin
+  Result := False;
+  SetLength(P.Pos, 0);
+  SetLength(P.ConsIni, 0);
+  SetLength(P.Feitos, 0);
+  P.UsaResp := False;
+  vResp := 'vRALResposta';
+  vCli := '';
+  vPar := '';
+  vErr := '';
+  vFirstSend := -1;
+  // the body's `begin`; no nested routine
+  vBegin := -1;
+  k := AAn.Toks.Proximo(AIni);
+  while (k >= 0) and (k <= AFimRot) do
+  begin
+    if AAn.EhPal(k, 'begin') then
+    begin
+      vBegin := k;
+      Break;
+    end;
+    if AAn.EhPal(k, 'procedure') or AAn.EhPal(k, 'function') then
+      Exit;
+    k := AAn.Toks.Proximo(k);
+  end;
+  if vBegin < 0 then
+    Exit;
+  // every SendEvent of the method
+  k := vBegin;
+  while (k >= 0) and (k <= AFimRot) do
+  begin
+    if AAn.EhId(k) and not AAn.EhSimb(AAn.Toks.Anterior(k), '.') and
+       (GEventosCliente.IndexOfName(AAn.N(k)) >= 0) then
+    begin
+      vPonto := AAn.Toks.Proximo(k);
+      vMembro := AAn.Toks.Proximo(vPonto);
+      if AAn.EhSimb(vPonto, '.') and AAn.IdIs(vMembro, 'SendEvent') and
+         AAn.EhSimb(AAn.Toks.Proximo(vMembro), '(') then
+      begin
+        if vFirstSend < 0 then
+          vFirstSend := k;
+        vEvento := AAn.N(k);
+        vAbre := AAn.Toks.Proximo(vMembro);
+        vFecha := AAn.Fecha(vAbre);
+        if not AAn.ComandoSimples(k) then
+          begin DbgEvento('SendEvent fora de um comando simples', AAn, k); Exit; end;
+        vSemi := FimComPontoVirgula(k);
+        if vSemi < 0 then
+          Exit;
+        if AAn.FimDoComando(k) <> vFecha then
+          begin DbgEvento('SendEvent com mais depois da chamada', AAn, k); Exit; end;
+        vN := ArgsDe(vAbre, vFecha);
+        if (vN < 4) or (vN > 5) then
+          begin DbgEvento('SendEvent com ' + IntToStr(vN) + ' argumentos', AAn, k); Exit; end;
+        // 'name'
+        if (vArgIni[0] <> vArgFim[0]) or (Copy(AAn.Fatia(vArgIni[0], vArgIni[0]), 1, 1) <> '''') then
+          begin DbgEvento('nome do evento nao e literal', AAn, k); Exit; end;
+        vRota := Copy(AAn.Fatia(vArgIni[0], vArgIni[0]), 2, Length(AAn.Fatia(vArgIni[0], vArgIni[0])) - 2);
+        vNomeVar := SoUmId(1);
+        if vNomeVar = '' then
+          begin DbgEvento('parametros do evento nao e uma variavel', AAn, k); Exit; end;
+        if (vPar <> '') and not SameText(vPar, vNomeVar) then
+          begin DbgEvento('duas variaveis de parametros', AAn, k); Exit; end;
+        vPar := vNomeVar;
+        vNomeVar := SoUmId(2);
+        if vNomeVar = '' then
+          begin DbgEvento('erro nao e uma variavel', AAn, k); Exit; end;
+        vErr := vNomeVar;
+        vNat := '';
+        vVerbo := 'sepost';
+        if SameText(Copy(SoUmId(3), 1, 2), 'se') and (SoUmId(3) <> '') and
+           (Pos(',' + LowerCase(SoUmId(3)) + ',', ',sepost,seput,sepatch,seget,sedelete,') > 0) then
+          vVerbo := LowerCase(SoUmId(3))
+        else
+        begin
+          vNat := SoUmId(3);
+          if vNat = '' then
+            begin DbgEvento('resultado nativo nao e uma variavel', AAn, k); Exit; end;
+          if vN = 5 then
+            begin DbgEvento('SendEvent com resultado nativo e tipo', AAn, k); Exit; end;
+        end;
+        if Pos(',' + vVerbo + ',', CVerbosOk) = 0 then
+          begin DbgEvento('verbo sem corpo', AAn, k); Exit; end;
+        vEhAsync := False;
+        if vN = 5 then
+        begin
+          if (vArgIni[4] <> vArgFim[4]) or not (AAn.IdIs(vArgIni[4], 'True') or AAn.IdIs(vArgIni[4], 'False')) then
+            begin DbgEvento('assincrono nao e literal', AAn, k); Exit; end;
+          vEhAsync := AAn.IdIs(vArgIni[4], 'True');
+        end;
+        vMet := Copy(vVerbo, 3, MaxInt);
+        vMet := UpperCase(Copy(vMet, 1, 1)) + LowerCase(Copy(vMet, 2, MaxInt));
+        if (vCli <> '') and not SameText(vCli, GEventosCliente.Values[vEvento]) then
+          begin DbgEvento('dois clientes', AAn, k); Exit; end;
+        vCli := GEventosCliente.Values[vEvento];
+        if vEhAsync then
+          vTxt := 'begin' + #10 + '  ' + vErr + ' := ''''' + ';' + #10 + '  ' + vCli + '.' + vMet + '(''' + vRota + ''');' + #10 + 'end;'
+        else
+        begin
+          P.UsaResp := True;
+          vTxt := 'begin' + #10 +
+            '  FreeAndNil(' + vResp + ');' + #10 +
+            '  ' + vCli + '.' + vMet + '(''' + vRota + ''', ' + vResp + ');' + #10 +
+            '  ' + vErr + ' := '''';' + #10 +
+            '  if ' + vResp + '.TransportError <> rteNone then' + #10 +
+            '    ' + vErr + ' := ''connection failed (''' + ' + IntToStr(Ord(' + vResp + '.TransportError)) + '')''' + #10 +
+            '  else if (' + vResp + '.StatusCode < 200) or (' + vResp + '.StatusCode >= 300) then' + #10 +
+            '    ' + vErr + ' := IntToStr(' + vResp + '.StatusCode) + '' '' + ' + vResp + '.ResponseText;' + #10;
+          if vNat <> '' then
+            vTxt := vTxt + '  ' + vNat + ' := ' + vResp + '.ResponseText;' + #10;
+          vTxt := vTxt + 'end;';
+        end;
+        PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, vTxt);
+        PlanoConsumo(P, k, vSemi);
+        PlanoFeito(P, k, PreencherMarcas(rsCodRenomeado, ['de', vEvento + '.SendEvent(''' + vRota + ''', ...)',
+          'para', vCli + '.' + vMet + '(''' + vRota + ''', ...)']));
+        k := vSemi;
+      end;
+    end;
+    k := AAn.Toks.Proximo(k);
+  end;
+  if vFirstSend < 0 then
+    Exit;
+  // the declaration of the params variable goes; the response variable comes
+  vAchouDecl := False;
+  k := AAn.Toks.Proximo(AIni);
+  while (k >= 0) and (k < vBegin) do
+  begin
+    if AAn.EhId(k) and SameText(AAn.N(k), vPar) and AAn.EhSimb(AAn.Toks.Proximo(k), ':') and
+       not AAn.EhSimb(AAn.Toks.Anterior(k), ',') then
+    begin
+      vSemi := AAn.Toks.Proximo(k);
+      while (vSemi >= 0) and (vSemi < vBegin) and not AAn.EhSimb(vSemi, ';') do
+        vSemi := AAn.Toks.Proximo(vSemi);
+      if (vSemi < 0) or (vSemi >= vBegin) then
+        Exit;
+      PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+      PlanoConsumo(P, k, vSemi);
+      vAchouDecl := True;
+      Break;
+    end;
+    k := AAn.Toks.Proximo(k);
+  end;
+  if not vAchouDecl then
+    begin DbgEvento('declaracao de ' + vPar + ' nao achada', AAn, AIni); Exit; end;
+  // the rest of the method: every use of the params variable, the events object, BinaryRequest
+  k := vBegin;
+  while (k >= 0) and (k <= AFimRot) do
+  begin
+    // already taken (a SendEvent statement)
+    vCons := -1;
+    for j := 0 to High(P.ConsIni) do
+      if (k >= P.ConsIni[j]) and (k <= P.ConsFim[j]) then
+        vCons := P.ConsFim[j];
+    if vCons >= 0 then
+    begin
+      k := AAn.Toks.Proximo(vCons);
+      Continue;
+    end;
+    if AAn.EhId(k) and not AAn.EhSimb(AAn.Toks.Anterior(k), '.') then
+    begin
+      // Events.CreateDWParams('name', P)
+      if (GEventosCliente.IndexOfName(AAn.N(k)) >= 0) and
+         AAn.EhSimb(AAn.Toks.Proximo(k), '.') and
+         AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(k)), 'CreateDWParams') then
+      begin
+        vSemi := FimComPontoVirgula(k);
+        if (vSemi < 0) or not AAn.ComandoSimples(k) then
+          begin DbgEvento('CreateDWParams', AAn, k); Exit; end;
+        PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio,
+          vCli + '.Request.Params.ClearParams(rpkBODY);');
+        PlanoConsumo(P, k, vSemi);
+        PlanoFeito(P, k, PreencherMarcas(rsCodRenomeado, ['de', AAn.N(k) + '.CreateDWParams(...)',
+          'para', vCli + '.Request.Params.ClearParams(rpkBODY)']));
+        k := vSemi;
+      end
+      // the client's BinaryRequest (read): RAL has only the binary form
+      else if SameText(AAn.N(k), vCli) and AAn.EhSimb(AAn.Toks.Proximo(k), '.') and
+        AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(k)), 'BinaryRequest') and
+        not AAn.EhSimb(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(k))), ':=') then
+      begin
+        vMembro := AAn.Toks.Proximo(AAn.Toks.Proximo(k));
+        PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[k].Inicio, 'True');
+        PlanoConsumo(P, k, vMembro);
+        PlanoFeito(P, k, PreencherMarcas(rsCodRenomeado, ['de', AAn.N(k) + '.BinaryRequest',
+          'para', 'True (RAL sends params the one way)']));
+        k := vMembro;
+      end
+      else if SameText(AAn.N(k), vPar) then
+      begin
+        vPonto := AAn.Toks.Proximo(k);
+        // P := Nil;
+        if AAn.EhSimb(vPonto, ':=') and (AAn.IdIs(AAn.Toks.Proximo(vPonto), 'nil') or AAn.EhPal(AAn.Toks.Proximo(vPonto), 'nil')) then
+        begin
+          vSemi := FimComPontoVirgula(k);
+          if (vSemi < 0) or not AAn.ComandoSimples(k) then
+            begin DbgEvento('P := nil', AAn, k); Exit; end;
+          PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+          PlanoConsumo(P, k, vSemi);
+          k := vSemi;
+        end
+        // P.Free;
+        else if AAn.EhSimb(vPonto, '.') and AAn.IdIs(AAn.Toks.Proximo(vPonto), 'Free') then
+        begin
+          vSemi := FimComPontoVirgula(k);
+          if (vSemi < 0) or not AAn.ComandoSimples(k) then
+            begin DbgEvento('P.Free', AAn, k); Exit; end;
+          PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+          PlanoConsumo(P, k, vSemi);
+          k := vSemi;
+        end
+        // P.ItemsString['x']...
+        else if AAn.EhSimb(vPonto, '.') and AAn.IdIs(AAn.Toks.Proximo(vPonto), 'ItemsString') and
+          AAn.EhSimb(AAn.Toks.Proximo(AAn.Toks.Proximo(vPonto)), '[') then
+        begin
+          vMembro := AAn.Toks.Proximo(vPonto);
+          vAbreIdx := AAn.Toks.Proximo(vMembro);
+          vFechaIdx := AAn.Fecha(vAbreIdx);
+          vPos := AAn.Toks.Proximo(vFechaIdx);
+          // P.ItemsString['x'] alone, read: a test against nil
+          if (vPos >= 0) and not AAn.EhSimb(vPos, '.') then
+          begin
+            if AAn.EhSimb(vPos, ':=') or (k < vFirstSend) then
+              begin DbgEvento('ItemsString solto', AAn, k); Exit; end;
+            PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[k].Inicio, vResp + '.Params.Get');
+            PlanoConsumo(P, k, vFechaIdx);
+            k := vFechaIdx;
+          end
+          else if AAn.EhSimb(vPos, '.') and AAn.EhId(AAn.Toks.Proximo(vPos)) then
+          begin
+            vMem := AAn.N(AAn.Toks.Proximo(vPos));
+            vA := AAn.Toks.Proximo(AAn.Toks.Proximo(vPos));
+            if AAn.EhSimb(vA, ':=') and
+               (Pos(',' + LowerCase(vMem) + ',', ',asstring,asinteger,asboolean,asfloat,asdatetime,aslargeint,ascurrency,aswidestring,') > 0) then
+            begin
+              // request param write
+              vFimStmt := AAn.FimDoComando(vA);
+              if not AAn.ComandoSimples(k) then
+                begin DbgEvento('escrita de parametro fora de comando simples', AAn, k); Exit; end;
+              PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vA].Fim - AAn.Toks[k].Inicio,
+                vCli + '.Request.Params.AddParam(' + AAn.Fatia(AAn.Toks.Proximo(vAbreIdx), AAn.Toks.Anterior(vFechaIdx)) + ',' +
+                IfThen(ConversaoParaTexto(vMem, True) = '', '', ' ' + ConversaoParaTexto(vMem, True)));
+              PlanoEdicao(P, AAn.Toks[vFimStmt].Fim, 0, ConversaoParaTexto(vMem, False) + ', rpkBODY)');
+              PlanoConsumo(P, k, vFimStmt);
+              PlanoFeito(P, k, PreencherMarcas(rsCodRenomeado, ['de', vPar + '.ItemsString[...].' + vMem + ' :=',
+                'para', vCli + '.Request.Params.AddParam(...)']));
+              k := vFimStmt;
+            end
+            else if SameText(vMem, 'Clear') then
+            begin
+              vSemi := FimComPontoVirgula(k);
+              if (vSemi < 0) or not AAn.ComandoSimples(k) then
+                begin DbgEvento('Clear', AAn, k); Exit; end;
+              // an empty param is no param
+              PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vSemi].Fim - AAn.Toks[k].Inicio, '');
+              PlanoConsumo(P, k, vSemi);
+              k := vSemi;
+            end
+            else if (k > vFirstSend) and
+              (Pos(',' + LowerCase(vMem) + ',', ',asstring,asinteger,asboolean,asfloat,asdatetime,aslargeint,ascurrency,aswidestring,asstream,value,') > 0) then
+            begin
+              PlanoEdicao(P, AAn.Toks[k].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[k].Inicio, vResp + '.Params.Get');
+              vTxt := '';
+              if SameText(vMem, 'AsFloat') or SameText(vMem, 'AsCurrency') then
+                vTxt := 'AsDouble'
+              else if SameText(vMem, 'AsLargeInt') then
+                vTxt := 'AsInt64'
+              else if SameText(vMem, 'AsWideString') then
+                vTxt := 'AsString'
+              else if SameText(vMem, 'Value') then
+              begin
+                // DateTimeToStr(x.Value): the value is a date
+                vTxt := 'AsString';
+                vAntes := AAn.Toks.Anterior(k);
+                if AAn.EhSimb(vAntes, '(') and AAn.IdIs(AAn.Toks.Anterior(vAntes), 'DateTimeToStr') then
+                  vTxt := 'AsDateTime';
+              end;
+              if vTxt <> '' then
+                PlanoEdicao(P, AAn.Toks[AAn.Toks.Proximo(vPos)].Inicio, AAn.Toks[AAn.Toks.Proximo(vPos)].Tamanho, vTxt);
+              PlanoConsumo(P, k, AAn.Toks.Proximo(vPos));
+              PlanoFeito(P, k, PreencherMarcas(rsCodRenomeado, ['de', vPar + '.ItemsString[...].' + vMem,
+                'para', vResp + '.Params.Get[...]']));
+              k := AAn.Toks.Proximo(vPos);
+            end
+            else
+              begin DbgEvento('uso de ' + vPar + '.ItemsString[...].' + vMem, AAn, k); Exit; end;
+          end
+          else
+            begin DbgEvento('uso de ' + vPar + '.ItemsString', AAn, k); Exit; end;
+        end
+        else
+          begin DbgEvento('uso de ' + vPar, AAn, k); Exit; end;
+      end;
+    end;
+    k := AAn.Toks.Proximo(k);
+  end;
+  // response variable, nil to begin with and freed whatever happens
+  if P.UsaResp then
+  begin
+    vVar := -1;
+    k := AAn.Toks.Proximo(AIni);
+    while (k >= 0) and (k < vBegin) do
+    begin
+      if AAn.EhPal(k, 'var') then
+      begin
+        vVar := k;
+        Break;
+      end;
+      k := AAn.Toks.Proximo(k);
+    end;
+    if vVar >= 0 then
+      PlanoEdicao(P, AAn.Toks[vVar].Fim, 0, ' ' + vResp + ': TRALResponse;')
+    else
+      PlanoEdicao(P, AAn.Toks[vBegin].Inicio, 0, 'var ' + vResp + ': TRALResponse;' + #10);
+    PlanoEdicao(P, AAn.Toks[vBegin].Fim, 0, #10 + '  ' + vResp + ' := nil;' + #10 + '  try');
+    PlanoEdicao(P, AAn.Toks[AFimRot].Inicio, 0, 'finally' + #10 + '    FreeAndNil(' + vResp + ');' + #10 + '  end;' + #10);
+  end;
+  Result := True;
+end;
+
+procedure AplicarPlanoEvento(AContexto: TContextoMigracao; ARegra: TRegraMigracao;
+  AAn: TAnalise; AArq: TArquivoMigrado; const P: TPlanoEvento);
+var
+  q: integer;
+begin
+  for q := 0 to High(P.Pos) do
+    AArq.Texto.AdicionarEdicao(P.Pos[q], P.Len[q], P.Txt[q]);
+  for q := 0 to High(P.Feitos) do
+    AddFeito(AContexto, ARegra, AAn, P.FeitoTok[q], P.Feitos[q]);
+  // the interface section of a form unit always has its uses clause
+  if P.UsaResp then
+  begin
+    UsesUmaVez(AArq.Texto, 'RALResponse', suInterface);
+    UsesUmaVez(AArq.Texto, 'RALTypes', suInterface);
+  end;
+  UsesUmaVez(AArq.Texto, 'RALParams', suInterface);
+end;
+
 function TAcaoMetodoDesativar.Aplicar(ARegra: TRegraMigracao;
   AContexto: TContextoMigracao): boolean;
 var
@@ -4644,7 +5166,8 @@ var
   vImplTok, vDepth, vInt, i, j, vFecha, vFimRot, vFim, vPv, k, vHe: integer;
   vArq: TArquivoMigrado;
   vAn: TAnalise;
-  vAchou, vProc, vPorTipo: boolean;
+  vAchou, vProc, vPorTipo, vTemPlano: boolean;
+  vPlano: TPlanoEvento;
   vNome, vUltimo, vStub: string;
   vFuncoes: TStringList;
 begin
@@ -4769,12 +5292,23 @@ begin
             if (not vAchou) and (vFimRot >= 0) and
                ((ARegra.Lista('classes-membros').Count > 0) or (ARegra.Lista('classes-dados').Count > 0)) then
               vAchou := UsaMembroAusente(ARegra, AContexto, vAn, i, vFimRot);
+            SetLength(GConsIni, 0);
+            SetLength(GConsFim, 0);
+            vTemPlano := vAchou and (not vPorTipo) and (vFimRot >= 0) and
+              (GEventosCliente.Count > 0) and PlanejarEventoCliente(AContexto, vAn, i, vFimRot, vPlano);
+            if vTemPlano then
+              for j := 0 to High(vPlano.ConsIni) do
+                Consumir(vPlano.ConsIni[j], vPlano.ConsFim[j]);
             if vAchou and (not vPorTipo) and (vFimRot >= 0) and
                DesativarInstrucoes(ARegra, AContexto, vAn, vArq, i, vFimRot) then
             begin
+              if vTemPlano then
+                AplicarPlanoEvento(AContexto, ARegra, vAn, vArq, vPlano);
               i := vFimRot;
               vAchou := False;
             end;
+            SetLength(GConsIni, 0);
+            SetLength(GConsFim, 0);
             if vAchou then
             begin
               if vFimRot >= 0 then
