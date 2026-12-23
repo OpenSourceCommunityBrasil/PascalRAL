@@ -2473,6 +2473,34 @@ begin
     Writeln(ErrOutput, 'JSON-FALHA ', AMsg, ' L', AAn.Linha(ATok));
 end;
 
+{ Result.CopyFrom(S, S.Size) with S a plain identifier: the response answers a copy of S. }
+function ConverterCopyFrom(ARegra: TRegraMigracao; AContexto: TContextoMigracao; AAn: TAnalise;
+  AArq: TArquivoMigrado; AIni: integer; const ANome: string): boolean;
+var
+  vAbre, vId, vVirg, vFim: integer;
+  vArg: string;
+begin
+  Result := False;
+  vAbre := AAn.Toks.Proximo(AAn.Toks.Proximo(AIni));
+  vAbre := AAn.Toks.Proximo(vAbre);
+  vId := AAn.Toks.Proximo(vAbre);
+  if not AAn.EhId(vId) then Exit;
+  vVirg := AAn.Toks.Proximo(vId);
+  if not AAn.EhSimb(vVirg, ',') then Exit;
+  vFim := AAn.FimDoComando(AIni);
+  vArg := AAn.N(vId);
+  if not SameText(StringReplace(AAn.Fatia(AAn.Toks.Proximo(vVirg), AAn.Toks.Anterior(vFim)), ' ', '', [rfReplaceAll]),
+    vArg + '.Size') then Exit;
+  if not GHandlerSeco then
+  begin
+    AArq.Texto.AdicionarEdicao(AAn.Toks[AIni].Inicio, AAn.Toks[AAn.Toks.Anterior(vFim)].Fim - AAn.Toks[AIni].Inicio + 1,
+      'AResponse.Answer(200, ' + vArg + ', AResponse.ContentType)');
+    AddFeito(AContexto, ARegra, AAn, AIni,
+      PreencherMarcas(rsCodRenomeado, ['de', ANome + '.CopyFrom', 'para', 'AResponse.Answer']));
+  end;
+  Result := True;
+end;
+
 function ConverterJsonRaw(ARegra: TRegraMigracao; AContexto: TContextoMigracao;
   AAn: TAnalise; AArq: TArquivoMigrado; AIni, AFim: integer): boolean;
 type
@@ -2796,6 +2824,25 @@ begin
       i := AAn.Toks.Proximo(vMembro);
       Continue;
     end;
+    // bare GetMIMEType(file) of the other framework's units; DecodeStrings(x): RAL hands the value decoded
+    if (SameText(vNome, 'GetMIMEType') or SameText(vNome, 'DecodeStrings')) and
+       AAn.EhSimb(AAn.Toks.Proximo(i), '(') then
+    begin
+      if not GHandlerSeco then
+      begin
+        if SameText(vNome, 'GetMIMEType') then
+        begin
+          AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, 'TRALMIMEType.GetInstance.GetMIMEType');
+          UsesUmaVez(AArq.Texto, 'RALMIMETypes', suInterface);
+        end
+        else
+          AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[i].Tamanho, '');
+        AddFeito(AContexto, ARegra, AAn, i,
+          PreencherMarcas(rsCodRenomeado, ['de', vNome, 'para', 'RAL']));
+      end;
+      i := AAn.Toks.Proximo(i);
+      Continue;
+    end;
     // something only the other framework has (a type, a constant)
     if TemNaLista(ARegra.Lista('identificadores'), vNome) or TemNaLista(ARegra.Lista('tipos'), vNome) then
     begin
@@ -2808,6 +2855,36 @@ begin
     begin
       vPonto := AAn.Toks.Proximo(i);
       vMembro := AAn.Toks.Proximo(vPonto);
+      // the whole set of params: ToJSON, Count and Items[I] have a RAL counterpart
+      if AAn.EhSimb(vPonto, '.') and AAn.EhId(vMembro) and
+         (AAn.IdIs(vMembro, 'ToJSON') or AAn.IdIs(vMembro, 'Count') or AAn.IdIs(vMembro, 'RawBody') or
+          (AAn.IdIs(vMembro, 'Items') and AAn.EhSimb(AAn.Toks.Proximo(vMembro), '['))) then
+      begin
+        if not GHandlerSeco then
+        begin
+          if AAn.IdIs(vMembro, 'ToJSON') then
+            AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Params.AsJSON')
+          else if AAn.IdIs(vMembro, 'Count') then
+            AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Params.Count')
+          else if AAn.IdIs(vMembro, 'RawBody') then
+          begin
+            vPonto := AAn.Toks.Proximo(vMembro);
+            if AAn.EhSimb(vPonto, '.') and AAn.IdIs(AAn.Toks.Proximo(vPonto), 'AsObject') then
+            begin
+              vMembro := AAn.Toks.Proximo(vPonto);
+              AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Body.AsString');
+            end
+            else
+              AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Body');
+          end
+          else
+            AArq.Texto.AdicionarEdicao(AAn.Toks[i].Inicio, AAn.Toks[vMembro].Fim - AAn.Toks[i].Inicio, 'ARequest.Params.Index');
+          AddFeito(AContexto, ARegra, AAn, i,
+            PreencherMarcas(rsCodRenomeado, ['de', vNome + '.' + AAn.N(vMembro), 'para', 'ARequest.Params']));
+        end;
+        i := AAn.Toks.Proximo(vMembro);
+        Continue;
+      end;
       if AAn.EhSimb(vPonto, '.') and AAn.IdIs(vMembro, 'ItemsString') and
          AAn.EhSimb(AAn.Toks.Proximo(vMembro), '[') then
       begin
@@ -2921,6 +2998,14 @@ begin
             PreencherMarcas(rsCodRenomeado, ['de', vNome + '.LoadFromFile', 'para', 'AResponse.Answer']));
         end;
         i := AAn.Toks.Proximo(vMembro);
+        Continue;
+      end
+      else if (AInfo.ResultTipo = 'stream') and vDepois and
+              AAn.IdIs(AAn.Toks.Proximo(AAn.Toks.Proximo(i)), 'CopyFrom') and
+              AAn.EhSimb(AAn.Toks.Proximo(AAn.Toks.Proximo(AAn.Toks.Proximo(i))), '(') and
+              ConverterCopyFrom(ARegra, AContexto, AAn, AArq, i, vNome) then
+      begin
+        i := AAn.Toks.Proximo(AAn.FimDoComando(i));
         Continue;
       end
       else if (AInfo.ResultTipo = 'stream') and vDepois and
