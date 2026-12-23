@@ -3051,6 +3051,10 @@ msgstr "Los eventos de %s (%s) declaraban parámetros, modo JSON o autorización
 msgid "As rotas só existem depois que você chama %s(<servidor RAL>), por exemplo ao criar o DataModule ou o formulário principal: o RDW ligava os eventos pela classe do DataModule."
 msgstr "Las rutas solo existen después de llamar a %s(<servidor RAL>), por ejemplo al crear el DataModule o el formulario principal: RDW enlazaba los eventos por la clase del DataModule."
 
+#: ralmig.acoes.formulario.sfeitoautenticacao
+msgid "%s: a autenticação Basic virou o plugin %s (%s)"
+msgstr "%s: la autenticación Basic pasó a ser el plugin %s (%s)"
+
 #: ralmig.acoes.formulario.sfeitobaseurl
 msgid "%s: o endereço do servidor virou BaseURL = %s"
 msgstr "%s: la dirección del servidor pasó a ser BaseURL = %s"

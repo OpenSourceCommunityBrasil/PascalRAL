@@ -80,6 +80,16 @@ type
   /// out and reported; the unit is added to the form's uses)
   TAcaoClasseSubstituir = class(TAcaoFormBase)
   protected
+    /// True when the client's Basic authentication became a plugin object
+    FAutenticacaoFeita: boolean;
+    /// A component created in the form file needs its field in the form class, or
+    /// the form cannot load it
+    procedure DeclararCampoNoForm(AArq: TArquivoMigrado; AFrm: TFormulario;
+      const ANome, ATipo: string);
+    /// `AuthenticationOptions` with Basic -> a TRALClientBasicAuth object; its name,
+    /// or '' when there is nothing to convert
+    function AutenticacaoParaPlugin(AArq: TArquivoMigrado; AFrm: TFormulario;
+      AObj: TNoFormulario): string;
     /// ServerEvents `Events` collection -> `Routes` of a TRALModuleRoutes
     function EnderecoParaBaseUrl(AArq: TArquivoMigrado; AFrm: TFormulario;
       AObj: TNoFormulario; const APara: string): boolean;
@@ -177,6 +187,7 @@ resourcestring
   SFeitoBase = '%s: o ancestral %s passou a %s';
   SFeitoBaseProps = '%s: saíram as propriedades do ancestral antigo: %s';
   SFeitoBaseUrl = '%s: o endereço do servidor virou BaseURL = %s';
+  SFeitoAutenticacao = '%s: a autenticação Basic virou o plugin %s (%s)';
   SProbSemPropriedade = 'A propriedade %s de %s (valor %s) não tem equivalente em %s: foi removida do formulário.';
   SProbAnsi = 'O valor de %s tem caracteres fora do ASCII num arquivo ANSI: o plugin não foi criado.';
   SProbSemClasse = 'A classe %s não foi achada na unit do formulário: acrescente o campo à mão.';
@@ -1807,10 +1818,56 @@ begin
   end;
 end;
 
+procedure TAcaoClasseSubstituir.DeclararCampoNoForm(AArq: TArquivoMigrado; AFrm: TFormulario;
+  const ANome, ATipo: string);
+var
+  vPas: TArquivoMigrado;
+  vBytes: string;
+  vFimDecl: integer;
+begin
+  vPas := FCtx.Conjunto.UnidadeDe(AArq);
+  if (vPas = nil) or (AFrm.RaizCount = 0) then
+    Exit;
+  vBytes := vPas.Texto.Bytes;
+  vFimDecl := FimDaDeclaracao(vBytes, AFrm.Raiz.Classe);
+  if (vFimDecl <= 0) or ClasseTemCampo(vBytes, AFrm.Raiz.Classe, vFimDecl, ANome) then
+    Exit;
+  vPas.Texto.AdicionarEdicao(vFimDecl, 0, vPas.Texto.NormalizarFimDeLinha(
+    'published' + #10 + '  ' + ANome + ': ' + ATipo + ';' + #10));
+end;
+
+function TAcaoClasseSubstituir.AutenticacaoParaPlugin(AArq: TArquivoMigrado; AFrm: TFormulario;
+  AObj: TNoFormulario): string;
+var
+  vUser, vSenha, vNome, vTexto: string;
+  vPas: TArquivoMigrado;
+begin
+  Result := '';
+  if not SameText(AObj.Valor('AuthenticationOptions.AuthorizationOption'), 'rdwAOBasic') then
+    Exit;
+  vUser := AObj.Valor('AuthenticationOptions.OptionParams.Username');
+  vSenha := AObj.Valor('AuthenticationOptions.OptionParams.Password');
+  vNome := AObj.Nome + 'Auth';
+  vTexto := 'object ' + vNome + ': TRALClientBasicAuth' + #10;
+  if vUser <> '' then
+    vTexto := vTexto + '  UserName = ' + vUser + #10;
+  if vSenha <> '' then
+    vTexto := vTexto + '  Password = ' + vSenha + #10;
+  vTexto := vTexto + 'end';
+  AFrm.InserirObjeto(AObj.Pai, AObj, vTexto);
+  vPas := FCtx.Conjunto.UnidadeDe(AArq);
+  if vPas <> nil then
+    AcrescentarUses(vPas, 'RALAuthentication');
+  DeclararCampoNoForm(AArq, AFrm, vNome, 'TRALClientBasicAuth');
+  FAutenticacaoFeita := True;
+  Result := vNome;
+  Feito(AArq, AObj.LinhaInicio, Format(SFeitoAutenticacao, [AObj.Nome, vNome, 'TRALClientBasicAuth']));
+end;
+
 function TAcaoClasseSubstituir.EnderecoParaBaseUrl(AArq: TArquivoMigrado; AFrm: TFormulario;
   AObj: TNoFormulario; const APara: string): boolean;
 var
-  vHost, vPorta, vSsl, vValor, vUrl, vNomeCli: string;
+  vHost, vPorta, vSsl, vValor, vUrl, vNomeCli, vAuth, vLigaAuth: string;
   vPas: TArquivoMigrado;
 begin
   Result := False;
@@ -1831,13 +1888,22 @@ begin
     vUrl := vUrl + ':' + AObj.Valor(vPorta)
   else if FRegra.Param('url-porta-padrao') <> '' then
     vUrl := vUrl + ':' + FRegra.Param('url-porta-padrao');
+  vAuth := AutenticacaoParaPlugin(AArq, AFrm, AObj);
   if FRegra.Param('url-cliente') = '' then
+  begin
     // BaseURL is a TStrings: its text form is the list
-    AFrm.InserirPropriedade(AObj, 'BaseURL.Strings = (' + #10 + '  ' + #39 + vUrl + #39 + #10 + ')')
+    AFrm.InserirPropriedade(AObj, 'BaseURL.Strings = (' + #10 + '  ' + #39 + vUrl + #39 + #10 + ')');
+    if vAuth <> '' then
+      AFrm.InserirPropriedade(AObj, 'Authentication = ' + vAuth);
+  end
   else
   begin
     vNomeCli := AObj.Nome + FRegra.Param('url-cliente');
-    AFrm.InserirObjeto(AObj.Pai, AObj, 'object ' + vNomeCli + ': TRALClient' + #10 +
+    vLigaAuth := '';
+    if vAuth <> '' then
+      vLigaAuth := '  Authentication = ' + vAuth + #10;
+    DeclararCampoNoForm(AArq, AFrm, vNomeCli, 'TRALClient');
+    AFrm.InserirObjeto(AObj.Pai, AObj, 'object ' + vNomeCli + ': TRALClient' + #10 + vLigaAuth +
       '  BaseURL.Strings = (' + #10 + '    ' + #39 + vUrl + #39 + #10 + '  )' + #10 + 'end');
     AFrm.InserirPropriedade(AObj, FRegra.Param('url-ligacao', 'Client') + ' = ' + vNomeCli);
     vPas := FCtx.Conjunto.UnidadeDe(AArq);
@@ -1983,6 +2049,7 @@ begin
         if (FRegra.Param('colecao-de') <> '') and (vObj.Propriedade(FRegra.Param('colecao-de')) <> nil) and
            EventosParaRotas(vArq, vFrm, vObj, vObj.Propriedade(FRegra.Param('colecao-de'))) then
           Continue;
+        FAutenticacaoFeita := False;
         vUrlFeito := (FRegra.Lista('url-host').Count > 0) and EnderecoParaBaseUrl(vArq, vFrm, vObj, vPara);
         vProps.Clear;
         for vP := 0 to vObj.PropriedadeCount - 1 do
@@ -1997,6 +2064,12 @@ begin
           if vUrlFeito and ((FRegra.Lista('url-host').IndexOf(vProp.Nome) >= 0) or
              (FRegra.Lista('url-porta').IndexOf(vProp.Nome) >= 0) or
              (FRegra.Lista('url-ssl').IndexOf(vProp.Nome) >= 0)) then
+          begin
+            vFrm.TirarPropriedade(vProp);
+            Continue;
+          end;
+          // the Basic authentication became its own plugin object
+          if FAutenticacaoFeita and (Pos('authenticationoptions.', LowerCase(vProp.Nome)) = 1) then
           begin
             vFrm.TirarPropriedade(vProp);
             Continue;
