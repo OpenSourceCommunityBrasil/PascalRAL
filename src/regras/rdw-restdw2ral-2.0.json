@@ -7444,9 +7444,9 @@
         "es-ES": "%nome% pertenece a REST DataWare 2.1 y no tiene conversión automática a RAL 2.0. El migrador solo señala dónde se usa: consulte el inventario de lagunas."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, linha %linha%: %nome% é do RDW e não foi convertido. Substitua por %alternativa% ou remova o uso.",
-        "en-US": "In %arquivo%, line %linha%: %nome% belongs to RDW and was not converted. Replace it with %alternativa% or remove the use.",
-        "es-ES": "En %arquivo%, línea %linha%: %nome% pertenece a RDW y no se convirtió. Sustitúyalo por %alternativa% o elimine el uso."
+        "pt-BR": "Em %arquivo%, linha %linha%: %nome% é do RDW e não foi convertido. Troque pelo recurso equivalente do RAL 2.0 (veja a página migrar-do-rdw da wiki) ou remova o uso.",
+        "en-US": "In %arquivo%, line %linha%: %nome% belongs to RDW and was not converted. Replace it with the RAL 2.0 equivalent (see the migrar-do-rdw page of the wiki) or remove the use.",
+        "es-ES": "En %arquivo%, línea %linha%: %nome% pertenece a RDW y no se convirtió. Sustitúyalo por el equivalente de RAL 2.0 (vea la página migrar-do-rdw de la wiki) o elimine el uso."
       }
     },
     {
@@ -9443,9 +9443,9 @@
         "es-ES": "%nome% pertenece a REST DataWare 2.1 y no tiene conversión automática a RAL 2.0. El migrador solo señala dónde se usa: consulte el inventario de lagunas."
       },
       "manual": {
-        "pt-BR": "Em %arquivo%, linha %linha%: %nome% é do RDW e não foi convertido. Substitua por %alternativa% ou remova o uso.",
-        "en-US": "In %arquivo%, line %linha%: %nome% belongs to RDW and was not converted. Replace it with %alternativa% or remove the use.",
-        "es-ES": "En %arquivo%, línea %linha%: %nome% pertenece a RDW y no se convirtió. Sustitúyalo por %alternativa% o elimine el uso."
+        "pt-BR": "Em %arquivo%, linha %linha%: %nome% é do RDW e não foi convertido. Troque pelo recurso equivalente do RAL 2.0 (veja a página migrar-do-rdw da wiki) ou remova o uso.",
+        "en-US": "In %arquivo%, line %linha%: %nome% belongs to RDW and was not converted. Replace it with the RAL 2.0 equivalent (see the migrar-do-rdw page of the wiki) or remove the use.",
+        "es-ES": "En %arquivo%, línea %linha%: %nome% pertenece a RDW y no se convirtió. Sustitúyalo por el equivalente de RAL 2.0 (vea la página migrar-do-rdw de la wiki) o elimine el uso."
       }
     },
     {
