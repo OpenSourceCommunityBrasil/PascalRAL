@@ -4478,9 +4478,18 @@ const
     '      working; AfterConnect is called with the connection that was opened;' + LineEnding +
     '    - RDWPooler(DataModule, ''Name'').Active switches the access on and off.' + LineEnding +
     '' + LineEnding +
-    '  AllowAnySQL is on because the clients of RDW send their own SQL: whoever passes the' + LineEnding +
-    '  authentication of the server can run any statement the database user can. Write' + LineEnding +
-    '  OnValidateSQL to say which ones are accepted. }' + LineEnding +
+    '  The clients of RDW send their own SQL. RAL refuses it (HTTP 403) until the server says' + LineEnding +
+    '  which statements run, and so does this module: give RALMigRDWDatabaseLink a method of' + LineEnding +
+    '  yours in AOnValidateSQL. The stored procedures are closed too, until AOnValidateProc:' + LineEnding +
+    '' + LineEnding +
+    '    class procedure TDM.CheckSQL(ASender: TObject; ARequest: TRALRequest;' + LineEnding +
+    '      const ASQL: StringRAL; var AAllow: Boolean);' + LineEnding +
+    '    begin' + LineEnding +
+    '      AAllow := (ASQL = ''select * from CUSTOMERS'') or (ASQL = ''select * from ORDERS'');' + LineEnding +
+    '    end;' + LineEnding +
+    '' + LineEnding +
+    '  Accept only what your clients send: a statement accepted runs with all the rights of the' + LineEnding +
+    '  database user. Keep the authentication of the server on. }' + LineEnding +
     'unit RALMigRDWDatabase;' + LineEnding +
     '' + LineEnding +
     '{$IFDEF FPC}' + LineEnding +
@@ -4530,9 +4539,14 @@ const
     '  AServer; made on the first call. AConnection is the connection component of that' + LineEnding +
     '  data module (''Name'', or ''OtherModule.Name''), ADatabaseLink the RAL driver: FireDAC,' + LineEnding +
     '  Zeos or SQLDB. APrefixes is a list separated by commas (''/'', ''/,/context''). Answers' + LineEnding +
-    '  the module of the last prefix. }' + LineEnding +
+    '  the module of the last prefix.' + LineEnding +
+    '  AOnValidateSQL says which statements of the clients run; without it they are all' + LineEnding +
+    '  refused. AOnValidateProc opens the stored procedures and says which ones run. Both go' + LineEnding +
+    '  to the module of every prefix. }' + LineEnding +
     'function RALMigRDWDatabaseLink(AServer: TRALServer; AClass: TComponentClass;' + LineEnding +
-    '  const APooler, AConnection, ADatabaseLink, APrefixes: string): TRALMigRDWDatabase;' + LineEnding +
+    '  const APooler, AConnection, ADatabaseLink, APrefixes: string;' + LineEnding +
+    '  AOnValidateSQL: TRALDBOnValidateSQL = nil;' + LineEnding +
+    '  AOnValidateProc: TRALDBOnValidateProc = nil): TRALMigRDWDatabase;' + LineEnding +
     '' + LineEnding +
     '/// The switch of the pooler AName of the class of AModule.' + LineEnding +
     'function RDWPooler(AModule: TComponent; const AName: string): TRALMigRDWPooler;' + LineEnding +
@@ -4575,7 +4589,9 @@ const
     'end;' + LineEnding +
     '' + LineEnding +
     'function RALMigRDWDatabaseLink(AServer: TRALServer; AClass: TComponentClass;' + LineEnding +
-    '  const APooler, AConnection, ADatabaseLink, APrefixes: string): TRALMigRDWDatabase;' + LineEnding +
+    '  const APooler, AConnection, ADatabaseLink, APrefixes: string;' + LineEnding +
+    '  AOnValidateSQL: TRALDBOnValidateSQL;' + LineEnding +
+    '  AOnValidateProc: TRALDBOnValidateProc): TRALMigRDWDatabase;' + LineEnding +
     'var' + LineEnding +
     '  vPrefixes: TStringList;' + LineEnding +
     '  vInt, vPos: Integer;' + LineEnding +
@@ -4609,9 +4625,12 @@ const
     '      Result.FConnection := AConnection;' + LineEnding +
     '      Result.FPooler := PoolerOf(AClass, APooler);' + LineEnding +
     '      Result.DatabaseLink := ADatabaseLink;' + LineEnding +
-    '      Result.AllowAnySQL := True;' + LineEnding +
-    '      // TRESTDWStoredProc called any procedure of the database' + LineEnding +
-    '      Result.ProcOptions.Enabled := True;' + LineEnding +
+    '      Result.OnValidateSQL := AOnValidateSQL;' + LineEnding +
+    '      if Assigned(AOnValidateProc) then' + LineEnding +
+    '      begin' + LineEnding +
+    '        Result.OnValidateProc := AOnValidateProc;' + LineEnding +
+    '        Result.ProcOptions.Enabled := True;' + LineEnding +
+    '      end;' + LineEnding +
     '      Result.Domain := StringRAL(vDomain);' + LineEnding +
     '      Result.Server := AServer;' + LineEnding +
     '    end;' + LineEnding +

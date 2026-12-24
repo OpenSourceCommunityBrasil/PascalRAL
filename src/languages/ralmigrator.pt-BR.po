@@ -3163,6 +3163,14 @@ msgstr "%s e %s viraram um módulo de banco no servidor RAL, em /%s, criado em %
 msgid "%s agora é %s: a unit RALMigRDWDatabase, criada no seu projeto, liga e desliga o acesso ao banco"
 msgstr "%s agora é %s: a unit RALMigRDWDatabase, criada no seu projeto, liga e desliga o acesso ao banco"
 
+#: ralmig.acoes.banco.sbancosql
+msgid "O servidor migrado recusa (HTTP 403) o SQL que os clientes mandam para %s: no RAL o AllowAnySQL e as stored procedures vêm desligados, e no RDW qualquer comando rodava."
+msgstr "O servidor migrado recusa (HTTP 403) o SQL que os clientes mandam para %s: no RAL o AllowAnySQL e as stored procedures vêm desligados, e no RDW qualquer comando rodava."
+
+#: ralmig.acoes.banco.sbancosqlfazer
+msgid "Em %s.%s, passe a RALMigRDWDatabaseLink, depois de APrefixos, um OnValidateSQL que aceite só os comandos que os seus clientes mandam; se eles chamam stored procedures, passe também um OnValidateProc. O exemplo está na wiki e no começo da unit RALMigRDWDatabase. Mantenha a autenticação do servidor ligada."
+msgstr "Em %s.%s, passe a RALMigRDWDatabaseLink, depois de APrefixos, um OnValidateSQL que aceite só os comandos que os seus clientes mandam; se eles chamam stored procedures, passe também um OnValidateProc. O exemplo está na wiki e no começo da unit RALMigRDWDatabase. Mantenha a autenticação do servidor ligada."
+
 #: ralmig.acoes.banco.sbancomotor
 msgid "A conexão %s usa %s, e os módulos de banco da RAL trabalham com Firebird, SQLite, MySQL/MariaDB e PostgreSQL."
 msgstr "A conexão %s usa %s, e os módulos de banco da RAL trabalham com Firebird, SQLite, MySQL/MariaDB e PostgreSQL."

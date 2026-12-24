@@ -10,9 +10,18 @@
       working; AfterConnect is called with the connection that was opened;
     - RDWPooler(DataModule, 'Name').Active switches the access on and off.
 
-  AllowAnySQL is on because the clients of RDW send their own SQL: whoever passes the
-  authentication of the server can run any statement the database user can. Write
-  OnValidateSQL to say which ones are accepted. }
+  The clients of RDW send their own SQL. RAL refuses it (HTTP 403) until the server says
+  which statements run, and so does this module: give RALMigRDWDatabaseLink a method of
+  yours in AOnValidateSQL. The stored procedures are closed too, until AOnValidateProc:
+
+    class procedure TDM.CheckSQL(ASender: TObject; ARequest: TRALRequest;
+      const ASQL: StringRAL; var AAllow: Boolean);
+    begin
+      AAllow := (ASQL = 'select * from CUSTOMERS') or (ASQL = 'select * from ORDERS');
+    end;
+
+  Accept only what your clients send: a statement accepted runs with all the rights of the
+  database user. Keep the authentication of the server on. }
 unit RALMigRDWDatabase;
 
 {$IFDEF FPC}
@@ -62,9 +71,14 @@ type
   AServer; made on the first call. AConnection is the connection component of that
   data module ('Name', or 'OtherModule.Name'), ADatabaseLink the RAL driver: FireDAC,
   Zeos or SQLDB. APrefixes is a list separated by commas ('/', '/,/context'). Answers
-  the module of the last prefix. }
+  the module of the last prefix.
+  AOnValidateSQL says which statements of the clients run; without it they are all
+  refused. AOnValidateProc opens the stored procedures and says which ones run. Both go
+  to the module of every prefix. }
 function RALMigRDWDatabaseLink(AServer: TRALServer; AClass: TComponentClass;
-  const APooler, AConnection, ADatabaseLink, APrefixes: string): TRALMigRDWDatabase;
+  const APooler, AConnection, ADatabaseLink, APrefixes: string;
+  AOnValidateSQL: TRALDBOnValidateSQL = nil;
+  AOnValidateProc: TRALDBOnValidateProc = nil): TRALMigRDWDatabase;
 
 /// The switch of the pooler AName of the class of AModule.
 function RDWPooler(AModule: TComponent; const AName: string): TRALMigRDWPooler;
@@ -107,7 +121,9 @@ begin
 end;
 
 function RALMigRDWDatabaseLink(AServer: TRALServer; AClass: TComponentClass;
-  const APooler, AConnection, ADatabaseLink, APrefixes: string): TRALMigRDWDatabase;
+  const APooler, AConnection, ADatabaseLink, APrefixes: string;
+  AOnValidateSQL: TRALDBOnValidateSQL;
+  AOnValidateProc: TRALDBOnValidateProc): TRALMigRDWDatabase;
 var
   vPrefixes: TStringList;
   vInt, vPos: Integer;
@@ -141,9 +157,12 @@ begin
       Result.FConnection := AConnection;
       Result.FPooler := PoolerOf(AClass, APooler);
       Result.DatabaseLink := ADatabaseLink;
-      Result.AllowAnySQL := True;
-      // TRESTDWStoredProc called any procedure of the database
-      Result.ProcOptions.Enabled := True;
+      Result.OnValidateSQL := AOnValidateSQL;
+      if Assigned(AOnValidateProc) then
+      begin
+        Result.OnValidateProc := AOnValidateProc;
+        Result.ProcOptions.Enabled := True;
+      end;
       Result.Domain := StringRAL(vDomain);
       Result.Server := AServer;
     end;

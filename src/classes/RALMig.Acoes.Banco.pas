@@ -45,6 +45,8 @@ uses
 resourcestring
   SBancoFeito = '%s e %s viraram um módulo de banco no servidor RAL, em /%s, criado em %s: a conexão continua a ser %s, com o BeforeConnect dela';
   SBancoCodigo = '%s agora é %s: a unit RALMigRDWDatabase, criada no seu projeto, liga e desliga o acesso ao banco';
+  SBancoSQL = 'O servidor migrado recusa (HTTP 403) o SQL que os clientes mandam para %s: no RAL o AllowAnySQL e as stored procedures vêm desligados, e no RDW qualquer comando rodava.';
+  SBancoSQLFazer = 'Em %s.%s, passe a RALMigRDWDatabaseLink, depois de APrefixos, um OnValidateSQL que aceite só os comandos que os seus clientes mandam; se eles chamam stored procedures, passe também um OnValidateProc. O exemplo está na wiki e no começo da unit RALMigRDWDatabase. Mantenha a autenticação do servidor ligada.';
   SBancoMotor = 'A conexão %s usa %s, e os módulos de banco da RAL trabalham com Firebird, SQLite, MySQL/MariaDB e PostgreSQL.';
   SBancoMotorFazer = 'Teste os datasets remotos com esse banco; se não atenderem, troque-os por rotas que respondem as consultas.';
   SBancoDef = 'A conexão %s usa ConnectionDefName (%s), que o módulo de banco da RAL não lê.';
@@ -235,7 +237,7 @@ begin
   vMetodo := 'CriarRotas' + AObj.Nome;
   vCorpo := 'class procedure ' + vClasse + '.' + vMetodo +
     '(AServidor: TRALServer; const APrefixos: string);' + #10 + 'begin' + #10 +
-    '  // the clients send their own SQL, as in RDW: OnValidateSQL says which one runs' + #10 +
+    '  // RAL refuses the SQL of the clients (403) until a method of yours, given after APrefixos, accepts it' + #10 +
     '  RALMigRDWDatabaseLink(AServidor, Self, ' + #39 + AObj.Nome + #39 + ', ' + #39 + vNomeCon + #39 +
     ', ' + #39 + vMotor + #39 + ', APrefixos)';
   if SameText(AObj.Valor('Active'), 'False') then
@@ -261,6 +263,10 @@ begin
     ['classe', vClasse, 'nome', AObj.Nome, 'arquivo', vPas.Relativo, 'linha', '1']);
   if vTexto <> '' then
     FCtx.Resultado.AdicionarComportamento(FRegra.Id, RotuloDoPasso(FCtx), vTexto, '', FRegra.Wiki, FRegra.Topico);
+
+  // the project does not reach its database until the developer says what runs
+  FCtx.Resultado.AdicionarManual(FRegra.Id, vPas.Relativo, 1, Format(SBancoSQL, [vClasse + '.' + AObj.Nome]),
+    Format(SBancoSQLFazer, [vClasse, vMetodo]), '', FRegra.Wiki);
 
   // what the form already tells about the database
   if SameText(vMotor, 'FireDAC') then

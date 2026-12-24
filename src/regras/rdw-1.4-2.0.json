@@ -277,9 +277,9 @@
         "es-ES": "El pooler y el driver del DataModule del servidor pasan a ser un módulo de base de datos en el servidor RAL, en la misma dirección (Clase.Pooler). La unit RALMigRDWDatabase, creada en su proyecto, toma de un DataModule nuevo la configuración de la conexión, después de su BeforeConnect."
       },
       "comportamento": {
-        "pt-BR": "%classe%.%nome%: os datasets remotos mandam o próprio SQL, como no RDW, e o servidor executa o que vier de quem passar pela autenticação. Mantenha a autenticação ligada e, se quiser limitar os comandos, escreva o OnValidateSQL do módulo devolvido por RALMigRDWDatabaseLink.",
-        "en-US": "%classe%.%nome%: the remote datasets send their own SQL, as in RDW, and the server runs whatever comes from who passes the authentication. Keep the authentication on and, to limit the statements, write the OnValidateSQL of the module RALMigRDWDatabaseLink answers.",
-        "es-ES": "%classe%.%nome%: los datasets remotos envían su propio SQL, como en RDW, y el servidor ejecuta lo que venga de quien pase la autenticación. Mantenga la autenticación activada y, si quiere limitar los comandos, escriba el OnValidateSQL del módulo que devuelve RALMigRDWDatabaseLink."
+        "pt-BR": "%classe%.%nome%: no RDW os datasets remotos mandavam qualquer SQL e o servidor executava. O servidor migrado segue o padrão do RAL: recusa com HTTP 403 o SQL do cliente e as stored procedures até o projeto dizer o que aceita, com OnValidateSQL e OnValidateProc.",
+        "en-US": "%classe%.%nome%: in RDW the remote datasets sent any SQL and the server ran it. The migrated server follows the default of RAL: it refuses with HTTP 403 the SQL of the client and the stored procedures until the project says what it accepts, with OnValidateSQL and OnValidateProc.",
+        "es-ES": "%classe%.%nome%: en RDW los datasets remotos enviaban cualquier SQL y el servidor lo ejecutaba. El servidor migrado sigue el valor por defecto de RAL: rechaza con HTTP 403 el SQL del cliente y los stored procedures hasta que el proyecto diga qué acepta, con OnValidateSQL y OnValidateProc."
       },
       "manual": {
         "pt-BR": "Em %arquivo%, crie no servidor um TRALDBModule com os dados da conexão e use em ModuleRoute do cliente o mesmo Domain.",

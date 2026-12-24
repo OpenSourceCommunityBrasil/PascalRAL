@@ -1200,6 +1200,9 @@ begin
   Conferir(Pos('Conn.Params.Values[''Database''] := ''x.fdb'';', vTexto) > 0, 'a conexao continua com o BeforeConnect dela');
   vTexto := LerTudo(vPasta + 'uDm.dfm');
   Conferir((Pos('Conn: TFDConnection', vTexto) > 0) and (Pos('TRESTDW', vTexto) = 0), 'no dfm fica so a conexao');
+  vTexto := LerTudo(vPasta + 'RALMigRDWDatabase.pas');
+  Conferir((Pos('AllowAnySQL := True', vTexto) = 0) and (Pos('OnValidateSQL := AOnValidateSQL', vTexto) > 0),
+    'o SQL do cliente fica recusado, como no RAL, ate o projeto passar um OnValidateSQL');
   MigrarDeNovo(vPasta, 'servidor de banco');
 end;
 
