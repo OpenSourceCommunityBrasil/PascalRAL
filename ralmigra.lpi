@@ -32,7 +32,8 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MajorVersionNr Value="1"/>
-      <StringTable CompanyName="Pascal RAL" FileDescription="Migrador do RAL (linha de comando)" ProductName="RAL Migrator"/>
+      <MinorVersionNr Value="1"/>
+      <StringTable CompanyName="Pascal RAL" FileDescription="Migrador do RAL (linha de comando)" ProductName="RAL Migrator" ProductVersion="1.1.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Default" Default="True"/>
