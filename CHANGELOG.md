@@ -2030,6 +2030,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **Fix mail queue reporting no pending message while one was changing state; add Pending to the job queue and its stores** (2026-12-23 – mobius1qwe)
+
 - **Add TRALWebModuleServer: a Lazarus CGI, FastCGI or web module program answers with the RAL routes, without Apache** (2026-12-23 – mobius1qwe)
   HandleWebRequest takes the request and the response of the program's own web module. The Lazarus CGI server also answers with the right status text, instead of "500 OK".
 
@@ -2919,6 +2921,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Changed
+- **Merge 'origin/dev' into dev** (2026-12-23 – mobius1qwe)
+
 - **Document Redis Sentinel in CLAUDE.md, the project map and the server skill** (2026-12-15 – mobius1qwe)
 
 - **Move the engine clients, engine servers and TRALClient icons onto the current Client Base and Server Base** (2026-12-13 – mobius1qwe)
