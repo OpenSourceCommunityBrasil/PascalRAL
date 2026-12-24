@@ -10,12 +10,58 @@ program modulos;
 //   fpc -B -MObjFPC -Sh -Fusrc/classes -FUlib/testes -FElib/testes tests/modulos/modulos.lpr
 
 uses
-  Classes, SysUtils, FileUtil,
+  Classes, SysUtils,
   RALMig.Tipos, RALMig.Projeto, RALMig.Modulos, RALMig.Modulo.RDW,
   RALMig.Regras, RALMig.Motor, RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo, RALMig.Modelos;
 
 var
   GFalhas: integer = 0;
+
+// Sem o FileUtil do LazUtils: os testes compilam so com o FPC.
+procedure ListarFontes(const APasta: string; ALista: TStrings);
+var
+  vBusca: TSearchRec;
+  vPasta, vExt: string;
+begin
+  vPasta := IncludeTrailingPathDelimiter(APasta);
+  if FindFirst(vPasta + '*', faAnyFile, vBusca) <> 0 then
+    Exit;
+  try
+    repeat
+      if (vBusca.Name = '.') or (vBusca.Name = '..') then
+        Continue;
+      vExt := LowerCase(ExtractFileExt(vBusca.Name));
+      if (vBusca.Attr and faDirectory) <> 0 then
+        ListarFontes(vPasta + vBusca.Name, ALista)
+      else if (vExt = '.pas') or (vExt = '.dpr') or (vExt = '.dfm') then
+        ALista.Add(vPasta + vBusca.Name);
+    until FindNext(vBusca) <> 0;
+  finally
+    FindClose(vBusca);
+  end;
+end;
+
+procedure ApagarArvore(const APasta: string);
+var
+  vBusca: TSearchRec;
+  vPasta: string;
+begin
+  vPasta := IncludeTrailingPathDelimiter(APasta);
+  if FindFirst(vPasta + '*', faAnyFile, vBusca) = 0 then
+  try
+    repeat
+      if (vBusca.Name = '.') or (vBusca.Name = '..') then
+        Continue;
+      if (vBusca.Attr and faDirectory) <> 0 then
+        ApagarArvore(vPasta + vBusca.Name)
+      else
+        DeleteFile(vPasta + vBusca.Name);
+    until FindNext(vBusca) <> 0;
+  finally
+    FindClose(vBusca);
+  end;
+  RemoveDir(vPasta);
+end;
 
 procedure Conferir(ACondicao: boolean; const ADescricao: string);
 begin
@@ -706,8 +752,9 @@ var
     vArqs: TStringList;
     vInt: integer;
   begin
-    vArqs := FindAllFiles(APasta, '*.pas;*.dpr;*.dfm', True);
+    vArqs := TStringList.Create;
     try
+      ListarFontes(APasta, vArqs);
       vArqs.Sort;
       for vInt := 0 to vArqs.Count - 1 do
         ALista.Add(vArqs[vInt] + LineEnding + LerTudo(vArqs[vInt]));
@@ -1337,7 +1384,7 @@ begin
   finally
     // RALMIG_MANTER=1 keeps the folders, to look at what a failure left
     if GetEnvironmentVariable('RALMIG_MANTER') = '' then
-      DeleteDirectory(vRaiz, False);
+      ApagarArvore(vRaiz);
   end;
   if GFalhas = 0 then
     WriteLn('tudo certo')
