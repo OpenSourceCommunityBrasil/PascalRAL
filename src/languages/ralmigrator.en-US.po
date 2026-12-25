@@ -411,6 +411,14 @@ msgstr "Unit %s added to the uses clause (the code uses %s)"
 msgid "Pacote %s trocado por %s (o pacote não registra componentes)"
 msgstr "Package %s replaced by %s (the package does not register components)"
 
+#: ralmig.acoes.formulario.ssendeventrecusa
+msgid "No RESTDW2RAL o SendEvent respondia True mesmo quando o servidor recusava (401, 403, 404, 500), com o texto do erro no resultado. No projeto migrado ele responde False e o erro vem no parâmetro de erro."
+msgstr "In RESTDW2RAL SendEvent answered True even when the server refused (401, 403, 404, 500), with the text of the error in the result. In the migrated project it answers False and the error comes in the error parameter."
+
+#: ralmig.acoes.formulario.ssendeventrecusafazer
+msgid "Nada a fazer se o código já trata o False. Se ele lia o texto da recusa no resultado, leia o parâmetro de erro."
+msgstr "Nothing to do if the code already handles False. If it read the text of the refusal in the result, read the error parameter."
+
 #: ralmig.acoes.formulario.serroform
 msgid "Formulário %s não pôde ser lido (linha %d): %s"
 msgstr "Form %s could not be read (line %d): %s"
@@ -2571,6 +2579,14 @@ msgstr "Rule %s: %s"
 msgid "Regras inválidas ou ausentes: %s"
 msgstr "Invalid or missing rules: %s"
 
+#: ralmig.motor.cmmotorralantigo
+msgid "O projeto também usa o RAL %s: os passos do RAL até a %s foram aplicados antes."
+msgstr "The project also uses RAL %s: the RAL steps up to %s were applied first."
+
+#: ralmig.motor.cmmotorralantigofazer
+msgid "Confira também o que mudou de comportamento entre essas versões do RAL."
+msgstr "Check too what changed in behavior between those versions of RAL."
+
 #: ralmig.motor.cmmotorjaem
 msgid "O projeto já está no RAL %s (detectado com segurança): os passos a partir da %s que ele já tinha foram pulados."
 msgstr "The project is already on RAL %s (detected with confidence): the steps from %s on that it already had were skipped."
@@ -3074,6 +3090,18 @@ msgstr "%s is now %s: the unit %s, created in your project, takes the value to R
 #: ralmig.acoes.apoio.sapoiotipo
 msgid "%s: %s agora é %s, com o mesmo formato de texto do REST DataWare"
 msgstr "%s: %s is now %s, with the same text format as REST DataWare"
+
+#: ralmig.acoes.servidor.sligarmodulo
+msgid "%s: o módulo %s virou %s"
+msgstr "%s: the module %s became %s"
+
+#: ralmig.acoes.servidor.sligarmodulofalta
+msgid "O módulo %s não diz, de um jeito que o migrador entenda, que servidor e que DataModule usa (Server = %s, ClassModule = %s)."
+msgstr "The module %s does not say, in a way the migrator understands, which server and which DataModule it uses (Server = %s, ClassModule = %s)."
+
+#: ralmig.acoes.servidor.sligarmodulofaltafazer
+msgid "Chame LigarAoServidor do DataModule dos eventos, passando o servidor RAL, antes de ativar o servidor."
+msgstr "Call LigarAoServidor of the DataModule of the events, passing the RAL server, before you activate the server."
 
 #: ralmig.acoes.servidor.sligarfeito
 msgid "%s virou %s: as rotas dos eventos nascem no servidor e cada requisição usa um DataModule próprio, como no RDW"

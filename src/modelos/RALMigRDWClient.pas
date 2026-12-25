@@ -32,6 +32,13 @@ const
   trHttp = RALMigRDWAddress.trHttp;
   trHttps = RALMigRDWAddress.trHttps;
 
+const
+  { ApplyUpdates(Error), ExecSQL(Error) and ExecProc(Error) that failed: REST DataWare gave
+    False and, with RaiseErrors, raised too; RESTDW2RAL only gave False. An Open with no
+    OnGetDataError: RDW always raised, RESTDW2RAL only with RaiseErrors. The migrator writes
+    here the one of the project. }
+  RDWRaisesWithError = True;
+
 type
   /// The remote dataset of the compiler: over the FireDAC memtable or TBufDataset.
   TRALMigRDWDataSet = {$IFDEF FPC}TRALDBBufDataset{$ELSE}TRALDBFDMemTable{$ENDIF};
@@ -69,6 +76,10 @@ type
   TRESTDWMassiveCache = TDWMassiveCache;
 
   TRALMigRDWBeforeConnect = procedure(Sender: TComponent) of object;
+  /// The order of SortFields, which RESTDW2RAL applied to the rows in memory.
+  TRALMigRDWSortOrder = (soAsc, soDesc);
+  TRALMigRDWSortCaseSens = (scYes, scNo);
+
   TRALMigRDWResult = procedure(Sucess: Boolean; const Error: string) of object;
 
   { What RDW kept in the component and RAL has no place for. It is a child of the
@@ -97,6 +108,7 @@ type
     FStorage: TRALStorageLink;
     // dataset
     FAutoCommit: Boolean;
+    FAutoSort: Boolean;
     FAutoRefresh: Boolean;
     FCaptured: TRALDBSQLCache;
     FCascade: Boolean;
@@ -114,6 +126,7 @@ type
     FLocal: Boolean;
     FMassiveCache: TDWMassiveCache;
     FMaster: TRALMigRDWState;
+    FMasterFields: string;
     FMassiveType: TMassiveType;
     FMuted: Integer;
     FOldBeforeDelete: TDataSetNotifyEvent;
@@ -128,11 +141,16 @@ type
     FPending: Integer;
     FQuiet: Integer;
     FRaiseErrors: Boolean;
+    /// CacheUpdateRecords = False: each change is sent at once.
+    FNoCache: Boolean;
     FRelation: TStringList;
     FSequenceField: string;
     FSequenceName: string;
     /// The form of the statement that asks for the next value, once it worked.
     FSequenceSQL: string;
+    FSortCaseSens: TRALMigRDWSortCaseSens;
+    FSortFields: string;
+    FSortOrder: TRALMigRDWSortOrder;
     procedure AfterClose(ADataSet: TDataSet);
     procedure AfterDelete(ADataSet: TDataSet);
     procedure AfterPost(ADataSet: TDataSet);
@@ -149,6 +167,8 @@ type
     { Gives the params of the details the values of the current record and opens again
       the ones that changed }
     procedure OpenDetails;
+    /// The params MasterFields links, before the request.
+    procedure TakeFromMaster;
     procedure SetMaster(AValue: TRALMigRDWState);
     { Between Mute and Unmute the events of the dataset and of its fields are quiet:
       RDW fired none of them for the rows that come from the server }
@@ -244,33 +264,47 @@ type
     function GetAutoCommitData: Boolean;
     function GetAutoRefresh: Boolean;
     function GetDataBase: TRALDBConnection;
+    function GetAutoSort: Boolean;
+    function GetCacheUpdates: Boolean;
     function GetIsActive: Boolean;
+    function GetLastError: string;
     function GetMassiveCache: TDWMassiveCache;
     function GetMassiveType: TMassiveType;
     function GetOnGetDataError: TRALMigRDWResult;
     function GetMasterCascade: Boolean;
     function GetMasterDataSet: TRALMigRDWDataSet;
+    function GetMasterFields: string;
     function GetRaiseErrors: Boolean;
     function GetRelationFields: TStringList;
     function GetSequenceField: string;
     function GetSequenceName: string;
+    function GetSortCaseSens: TRALMigRDWSortCaseSens;
+    function GetSortFields: string;
+    function GetSortOrder: TRALMigRDWSortOrder;
     function GetTableName: string;
     function GetUpdateTableName: string;
     procedure SetAutoCommitData(AValue: Boolean);
     procedure SetAutoRefresh(AValue: Boolean);
     procedure SetDataBase(AValue: TRALDBConnection);
+    procedure SetAutoSort(AValue: Boolean);
+    procedure SetCacheUpdates(AValue: Boolean);
     procedure SetIsActive(AValue: Boolean);
     procedure SetMassiveCache(AValue: TDWMassiveCache);
     procedure SetMassiveType(AValue: TMassiveType);
     procedure SetMasterCascade(AValue: Boolean);
     procedure SetMasterDataSet(AValue: TRALMigRDWDataSet);
+    procedure SetMasterFields(const AValue: string);
     procedure SetOnGetDataError(const AValue: TRALMigRDWResult);
     procedure SetRaiseErrors(AValue: Boolean);
     procedure SetRelationFields(AValue: TStringList);
     procedure SetSequenceField(const AValue: string);
     procedure SetSequenceName(const AValue: string);
+    procedure SetSortCaseSens(AValue: TRALMigRDWSortCaseSens);
+    procedure SetSortFields(const AValue: string);
+    procedure SetSortOrder(AValue: TRALMigRDWSortOrder);
     procedure SetTableName(const AValue: string);
     procedure SetUpdateTableName(const AValue: string);
+    procedure ApplySort;
     function CanRefresh: Boolean;
     /// False when the connection failed, which OnConnection already told.
     function Connect: Boolean;
@@ -286,6 +320,7 @@ type
     procedure LoadIntoFormFields;
     procedure SetLocal(AValue: Boolean);
     function Failed(const AMessage: string): Boolean;
+    function FailedWithError(const AMessage: string): Boolean;
   public
     function RDWState: TRALMigRDWState;
     procedure ApplyUpdates; overload;
@@ -314,10 +349,24 @@ type
     function ParamCount: Integer;
     /// Asks the server for the rows again and goes back to the same position.
     procedure Refresh;
+    /// Refresh, with the name RESTDW2RAL gives it.
+    procedure RefreshData;
 
     property Active: Boolean read GetIsActive write SetIsActive;
     /// Sends each Post and Delete at once, without ApplyUpdates.
     property AutoCommitData: Boolean read GetAutoCommitData write SetAutoCommitData;
+    /// Sorts by SortFields after each opening.
+    property AutoSortOnOpen: Boolean read GetAutoSort write SetAutoSort;
+    /// False sends each Post and Delete at once, as AutoCommitData does.
+    property CacheUpdateRecords: Boolean read GetCacheUpdates write SetCacheUpdates;
+    /// Why the last operation failed, '' when it did not.
+    property LastError: string read GetLastError;
+    /// The fields that sort the rows in memory, separated by ';'.
+    property SortFields: string read GetSortFields write SetSortFields;
+    { TBufDataset does not take the direction nor the case: there the order is always
+      ascending and case sensitive }
+    property SortOrder: TRALMigRDWSortOrder read GetSortOrder write SetSortOrder;
+    property SortCaseSens: TRALMigRDWSortCaseSens read GetSortCaseSens write SetSortCaseSens;
     property AutoRefreshAfterCommit: Boolean read GetAutoRefresh write SetAutoRefresh;
     /// RALConnection, with the storage of the connection when the dataset has none.
     property DataBase: TRALDBConnection read GetDataBase write SetDataBase;
@@ -329,6 +378,9 @@ type
     { The dataset whose current record gives the params: RelationFields has the lines
       'field of the master=param', and a param with the name of a field needs none }
     property MasterDataSet: TRALMigRDWDataSet read GetMasterDataSet write SetMasterDataSet;
+    { The fields of the master, separated by ';', that give the params with their names.
+      The rows of a dataset that has it are not deleted with the master, as in RESTDW2RAL }
+    property MasterFields: string read GetMasterFields write SetMasterFields;
     /// Deleting a record of the master deletes the rows of its details.
     property MasterCascadeDelete: Boolean read GetMasterCascade write SetMasterCascade;
     property RelationFields: TStringList read GetRelationFields write SetRelationFields;
@@ -382,6 +434,7 @@ begin
   inherited Create(AOwner);
   FRaiseErrors := True;
   FCascade := True;
+  FAutoSort := True;
 end;
 
 destructor TRALMigRDWState.Destroy;
@@ -412,12 +465,51 @@ begin
   AValue.Hook;
 end;
 
+procedure TRALMigRDWState.TakeFromMaster;
+var
+  vNames, vName: string;
+  vPos: Integer;
+  vField: TField;
+  vParam: TParam;
+begin
+  if (FMaster = nil) or not TDataSet(FMaster.Owner).Active then
+    Exit;
+  vNames := FMasterFields;
+  while Trim(vNames) <> '' do
+  begin
+    vPos := Pos(';', vNames + ';');
+    vName := Trim(Copy(vNames, 1, vPos - 1));
+    vNames := Copy(vNames, vPos + 1, MaxInt);
+    vField := TDataSet(FMaster.Owner).FindField(vName);
+    vParam := TRALMigRDWDataSet(Owner).Params.FindParam(vName);
+    if (vField = nil) or (vParam = nil) then
+      Continue;
+    if vField.DataType = ftAutoInc then
+      vParam.DataType := ftInteger
+    else
+      vParam.DataType := vField.DataType;
+    if vField.IsNull then
+      vParam.Clear
+    else
+      vParam.Value := vField.Value;
+  end;
+end;
+
 procedure TRALMigRDWState.OpenDetails;
 var
   vInt, vPar: Integer;
   vMaster, vDetail: TRALMigRDWDataSet;
   vRelation: TStrings;
   vChanged: Boolean;
+
+  { MasterFields, when the project has it, says which fields go down }
+  function Goes(const AParam: string): Boolean;
+  var
+    vList: string;
+  begin
+    vList := StringReplace(vDetail.MasterFields, ' ', '', [rfReplaceAll]);
+    Result := (vList = '') or (Pos(';' + UpperCase(AParam) + ';', ';' + UpperCase(vList) + ';') > 0);
+  end;
 
   procedure Link(const AField, AParam: string);
   var
@@ -448,6 +540,12 @@ begin
   for vInt := 0 to FDetails.Count - 1 do
   begin
     vDetail := TRALMigRDWDataSet(TRALMigRDWState(FDetails[vInt]).Owner);
+    // RESTDW2RAL, the one with MasterFields, only refreshed the detail that was open
+    if (Trim(vDetail.MasterFields) <> '') and not (vDetail.Active and vMaster.Active) then
+      Continue;
+    // it has nothing to ask the server yet
+    if (Trim(vDetail.SQL.Text) = '') and (vDetail.StoredProcName = '') and not vDetail.Active then
+      Continue;
     if not vMaster.Active then
     begin
       vDetail.Active := False;
@@ -458,7 +556,8 @@ begin
     for vPar := 0 to vRelation.Count - 1 do
       Link(Trim(vRelation.Names[vPar]), Trim(Copy(vRelation[vPar], Pos('=', vRelation[vPar]) + 1, MaxInt)));
     for vPar := 0 to vDetail.Params.Count - 1 do
-      Link(vDetail.Params[vPar].Name, vDetail.Params[vPar].Name);
+      if Goes(vDetail.Params[vPar].Name) then
+        Link(vDetail.Params[vPar].Name, vDetail.Params[vPar].Name);
     if not vChanged then
       Continue;
     vDetail.Active := False;
@@ -534,7 +633,7 @@ end;
 procedure TRALMigRDWState.AfterDelete(ADataSet: TDataSet);
 begin
   Captured;
-  if FAutoCommit then
+  if FAutoCommit or FNoCache then
     TRALMigRDWDataSet(ADataSet).ApplyUpdates;
   if Assigned(FOldDelete) then
     FOldDelete(ADataSet);
@@ -543,7 +642,7 @@ end;
 procedure TRALMigRDWState.AfterPost(ADataSet: TDataSet);
 begin
   Captured;
-  if FAutoCommit then
+  if FAutoCommit or FNoCache then
     TRALMigRDWDataSet(ADataSet).ApplyUpdates;
   if Assigned(FOldPost) then
     FOldPost(ADataSet);
@@ -637,7 +736,9 @@ begin
   for vInt := 0 to FDetails.Count - 1 do
   begin
     vDetail := TRALMigRDWDataSet(TRALMigRDWState(FDetails[vInt]).Owner);
-    if not vDetail.Active then
+    { only RESTDW2RAL links by MasterFields, and there the rows of the detail were not
+      deleted with the master: that is left to the constraint of the database }
+    if (not vDetail.Active) or (Trim(vDetail.MasterFields) <> '') then
       Continue;
     vDetail.First;
     while not vDetail.IsEmpty do
@@ -1615,6 +1716,13 @@ begin
   Result := RDWState.FRaiseErrors;
 end;
 
+function TRALMigRDWDataSetHelper.FailedWithError(const AMessage: string): Boolean;
+begin
+  Result := Failed(AMessage);
+  if not RDWRaisesWithError then
+    Result := False;
+end;
+
 { all of it or nothing, as the pooler of RDW did: the changes go in one transaction }
 procedure TRALMigRDWDataSetHelper.DoApply;
 var
@@ -1717,7 +1825,7 @@ begin
     begin
       Result := False;
       AError := e.Message;
-      if Failed(e.Message) then
+      if FailedWithError(e.Message) then
         raise;
     end;
   end;
@@ -1747,7 +1855,7 @@ begin
     begin
       Result := False;
       AError := e.Message;
-      if Failed(e.Message) then
+      if FailedWithError(e.Message) then
         raise;
     end;
   end;
@@ -1757,7 +1865,8 @@ procedure TRALMigRDWDataSetHelper.ExecProc;
 var
   vError: string;
 begin
-  ExecProc(vError);
+  if not ExecProc(vError) and RaiseErrors then
+    raise Exception.Create(vError);
 end;
 
 function TRALMigRDWDataSetHelper.ExecProc(var AError: string): Boolean;
@@ -1781,7 +1890,7 @@ begin
     begin
       Result := False;
       AError := e.Message;
-      if Failed(e.Message) then
+      if FailedWithError(e.Message) then
         raise;
     end;
   end;
@@ -1816,6 +1925,104 @@ end;
 function TRALMigRDWDataSetHelper.ParamCount: Integer;
 begin
   Result := Params.Count;
+end;
+
+procedure TRALMigRDWDataSetHelper.RefreshData;
+begin
+  Refresh;
+end;
+
+procedure TRALMigRDWDataSetHelper.ApplySort;
+var
+  vNames, vFields: string;
+  vField: string;
+  vPos: Integer;
+begin
+  if not (inherited Active) then
+    Exit;
+  vNames := '';
+  vFields := RDWState.FSortFields + ';';
+  repeat
+    vPos := Pos(';', vFields);
+    vField := Trim(Copy(vFields, 1, vPos - 1));
+    vFields := Copy(vFields, vPos + 1, MaxInt);
+    if vField = '' then
+      Continue;
+    if vNames <> '' then
+      vNames := vNames + ';';
+    vNames := vNames + vField;
+    {$IFDEF FPC}
+    // the bufdataset has no way to ignore the case here
+    if SortOrder = soDesc then
+      vNames := vNames + ' DESC';
+    {$ELSE}
+    if (SortOrder = soDesc) or (SortCaseSens = scNo) then
+      vNames := vNames + ':';
+    if SortOrder = soDesc then
+      vNames := vNames + 'D';
+    if SortCaseSens = scNo then
+      vNames := vNames + 'N';
+    {$ENDIF}
+  until vFields = '';
+  IndexFieldNames := vNames;
+end;
+
+function TRALMigRDWDataSetHelper.GetAutoSort: Boolean;
+begin
+  Result := RDWState.FAutoSort;
+end;
+
+function TRALMigRDWDataSetHelper.GetCacheUpdates: Boolean;
+begin
+  Result := not RDWState.FNoCache;
+end;
+
+function TRALMigRDWDataSetHelper.GetLastError: string;
+begin
+  Result := RDWState.FOpenError;
+end;
+
+function TRALMigRDWDataSetHelper.GetSortCaseSens: TRALMigRDWSortCaseSens;
+begin
+  Result := RDWState.FSortCaseSens;
+end;
+
+function TRALMigRDWDataSetHelper.GetSortFields: string;
+begin
+  Result := RDWState.FSortFields;
+end;
+
+function TRALMigRDWDataSetHelper.GetSortOrder: TRALMigRDWSortOrder;
+begin
+  Result := RDWState.FSortOrder;
+end;
+
+procedure TRALMigRDWDataSetHelper.SetAutoSort(AValue: Boolean);
+begin
+  RDWState.FAutoSort := AValue;
+end;
+
+procedure TRALMigRDWDataSetHelper.SetCacheUpdates(AValue: Boolean);
+begin
+  RDWState.FNoCache := not AValue;
+end;
+
+procedure TRALMigRDWDataSetHelper.SetSortCaseSens(AValue: TRALMigRDWSortCaseSens);
+begin
+  RDWState.FSortCaseSens := AValue;
+  ApplySort;
+end;
+
+procedure TRALMigRDWDataSetHelper.SetSortFields(const AValue: string);
+begin
+  RDWState.FSortFields := AValue;
+  ApplySort;
+end;
+
+procedure TRALMigRDWDataSetHelper.SetSortOrder(AValue: TRALMigRDWSortOrder);
+begin
+  RDWState.FSortOrder := AValue;
+  ApplySort;
 end;
 
 procedure TRALMigRDWDataSetHelper.Refresh;
@@ -2049,6 +2256,7 @@ begin
       Exit;
     vState := RDWState;
     vState.Hook;
+    vState.TakeFromMaster;
     vState.FPending := 0;
     SetLocal((Trim(UpdateTableName) = '') and (vState.FLocal or
       (Trim(UpdateSQL.InsertSQL.Text + UpdateSQL.UpdateSQL.Text + UpdateSQL.DeleteSQL.Text) = '')));
@@ -2080,12 +2288,21 @@ begin
     else
       FindKeys;
   except
+    // with the event nothing is raised here; without it RDW raised whatever RaiseErrors
+    // says, and RESTDW2RAL followed it
     on e: Exception do
-      if Failed(e.Message) then
+      if Assigned(RDWState.FOnGetDataError) then
+        Failed(e.Message)
+      else if RaiseErrors or RDWRaisesWithError then
         raise;
   end;
   if not inherited Active then
     Exit;
+  if RDWState.FAutoSort and (RDWState.FSortFields <> '') then
+  begin
+    ApplySort;
+    First;
+  end;
   if Assigned(AfterOpen) then
     AfterOpen(Self);
   if Active and (not IsEmpty) and Assigned(AfterScroll) then
@@ -2210,6 +2427,16 @@ begin
   Result := nil;
   if RDWState.FMaster <> nil then
     Result := TRALMigRDWDataSet(RDWState.FMaster.Owner);
+end;
+
+function TRALMigRDWDataSetHelper.GetMasterFields: string;
+begin
+  Result := RDWState.FMasterFields;
+end;
+
+procedure TRALMigRDWDataSetHelper.SetMasterFields(const AValue: string);
+begin
+  RDWState.FMasterFields := AValue;
 end;
 
 procedure TRALMigRDWDataSetHelper.SetMasterDataSet(AValue: TRALMigRDWDataSet);

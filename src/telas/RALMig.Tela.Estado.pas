@@ -404,9 +404,10 @@ begin
     vEvid.Free;
   end;
   FConfianca := FMotor.Confianca;
-  // nothing of RAL: look for a framework of the modules (REST DataWare...)
+  // a framework of the modules (REST DataWare...) wins: its project may use RAL
+  // too, and the steps of RAL that are missing go together
   FOrigem := OrigemRAL;
-  if FVersaoDetectada = '' then
+  if (not FDeInformado) or (FVersaoDetectada = '') then
   begin
     vEvid := TStringList.Create;
     try

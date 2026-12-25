@@ -183,7 +183,8 @@
       "item-evento": [
         "OnReplyEvent",
         "OnReplyEventByType",
-        "OnReplyEventStr"
+        "OnReplyEventStr",
+        "OnReplyEventByTypeStr"
       ],
       "item-evento-para": "OnReply",
       "descricao": {
@@ -216,7 +217,8 @@
       "item-evento": [
         "OnReplyEvent",
         "OnReplyEventByType",
-        "OnReplyEventStr"
+        "OnReplyEventStr",
+        "OnReplyEventByTypeStr"
       ],
       "item-evento-para": "OnReply",
       "descricao": {
@@ -249,7 +251,8 @@
       "item-evento": [
         "OnReplyEvent",
         "OnReplyEventByType",
-        "OnReplyEventStr"
+        "OnReplyEventStr",
+        "OnReplyEventByTypeStr"
       ],
       "item-evento-para": "OnReply",
       "descricao": {
@@ -262,6 +265,38 @@
         "en-US": "In %arquivo%, component %nome%: the property %propriedade% (value %valor%) does not exist in %componente%. Set up the RAL equivalent (CORS, authentication, encryption or TLS plugin, or the routes module) and check the migration wiki.",
         "es-ES": "En %arquivo%, componente %nome%: la propiedad %propriedade% (valor %valor%) no existe en %componente%. Configure el equivalente en RAL (plugin de CORS, de autenticación, de cifrado o TLS, o el módulo de rutas) y consulte la wiki de migración."
       }
+    },
+    {
+      "id": "2.0/dbmodule-sql-do-cliente",
+      "acao": "padrao-avisar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr",
+        "form"
+      ],
+      "padrao": {
+        "tipo": "ausencia-atribuicao",
+        "criacao-de": [
+          "TRALDBModule"
+        ],
+        "propriedade": [
+          "OnValidateSQL",
+          "AllowAnySQL"
+        ]
+      },
+      "descricao": {
+        "pt-BR": "No RAL 2.0 o módulo de banco %nome% recusa com HTTP 403 o SQL que os clientes mandam e as stored procedures, até o projeto dizer o que aceita. Antes qualquer comando rodava.",
+        "en-US": "In RAL 2.0 the database module %nome% refuses with HTTP 403 the SQL that the clients send and the stored procedures, until the project says what it accepts. Before, any statement ran.",
+        "es-ES": "En RAL 2.0 el módulo de base de datos %nome% rechaza con HTTP 403 el SQL que mandan los clientes y los procedimientos almacenados, hasta que el proyecto diga qué acepta. Antes se ejecutaba cualquier comando."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, atribua o OnValidateSQL de %nome% (e o OnValidateProc, se os clientes chamam stored procedures) e aceite só os comandos que os seus clientes mandam. O AllowAnySQL libera tudo: só para um servidor em que todo cliente é de confiança.",
+        "en-US": "In %arquivo%, assign OnValidateSQL of %nome% (and OnValidateProc, if the clients call stored procedures) and accept only the statements your clients send. AllowAnySQL lets everything through: only for a server where every client is trusted.",
+        "es-ES": "En %arquivo%, asigne el OnValidateSQL de %nome% (y el OnValidateProc, si los clientes llaman procedimientos almacenados) y acepte solo los comandos que mandan sus clientes. AllowAnySQL deja pasar todo: solo para un servidor en el que todo cliente es de confianza."
+      },
+      "wiki": "dbware.md",
+      "topico": "rdw-banco"
     },
     {
       "id": "2.0/rdw-apoio-banco",
@@ -318,6 +353,7 @@
       "propriedade": "ServerMethodClass",
       "metodo": "AddDataRoute",
       "contexto": "ServerContext",
+      "modulo": "TRALRESTDWModule",
       "descricao": {
         "pt-BR": "A atribuição de ServerMethodClass (e AddDataRoute) vira uma chamada a LigarAoServidor, um método de classe que o migrador cria no DataModule: ele cria no servidor RAL as rotas dos eventos, com o mesmo endereço que tinham no RDW, e cada requisição usa um DataModule próprio.",
         "en-US": "The ServerMethodClass assignment (and AddDataRoute) becomes a call to LigarAoServidor, a class method the migrator creates in the DataModule: it creates the event routes on the RAL server, at the same address they had in RDW, and each request uses its own DataModule.",
@@ -3389,27 +3425,28 @@
         "Filter": "''",
         "FilterOptions": "[]",
         "Inactive": "*",
-        "MassiveType": "mtMassiveCache",
-        "MasterCascadeDelete": "True",
-        "MasterFields": "''",
         "RaiseErrors": "True",
         "ReflectChanges": "False",
         "RelationFields.Strings": "()",
-        "SequenceField": "''",
-        "SequenceName": "''",
-        "ThreadRequest": "False"
+        "ThreadRequest": "False",
+        "CacheUpdateRecords": "True",
+        "MasterFields": "''",
+        "SortFields": "''",
+        "SortOrder": "soAsc",
+        "SortCaseSens": "scYes",
+        "AutoSortOnOpen": "True"
       },
       "sem-efeito": [
         "ActionCursor",
         "Aggregates",
+        "AutoRefreshOnFilterChanged",
         "BinaryCompatibleMode",
         "BinaryRequest",
-        "CacheUpdateRecords",
         "Capacity",
+        "DatabaseCharSet",
         "DataCache",
         "Datapacks",
         "DatasetClosed",
-        "DatabaseCharSet",
         "EncodeStrings",
         "Encoding",
         "FetchOptions.*",
@@ -3418,12 +3455,14 @@
         "FormatOptions.*",
         "InBlockEvents",
         "IndexDefs",
+        "MassiveType",
+        "MasterCascadeDelete",
         "MaxIndexesCount",
         "Options",
+        "RequestTimeout",
         "ResourceOptions.*",
-        "SortCaseSens",
-        "SortFields",
-        "SortOrder",
+        "SequenceField",
+        "SequenceName",
         "StoreDefs",
         "UpdateOptions.*"
       ],
@@ -3458,19 +3497,21 @@
       "por-codigo": [
         "AutoCommitData",
         "AutoRefreshAfterCommit",
+        "AutoSortOnOpen",
+        "CacheUpdateRecords",
         "Filter",
-        "Filtered",
         "FilterOptions",
+        "Filtered",
         "MassiveCache",
-        "MassiveType",
-        "MasterCascadeDelete",
         "MasterDataSet",
+        "MasterFields",
         "OnGetDataError",
         "RaiseErrors",
         "ReflectChanges",
         "RelationFields.Strings",
-        "SequenceField",
-        "SequenceName"
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder"
       ],
       "apoio": "RALMigRDWClient",
       "ligacoes": [
@@ -3488,7 +3529,9 @@
         "lpr"
       ],
       "mapa": {
-        "TRALRESTDWClientSQL": "TRALDBFDMemTable"
+        "TRALRESTDWClientSQL": "TRALDBFDMemTable",
+        "TRALRESTDWSortOrder": "TRALMigRDWSortOrder",
+        "TRALRESTDWSortCaseSens": "TRALMigRDWSortCaseSens"
       },
       "descricao": {
         "pt-BR": "O tipo TRALRESTDWClientSQL nas declarações do código passa a TRALDBFDMemTable.",
@@ -3501,7 +3544,9 @@
         "es-ES": "En %arquivo%, línea %linha%: cambie el tipo %de% por %para%."
       },
       "mapa-lazarus": {
-        "TRALRESTDWClientSQL": "TRALDBBufDataset"
+        "TRALRESTDWClientSQL": "TRALDBBufDataset",
+        "TRALRESTDWSortOrder": "TRALMigRDWSortOrder",
+        "TRALRESTDWSortCaseSens": "TRALMigRDWSortCaseSens"
       }
     },
     {
@@ -4811,27 +4856,28 @@
         "Filter": "''",
         "FilterOptions": "[]",
         "Inactive": "*",
-        "MassiveType": "mtMassiveCache",
-        "MasterCascadeDelete": "True",
-        "MasterFields": "''",
         "RaiseErrors": "True",
         "ReflectChanges": "False",
         "RelationFields.Strings": "()",
-        "SequenceField": "''",
-        "SequenceName": "''",
-        "ThreadRequest": "False"
+        "ThreadRequest": "False",
+        "CacheUpdateRecords": "True",
+        "MasterFields": "''",
+        "SortFields": "''",
+        "SortOrder": "soAsc",
+        "SortCaseSens": "scYes",
+        "AutoSortOnOpen": "True"
       },
       "sem-efeito": [
         "ActionCursor",
         "Aggregates",
+        "AutoRefreshOnFilterChanged",
         "BinaryCompatibleMode",
         "BinaryRequest",
-        "CacheUpdateRecords",
         "Capacity",
+        "DatabaseCharSet",
         "DataCache",
         "Datapacks",
         "DatasetClosed",
-        "DatabaseCharSet",
         "EncodeStrings",
         "Encoding",
         "FetchOptions.*",
@@ -4840,12 +4886,14 @@
         "FormatOptions.*",
         "InBlockEvents",
         "IndexDefs",
+        "MassiveType",
+        "MasterCascadeDelete",
         "MaxIndexesCount",
         "Options",
+        "RequestTimeout",
         "ResourceOptions.*",
-        "SortCaseSens",
-        "SortFields",
-        "SortOrder",
+        "SequenceField",
+        "SequenceName",
         "StoreDefs",
         "UpdateOptions.*"
       ],
@@ -4880,19 +4928,21 @@
       "por-codigo": [
         "AutoCommitData",
         "AutoRefreshAfterCommit",
+        "AutoSortOnOpen",
+        "CacheUpdateRecords",
         "Filter",
-        "Filtered",
         "FilterOptions",
+        "Filtered",
         "MassiveCache",
-        "MassiveType",
-        "MasterCascadeDelete",
         "MasterDataSet",
+        "MasterFields",
         "OnGetDataError",
         "RaiseErrors",
         "ReflectChanges",
         "RelationFields.Strings",
-        "SequenceField",
-        "SequenceName"
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder"
       ],
       "apoio": "RALMigRDWClient",
       "ligacoes": [
@@ -4984,7 +5034,6 @@
         "Inactive": "*",
         "MassiveType": "mtMassiveCache",
         "MasterCascadeDelete": "True",
-        "MasterFields": "''",
         "RaiseErrors": "True",
         "ReflectChanges": "False",
         "RelationFields.Strings": "()",
@@ -5014,6 +5063,7 @@
         "MaxIndexesCount",
         "Options",
         "ResourceOptions.*",
+        "MasterFields",
         "SortCaseSens",
         "SortFields",
         "SortOrder",
@@ -5135,7 +5185,6 @@
         "Inactive": "*",
         "MassiveType": "mtMassiveCache",
         "MasterCascadeDelete": "True",
-        "MasterFields": "''",
         "RaiseErrors": "True",
         "ReflectChanges": "False",
         "RelationFields.Strings": "()",
@@ -5165,6 +5214,7 @@
         "MaxIndexesCount",
         "Options",
         "ResourceOptions.*",
+        "MasterFields",
         "SortCaseSens",
         "SortFields",
         "SortOrder",
@@ -6190,7 +6240,6 @@
         "Inactive": "*",
         "MassiveType": "mtMassiveCache",
         "MasterCascadeDelete": "True",
-        "MasterFields": "''",
         "RaiseErrors": "True",
         "ReflectChanges": "False",
         "RelationFields.Strings": "()",
@@ -6220,6 +6269,7 @@
         "MaxIndexesCount",
         "Options",
         "ResourceOptions.*",
+        "MasterFields",
         "SortCaseSens",
         "SortFields",
         "SortOrder",
@@ -6314,7 +6364,6 @@
         "Inactive": "*",
         "MassiveType": "mtMassiveCache",
         "MasterCascadeDelete": "True",
-        "MasterFields": "''",
         "RaiseErrors": "True",
         "ReflectChanges": "False",
         "RelationFields.Strings": "()",
@@ -6344,6 +6393,7 @@
         "MaxIndexesCount",
         "Options",
         "ResourceOptions.*",
+        "MasterFields",
         "SortCaseSens",
         "SortFields",
         "SortOrder",
@@ -6656,7 +6706,8 @@
         "RALStorageTypes",
         "RALDBTypes",
         "RALMigRDWClient",
-        "RALMigRDWDatabase"
+        "RALMigRDWDatabase",
+        "RALMigRDWDataSet"
       ],
       "pacote": "RALStoragePackage",
       "pacote-lazarus": "ralstoragepackage",
@@ -7603,9 +7654,9 @@
         "lpr"
       ],
       "propriedades": [
-        "BinaryRequest",
+        "AutoRefreshOnFilterChanged",
         "BinaryCompatibleMode",
-        "CacheUpdateRecords",
+        "BinaryRequest",
         "Compression",
         "DataCache",
         "DataCompression",
@@ -7617,9 +7668,14 @@
         "hEncodeStrings",
         "IgnoreEchoPooler",
         "InBlockEvents",
+        "MassiveType",
+        "MasterCascadeDelete",
         "PoolerNotFoundMessage",
         "RedirectMaximum",
-        "StrsTrim2Len"
+        "SequenceField",
+        "SequenceName",
+        "StrsTrim2Len",
+        "ThreadRequest"
       ],
       "classes": [
         "TRALClient",
@@ -7688,10 +7744,12 @@
         "ApplyUpdates",
         "AutoCommitData",
         "AutoRefreshAfterCommit",
+        "AutoSortOnOpen",
+        "CacheUpdateRecords",
         "ClearMassive",
         "Close",
-        "ConnectTimeOut",
         "Connected",
+        "ConnectTimeOut",
         "DataBase",
         "DataRoute",
         "ExecOrOpen",
@@ -7701,12 +7759,14 @@
         "GetKeyFieldNames",
         "GetTableNames",
         "InsertMySQLReturnID",
+        "LastError",
         "Login",
         "MassiveCache",
         "MassiveCount",
         "MassiveType",
         "MasterCascadeDelete",
         "MasterDataSet",
+        "MasterFields",
         "OnBeforeConnect",
         "OnConnection",
         "OnGetDataError",
@@ -7721,11 +7781,15 @@
         "RaiseErrors",
         "ReflectChanges",
         "Refresh",
+        "RefreshData",
         "RelationFields",
         "RequestTimeOut",
         "SequenceField",
         "SequenceName",
         "ServerContext",
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
         "TableName",
         "TypeRequest",
         "UpdateTableName"
@@ -7738,7 +7802,13 @@
         "mtMassiveCache",
         "mtMassiveObject",
         "TDWMassiveCache",
-        "TRESTDWMassiveCache"
+        "TRESTDWMassiveCache",
+        "soAsc",
+        "soDesc",
+        "scYes",
+        "scNo",
+        "TRALMigRDWSortOrder",
+        "TRALMigRDWSortCaseSens"
       ],
       "descricao": {
         "pt-BR": "O que o seu código usa na conexão e nos datasets remotos (Active, PoolerService, ApplyUpdates(Erro), ExecSQL(Erro)...) vem da unit RALMigRDWClient, criada no seu projeto sobre os componentes do RAL.",
@@ -9280,7 +9350,6 @@
         "AutoCommitData",
         "AutoRefreshAfterCommit",
         "BinaryRequest",
-        "CacheUpdateRecords",
         "BinaryCompatibleMode",
         "Datapacks",
         "ConnectionStatus",
@@ -9498,7 +9567,8 @@
         "RALStorageTypes",
         "RALDBTypes",
         "RALMigRDWClient",
-        "RALMigRDWDatabase"
+        "RALMigRDWDatabase",
+        "RALMigRDWDataSet"
       ],
       "pacote": "RALStoragePackage",
       "pacote-lazarus": "ralstoragepackage",

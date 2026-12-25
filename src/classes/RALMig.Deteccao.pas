@@ -236,7 +236,10 @@ begin
     FTodas := FTodas or (1 shl vInt);
     for vPac := 0 to vApi.PacoteCount - 1 do
       FNomesPacotes[vInt].Add(vApi.Pacotes[vPac].Nome);
-    FNomesUnits[vInt].AddStrings(vApi.Unidades);
+    // the list is 'unit=file'; the third party units that RAL carries prove nothing
+    for vPac := 0 to vApi.Unidades.Count - 1 do
+      if SameText(Copy(vApi.Unidades.Names[vPac], 1, 3), 'RAL') then
+        FNomesUnits[vInt].Add(vApi.Unidades.Names[vPac]);
   end;
 end;
 

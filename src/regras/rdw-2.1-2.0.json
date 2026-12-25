@@ -3865,7 +3865,6 @@
         "Inactive": "*",
         "MassiveType": "mtMassiveCache",
         "MasterCascadeDelete": "True",
-        "MasterFields": "''",
         "RaiseErrors": "True",
         "ReflectChanges": "False",
         "RelationFields.Strings": "()",
@@ -3895,6 +3894,7 @@
         "MaxIndexesCount",
         "Options",
         "ResourceOptions.*",
+        "MasterFields",
         "SortCaseSens",
         "SortFields",
         "SortOrder",
@@ -4062,7 +4062,6 @@
         "Inactive": "*",
         "MassiveType": "mtMassiveCache",
         "MasterCascadeDelete": "True",
-        "MasterFields": "''",
         "RaiseErrors": "True",
         "ReflectChanges": "False",
         "RelationFields.Strings": "()",
@@ -4092,6 +4091,7 @@
         "MaxIndexesCount",
         "Options",
         "ResourceOptions.*",
+        "MasterFields",
         "SortCaseSens",
         "SortFields",
         "SortOrder",
@@ -4213,7 +4213,6 @@
         "Inactive": "*",
         "MassiveType": "mtMassiveCache",
         "MasterCascadeDelete": "True",
-        "MasterFields": "''",
         "RaiseErrors": "True",
         "ReflectChanges": "False",
         "RelationFields.Strings": "()",
@@ -4243,6 +4242,7 @@
         "MaxIndexesCount",
         "Options",
         "ResourceOptions.*",
+        "MasterFields",
         "SortCaseSens",
         "SortFields",
         "SortOrder",
@@ -4555,7 +4555,8 @@
         "RALStorageTypes",
         "RALDBTypes",
         "RALMigRDWClient",
-        "RALMigRDWDatabase"
+        "RALMigRDWDatabase",
+        "RALMigRDWDataSet"
       ],
       "pacote": "RALStoragePackage",
       "pacote-lazarus": "ralstoragepackage",
@@ -5186,8 +5187,9 @@
         "lpr"
       ],
       "propriedades": [
-        "BinaryRequest",
+        "AutoRefreshOnFilterChanged",
         "BinaryCompatibleMode",
+        "BinaryRequest",
         "CacheUpdateRecords",
         "Compression",
         "DataCache",
@@ -5200,9 +5202,14 @@
         "hEncodeStrings",
         "IgnoreEchoPooler",
         "InBlockEvents",
+        "MasterFields",
         "PoolerNotFoundMessage",
         "RedirectMaximum",
-        "StrsTrim2Len"
+        "SortCaseSens",
+        "SortFields",
+        "SortOrder",
+        "StrsTrim2Len",
+        "ThreadRequest"
       ],
       "classes": [
         "TRALClient",
@@ -6785,7 +6792,8 @@
         "RALStorageTypes",
         "RALDBTypes",
         "RALMigRDWClient",
-        "RALMigRDWDatabase"
+        "RALMigRDWDatabase",
+        "RALMigRDWDataSet"
       ],
       "pacote": "RALStoragePackage",
       "pacote-lazarus": "ralstoragepackage",

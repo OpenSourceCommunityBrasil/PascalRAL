@@ -955,6 +955,37 @@
       "wiki": "migrar-para-2.0.md#pacotes-renomeados"
     },
     {
+      "id": "2.0/dbmodule-sql-do-cliente",
+      "acao": "padrao-avisar",
+      "onde": [
+        "pas",
+        "dpr",
+        "lpr",
+        "form"
+      ],
+      "padrao": {
+        "tipo": "ausencia-atribuicao",
+        "criacao-de": [
+          "TRALDBModule"
+        ],
+        "propriedade": [
+          "OnValidateSQL",
+          "AllowAnySQL"
+        ]
+      },
+      "descricao": {
+        "pt-BR": "No RAL 2.0 o módulo de banco %nome% recusa com HTTP 403 o SQL que os clientes mandam e as stored procedures, até o projeto dizer o que aceita. Antes qualquer comando rodava.",
+        "en-US": "In RAL 2.0 the database module %nome% refuses with HTTP 403 the SQL that the clients send and the stored procedures, until the project says what it accepts. Before, any statement ran.",
+        "es-ES": "En RAL 2.0 el módulo de base de datos %nome% rechaza con HTTP 403 el SQL que mandan los clientes y los procedimientos almacenados, hasta que el proyecto diga qué acepta. Antes se ejecutaba cualquier comando."
+      },
+      "manual": {
+        "pt-BR": "Em %arquivo%, atribua o OnValidateSQL de %nome% (e o OnValidateProc, se os clientes chamam stored procedures) e aceite só os comandos que os seus clientes mandam. O AllowAnySQL libera tudo: só para um servidor em que todo cliente é de confiança.",
+        "en-US": "In %arquivo%, assign OnValidateSQL of %nome% (and OnValidateProc, if the clients call stored procedures) and accept only the statements your clients send. AllowAnySQL lets everything through: only for a server where every client is trusted.",
+        "es-ES": "En %arquivo%, asigne el OnValidateSQL de %nome% (y el OnValidateProc, si los clientes llaman procedimientos almacenados) y acepte solo los comandos que mandan sus clientes. AllowAnySQL deja pasar todo: solo para un servidor en el que todo cliente es de confianza."
+      },
+      "wiki": "dbware.md"
+    },
+    {
       "id": "2.0/pacote-db",
       "acao": "padrao-avisar",
       "onde": [],

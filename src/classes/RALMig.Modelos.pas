@@ -28,7 +28,9 @@ const
     '      (the server context) it was given;' + LineEnding +
     '    - a parameter declared in the event that the client did not send is there,' + LineEnding +
     '      with its default value or empty, instead of nil;' + LineEnding +
-    '    - the answer is application/json unless the handler says otherwise.' + LineEnding +
+    '    - the answer is application/json unless the handler says otherwise;' + LineEnding +
+    '    - the check an event has of its own (OnAuthRequest) runs before it and may' + LineEnding +
+    '      refuse the request, and the OnCreate of the component runs before both.' + LineEnding +
     '' + LineEnding +
     '  Everything in it is plain RAL: rewrite the routes with CreateRoute and delete' + LineEnding +
     '  this unit whenever you want. }' + LineEnding +
@@ -52,16 +54,27 @@ const
     '  TRALMigRDWOption = (mroPureJSON, mroRefuse);' + LineEnding +
     '  TRALMigRDWOptions = set of TRALMigRDWOption;' + LineEnding +
     '' + LineEnding +
+    '  { The check an event has of its own: ARejected = True refuses the request with' + LineEnding +
+    '    AStatusCode and AResultError. ARequestHeader has the headers of the request;' + LineEnding +
+    '    what is added to it goes in the answer. }' + LineEnding +
+    '  TRALMigRDWAuthRequest = procedure(ARequest: TRALRequest; var ARejected: Boolean;' + LineEnding +
+    '    var AResultError: string; var AStatusCode: Integer; ARequestHeader: TStringList) of object;' + LineEnding +
+    '  /// OnCreate of the component the events were in.' + LineEnding +
+    '  TRALMigRDWCreate = procedure(ASelf: TComponent) of object;' + LineEnding +
+    '' + LineEnding +
     '  TRALMigRDWRoutes = class;' + LineEnding +
     '' + LineEnding +
     '  /// One event: creates the data module, calls its handler and frees it.' + LineEnding +
     '  TRALMigRDWEvent = class' + LineEnding +
     '  private' + LineEnding +
+    '    FAuthHandler: string;' + LineEnding +
     '    FHandler: string;' + LineEnding +
     '    FName: string;' + LineEnding +
     '    FOptions: TRALMigRDWOptions;' + LineEnding +
     '    FParams: TStringList;' + LineEnding +
     '    FRoutes: TRALMigRDWRoutes;' + LineEnding +
+    '    /// Runs the check of the event; False when it refused and answered.' + LineEnding +
+    '    function Allowed(AModule: TObject; ARequest: TRALRequest; AResponse: TRALResponse): Boolean;' + LineEnding +
     '    procedure CreateMissingParams(ARequest: TRALRequest);' + LineEnding +
     '  public' + LineEnding +
     '    constructor Create(ARoutes: TRALMigRDWRoutes; const AName, AHandler: string;' + LineEnding +
@@ -79,8 +92,12 @@ const
     '    FClass: TComponentClass;' + LineEnding +
     '    FComponent: string;' + LineEnding +
     '    FContextName: string;' + LineEnding +
+    '    FCreateHandler: string;' + LineEnding +
     '    FEvents: TList;' + LineEnding +
     '    FPrefixes: string;' + LineEnding +
+    '    procedure CheckHandler(const AHandler, AEvent: string);' + LineEnding +
+    '    function GetClassModule: string;' + LineEnding +
+    '    procedure SetCreateHandler(const AValue: string);' + LineEnding +
     '  protected' + LineEnding +
     '    function DefaultContentType: StringRAL; override;' + LineEnding +
     '  public' + LineEnding +
@@ -93,6 +110,12 @@ const
     '    procedure AddEvent(const AName, AHandler: string; const AParams: array of string;' + LineEnding +
     '      AMethods: TRALMethods = [amALL]; AOptions: TRALMigRDWOptions = [];' + LineEnding +
     '      APublic: TRALMethods = []);' + LineEnding +
+    '    /// The published method AHandler (TRALMigRDWAuthRequest) decides whether the event runs.' + LineEnding +
+    '    procedure AddAuthRequest(const AName, AHandler: string);' + LineEnding +
+    '    /// Name of the class of the data module that answers.' + LineEnding +
+    '    property ClassModule: string read GetClassModule;' + LineEnding +
+    '    /// Published method (TRALMigRDWCreate) called on the data module before the event.' + LineEnding +
+    '    property CreateHandler: string read FCreateHandler write SetCreateHandler;' + LineEnding +
     '    /// Class of the data module that answers.' + LineEnding +
     '    property ModuleClass: TComponentClass read FClass;' + LineEnding +
     '  end;' + LineEnding +
@@ -103,6 +126,10 @@ const
     '  answers by. APrefixes is a list separated by commas (''/'', ''/,/context''). }' + LineEnding +
     'function RALMigRDWLink(AServer: TRALServer; AClass: TComponentClass;' + LineEnding +
     '  const AComponent, AContextName, APrefixes: string): TRALMigRDWRoutes;' + LineEnding +
+    '' + LineEnding +
+    '{ The routes RALMigRDWLink made for AClass on AServer, the ones of its first' + LineEnding +
+    '  component; nil when there are none }' + LineEnding +
+    'function RALMigRDWRoutes(AServer: TRALServer; AClass: TComponentClass): TRALMigRDWRoutes;' + LineEnding +
     '' + LineEnding +
     '{ The data module of AClass that serves ARequest: made on the first call, the same one' + LineEnding +
     '  in the login and in the event, and freed when the request ends }' + LineEnding +
@@ -279,6 +306,22 @@ const
     '  end;' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
+    'function RALMigRDWRoutes(AServer: TRALServer; AClass: TComponentClass): TRALMigRDWRoutes;' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := nil;' + LineEnding +
+    '  if AServer = nil then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  for vInt := 0 to AServer.ComponentCount - 1 do' + LineEnding +
+    '    if (AServer.Components[vInt] is TRALMigRDWRoutes) and' + LineEnding +
+    '       (TRALMigRDWRoutes(AServer.Components[vInt]).FClass = AClass) then' + LineEnding +
+    '    begin' + LineEnding +
+    '      Result := TRALMigRDWRoutes(AServer.Components[vInt]);' + LineEnding +
+    '      Exit;' + LineEnding +
+    '    end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
     '{ TRALMigRDWEvent }' + LineEnding +
     '' + LineEnding +
     'constructor TRALMigRDWEvent.Create(ARoutes: TRALMigRDWRoutes; const AName,' + LineEnding +
@@ -375,6 +418,51 @@ const
     '  end;' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
+    'function TRALMigRDWEvent.Allowed(AModule: TObject; ARequest: TRALRequest;' + LineEnding +
+    '  AResponse: TRALResponse): Boolean;' + LineEnding +
+    'var' + LineEnding +
+    '  vError: string;' + LineEnding +
+    '  vHeader, vSent: TStringList;' + LineEnding +
+    '  vInt, vPos, vStatus: Integer;' + LineEnding +
+    '  vMethod: TMethod;' + LineEnding +
+    '  vParam: TRALParam;' + LineEnding +
+    '  vRejected: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := True;' + LineEnding +
+    '  if FAuthHandler = '''' then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vRejected := False;' + LineEnding +
+    '  vError := '''';' + LineEnding +
+    '  vStatus := 401;' + LineEnding +
+    '  vHeader := TStringList.Create;' + LineEnding +
+    '  vSent := TStringList.Create;' + LineEnding +
+    '  try' + LineEnding +
+    '    for vInt := 0 to ARequest.Params.Count - 1 do' + LineEnding +
+    '    begin' + LineEnding +
+    '      vParam := ARequest.Params.Index[vInt];' + LineEnding +
+    '      if vParam.Kind = rpkHEADER then' + LineEnding +
+    '        vHeader.Add(string(vParam.ParamName) + ''='' + string(vParam.AsString));' + LineEnding +
+    '    end;' + LineEnding +
+    '    vSent.Assign(vHeader);' + LineEnding +
+    '    vMethod.Data := AModule;' + LineEnding +
+    '    vMethod.Code := AModule.MethodAddress(FAuthHandler);' + LineEnding +
+    '    TRALMigRDWAuthRequest(vMethod)(ARequest, vRejected, vError, vStatus, vHeader);' + LineEnding +
+    '    Result := not vRejected;' + LineEnding +
+    '    if vRejected then' + LineEnding +
+    '      AResponse.Answer(vStatus, StringRAL(vError), rctTEXTPLAIN);' + LineEnding +
+    '    for vInt := 0 to vHeader.Count - 1 do' + LineEnding +
+    '    begin' + LineEnding +
+    '      vPos := Pos(''='', vHeader[vInt]);' + LineEnding +
+    '      if (vPos > 1) and (vSent.IndexOf(vHeader[vInt]) < 0) then' + LineEnding +
+    '        AResponse.Params.AddParam(StringRAL(Copy(vHeader[vInt], 1, vPos - 1)),' + LineEnding +
+    '          StringRAL(Copy(vHeader[vInt], vPos + 1, MaxInt)), rpkHEADER);' + LineEnding +
+    '    end;' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vHeader);' + LineEnding +
+    '    FreeAndNil(vSent);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
     'procedure TRALMigRDWEvent.Reply(ARequest: TRALRequest; AResponse: TRALResponse);' + LineEnding +
     'var' + LineEnding +
     '  vModule: TComponent;' + LineEnding +
@@ -402,6 +490,13 @@ const
     '    if vField <> nil then' + LineEnding +
     '      vField^ := FRoutes;' + LineEnding +
     '    vMethod.Data := vModule;' + LineEnding +
+    '    if FRoutes.CreateHandler <> '''' then' + LineEnding +
+    '    begin' + LineEnding +
+    '      vMethod.Code := vModule.MethodAddress(FRoutes.CreateHandler);' + LineEnding +
+    '      TRALMigRDWCreate(vMethod)(FRoutes);' + LineEnding +
+    '    end;' + LineEnding +
+    '    if not Allowed(vModule, ARequest, AResponse) then' + LineEnding +
+    '      Exit;' + LineEnding +
     '    vMethod.Code := vModule.MethodAddress(FHandler);' + LineEnding +
     '    TRALOnReply(vMethod)(ARequest, AResponse);' + LineEnding +
     '    NameLoneParam(AResponse);' + LineEnding +
@@ -440,6 +535,34 @@ const
     '  Result := rctAPPLICATIONJSON;' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
+    'procedure TRALMigRDWRoutes.CheckHandler(const AHandler, AEvent: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  if FClass.MethodAddress(AHandler) = nil then' + LineEnding +
+    '    raise Exception.CreateFmt(''RALMigRDW: %s.%s, the handler of the event %s, is not a published method'',' + LineEnding +
+    '      [FClass.ClassName, AHandler, AEvent]);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWRoutes.GetClassModule: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := FClass.ClassName;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWRoutes.SetCreateHandler(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  CheckHandler(AValue, ''OnCreate'');' + LineEnding +
+    '  FCreateHandler := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWRoutes.AddAuthRequest(const AName, AHandler: string);' + LineEnding +
+    'var' + LineEnding +
+    '  vInt: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  CheckHandler(AHandler, AName);' + LineEnding +
+    '  for vInt := 0 to FEvents.Count - 1 do' + LineEnding +
+    '    if SameText(TRALMigRDWEvent(FEvents[vInt]).Name, AName) then' + LineEnding +
+    '      TRALMigRDWEvent(FEvents[vInt]).FAuthHandler := AHandler;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
     'procedure TRALMigRDWRoutes.AddEvent(const AName, AHandler: string;' + LineEnding +
     '  const AParams: array of string; AMethods: TRALMethods; AOptions: TRALMigRDWOptions;' + LineEnding +
     '  APublic: TRALMethods);' + LineEnding +
@@ -462,9 +585,7 @@ const
     '  for vInt := 0 to FEvents.Count - 1 do' + LineEnding +
     '    if SameText(TRALMigRDWEvent(FEvents[vInt]).Name, AName) then' + LineEnding +
     '      Exit;' + LineEnding +
-    '  if FClass.MethodAddress(AHandler) = nil then' + LineEnding +
-    '    raise Exception.CreateFmt(''RALMigRDW: %s.%s, the handler of the event %s, is not a published method'',' + LineEnding +
-    '      [FClass.ClassName, AHandler, AName]);' + LineEnding +
+    '  CheckHandler(AHandler, AName);' + LineEnding +
     '  vEvent := TRALMigRDWEvent.Create(Self, AName, AHandler, AParams, AOptions);' + LineEnding +
     '  FEvents.Add(vEvent);' + LineEnding +
     '  vPrefixes := TStringList.Create;' + LineEnding +
@@ -1623,6 +1744,13 @@ const
     '  trHttp = RALMigRDWAddress.trHttp;' + LineEnding +
     '  trHttps = RALMigRDWAddress.trHttps;' + LineEnding +
     '' + LineEnding +
+    'const' + LineEnding +
+    '  { ApplyUpdates(Error), ExecSQL(Error) and ExecProc(Error) that failed: REST DataWare gave' + LineEnding +
+    '    False and, with RaiseErrors, raised too; RESTDW2RAL only gave False. An Open with no' + LineEnding +
+    '    OnGetDataError: RDW always raised, RESTDW2RAL only with RaiseErrors. The migrator writes' + LineEnding +
+    '    here the one of the project. }' + LineEnding +
+    '  RDWRaisesWithError = True;' + LineEnding +
+    '' + LineEnding +
     'type' + LineEnding +
     '  /// The remote dataset of the compiler: over the FireDAC memtable or TBufDataset.' + LineEnding +
     '  TRALMigRDWDataSet = {$IFDEF FPC}TRALDBBufDataset{$ELSE}TRALDBFDMemTable{$ENDIF};' + LineEnding +
@@ -1660,6 +1788,10 @@ const
     '  TRESTDWMassiveCache = TDWMassiveCache;' + LineEnding +
     '' + LineEnding +
     '  TRALMigRDWBeforeConnect = procedure(Sender: TComponent) of object;' + LineEnding +
+    '  /// The order of SortFields, which RESTDW2RAL applied to the rows in memory.' + LineEnding +
+    '  TRALMigRDWSortOrder = (soAsc, soDesc);' + LineEnding +
+    '  TRALMigRDWSortCaseSens = (scYes, scNo);' + LineEnding +
+    '' + LineEnding +
     '  TRALMigRDWResult = procedure(Sucess: Boolean; const Error: string) of object;' + LineEnding +
     '' + LineEnding +
     '  { What RDW kept in the component and RAL has no place for. It is a child of the' + LineEnding +
@@ -1688,6 +1820,7 @@ const
     '    FStorage: TRALStorageLink;' + LineEnding +
     '    // dataset' + LineEnding +
     '    FAutoCommit: Boolean;' + LineEnding +
+    '    FAutoSort: Boolean;' + LineEnding +
     '    FAutoRefresh: Boolean;' + LineEnding +
     '    FCaptured: TRALDBSQLCache;' + LineEnding +
     '    FCascade: Boolean;' + LineEnding +
@@ -1705,6 +1838,7 @@ const
     '    FLocal: Boolean;' + LineEnding +
     '    FMassiveCache: TDWMassiveCache;' + LineEnding +
     '    FMaster: TRALMigRDWState;' + LineEnding +
+    '    FMasterFields: string;' + LineEnding +
     '    FMassiveType: TMassiveType;' + LineEnding +
     '    FMuted: Integer;' + LineEnding +
     '    FOldBeforeDelete: TDataSetNotifyEvent;' + LineEnding +
@@ -1719,11 +1853,16 @@ const
     '    FPending: Integer;' + LineEnding +
     '    FQuiet: Integer;' + LineEnding +
     '    FRaiseErrors: Boolean;' + LineEnding +
+    '    /// CacheUpdateRecords = False: each change is sent at once.' + LineEnding +
+    '    FNoCache: Boolean;' + LineEnding +
     '    FRelation: TStringList;' + LineEnding +
     '    FSequenceField: string;' + LineEnding +
     '    FSequenceName: string;' + LineEnding +
     '    /// The form of the statement that asks for the next value, once it worked.' + LineEnding +
     '    FSequenceSQL: string;' + LineEnding +
+    '    FSortCaseSens: TRALMigRDWSortCaseSens;' + LineEnding +
+    '    FSortFields: string;' + LineEnding +
+    '    FSortOrder: TRALMigRDWSortOrder;' + LineEnding +
     '    procedure AfterClose(ADataSet: TDataSet);' + LineEnding +
     '    procedure AfterDelete(ADataSet: TDataSet);' + LineEnding +
     '    procedure AfterPost(ADataSet: TDataSet);' + LineEnding +
@@ -1740,6 +1879,8 @@ const
     '    { Gives the params of the details the values of the current record and opens again' + LineEnding +
     '      the ones that changed }' + LineEnding +
     '    procedure OpenDetails;' + LineEnding +
+    '    /// The params MasterFields links, before the request.' + LineEnding +
+    '    procedure TakeFromMaster;' + LineEnding +
     '    procedure SetMaster(AValue: TRALMigRDWState);' + LineEnding +
     '    { Between Mute and Unmute the events of the dataset and of its fields are quiet:' + LineEnding +
     '      RDW fired none of them for the rows that come from the server }' + LineEnding +
@@ -1835,33 +1976,47 @@ const
     '    function GetAutoCommitData: Boolean;' + LineEnding +
     '    function GetAutoRefresh: Boolean;' + LineEnding +
     '    function GetDataBase: TRALDBConnection;' + LineEnding +
+    '    function GetAutoSort: Boolean;' + LineEnding +
+    '    function GetCacheUpdates: Boolean;' + LineEnding +
     '    function GetIsActive: Boolean;' + LineEnding +
+    '    function GetLastError: string;' + LineEnding +
     '    function GetMassiveCache: TDWMassiveCache;' + LineEnding +
     '    function GetMassiveType: TMassiveType;' + LineEnding +
     '    function GetOnGetDataError: TRALMigRDWResult;' + LineEnding +
     '    function GetMasterCascade: Boolean;' + LineEnding +
     '    function GetMasterDataSet: TRALMigRDWDataSet;' + LineEnding +
+    '    function GetMasterFields: string;' + LineEnding +
     '    function GetRaiseErrors: Boolean;' + LineEnding +
     '    function GetRelationFields: TStringList;' + LineEnding +
     '    function GetSequenceField: string;' + LineEnding +
     '    function GetSequenceName: string;' + LineEnding +
+    '    function GetSortCaseSens: TRALMigRDWSortCaseSens;' + LineEnding +
+    '    function GetSortFields: string;' + LineEnding +
+    '    function GetSortOrder: TRALMigRDWSortOrder;' + LineEnding +
     '    function GetTableName: string;' + LineEnding +
     '    function GetUpdateTableName: string;' + LineEnding +
     '    procedure SetAutoCommitData(AValue: Boolean);' + LineEnding +
     '    procedure SetAutoRefresh(AValue: Boolean);' + LineEnding +
     '    procedure SetDataBase(AValue: TRALDBConnection);' + LineEnding +
+    '    procedure SetAutoSort(AValue: Boolean);' + LineEnding +
+    '    procedure SetCacheUpdates(AValue: Boolean);' + LineEnding +
     '    procedure SetIsActive(AValue: Boolean);' + LineEnding +
     '    procedure SetMassiveCache(AValue: TDWMassiveCache);' + LineEnding +
     '    procedure SetMassiveType(AValue: TMassiveType);' + LineEnding +
     '    procedure SetMasterCascade(AValue: Boolean);' + LineEnding +
     '    procedure SetMasterDataSet(AValue: TRALMigRDWDataSet);' + LineEnding +
+    '    procedure SetMasterFields(const AValue: string);' + LineEnding +
     '    procedure SetOnGetDataError(const AValue: TRALMigRDWResult);' + LineEnding +
     '    procedure SetRaiseErrors(AValue: Boolean);' + LineEnding +
     '    procedure SetRelationFields(AValue: TStringList);' + LineEnding +
     '    procedure SetSequenceField(const AValue: string);' + LineEnding +
     '    procedure SetSequenceName(const AValue: string);' + LineEnding +
+    '    procedure SetSortCaseSens(AValue: TRALMigRDWSortCaseSens);' + LineEnding +
+    '    procedure SetSortFields(const AValue: string);' + LineEnding +
+    '    procedure SetSortOrder(AValue: TRALMigRDWSortOrder);' + LineEnding +
     '    procedure SetTableName(const AValue: string);' + LineEnding +
     '    procedure SetUpdateTableName(const AValue: string);' + LineEnding +
+    '    procedure ApplySort;' + LineEnding +
     '    function CanRefresh: Boolean;' + LineEnding +
     '    /// False when the connection failed, which OnConnection already told.' + LineEnding +
     '    function Connect: Boolean;' + LineEnding +
@@ -1877,6 +2032,7 @@ const
     '    procedure LoadIntoFormFields;' + LineEnding +
     '    procedure SetLocal(AValue: Boolean);' + LineEnding +
     '    function Failed(const AMessage: string): Boolean;' + LineEnding +
+    '    function FailedWithError(const AMessage: string): Boolean;' + LineEnding +
     '  public' + LineEnding +
     '    function RDWState: TRALMigRDWState;' + LineEnding +
     '    procedure ApplyUpdates; overload;' + LineEnding +
@@ -1905,10 +2061,24 @@ const
     '    function ParamCount: Integer;' + LineEnding +
     '    /// Asks the server for the rows again and goes back to the same position.' + LineEnding +
     '    procedure Refresh;' + LineEnding +
+    '    /// Refresh, with the name RESTDW2RAL gives it.' + LineEnding +
+    '    procedure RefreshData;' + LineEnding +
     '' + LineEnding +
     '    property Active: Boolean read GetIsActive write SetIsActive;' + LineEnding +
     '    /// Sends each Post and Delete at once, without ApplyUpdates.' + LineEnding +
     '    property AutoCommitData: Boolean read GetAutoCommitData write SetAutoCommitData;' + LineEnding +
+    '    /// Sorts by SortFields after each opening.' + LineEnding +
+    '    property AutoSortOnOpen: Boolean read GetAutoSort write SetAutoSort;' + LineEnding +
+    '    /// False sends each Post and Delete at once, as AutoCommitData does.' + LineEnding +
+    '    property CacheUpdateRecords: Boolean read GetCacheUpdates write SetCacheUpdates;' + LineEnding +
+    '    /// Why the last operation failed, '''' when it did not.' + LineEnding +
+    '    property LastError: string read GetLastError;' + LineEnding +
+    '    /// The fields that sort the rows in memory, separated by '';''.' + LineEnding +
+    '    property SortFields: string read GetSortFields write SetSortFields;' + LineEnding +
+    '    { TBufDataset does not take the direction nor the case: there the order is always' + LineEnding +
+    '      ascending and case sensitive }' + LineEnding +
+    '    property SortOrder: TRALMigRDWSortOrder read GetSortOrder write SetSortOrder;' + LineEnding +
+    '    property SortCaseSens: TRALMigRDWSortCaseSens read GetSortCaseSens write SetSortCaseSens;' + LineEnding +
     '    property AutoRefreshAfterCommit: Boolean read GetAutoRefresh write SetAutoRefresh;' + LineEnding +
     '    /// RALConnection, with the storage of the connection when the dataset has none.' + LineEnding +
     '    property DataBase: TRALDBConnection read GetDataBase write SetDataBase;' + LineEnding +
@@ -1920,6 +2090,9 @@ const
     '    { The dataset whose current record gives the params: RelationFields has the lines' + LineEnding +
     '      ''field of the master=param'', and a param with the name of a field needs none }' + LineEnding +
     '    property MasterDataSet: TRALMigRDWDataSet read GetMasterDataSet write SetMasterDataSet;' + LineEnding +
+    '    { The fields of the master, separated by '';'', that give the params with their names.' + LineEnding +
+    '      The rows of a dataset that has it are not deleted with the master, as in RESTDW2RAL }' + LineEnding +
+    '    property MasterFields: string read GetMasterFields write SetMasterFields;' + LineEnding +
     '    /// Deleting a record of the master deletes the rows of its details.' + LineEnding +
     '    property MasterCascadeDelete: Boolean read GetMasterCascade write SetMasterCascade;' + LineEnding +
     '    property RelationFields: TStringList read GetRelationFields write SetRelationFields;' + LineEnding +
@@ -1973,6 +2146,7 @@ const
     '  inherited Create(AOwner);' + LineEnding +
     '  FRaiseErrors := True;' + LineEnding +
     '  FCascade := True;' + LineEnding +
+    '  FAutoSort := True;' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
     'destructor TRALMigRDWState.Destroy;' + LineEnding +
@@ -2003,12 +2177,51 @@ const
     '  AValue.Hook;' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
+    'procedure TRALMigRDWState.TakeFromMaster;' + LineEnding +
+    'var' + LineEnding +
+    '  vNames, vName: string;' + LineEnding +
+    '  vPos: Integer;' + LineEnding +
+    '  vField: TField;' + LineEnding +
+    '  vParam: TParam;' + LineEnding +
+    'begin' + LineEnding +
+    '  if (FMaster = nil) or not TDataSet(FMaster.Owner).Active then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vNames := FMasterFields;' + LineEnding +
+    '  while Trim(vNames) <> '''' do' + LineEnding +
+    '  begin' + LineEnding +
+    '    vPos := Pos('';'', vNames + '';'');' + LineEnding +
+    '    vName := Trim(Copy(vNames, 1, vPos - 1));' + LineEnding +
+    '    vNames := Copy(vNames, vPos + 1, MaxInt);' + LineEnding +
+    '    vField := TDataSet(FMaster.Owner).FindField(vName);' + LineEnding +
+    '    vParam := TRALMigRDWDataSet(Owner).Params.FindParam(vName);' + LineEnding +
+    '    if (vField = nil) or (vParam = nil) then' + LineEnding +
+    '      Continue;' + LineEnding +
+    '    if vField.DataType = ftAutoInc then' + LineEnding +
+    '      vParam.DataType := ftInteger' + LineEnding +
+    '    else' + LineEnding +
+    '      vParam.DataType := vField.DataType;' + LineEnding +
+    '    if vField.IsNull then' + LineEnding +
+    '      vParam.Clear' + LineEnding +
+    '    else' + LineEnding +
+    '      vParam.Value := vField.Value;' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
     'procedure TRALMigRDWState.OpenDetails;' + LineEnding +
     'var' + LineEnding +
     '  vInt, vPar: Integer;' + LineEnding +
     '  vMaster, vDetail: TRALMigRDWDataSet;' + LineEnding +
     '  vRelation: TStrings;' + LineEnding +
     '  vChanged: Boolean;' + LineEnding +
+    '' + LineEnding +
+    '  { MasterFields, when the project has it, says which fields go down }' + LineEnding +
+    '  function Goes(const AParam: string): Boolean;' + LineEnding +
+    '  var' + LineEnding +
+    '    vList: string;' + LineEnding +
+    '  begin' + LineEnding +
+    '    vList := StringReplace(vDetail.MasterFields, '' '', '''', [rfReplaceAll]);' + LineEnding +
+    '    Result := (vList = '''') or (Pos('';'' + UpperCase(AParam) + '';'', '';'' + UpperCase(vList) + '';'') > 0);' + LineEnding +
+    '  end;' + LineEnding +
     '' + LineEnding +
     '  procedure Link(const AField, AParam: string);' + LineEnding +
     '  var' + LineEnding +
@@ -2039,6 +2252,12 @@ const
     '  for vInt := 0 to FDetails.Count - 1 do' + LineEnding +
     '  begin' + LineEnding +
     '    vDetail := TRALMigRDWDataSet(TRALMigRDWState(FDetails[vInt]).Owner);' + LineEnding +
+    '    // RESTDW2RAL, the one with MasterFields, only refreshed the detail that was open' + LineEnding +
+    '    if (Trim(vDetail.MasterFields) <> '''') and not (vDetail.Active and vMaster.Active) then' + LineEnding +
+    '      Continue;' + LineEnding +
+    '    // it has nothing to ask the server yet' + LineEnding +
+    '    if (Trim(vDetail.SQL.Text) = '''') and (vDetail.StoredProcName = '''') and not vDetail.Active then' + LineEnding +
+    '      Continue;' + LineEnding +
     '    if not vMaster.Active then' + LineEnding +
     '    begin' + LineEnding +
     '      vDetail.Active := False;' + LineEnding +
@@ -2049,7 +2268,8 @@ const
     '    for vPar := 0 to vRelation.Count - 1 do' + LineEnding +
     '      Link(Trim(vRelation.Names[vPar]), Trim(Copy(vRelation[vPar], Pos(''='', vRelation[vPar]) + 1, MaxInt)));' + LineEnding +
     '    for vPar := 0 to vDetail.Params.Count - 1 do' + LineEnding +
-    '      Link(vDetail.Params[vPar].Name, vDetail.Params[vPar].Name);' + LineEnding +
+    '      if Goes(vDetail.Params[vPar].Name) then' + LineEnding +
+    '        Link(vDetail.Params[vPar].Name, vDetail.Params[vPar].Name);' + LineEnding +
     '    if not vChanged then' + LineEnding +
     '      Continue;' + LineEnding +
     '    vDetail.Active := False;' + LineEnding +
@@ -2125,7 +2345,7 @@ const
     'procedure TRALMigRDWState.AfterDelete(ADataSet: TDataSet);' + LineEnding +
     'begin' + LineEnding +
     '  Captured;' + LineEnding +
-    '  if FAutoCommit then' + LineEnding +
+    '  if FAutoCommit or FNoCache then' + LineEnding +
     '    TRALMigRDWDataSet(ADataSet).ApplyUpdates;' + LineEnding +
     '  if Assigned(FOldDelete) then' + LineEnding +
     '    FOldDelete(ADataSet);' + LineEnding +
@@ -2134,7 +2354,7 @@ const
     'procedure TRALMigRDWState.AfterPost(ADataSet: TDataSet);' + LineEnding +
     'begin' + LineEnding +
     '  Captured;' + LineEnding +
-    '  if FAutoCommit then' + LineEnding +
+    '  if FAutoCommit or FNoCache then' + LineEnding +
     '    TRALMigRDWDataSet(ADataSet).ApplyUpdates;' + LineEnding +
     '  if Assigned(FOldPost) then' + LineEnding +
     '    FOldPost(ADataSet);' + LineEnding +
@@ -2228,7 +2448,9 @@ const
     '  for vInt := 0 to FDetails.Count - 1 do' + LineEnding +
     '  begin' + LineEnding +
     '    vDetail := TRALMigRDWDataSet(TRALMigRDWState(FDetails[vInt]).Owner);' + LineEnding +
-    '    if not vDetail.Active then' + LineEnding +
+    '    { only RESTDW2RAL links by MasterFields, and there the rows of the detail were not' + LineEnding +
+    '      deleted with the master: that is left to the constraint of the database }' + LineEnding +
+    '    if (not vDetail.Active) or (Trim(vDetail.MasterFields) <> '''') then' + LineEnding +
     '      Continue;' + LineEnding +
     '    vDetail.First;' + LineEnding +
     '    while not vDetail.IsEmpty do' + LineEnding +
@@ -3206,6 +3428,13 @@ const
     '  Result := RDWState.FRaiseErrors;' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.FailedWithError(const AMessage: string): Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := Failed(AMessage);' + LineEnding +
+    '  if not RDWRaisesWithError then' + LineEnding +
+    '    Result := False;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
     '{ all of it or nothing, as the pooler of RDW did: the changes go in one transaction }' + LineEnding +
     'procedure TRALMigRDWDataSetHelper.DoApply;' + LineEnding +
     'var' + LineEnding +
@@ -3308,7 +3537,7 @@ const
     '    begin' + LineEnding +
     '      Result := False;' + LineEnding +
     '      AError := e.Message;' + LineEnding +
-    '      if Failed(e.Message) then' + LineEnding +
+    '      if FailedWithError(e.Message) then' + LineEnding +
     '        raise;' + LineEnding +
     '    end;' + LineEnding +
     '  end;' + LineEnding +
@@ -3338,7 +3567,7 @@ const
     '    begin' + LineEnding +
     '      Result := False;' + LineEnding +
     '      AError := e.Message;' + LineEnding +
-    '      if Failed(e.Message) then' + LineEnding +
+    '      if FailedWithError(e.Message) then' + LineEnding +
     '        raise;' + LineEnding +
     '    end;' + LineEnding +
     '  end;' + LineEnding +
@@ -3348,7 +3577,8 @@ const
     'var' + LineEnding +
     '  vError: string;' + LineEnding +
     'begin' + LineEnding +
-    '  ExecProc(vError);' + LineEnding +
+    '  if not ExecProc(vError) and RaiseErrors then' + LineEnding +
+    '    raise Exception.Create(vError);' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
     'function TRALMigRDWDataSetHelper.ExecProc(var AError: string): Boolean;' + LineEnding +
@@ -3372,7 +3602,7 @@ const
     '    begin' + LineEnding +
     '      Result := False;' + LineEnding +
     '      AError := e.Message;' + LineEnding +
-    '      if Failed(e.Message) then' + LineEnding +
+    '      if FailedWithError(e.Message) then' + LineEnding +
     '        raise;' + LineEnding +
     '    end;' + LineEnding +
     '  end;' + LineEnding +
@@ -3407,6 +3637,104 @@ const
     'function TRALMigRDWDataSetHelper.ParamCount: Integer;' + LineEnding +
     'begin' + LineEnding +
     '  Result := Params.Count;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.RefreshData;' + LineEnding +
+    'begin' + LineEnding +
+    '  Refresh;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.ApplySort;' + LineEnding +
+    'var' + LineEnding +
+    '  vNames, vFields: string;' + LineEnding +
+    '  vField: string;' + LineEnding +
+    '  vPos: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  if not (inherited Active) then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vNames := '''';' + LineEnding +
+    '  vFields := RDWState.FSortFields + '';'';' + LineEnding +
+    '  repeat' + LineEnding +
+    '    vPos := Pos('';'', vFields);' + LineEnding +
+    '    vField := Trim(Copy(vFields, 1, vPos - 1));' + LineEnding +
+    '    vFields := Copy(vFields, vPos + 1, MaxInt);' + LineEnding +
+    '    if vField = '''' then' + LineEnding +
+    '      Continue;' + LineEnding +
+    '    if vNames <> '''' then' + LineEnding +
+    '      vNames := vNames + '';'';' + LineEnding +
+    '    vNames := vNames + vField;' + LineEnding +
+    '    {$IFDEF FPC}' + LineEnding +
+    '    // the bufdataset has no way to ignore the case here' + LineEnding +
+    '    if SortOrder = soDesc then' + LineEnding +
+    '      vNames := vNames + '' DESC'';' + LineEnding +
+    '    {$ELSE}' + LineEnding +
+    '    if (SortOrder = soDesc) or (SortCaseSens = scNo) then' + LineEnding +
+    '      vNames := vNames + '':'';' + LineEnding +
+    '    if SortOrder = soDesc then' + LineEnding +
+    '      vNames := vNames + ''D'';' + LineEnding +
+    '    if SortCaseSens = scNo then' + LineEnding +
+    '      vNames := vNames + ''N'';' + LineEnding +
+    '    {$ENDIF}' + LineEnding +
+    '  until vFields = '''';' + LineEnding +
+    '  IndexFieldNames := vNames;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetAutoSort: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FAutoSort;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetCacheUpdates: Boolean;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := not RDWState.FNoCache;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetLastError: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FOpenError;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetSortCaseSens: TRALMigRDWSortCaseSens;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FSortCaseSens;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetSortFields: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FSortFields;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetSortOrder: TRALMigRDWSortOrder;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FSortOrder;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetAutoSort(AValue: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FAutoSort := AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetCacheUpdates(AValue: Boolean);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FNoCache := not AValue;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetSortCaseSens(AValue: TRALMigRDWSortCaseSens);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FSortCaseSens := AValue;' + LineEnding +
+    '  ApplySort;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetSortFields(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FSortFields := AValue;' + LineEnding +
+    '  ApplySort;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetSortOrder(AValue: TRALMigRDWSortOrder);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FSortOrder := AValue;' + LineEnding +
+    '  ApplySort;' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
     'procedure TRALMigRDWDataSetHelper.Refresh;' + LineEnding +
@@ -3640,6 +3968,7 @@ const
     '      Exit;' + LineEnding +
     '    vState := RDWState;' + LineEnding +
     '    vState.Hook;' + LineEnding +
+    '    vState.TakeFromMaster;' + LineEnding +
     '    vState.FPending := 0;' + LineEnding +
     '    SetLocal((Trim(UpdateTableName) = '''') and (vState.FLocal or' + LineEnding +
     '      (Trim(UpdateSQL.InsertSQL.Text + UpdateSQL.UpdateSQL.Text + UpdateSQL.DeleteSQL.Text) = '''')));' + LineEnding +
@@ -3671,12 +4000,21 @@ const
     '    else' + LineEnding +
     '      FindKeys;' + LineEnding +
     '  except' + LineEnding +
+    '    // with the event nothing is raised here; without it RDW raised whatever RaiseErrors' + LineEnding +
+    '    // says, and RESTDW2RAL followed it' + LineEnding +
     '    on e: Exception do' + LineEnding +
-    '      if Failed(e.Message) then' + LineEnding +
+    '      if Assigned(RDWState.FOnGetDataError) then' + LineEnding +
+    '        Failed(e.Message)' + LineEnding +
+    '      else if RaiseErrors or RDWRaisesWithError then' + LineEnding +
     '        raise;' + LineEnding +
     '  end;' + LineEnding +
     '  if not inherited Active then' + LineEnding +
     '    Exit;' + LineEnding +
+    '  if RDWState.FAutoSort and (RDWState.FSortFields <> '''') then' + LineEnding +
+    '  begin' + LineEnding +
+    '    ApplySort;' + LineEnding +
+    '    First;' + LineEnding +
+    '  end;' + LineEnding +
     '  if Assigned(AfterOpen) then' + LineEnding +
     '    AfterOpen(Self);' + LineEnding +
     '  if Active and (not IsEmpty) and Assigned(AfterScroll) then' + LineEnding +
@@ -3801,6 +4139,16 @@ const
     '  Result := nil;' + LineEnding +
     '  if RDWState.FMaster <> nil then' + LineEnding +
     '    Result := TRALMigRDWDataSet(RDWState.FMaster.Owner);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'function TRALMigRDWDataSetHelper.GetMasterFields: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  Result := RDWState.FMasterFields;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure TRALMigRDWDataSetHelper.SetMasterFields(const AValue: string);' + LineEnding +
+    'begin' + LineEnding +
+    '  RDWState.FMasterFields := AValue;' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
     'procedure TRALMigRDWDataSetHelper.SetMasterDataSet(AValue: TRALMigRDWDataSet);' + LineEnding +
@@ -4465,6 +4813,81 @@ const
     'end.' + LineEnding;
 
 const
+  Modelo_RALMigRDWDataSet =
+    '{ RALMigRDWDataSet - written by the PascalRAL migrator.' + LineEnding +
+    '' + LineEnding +
+    '  A whole dataset as the value of one param, as LoadFromDataSet and SaveToDataSet of' + LineEnding +
+    '  a RESTDW2RAL param did: in the binary format of the RAL storage, which keeps the' + LineEnding +
+    '  fields, their types and the records. Any RAL storage reads it on the other side. }' + LineEnding +
+    'unit RALMigRDWDataSet;' + LineEnding +
+    '' + LineEnding +
+    '{$IFDEF FPC}' + LineEnding +
+    '  {$MODE DELPHI}' + LineEnding +
+    '  {$H+}' + LineEnding +
+    '{$ENDIF}' + LineEnding +
+    '' + LineEnding +
+    'interface' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils, DB, RALParams, RALTypes;' + LineEnding +
+    '' + LineEnding +
+    '/// Puts the records of ADataSet in the param AName of AParams.' + LineEnding +
+    'procedure RDWAddDataSet(AParams: TRALParams; const AName: string; ADataSet: TDataSet);' + LineEnding +
+    '' + LineEnding +
+    '{ Fills ADataSet with the records of a param; without the param, or with an empty' + LineEnding +
+    '  one, ADataSet is left as it is. }' + LineEnding +
+    'procedure RDWSaveToDataSet(AParam: TRALParam; ADataSet: TDataSet);' + LineEnding +
+    '' + LineEnding +
+    'implementation' + LineEnding +
+    '' + LineEnding +
+    'uses' + LineEnding +
+    '  RALStorageBIN;' + LineEnding +
+    '' + LineEnding +
+    'procedure RDWAddDataSet(AParams: TRALParams; const AName: string; ADataSet: TDataSet);' + LineEnding +
+    'var' + LineEnding +
+    '  vLink: TRALStorageBINLink;' + LineEnding +
+    '  vStream: TMemoryStream;' + LineEnding +
+    'begin' + LineEnding +
+    '  vStream := TMemoryStream.Create;' + LineEnding +
+    '  try' + LineEnding +
+    '    vLink := TRALStorageBINLink.Create(nil);' + LineEnding +
+    '    try' + LineEnding +
+    '      vLink.SaveToStream(ADataSet, vStream);' + LineEnding +
+    '    finally' + LineEnding +
+    '      FreeAndNil(vLink);' + LineEnding +
+    '    end;' + LineEnding +
+    '    vStream.Position := 0;' + LineEnding +
+    '    AParams.AddParam(StringRAL(AName), vStream, rpkBODY);' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vStream);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure RDWSaveToDataSet(AParam: TRALParam; ADataSet: TDataSet);' + LineEnding +
+    'var' + LineEnding +
+    '  vLink: TRALStorageBINLink;' + LineEnding +
+    '  vStream: TMemoryStream;' + LineEnding +
+    'begin' + LineEnding +
+    '  if AParam.IsNilOrEmpty then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  vStream := TMemoryStream.Create;' + LineEnding +
+    '  try' + LineEnding +
+    '    AParam.SaveToStream(vStream);' + LineEnding +
+    '    vStream.Position := 0;' + LineEnding +
+    '    vLink := TRALStorageBINLink.Create(nil);' + LineEnding +
+    '    try' + LineEnding +
+    '      vLink.LoadFromStream(ADataSet, vStream);' + LineEnding +
+    '    finally' + LineEnding +
+    '      FreeAndNil(vLink);' + LineEnding +
+    '    end;' + LineEnding +
+    '  finally' + LineEnding +
+    '    FreeAndNil(vStream);' + LineEnding +
+    '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'end.' + LineEnding;
+
+const
   Modelo_RALMigRDWDatabase =
     '{ RALMigRDWDatabase - written by the PascalRAL migrator.' + LineEnding +
     '' + LineEnding +
@@ -5076,6 +5499,12 @@ const
     '/// The error message of an event: '''' when AResponse is a success.' + LineEnding +
     'function RDWError(AResponse: TRALResponse): string;' + LineEnding +
     '' + LineEnding +
+    '/// Adds a header to an answer, from the text ''name=value''.' + LineEnding +
+    'procedure RDWAddHeader(AResponse: TRALResponse; const ALine: string);' + LineEnding +
+    '' + LineEnding +
+    '/// Adds a line to the text of an answer, as Add of the string list of the event did.' + LineEnding +
+    'procedure RDWAddLine(AResponse: TRALResponse; const ALine: string);' + LineEnding +
+    '' + LineEnding +
     '/// The date of a param, in ISO 8601 as the migrated code sends it or in the format of' + LineEnding +
     '/// this machine; 0 when it holds no date.' + LineEnding +
     'function RDWDateTime(AParam: TRALParam): TDateTime;' + LineEnding +
@@ -5176,7 +5605,12 @@ const
     'begin' + LineEnding +
     '  Result := RDWSendEvent(AClient, AEvent, AResponse, AError, AMethod);' + LineEnding +
     '  ANative := '''';' + LineEnding +
-    '  if AResponse <> nil then' + LineEnding +
+    '  if AResponse = nil then' + LineEnding +
+    '    Exit;' + LineEnding +
+    '  // an answer with params too brings the text of the result in one of them' + LineEnding +
+    '  if AResponse.Params.Get[''undefined''] <> nil then' + LineEnding +
+    '    ANative := string(AResponse.Params.Get[''undefined''].AsString)' + LineEnding +
+    '  else' + LineEnding +
     '    ANative := string(AResponse.ResponseText);' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
@@ -5236,6 +5670,27 @@ const
     '    else' + LineEnding +
     '      Result := IntToStr(AResponse.StatusCode) + '' '' + Result;' + LineEnding +
     '  end;' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure RDWAddHeader(AResponse: TRALResponse; const ALine: string);' + LineEnding +
+    'var' + LineEnding +
+    '  vPos: Integer;' + LineEnding +
+    'begin' + LineEnding +
+    '  vPos := Pos(''='', ALine);' + LineEnding +
+    '  if vPos > 1 then' + LineEnding +
+    '    AResponse.Params.AddParam(StringRAL(Copy(ALine, 1, vPos - 1)),' + LineEnding +
+    '      StringRAL(Copy(ALine, vPos + 1, MaxInt)), rpkHEADER);' + LineEnding +
+    'end;' + LineEnding +
+    '' + LineEnding +
+    'procedure RDWAddLine(AResponse: TRALResponse; const ALine: string);' + LineEnding +
+    'var' + LineEnding +
+    '  vText: string;' + LineEnding +
+    'begin' + LineEnding +
+    '  vText := string(AResponse.ResponseText);' + LineEnding +
+    '  // Text := ''a'' of the list left a complete line behind' + LineEnding +
+    '  if (vText <> '''') and (vText[Length(vText)] <> #10) then' + LineEnding +
+    '    vText := vText + sLineBreak;' + LineEnding +
+    '  AResponse.ResponseText := StringRAL(vText + ALine + sLineBreak);' + LineEnding +
     'end;' + LineEnding +
     '' + LineEnding +
     'function RDWDateTime(AParam: TRALParam): TDateTime;' + LineEnding +
@@ -5902,6 +6357,8 @@ begin
     Result := Modelo_RALMigRDWClientAuth;
   if SameText(ANome, 'RALMigRDWData') then
     Result := Modelo_RALMigRDWData;
+  if SameText(ANome, 'RALMigRDWDataSet') then
+    Result := Modelo_RALMigRDWDataSet;
   if SameText(ANome, 'RALMigRDWDatabase') then
     Result := Modelo_RALMigRDWDatabase;
   if SameText(ANome, 'RALMigRDWFiles') then

@@ -33,7 +33,7 @@ program ralmigra;
 // (destino mais velho que a origem).
 //
 // Recursos embutidos (RCDATA) no .lpi: REGRAS_1_0__1_1, REGRAS_1_1__1_2,
-// REGRAS_1_2__2_0 (regras/*.json) e API_V1_0, API_1_1, API_DEV, API_2_0
+// REGRAS_1_2__2_0 (regras/*.json) e API_V1_0, API_1_1, API_1_2, API_2_0
 // (api/api-v1.0.json, api-1.1.json, api-1.2.json, api-2.0.json). Sem eles o
 // programa procura src/regras e src/api subindo da pasta do exe.
 
@@ -46,6 +46,9 @@ uses
   RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo,
   RALMig.Mensagens, RALMig.Console.Mensagens, RALMig.Relatorio,
   RALMig.Validacao, RALMig.Conferir, RALMig.Versao;
+
+// sem esta linha o lazbuild gera o .res e nao o liga
+{$R *.res}
 
 var
   GPosicionais: TStringList;
@@ -123,7 +126,8 @@ begin
     ConfigurarMotor(vMotor);
     vVersao := vMotor.Detectar(vEvid);
     try
-      if (vVersao = '') and vMotor.DetectarFramework(vEvid) then
+      // a project on a framework may use RAL too (RESTDW2RAL always does)
+      if (Opcao('origem', '') = '') and vMotor.DetectarFramework(vEvid) then
         vVersao := vMotor.Origem + ' ' + vMotor.De;
       for vInt := 0 to vEvid.Count - 1 do
         WriteLn('  ', vEvid[vInt]);
@@ -149,12 +153,17 @@ begin
     Exit;
   if SameText(AMotor.Origem, OrigemRAL) then
   begin
-    AMotor.De := AMotor.Detectar(vEvid);
-    vEvid.Free;
-    if AMotor.De = '' then
+    // the framework first: its project may use RAL too, and the steps of RAL
+    // that are missing go together (TMotorMigracao.PassosDoRAL)
+    if Opcao('origem', '') = '' then
     begin
       vEvid := TStringList.Create;
       AMotor.DetectarFramework(vEvid);
+      vEvid.Free;
+    end;
+    if AMotor.De = '' then
+    begin
+      AMotor.De := AMotor.Detectar(vEvid);
       vEvid.Free;
     end;
   end

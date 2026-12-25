@@ -198,6 +198,8 @@ type
     constructor Create;
     destructor Destroy; override;
     procedure Add(APasso: TPassoMigracao);
+    /// Puts a step at the place AIndex of the chain
+    procedure Inserir(AIndex: integer; APasso: TPassoMigracao);
     /// Takes a step out of the chain (the step itself belongs to the rule set)
     procedure Remover(AIndex: integer);
     property Count: integer read GetCount;
@@ -860,6 +862,11 @@ begin
   FLista.Add(APasso);
 end;
 
+procedure TListaPassos.Inserir(AIndex: integer; APasso: TPassoMigracao);
+begin
+  FLista.Insert(AIndex, APasso);
+end;
+
 procedure TListaPassos.Remover(AIndex: integer);
 begin
   FLista.Delete(AIndex);
@@ -979,7 +986,7 @@ begin
     arCriacaoCompletar:
       Result := 'classes:l!;atribuicoes:m!;unit:s';
     arServidorClasseLigar:
-      Result := 'propriedade:s!;metodo:s;contexto:s';
+      Result := 'propriedade:s!;metodo:s;contexto:s;modulo:s';
     arBaseSubstituir:
       Result := 'de:l!;para:s!;propriedades:l;prefixos:l';
   else

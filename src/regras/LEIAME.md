@@ -66,7 +66,7 @@ separado por vírgula na leitura.
 `padrao.tipo`: `identificador` (`nomes`, aceita `Classe.Membro`), `chamada-metodo`
 (`classe`, `metodos`), `atribuicao-propriedade` (`classe`, `propriedade`),
 `conversao-tipo` (`tipo-alvo`, `membro`), `ausencia-atribuicao` (`criacao-de`,
-`propriedade`), `sobrescrita-metodo` (`ancestral`, `metodo`) e
+`propriedade`; basta uma da lista; com `form` no `onde`, também os objetos do formulário), `sobrescrita-metodo` (`ancestral`, `metodo`) e
 `somente-relatorio` (sem padrão de código: só o texto). Campos de lista aceitam
 texto ou lista.
 

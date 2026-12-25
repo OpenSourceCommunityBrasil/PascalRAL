@@ -68,6 +68,9 @@ type
     /// Another run over a project that already has the units of src/modelos
     procedure MarcarUnitsDeApoio;
     procedure PularPassosJaFeitos(ACadeia: TListaPassos);
+    { A project on a framework may use RAL too (RESTDW2RAL always does) and be on RAL 1.x: the
+      steps up to the target go before the framework's. True when there were any }
+    function PassosDoRAL(ACadeia: TListaPassos): boolean;
     procedure Progredir(const ATexto: string);
     procedure Reiniciar;
     function ListaParaCopia(out AForaDaPasta: string): TStringList;
@@ -159,6 +162,8 @@ resourcestring
   emMotorSemClasse = 'Regra %s: a ação %s não tem implementação nesta versão do migrador.';
   emMotorFalhaRegra = 'Regra %s: %s';
   emMotorRegras = 'Regras inválidas ou ausentes: %s';
+  cmMotorRALAntigo = 'O projeto também usa o RAL %s: os passos do RAL até a %s foram aplicados antes.';
+  cmMotorRALAntigoFazer = 'Confira também o que mudou de comportamento entre essas versões do RAL.';
   cmMotorJaEm = 'O projeto já está no RAL %s (detectado com segurança): os passos ' +
     'a partir da %s que ele já tinha foram pulados.';
   cmMotorJaEmFazer = 'Nada a fazer. Se o projeto ainda não está nessa versão, rode ' +
@@ -416,9 +421,42 @@ begin
   end;
 end;
 
+function TMotorMigracao.PassosDoRAL(ACadeia: TListaPassos): boolean;
+var
+  vEvid: TStrings;
+  vConf: TConfianca;
+  vVersao, vMsg: string;
+  vErro: TCadeiaErro;
+  vPassos: TListaPassos;
+  vInt: integer;
+begin
+  Result := False;
+  if SameText(FOrigem, OrigemRAL) then
+    Exit;
+  vVersao := NormalizarVersao(DetectarVersaoEx(FConjunto, vEvid, vConf));
+  vEvid.Free;
+  if GetEnvironmentVariable('RALMIG_DEBUG') <> '' then
+    Writeln(ErrOutput, 'RAL-DO-PROJETO ', vVersao, ' ', Ord(vConf));
+  if (vVersao = '') or (vConf = cfNenhuma) or (CompararVersoes(vVersao, NormalizarVersao(FPara)) >= 0) then
+    Exit;
+  vPassos := FRegras.Cadeia(OrigemRAL, vVersao, FPara, vErro, vMsg);
+  try
+    if (vErro <> ceNenhum) or (vPassos.Count = 0) then
+      Exit;
+    for vInt := 0 to vPassos.Count - 1 do
+      ACadeia.Inserir(vInt, vPassos[vInt]);
+  finally
+    vPassos.Free;
+  end;
+  FResultado.AdicionarComportamento('deteccao', '', Format(cmMotorRALAntigo, [vVersao, NormalizarVersao(FPara)]),
+    cmMotorRALAntigoFazer, '');
+  Result := True;
+end;
+
 function TMotorMigracao.Simular: TResultadoMigracao;
 var
   vCadeia: TListaPassos;
+  vComRAL: boolean;
   vErro: TCadeiaErro;
   vMsg: string;
   vAcoes: TStringList;
@@ -469,17 +507,19 @@ begin
     FConjunto := FLocalizador.Conjunto;
     GObjetosRemovidos.Clear;
     GEventosCliente.Clear;
+    GEventosRota.Clear;
     FResultado.Erros.AddStrings(FLocalizador.Erros);
     MarcarUnitsDeApoio;
     AdicionarIgnorados;
     PularPassosJaFeitos(vCadeia);
+    vComRAL := PassosDoRAL(vCadeia);
     // os passos pulados nao contam
     FProgressoTotal := 2;
     for vInt := 0 to vCadeia.Count - 1 do
       Inc(FProgressoTotal, vCadeia[vInt].RegraCount);
     FSemPassos := (vErro = ceNenhum) and (vCadeia.Count = 0);
     // the report carries the real source: steps already done were skipped
-    if vCadeia.Count > 0 then
+    if (vCadeia.Count > 0) and not vComRAL then
       FResultado.De := vCadeia[0].De;
     vAcoes := TStringList.Create;
     try

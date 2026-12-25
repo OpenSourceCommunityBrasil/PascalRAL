@@ -195,6 +195,8 @@ type
 function RotuloDoPasso(AContexto: TContextoMigracao): string;
 /// Offset of the line of the `end;` that closes the class declaration; 0 without it
 function FimDaDeclaracao(const ABytes, AClasse: string): integer;
+/// Lines the form class runs when the form finished loading, in the method RALMigRDWLoaded
+procedure LinhasNoLoaded(APas: TArquivoMigrado; AContexto: TContextoMigracao; const AClasse, ALinhas: string);
 /// Where new routines go: before initialization, finalization or the final end
 function PontoDaImplementacao(const ABytes: string): integer;
 /// Declares ADeclaracao as public at the end of the class AClasse of the unit and
@@ -207,6 +209,8 @@ uses
   RALMig.Acoes.Codigo;
 
 resourcestring
+  SSendEventRecusa = 'No RESTDW2RAL o SendEvent respondia True mesmo quando o servidor recusava (401, 403, 404, 500), com o texto do erro no resultado. No projeto migrado ele responde False e o erro vem no parâmetro de erro.';
+  SSendEventRecusaFazer = 'Nada a fazer se o código já trata o False. Se ele lia o texto da recusa no resultado, leia o parâmetro de erro.';
   SErroForm = 'Formulário %s não pôde ser lido (linha %d): %s';
   SFeitoCriado = 'Criado %s (%s) ligado a %s';
   SFeitoRemovidas = '%s: removidas %s';
@@ -1115,7 +1119,20 @@ begin
          (Pos('.', AObj.Propriedades[vPos].Nome) = 0) and
          (Pos('events', LowerCase(AObj.Propriedades[vPos].Nome)) = 0) and
          (GEventosCliente.IndexOfName(AObj.Nome) < 0) then
+      begin
         GEventosCliente.Add(AObj.Nome + '=' + Trim(AObj.Propriedades[vPos].ValorBruto));
+        if AObj.Classe = 'TRALRESTDWClientEvents' then
+          FCtx.Resultado.AdicionarComportamento('restdw2ral-sendevent', '', SSendEventRecusa, SSendEventRecusaFazer, FRegra.Wiki);
+        // the route of the module that answers, without the bars around it
+        vAlvo := AObj.Valor('ModuleRoute');
+        vAlvo := Trim(Copy(vAlvo, 2, Length(vAlvo) - 2));
+        while (vAlvo <> '') and (vAlvo[1] = '/') do
+          Delete(vAlvo, 1, 1);
+        while (vAlvo <> '') and (vAlvo[Length(vAlvo)] = '/') do
+          SetLength(vAlvo, Length(vAlvo) - 1);
+        if vAlvo <> '' then
+          GEventosRota.Add(AObj.Nome + '=' + vAlvo);
+      end;
   AFrm.TirarObjeto(AObj);
   // the methods that use it stay: the code creates it
   if not AVaiParaCodigo and (GObjetosRemovidos.IndexOf(AObj.Nome) < 0) then
@@ -2221,21 +2238,6 @@ begin
   end;
 end;
 
-/// The first token of the method in the implementation, -1 when it is not there
-function InicioDoMetodo(AAn: TAnalise; const AClasse, ANome: string): integer;
-var
-  i, vPonto: integer;
-begin
-  Result := -1;
-  for i := 0 to AAn.Toks.Count - 1 do
-    if AAn.EhPal(i, 'procedure') and AAn.IdIs(AAn.Toks.Proximo(i), AClasse) then
-    begin
-      vPonto := AAn.Toks.Proximo(AAn.Toks.Proximo(i));
-      if AAn.EhSimb(vPonto, '.') and AAn.IdIs(AAn.Toks.Proximo(vPonto), ANome) and (AAn.FimDaRotina(i) > i) then
-        Exit(i);
-    end;
-end;
-
 { the lines of a string list of the form, ( 'a' 'b' ), as one Pascal expression }
 function TextoDaLista(const AValor: string): string;
 var
@@ -2292,6 +2294,9 @@ begin
   if TemNaLista(FRegra.Lista('ligacoes'), AProp.Nome) and (Pos('.', vValor) > 0) then
     vPrefixo := 'if ' + Copy(vValor, 1, Pos('.', vValor) - 1) + ' <> nil then ';
   FCodigo.Add(vPrefixo + AObj.Nome + '.' + vNome + ' := ' + vValor + ';');
+  // RESTDW2RAL raised nothing when the project had the event; REST DataWare did both
+  if SameText(AProp.Nome, 'OnGetDataError') and SameText(Copy(AObj.Classe, 1, 10), 'TRALRESTDW') then
+    FCodigo.Add(AObj.Nome + '.RaiseErrors := False;');
   Feito(AArq, AProp.LinhaInicio, Format(SFeitoCodigo, [AObj.Nome, AProp.Nome, 'RALMigRDWLoaded']));
 end;
 
@@ -2322,14 +2327,70 @@ begin
       '  public' + #10 + '    ' + AObj.Nome + ': ' + FRegra.Param('para') + ';' + #10));
 end;
 
-procedure TAcaoClasseSubstituir.EscreverCodigo(AArq: TArquivoMigrado; AFrm: TFormulario);
+procedure LinhasNoLoaded(APas: TArquivoMigrado; AContexto: TContextoMigracao; const AClasse, ALinhas: string);
 const
   CMetodo = 'RALMigRDWLoaded';
 var
-  vPas: TArquivoMigrado;
   vAn: TAnalise;
-  vClasse, vLinhas, vDecl, vCorpo: string;
-  vInt, vNosso, vDele, vFim, k: integer;
+  vDecl, vCorpo: string;
+  vNosso, vDele, vFim, k: integer;
+begin
+  vAn := NovaAnalise(APas, AContexto);
+  try
+    vNosso := InicioDoMetodo(vAn, AClasse, CMetodo);
+    vDele := InicioDoMetodo(vAn, AClasse, 'Loaded');
+    if vNosso >= 0 then
+    begin
+      // another rule already made the method: before its end
+      vFim := vAn.FimDaRotina(vNosso);
+      while (vFim > vNosso) and not vAn.EhPal(vFim, 'end') do
+        Dec(vFim);
+      APas.Texto.AdicionarEdicao(vAn.Toks[vFim].Inicio, 0, APas.Texto.NormalizarFimDeLinha(ALinhas));
+    end
+    else
+    begin
+      vDecl := 'procedure ' + CMetodo + ';';
+      vCorpo := '{ what the REST DataWare components had in the form and RAL has in code }' + #10 +
+        'procedure ' + AClasse + '.' + CMetodo + ';' + #10 + 'begin' + #10 + ALinhas + 'end;' + #10;
+      if vDele < 0 then
+      begin
+        vDecl := 'procedure Loaded; override;' + #10 + '    ' + vDecl;
+        vCorpo := 'procedure ' + AClasse + '.Loaded;' + #10 + 'begin' + #10 + '  inherited Loaded;' + #10 +
+          '  ' + CMetodo + ';' + #10 + 'end;' + #10 + #10 + vCorpo;
+      end
+      else
+      begin
+        // after the inherited of the Loaded the class has, or before its end
+        vFim := vAn.FimDaRotina(vDele);
+        k := vDele;
+        while (k < vFim) and not vAn.EhPal(k, 'inherited') do
+          Inc(k);
+        if k < vFim then
+        begin
+          k := vAn.FimDoComando(k);
+          if vAn.EhSimb(vAn.Toks.Proximo(k), ';') then
+            k := vAn.Toks.Proximo(k);
+          APas.Texto.AdicionarEdicao(vAn.Toks[k].Fim, 0, APas.Texto.NormalizarFimDeLinha(#10 + '  ' + CMetodo + ';'));
+        end
+        else
+        begin
+          while (vFim > vDele) and not vAn.EhPal(vFim, 'end') do
+            Dec(vFim);
+          APas.Texto.AdicionarEdicao(vAn.Toks[vFim].Inicio, 0, APas.Texto.NormalizarFimDeLinha('  ' + CMetodo + ';' + #10));
+        end;
+      end;
+      AcrescentarMetodo(APas, AClasse, vDecl, vCorpo);
+    end;
+  finally
+    vAn.Free;
+  end;
+end;
+
+procedure TAcaoClasseSubstituir.EscreverCodigo(AArq: TArquivoMigrado; AFrm: TFormulario);
+var
+  vPas: TArquivoMigrado;
+  vClasse, vLinhas: string;
+  vInt: integer;
 begin
   if FCodigo.Count = 0 then
     Exit;
@@ -2345,55 +2406,7 @@ begin
       Format(SFazerCodigoSemUnit, [FRegra.Param('apoio')]), Trim(vLinhas), FRegra.Wiki);
     Exit;
   end;
-  vAn := NovaAnalise(vPas, FCtx);
-  try
-    vNosso := InicioDoMetodo(vAn, vClasse, CMetodo);
-    vDele := InicioDoMetodo(vAn, vClasse, 'Loaded');
-    if vNosso >= 0 then
-    begin
-      // another rule already made the method: before its end
-      vFim := vAn.FimDaRotina(vNosso);
-      while (vFim > vNosso) and not vAn.EhPal(vFim, 'end') do
-        Dec(vFim);
-      vPas.Texto.AdicionarEdicao(vAn.Toks[vFim].Inicio, 0, vPas.Texto.NormalizarFimDeLinha(vLinhas));
-    end
-    else
-    begin
-      vDecl := 'procedure ' + CMetodo + ';';
-      vCorpo := '{ what the REST DataWare components had in the form and RAL has in code }' + #10 +
-        'procedure ' + vClasse + '.' + CMetodo + ';' + #10 + 'begin' + #10 + vLinhas + 'end;' + #10;
-      if vDele < 0 then
-      begin
-        vDecl := 'procedure Loaded; override;' + #10 + '    ' + vDecl;
-        vCorpo := 'procedure ' + vClasse + '.Loaded;' + #10 + 'begin' + #10 + '  inherited Loaded;' + #10 +
-          '  ' + CMetodo + ';' + #10 + 'end;' + #10 + #10 + vCorpo;
-      end
-      else
-      begin
-        // after the inherited of the Loaded the class has, or before its end
-        vFim := vAn.FimDaRotina(vDele);
-        k := vDele;
-        while (k < vFim) and not vAn.EhPal(k, 'inherited') do
-          Inc(k);
-        if k < vFim then
-        begin
-          k := vAn.FimDoComando(k);
-          if vAn.EhSimb(vAn.Toks.Proximo(k), ';') then
-            k := vAn.Toks.Proximo(k);
-          vPas.Texto.AdicionarEdicao(vAn.Toks[k].Fim, 0, vPas.Texto.NormalizarFimDeLinha(#10 + '  ' + CMetodo + ';'));
-        end
-        else
-        begin
-          while (vFim > vDele) and not vAn.EhPal(vFim, 'end') do
-            Dec(vFim);
-          vPas.Texto.AdicionarEdicao(vAn.Toks[vFim].Inicio, 0, vPas.Texto.NormalizarFimDeLinha('  ' + CMetodo + ';' + #10));
-        end;
-      end;
-      AcrescentarMetodo(vPas, vClasse, vDecl, vCorpo);
-    end;
-  finally
-    vAn.Free;
-  end;
+  LinhasNoLoaded(vPas, FCtx, vClasse, vLinhas);
   if FRegra.Param('apoio') <> '' then
   begin
     AcrescentarUses(vPas, FRegra.Param('apoio'));
@@ -2584,7 +2597,7 @@ var
   vItem: TStringList;
   vInt, vK, vTotal: integer;
   vNome, vEvento, vClasseForm, vMetodo, vCorpo, vParams, vMetodos, vPublicos, vOpcoes: string;
-  vContexto, vEnvelope, vLinha: string;
+  vContexto, vEnvelope, vLinha, vPorta, vBase, vCriar: string;
   vNomes, vEventos: TStringList;
   vPas: TArquivoMigrado;
 
@@ -2615,6 +2628,10 @@ begin
       'var' + #10 + '  vRotas: TRALMigRDWRoutes;' + #10 + 'begin' + #10 +
       '  vRotas := RALMigRDWLink(AServidor, Self, ' + #39 + AObj.Nome + #39 + ', ' + vContexto +
       ', APrefixos);' + #10;
+    // the component's OnCreate prepares what the events use
+    vCriar := AObj.Valor('OnCreate');
+    if vCriar <> '' then
+      vCorpo := vCorpo + '  vRotas.CreateHandler := ' + #39 + vCriar + #39 + ';' + #10;
     vTotal := 0;
     vEnvelope := '';
     for vInt := 0 to vItens.Count - 1 do
@@ -2646,14 +2663,17 @@ begin
       vOpcoes := '';
       if SameText(vItem.Values['JsonMode'], 'jmPureJSON') or SameText(vItem.Values['DataMode'], 'dmRAW') then
         vOpcoes := 'mroPureJSON'
-      else
+      // RESTDW2RAL never had the envelope
+      else if Pos('tralrestdw', LowerCase(AObj.Classe)) <> 1 then
       begin
         if vEnvelope <> '' then
           vEnvelope := vEnvelope + ', ';
         vEnvelope := vEnvelope + StringReplace(vNome, #39, '', [rfReplaceAll]);
       end;
-      if vItem.Values['OnAuthRequest'] <> '' then
+      vPorta := vItem.Values['OnAuthRequest'];
+      if (vPorta <> '') and not PortaConhecida(vPas, FCtx, vClasseForm, vPorta) then
       begin
+        vPorta := '';
         if vOpcoes <> '' then
           vOpcoes := vOpcoes + ', ';
         vOpcoes := vOpcoes + 'mroRefuse';
@@ -2678,6 +2698,22 @@ begin
           vLinha := vLinha + vMetodos;
       end;
       vCorpo := vCorpo + vLinha + ');' + #10;
+      if vPorta <> '' then
+        vCorpo := vCorpo + '  vRotas.AddAuthRequest(' + vNome + ', ' + #39 + vPorta + #39 + ');' + #10;
+      // the event under a route of its own answers there too
+      vBase := vItem.Values['BaseURL'];
+      vBase := Trim(Copy(vBase, 2, Length(vBase) - 2));
+      while (vBase <> '') and (vBase[1] = '/') do
+        Delete(vBase, 1, 1);
+      while (vBase <> '') and (vBase[Length(vBase)] = '/') do
+        SetLength(vBase, Length(vBase) - 1);
+      if (vBase <> '') and (vNome[1] = #39) then
+      begin
+        vBase := #39 + vBase + '/' + Copy(vNome, 2, MaxInt);
+        vCorpo := vCorpo + StringReplace(vLinha, 'AddEvent(' + vNome, 'AddEvent(' + vBase, []) + ');' + #10;
+        if vPorta <> '' then
+          vCorpo := vCorpo + '  vRotas.AddAuthRequest(' + vBase + ', ' + #39 + vPorta + #39 + ');' + #10;
+      end;
       Inc(vTotal);
     end;
     vCorpo := vCorpo + 'end;' + #10;

@@ -12,7 +12,7 @@ program modulos;
 uses
   Classes, SysUtils,
   RALMig.Tipos, RALMig.Projeto, RALMig.Modulos, RALMig.Modulo.RDW,
-  RALMig.Regras, RALMig.Motor, RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo, RALMig.Modelos;
+  RALMig.Regras, RALMig.Inventario, RALMig.Motor, RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo, RALMig.Modelos;
 
 var
   GFalhas: integer = 0;
@@ -415,7 +415,7 @@ begin
     'procedure TDM.OutroReplyEvent(const Params: TRESTDWParams; var ContentType, Result: string; const RequestType: TRequestType; var StatusCode: Integer);' + LineEnding +
     'begin' + LineEnding +
     '  ContentType := ''text/plain'';' + LineEnding + '  StatusCode := 201;' + LineEnding +
-    '  if RequestType = rtGet then Result := ''g'';' + LineEnding + '  Params.Count;' + LineEnding + 'end;' + LineEnding + 'end.');
+    '  if RequestType = rtGet then Result := ''g'';' + LineEnding + '  Params.Foo;' + LineEnding + 'end;' + LineEnding + 'end.');
   Gravar(vPasta + 'uDM.dfm',
       'object DM: TDM' + LineEnding + '  object Eventos: TDWServerEvents' + LineEnding +
       '    IgnoreInvalidParams = False' + LineEnding + '    Events = <' + LineEnding +
@@ -442,10 +442,9 @@ begin
     Conferir(Pos('procedure TDM.OlaReplyEvent(ARequest: TRALRequest; AResponse: TRALResponse);', vTexto) > 0, 'implementacao reescrita');
     Conferir(Pos('AResponse.ResponseText := ''{"ola":"'' + ARequest.Params.Get[''nome''].AsString', vTexto) > 0, 'Result := e ItemsString viram ResponseText e Params.Get');
     Conferir(Pos('ARequest.Params.Get[''n''].AsDouble > 1', vTexto) > 0, 'AsFloat vira AsDouble');
-    // Lista (Result.Add) and Outro (Params.Count) have no equivalent: the
-    // original is kept under RALMIG_RDW and a stub with the new signature stays
+    Conferir(Pos('RDWAddLine(AResponse, ''b'');', vTexto) > 0, 'Result.Add vira RDWAddLine');
+    // Outro (Params.Foo) has no equivalent: the original is kept under RALMIG_RDW and a stub with the new signature stays
     Conferir(Pos('{$IFDEF RALMIG_RDW}', vTexto) > 0, 'o handler sem equivalente fica guardado sob o IFDEF');
-    Conferir(Pos('procedure TDM.ListaReplyEvent(ARequest: TRALRequest; AResponse: TRALResponse);' + #10 + 'begin', vTexto) > 0, 'o handler Lista virou um esqueleto com a assinatura nova');
     Conferir(Pos('procedure TDM.OutroReplyEvent(ARequest: TRALRequest; AResponse: TRALResponse);' + #10 + 'begin', vTexto) > 0, 'o handler Outro virou um esqueleto com a assinatura nova');
     Conferir(Pos('RALRequest', vTexto) > 0, 'RALRequest no uses');
     Conferir(Pos('uRESTDWBase', vTexto) = 0, 'uses do RDW fora');
@@ -459,7 +458,7 @@ begin
     Conferir(FileExists(vPasta + 'RALMigRDW.pas') and (Pos('RALMigRDW in', LerTudo(vPasta + 'app.dpr')) > 0), 'a unit das rotas entra na pasta e no dpr');
     Conferir(Pos('RALTypes', vTexto) > 0, 'RALTypes no uses por causa do amALL');
     Conferir(Pos('RALServer', vTexto) > 0, 'RALServer no uses');
-    Conferir(vMotor.Resultado.ManualCount >= 3, 'os handlers sem equivalente viram item manual');
+    Conferir(vMotor.Resultado.ManualCount >= 1, 'o handler sem equivalente vira item manual');
   finally
     vMotor.Free;
   end;
@@ -780,8 +779,8 @@ end;
 { A marca no comeco de cada modelo e o que faz a segunda migracao deixa-lo em paz }
 procedure TestarModelos;
 const
-  CModelos: array[0..10] of string = ('RALMigRDW', 'RALMigRDWAddress', 'RALMigRDWAuth', 'RALMigRDWClient', 'RALMigRDWClientAuth', 'RALMigRDWData',
-    'RALMigRDWDatabase', 'RALMigRDWFiles', 'RALMigRDWJSON', 'RALMigRDWTLS', 'RALMigRest');
+  CModelos: array[0..11] of string = ('RALMigRDW', 'RALMigRDWAddress', 'RALMigRDWAuth', 'RALMigRDWClient', 'RALMigRDWClientAuth', 'RALMigRDWData',
+    'RALMigRDWDataSet', 'RALMigRDWDatabase', 'RALMigRDWFiles', 'RALMigRDWJSON', 'RALMigRDWTLS', 'RALMigRest');
 var
   vInt: integer;
 begin
@@ -1325,6 +1324,87 @@ begin
   end;
 end;
 
+{ A project made on RESTDW2RAL itself (tests/modulos/casca), with RAL 1.x around it }
+procedure TestarCasca(const ARaiz: string);
+const
+  CArquivos: array[0..6] of string = ('app.dpr', 'uSrv.pas', 'uSrv.dfm', 'uDM.pas', 'uDM.dfm', 'uCli.pas', 'uCli.dfm');
+var
+  vMotor: TMotorMigracao;
+  vPasta, vOrigem, vTexto: string;
+  vEvid: TStringList;
+  vInt, vSQL: integer;
+  vEnvio: boolean;
+
+  function Tem(const ATrecho: string): boolean;
+  begin
+    Result := Pos(ATrecho, vTexto) > 0;
+  end;
+
+begin
+  WriteLn('restdw2ral: modulo, OnAuthRequest, cliente e datasets');
+  vPasta := ARaiz + 'casca' + PathDelim;
+  vOrigem := ExtractFilePath(ExcludeTrailingPathDelimiter(AcharPastaMigrador)) + SetDirSeparators('tests/modulos/casca/');
+  for vInt := 0 to High(CArquivos) do
+    Gravar(vPasta + CArquivos[vInt], LerTudo(vOrigem + CArquivos[vInt]));
+  vMotor := TMotorMigracao.Create;
+  vEvid := TStringList.Create;
+  try
+    vMotor.Pasta := vPasta;
+    Conferir(vMotor.DetectarFramework(vEvid) and (vMotor.De = 'restdw2ral'), 'reconhece o RESTDW2RAL');
+    vMotor.Para := '2.0';
+    vMotor.Idioma := 'pt-BR';
+    vMotor.Simular;
+    if vMotor.Resultado.Erros.Count > 0 then
+      WriteLn('        erro: ', vMotor.Resultado.Erros[0]);
+    Conferir(vMotor.Resultado.Erros.Count = 0, 'simula sem erro');
+    vSQL := 0;
+    for vInt := 0 to vMotor.Resultado.ManualCount - 1 do
+      if vMotor.Resultado.Manuais[vInt].Regra = '2.0/dbmodule-sql-do-cliente' then
+        Inc(vSQL);
+    Conferir(vSQL = 1, 'avisa uma vez que o TRALDBModule recusa o SQL do cliente (' + IntToStr(vSQL) + ')');
+    vEnvio := False;
+    for vInt := 0 to vMotor.Resultado.ComportamentoCount - 1 do
+      vEnvio := vEnvio or (vMotor.Resultado.Comportamentos[vInt].Id = 'restdw2ral-sendevent');
+    Conferir(vEnvio, 'avisa que o SendEvent recusado agora responde False');
+    Conferir(vMotor.Gravar(False), 'grava');
+    vTexto := LerTudo(vPasta + 'uSrv.dfm');
+    Conferir(Tem('TRALCORSPlugin'), 'o CORSOptions do RAL 1.x virou o plugin');
+    Conferir(not Tem('TRALRESTDW'), 'o TRALRESTDWModule saiu do formulario');
+    vTexto := LerTudo(vPasta + 'uSrv.pas');
+    Conferir(Tem('TDM.LigarAoServidor(Srv, ''/api'')'), 'o DataModule e ligado ao servidor, com o Domain');
+    Conferir(not Tem('RALRESTDW'), 'uSrv sem RESTDW2RAL');
+    vTexto := LerTudo(vPasta + 'uDM.pas');
+    Conferir(Tem('AddAuthRequest(''ola'', ''OlaAuth'')'), 'o OnAuthRequest confere antes do evento');
+    Conferir(Tem('procedure TDM.OlaAuth(ARequest: TRALRequest;'), 'assinatura do OnAuthRequest');
+    Conferir(Tem('AResponse.Params.AddParam(''total'''), 'o parametro de saida vai na resposta');
+    Conferir(Tem('SysUtils'), 'a unit que ganhou IntToStr ganhou SysUtils');
+    Conferir(not Tem('RALRESTDW'), 'uDM sem RESTDW2RAL');
+    vTexto := LerTudo(vPasta + 'uCli.pas');
+    Conferir(Tem('RDWSendEvent(Cli, ''api/ola'''), 'o SendEvent vai para a rota do ModuleRoute');
+    Conferir(Tem('procedure TC.Erro(ASuccess: Boolean; const AError: string);'), 'o OnGetDataError recebe string');
+    Conferir(Tem('QMae.SortFields := ''nome'';') and Tem('QMae.SortOrder := soDesc;'), 'a ordenacao passa para o codigo');
+    Conferir(Tem('QFilha.CacheUpdateRecords := False;') and Tem('QFilha.MasterFields := ''id'';'),
+      'o envio imediato e o MasterFields passam para o codigo');
+    Conferir(not Tem('MasterCascadeDelete'), 'o MasterCascadeDelete, sem efeito no RESTDW2RAL, nao passa a valer');
+    Conferir(Tem('QMae.RaiseErrors := False;'), 'com o OnGetDataError o erro continua so no evento');
+    Conferir(Tem('QMae.RefreshData;'), 'RefreshData continua');
+    Conferir(not Tem('RALRESTDW') and not Tem('RALMIG_RDW'), 'uCli sem RESTDW2RAL e sem metodo desativado');
+  finally
+    vEvid.Free;
+    vMotor.Free;
+  end;
+
+  vMotor := TMotorMigracao.Create;
+  vEvid := TStringList.Create;
+  try
+    vMotor.Pasta := vPasta;
+    Conferir(not vMotor.DetectarFramework(vEvid), 'o projeto migrado nao e mais reconhecido como RESTDW2RAL');
+  finally
+    vEvid.Free;
+    vMotor.Free;
+  end;
+end;
+
 procedure Corpus(const APasta: string);
 var
   vDet: TDeteccaoFramework;
@@ -1384,6 +1464,7 @@ begin
     TestarExecucao(vRaiz);
     TestarRestUrl(vRaiz);
     TestarRestdw2ral(vRaiz);
+    TestarCasca(vRaiz);
   finally
     // RALMIG_MANTER=1 keeps the folders, to look at what a failure left
     if GetEnvironmentVariable('RALMIG_MANTER') = '' then

@@ -61,6 +61,12 @@ function RDWParam(AResponse: TRALResponse; const AName: string): TRALParam;
 /// The error message of an event: '' when AResponse is a success.
 function RDWError(AResponse: TRALResponse): string;
 
+/// Adds a header to an answer, from the text 'name=value'.
+procedure RDWAddHeader(AResponse: TRALResponse; const ALine: string);
+
+/// Adds a line to the text of an answer, as Add of the string list of the event did.
+procedure RDWAddLine(AResponse: TRALResponse; const ALine: string);
+
 /// The date of a param, in ISO 8601 as the migrated code sends it or in the format of
 /// this machine; 0 when it holds no date.
 function RDWDateTime(AParam: TRALParam): TDateTime;
@@ -161,7 +167,12 @@ function RDWSendEvent(AClient: TRALClient; const AEvent: string; var AResponse: 
 begin
   Result := RDWSendEvent(AClient, AEvent, AResponse, AError, AMethod);
   ANative := '';
-  if AResponse <> nil then
+  if AResponse = nil then
+    Exit;
+  // an answer with params too brings the text of the result in one of them
+  if AResponse.Params.Get['undefined'] <> nil then
+    ANative := string(AResponse.Params.Get['undefined'].AsString)
+  else
     ANative := string(AResponse.ResponseText);
 end;
 
@@ -221,6 +232,27 @@ begin
     else
       Result := IntToStr(AResponse.StatusCode) + ' ' + Result;
   end;
+end;
+
+procedure RDWAddHeader(AResponse: TRALResponse; const ALine: string);
+var
+  vPos: Integer;
+begin
+  vPos := Pos('=', ALine);
+  if vPos > 1 then
+    AResponse.Params.AddParam(StringRAL(Copy(ALine, 1, vPos - 1)),
+      StringRAL(Copy(ALine, vPos + 1, MaxInt)), rpkHEADER);
+end;
+
+procedure RDWAddLine(AResponse: TRALResponse; const ALine: string);
+var
+  vText: string;
+begin
+  vText := string(AResponse.ResponseText);
+  // Text := 'a' of the list left a complete line behind
+  if (vText <> '') and (vText[Length(vText)] <> #10) then
+    vText := vText + sLineBreak;
+  AResponse.ResponseText := StringRAL(vText + ALine + sLineBreak);
 end;
 
 function RDWDateTime(AParam: TRALParam): TDateTime;

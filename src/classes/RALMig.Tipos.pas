@@ -204,6 +204,8 @@ var
   GObjetosRemovidos: TStringList;
   /// Name=Client: the client component each removed events object (ClientEvents) was linked to
   GEventosCliente: TStringList;
+  /// Name=Route: the route of the server module each removed events object called through
+  GEventosRota: TStringList;
 
 type
   { TAcaoMigracao }
@@ -631,9 +633,11 @@ end;
 initialization
   GObjetosRemovidos := TStringList.Create;
   GEventosCliente := TStringList.Create;
+  GEventosRota := TStringList.Create;
 
 finalization
   GObjetosRemovidos.Free;
   GEventosCliente.Free;
+  GEventosRota.Free;
 
 end.
