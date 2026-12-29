@@ -70,6 +70,8 @@
   emDBEmptyBody = 'Body is empty.';
   emDBEmptyCache = 'The request carries no statement.';
   emDBLinkMissing = 'DBLink Property missing.';
+  emDBPoolNoNative = 'This database driver has no connection or query component to hand out.';
+  emDBPoolNotFetched = 'Dismiss got an object that did not come from FetchConnection or FetchQuery of this pool, or that was already dismissed.';
   emDBPoolTimeout = 'Timed out waiting for a free database connection.';
   emDBRowsAffected = 'ApplyUpdates: a statement affected %d records instead of 1 - the record was changed or deleted by another user, or the update criteria do not identify exactly one row.';
   emDBStatusNoMessage = 'The server answered HTTP %d and sent no message.';

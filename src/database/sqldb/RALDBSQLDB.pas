@@ -51,6 +51,9 @@ type
     function GetNativeConnection: TComponent; override;
     function InTransaction: boolean; override;
     function IsConnected: boolean; override;
+    { A TSQLQuery that commits each ExecSQL by itself (sqoAutoCommit), as FireDAC
+      and Zeos do }
+    function NewNativeQuery: TDataSet; override;
     function OpenCompatible(ASQL: StringRAL; AParams: TParams): TDataset; override;
     function OpenNative(ASQL: StringRAL; AParams: TParams): TDataset; override;
     /// PostgreSQL: the call through libpq in text (sqldb misreads its row).
@@ -321,6 +324,14 @@ end;
 function TRALDBSQLDB.InTransaction: boolean;
 begin
   Result := FExplicit;
+end;
+
+function TRALDBSQLDB.NewNativeQuery: TDataSet;
+begin
+  Conectar;
+  Result := TSQLQuery.Create(nil);
+  TSQLQuery(Result).DataBase := FConnector;
+  TSQLQuery(Result).Options := TSQLQuery(Result).Options + [sqoAutoCommit];
 end;
 
 procedure TRALDBSQLDB.ResetSession;

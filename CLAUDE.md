@@ -994,7 +994,10 @@ the source address of the default route (IPv6: the stable address). CGI, Synopse
   take a connection with `AcquireDatabase` and release it in a `finally`; off by default.
   Drivers implement `Connect`, `Disconnect`, `IsConnected`, `ResetSession` (FireDAC and
   Zeos roll back; sqldb commits each statement), `TestConnection`, `ValidationSQL`. An
-  exhausted pool answers 429. `PoolOptions.ResetFullSession` (off) adds
+  exhausted pool answers 429. `FetchQuery`/`FetchConnection`/`Dismiss` hand the library's
+  own component to application code (`NewNativeQuery` of the driver): `Dismiss` rolls back
+  before `Release`, since the `ResetSession` of sqldb would commit what is pending.
+  `PoolOptions.ResetFullSession` (off) adds
   `TRALDBBase.ResetFullSession` on release, in the base class by `DatabaseType`:
   PostgreSQL `DISCARD ALL` then the `source = 'session'` settings of `pg_settings` read
   once at the first acquire (`KeepSessionSettings`), Firebird `ALTER SESSION RESET`

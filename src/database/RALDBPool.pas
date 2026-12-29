@@ -4,7 +4,7 @@ unit RALDBPool;
 interface
 
 uses
-  Classes, SysUtils, DateUtils, SyncObjs,
+  Classes, SysUtils, DateUtils, SyncObjs, DB,
   RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALThreadSafe, RALDBBase, RALRequest,
   RALResponse;
 
@@ -117,6 +117,21 @@ type
     property UseCount: Int64RAL read FUseCount;
   end;
 
+  /// A component FetchConnection or FetchQuery handed out, until Dismiss.
+  TRALDBPoolFetched = class
+  private
+    FComponent: TComponent;
+    FDatabase: TRALDBBase;
+    FOwned: boolean;
+  public
+    /// What the caller got.
+    property Component: TComponent read FComponent;
+    /// The driver whose connection it uses.
+    property Database: TRALDBBase read FDatabase;
+    /// Whether Dismiss frees Component (a query; the connection is the driver's).
+    property Owned: boolean read FOwned;
+  end;
+
   /// Called by the pool whenever it needs a brand new, already configured driver
   TRALDBOnPoolCreate = function(ASender: TObject): TRALDBBase of object;
   /// Called when a request gave up waiting for a free connection
@@ -126,7 +141,8 @@ type
   { Keeps a set of open TRALDBBase connections and hands them out one request at a
     time, so the driver does not have to connect and disconnect on every call.
     Works with any driver registered through RegisterDatabase, since everything it
-    needs is declared on TRALDBBase }
+    needs is declared on TRALDBBase. Code of its own that wants the library's
+    components uses FetchConnection or FetchQuery, and gives them back with Dismiss }
   TRALDBConnectionPool = class(TRALThreadSafe)
   private
     /// Items out of the pool and not yet closed - see RemoveItemLocked.
@@ -135,6 +151,8 @@ type
       by one waiting Acquire. The signal is kept until someone waits, so a
       Release that lands between a waiter's check and its wait is not lost }
     FFreeEvent: TEvent;
+    /// What FetchConnection and FetchQuery handed out (TRALDBPoolFetched).
+    FFetched: TList;
     /// The connections.
     FItems: TList;
     FOnCreateConnection: TRALDBOnPoolCreate;
@@ -158,6 +176,10 @@ type
     { What an exhausted pool gives ARequest: a temporary connection (peOverflow) or an
       error. }
     function ExhaustedItem(ARequest: TRALRequest; AWaited: IntegerRAL): TRALDBPoolItem;
+    { Hands out a component of ADatabase, kept until Dismiss; nil gives the
+      connection back and raises }
+    function FetchedFrom(ADatabase: TRALDBBase; AComponent: TComponent;
+                         AOwned: boolean): TComponent;
     /// The item of ADatabase, or nil; the lock is held.
     function FindItemLocked(ADatabase: TRALDBBase): TRALDBPoolItem;
     /// Closes what RemoveItemLocked set aside - called WITHOUT the lock.
@@ -187,6 +209,23 @@ type
     function Acquire(ARequest: TRALRequest; AResponse: TRALResponse): TRALDBBase;
     /// Closes and destroys every connection that is not in use
     procedure Clear;
+    { Gives back what FetchConnection or FetchQuery handed out: a query is closed
+      and freed here, and the connection goes back to the pool, with what it left
+      uncommitted undone (on sqldb, all that ran on the connection's transaction
+      without a Commit; a query of FetchQuery commits each ExecSQL by itself).
+      nil does nothing; an object that was not fetched, or was already dismissed,
+      raises and is not touched. Never free what was fetched, nor use it after }
+    procedure Dismiss(AObject: TObject);
+    { The connection component of the library (TFDConnection, TZConnection,
+      TSQLConnector: cast it), already connected and reserved for the caller
+      until Dismiss. It belongs to the pool: never free it }
+    function FetchConnection(ARequest: TRALRequest = nil;
+                             AResponse: TRALResponse = nil): TComponent;
+    { A new query of the library (TFDQuery, TZQuery, TSQLQuery: cast it) on a
+      connection already open, reserved for the caller until Dismiss, which
+      frees the query }
+    function FetchQuery(ARequest: TRALRequest = nil;
+                        AResponse: TRALResponse = nil): TDataSet;
     { Opens MinSize connections up front. Call it once the server is up so the
       first requests do not pay for connecting }
     procedure Prepare;
@@ -328,6 +367,7 @@ begin
   FTotalTimeouts := 0;
   FWaiting := 0;
   FDead := TList.Create;
+  FFetched := TList.Create;
   { last: it raises in an FPC program without threads (Unix, no cthreads), and
     Destroy then needs the lists }
   FFreeEvent := TEvent.Create(nil, False, False, '');
@@ -336,9 +376,20 @@ end;
 destructor TRALDBConnectionPool.Destroy;
 var
   vInt: IntegerRAL;
+  vFetched: TRALDBPoolFetched;
 begin
   Lock;
   try
+    { fetched and never dismissed: the connection goes with the pool, as one
+      still in use does; the query stays with who holds it }
+    for vInt := Pred(FFetched.Count) downto 0 do
+    begin
+      vFetched := TRALDBPoolFetched(FFetched.Items[vInt]);
+      if FindItemLocked(vFetched.FDatabase) = nil then
+        vFetched.FDatabase.Free;
+      vFetched.Free;
+    end;
+    FFetched.Clear;
     for vInt := Pred(FItems.Count) downto 0 do
       TRALDBPoolItem(FItems.Items[vInt]).Free;
     FItems.Clear;
@@ -347,6 +398,7 @@ begin
   end;
   FreeDead;
 
+  FreeAndNil(FFetched);
   FreeAndNil(FItems);
   FreeAndNil(FDead);
   FreeAndNil(FOptions);
@@ -772,6 +824,98 @@ begin
     ADatabase.Free
   else
     SignalFree; // freed connection, or freed slot: wake one waiter
+end;
+
+function TRALDBConnectionPool.FetchedFrom(ADatabase: TRALDBBase;
+  AComponent: TComponent; AOwned: boolean): TComponent;
+var
+  vFetched: TRALDBPoolFetched;
+begin
+  if AComponent = nil then
+    raise ERALException.Create(ecDBPoolNoNative);
+
+  vFetched := TRALDBPoolFetched.Create;
+  vFetched.FComponent := AComponent;
+  vFetched.FDatabase := ADatabase;
+  vFetched.FOwned := AOwned;
+  Lock;
+  try
+    FFetched.Add(vFetched);
+  finally
+    Unlock;
+  end;
+  Result := AComponent;
+end;
+
+function TRALDBConnectionPool.FetchConnection(ARequest: TRALRequest;
+  AResponse: TRALResponse): TComponent;
+var
+  vDatabase: TRALDBBase;
+begin
+  vDatabase := Acquire(ARequest, AResponse);
+  try
+    Result := FetchedFrom(vDatabase, vDatabase.GetNativeConnection, False);
+  except
+    Release(vDatabase);
+    raise;
+  end;
+end;
+
+function TRALDBConnectionPool.FetchQuery(ARequest: TRALRequest;
+  AResponse: TRALResponse): TDataSet;
+var
+  vDatabase: TRALDBBase;
+begin
+  vDatabase := Acquire(ARequest, AResponse);
+  try
+    Result := TDataSet(FetchedFrom(vDatabase, vDatabase.NewNativeQuery, True));
+  except
+    Release(vDatabase);
+    raise;
+  end;
+end;
+
+procedure TRALDBConnectionPool.Dismiss(AObject: TObject);
+var
+  vInt: IntegerRAL;
+  vFetched: TRALDBPoolFetched;
+  vDatabase: TRALDBBase;
+  vBroken: boolean;
+begin
+  if AObject = nil then
+    Exit;
+
+  vFetched := nil;
+  Lock;
+  try
+    // compared by address only: an object already dismissed is not read
+    for vInt := Pred(FFetched.Count) downto 0 do
+      if TRALDBPoolFetched(FFetched.Items[vInt]).FComponent = AObject then
+      begin
+        vFetched := TRALDBPoolFetched(FFetched.Items[vInt]);
+        FFetched.Delete(vInt);
+        Break;
+      end;
+  finally
+    Unlock;
+  end;
+
+  if vFetched = nil then
+    raise ERALException.Create(ecDBPoolNotFetched);
+
+  vBroken := False;
+  vDatabase := vFetched.FDatabase;
+  try
+    if vFetched.FOwned then
+      vFetched.FComponent.Free; // closes it first
+    vDatabase.Rollback;
+  except
+    { a cursor or a transaction that does not end (a dead connection) must not
+      keep the slot: the pool closes this connection instead }
+    vBroken := True;
+  end;
+  vFetched.Free;
+  Release(vDatabase, vBroken);
 end;
 
 procedure TRALDBConnectionPool.Clear;

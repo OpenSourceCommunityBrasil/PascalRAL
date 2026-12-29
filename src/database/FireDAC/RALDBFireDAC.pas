@@ -70,6 +70,7 @@ type
     function GetNativeConnection: TComponent; override;
     function InTransaction: boolean; override;
     function IsConnected: boolean; override;
+    function NewNativeQuery: TDataSet; override;
     function NextResultSet(ADataset: TDataSet): boolean; override;
     function OpenCompatible(ASQL: StringRAL; AParams: TParams): TDataset; override;
     function OpenNative(ASQL: StringRAL; AParams: TParams): TDataset; override;
@@ -249,6 +250,12 @@ end;
 function TRALDBFireDAC.IsConnected: boolean;
 begin
   Result := FConnector.Connected;
+end;
+
+function TRALDBFireDAC.NewNativeQuery: TDataSet;
+begin
+  Conectar;
+  Result := NewQuery('', nil);
 end;
 
 procedure TRALDBFireDAC.ResetSession;

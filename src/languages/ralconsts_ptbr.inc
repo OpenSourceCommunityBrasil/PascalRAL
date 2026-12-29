@@ -71,6 +71,8 @@
   emDBEmptyBody = 'O "body" está vazio.';
   emDBEmptyCache = 'O pedido não traz nenhum comando.';
   emDBLinkMissing = 'Propriedade DBLink ausente.';
+  emDBPoolNoNative = 'Este driver de banco não tem componente de conexão ou de query para entregar.';
+  emDBPoolNotFetched = 'O Dismiss recebeu um objeto que não veio do FetchConnection nem do FetchQuery deste pool, ou que já foi devolvido.';
   emDBPoolTimeout = 'Tempo de espera por uma conexão livre com o banco esgotado.';
   emDBRowsAffected = 'ApplyUpdates: um comando afetou %d registros em vez de 1 - o registro foi alterado ou excluído por outro usuário, ou o critério da atualização não identifica exatamente uma linha.';
   emDBStatusNoMessage = 'O servidor respondeu HTTP %d e não enviou mensagem.';

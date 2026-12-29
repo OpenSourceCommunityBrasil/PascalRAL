@@ -71,6 +71,8 @@
   emDBEmptyBody = 'El cuerpo está vacío.';
   emDBEmptyCache = 'La petición no trae ninguna instrucción.';
   emDBLinkMissing = 'Falta la propiedad DBLink.';
+  emDBPoolNoNative = 'Este controlador de base de datos no tiene componente de conexión o de consulta para entregar.';
+  emDBPoolNotFetched = 'Dismiss recibió un objeto que no vino de FetchConnection ni de FetchQuery de este pool, o que ya fue devuelto.';
   emDBPoolTimeout = 'Se agotó el tiempo de espera por una conexión libre a la base de datos.';
   emDBRowsAffected = 'ApplyUpdates: una instrucción afectó %d registros en lugar de 1 - el registro fue modificado o eliminado por otro usuario, o el criterio de actualización no identifica exactamente una fila.';
   emDBStatusNoMessage = 'El servidor respondió HTTP %d y no envió ningún mensaje.';

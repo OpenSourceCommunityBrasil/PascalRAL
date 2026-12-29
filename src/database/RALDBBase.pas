@@ -173,6 +173,10 @@ type
       OnAfterConnect set). Called by TRALDBConnectionPool with
       ResetFullSession on, before the first request uses the connection }
     procedure KeepSessionSettings; virtual;
+    { A new, empty query of the underlying library (TZQuery, TFDQuery, TSQLQuery)
+      on this connection, which is opened first; nil when the driver has none.
+      The caller frees it }
+    function NewNativeQuery: TDataSet; virtual;
     { Moves ADataset, which ExecProc answered, to its next result set; False when
       there is none. Only libraries that hand over several result sets do it }
     function NextResultSet(ADataset: TDataSet): boolean; virtual;
@@ -690,6 +694,11 @@ end;
 function TRALDBBase.InTransaction: boolean;
 begin
   Result := False;
+end;
+
+function TRALDBBase.NewNativeQuery: TDataSet;
+begin
+  Result := nil;
 end;
 
 function TRALDBBase.NextResultSet(ADataset: TDataSet): boolean;

@@ -48,6 +48,7 @@ type
     function GetNativeConnection: TComponent; override;
     function InTransaction: boolean; override;
     function IsConnected: boolean; override;
+    function NewNativeQuery: TDataSet; override;
     function OpenCompatible(ASQL: StringRAL; AParams: TParams): TDataset; override;
     function OpenNative(ASQL: StringRAL; AParams: TParams): TDataset; override;
     class function PackageDependency : StringRAL; override;
@@ -286,6 +287,13 @@ end;
 function TRALDBZeos.IsConnected: boolean;
 begin
   Result := FConnector.Connected;
+end;
+
+function TRALDBZeos.NewNativeQuery: TDataSet;
+begin
+  Conectar;
+  Result := TZQuery.Create(nil);
+  TZQuery(Result).Connection := FConnector;
 end;
 
 procedure TRALDBZeos.ResetSession;

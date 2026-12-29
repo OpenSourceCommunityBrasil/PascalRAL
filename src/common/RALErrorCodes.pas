@@ -453,6 +453,10 @@ const
   ecDBSQLNotAllowed = 6017;
   /// Error identifier for emDBCrudSchemaTenant.
   ecDBCrudSchemaTenant = 6018;
+  /// Error identifier for emDBPoolNoNative.
+  ecDBPoolNoNative = 6019;
+  /// Error identifier for emDBPoolNotFetched.
+  ecDBPoolNotFetched = 6021;
   /// Error identifier for emDBQueueOpen.
   ecDBQueueOpen = 6020;
   /// Error identifier for emJWSInvalidKey.
@@ -884,6 +888,8 @@ begin
     ecDBProcAmbiguous: Result := emDBProcAmbiguous;
     ecDBSQLNotAllowed: Result := emDBSQLNotAllowed;
     ecDBCrudSchemaTenant: Result := emDBCrudSchemaTenant;
+    ecDBPoolNoNative: Result := emDBPoolNoNative;
+    ecDBPoolNotFetched: Result := emDBPoolNotFetched;
     ecDBQueueOpen: Result := emDBQueueOpen;
     ecJWSInvalidKey: Result := emJWSInvalidKey;
     ecJWSNoPrivateKey: Result := emJWSNoPrivateKey;
