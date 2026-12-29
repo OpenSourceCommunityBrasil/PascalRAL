@@ -29,11 +29,27 @@ type
     /// Apache combined: common plus "referer" "user agent"
     lfCombined,
     /// One JSON object per line, for Loki, ELK and the like
-    lfJSON);
+    lfJSON,
+    /// Date, level and text, to be read by people: 'date [   ERROR] text'
+    lfText);
+
+  { How serious a line is, the most serious first. As the Level of a log it
+    writes that level and the ones before it; llNone writes nothing. }
+  TRALLogLevel = (llNone, llCritical, llError, llWarning, llInfo, llVerbose, llDebug);
 
   /// A log line is ready; ALine is the text of the format, without the line break.
   TRALOnLogLine = procedure(Sender: TObject; ARequest: TRALRequest;
     const ALine: StringRAL) of object;
+
+  { A log line is ready, with its level. ARequest is nil for a line the
+    application wrote with TRALLogPlugin.Log. }
+  TRALOnLogLevelLine = procedure(Sender: TObject; ARequest: TRALRequest;
+    ALevel: TRALLogLevel; const ALine: StringRAL) of object;
+
+  { The level of the line of ARequest, before it is written: ALevel comes as the
+    status says (5xx llError, 4xx llWarning, else llInfo); llNone drops the line. }
+  TRALOnLogRequestLevel = procedure(Sender: TObject; ARequest: TRALRequest;
+    var ALevel: TRALLogLevel) of object;
 
   { What a log line needs from a request, taken when the request arrives: the
     server clears the request params before the answer goes out. }
@@ -70,6 +86,8 @@ type
     FFlushInterval: IntegerRAL;
     /// Text or JSON lines.
     FFormat: TRALLogFormat;
+    /// The least serious level written.
+    FLevel: TRALLogLevel;
     /// Serialises the queue, the settings and the snapshots.
     FLock: TCriticalSection;
     /// Logs the bodies, up to FMaxBodyLog.
@@ -86,6 +104,10 @@ type
     FMaxSize: Int64RAL;
     /// Event that receives each line.
     FOnLog: TRALOnLogLine;
+    /// Event that receives each line with its level.
+    FOnLogLevel: TRALOnLogLevelLine;
+    /// Event that changes the level of a request line.
+    FOnRequestLevel: TRALOnLogRequestLevel;
     /// The plugin; nil once it went away.
     FOwner: TObject;
     /// Lines waiting for the writer, each ended by #10; FQueueLen bytes used.
@@ -128,8 +150,15 @@ type
 
     /// One more user; Release drops it and the last frees the sink.
     procedure AddRef;
-    /// The line of a finished request; ASnapshot is what the request carried.
-    function FormatLine(ARequest: TRALRequest; ASnapshot: TRALLogSnapshot): StringRAL;
+    { The line of a finished request; ASnapshot is what the request carried.
+      The Apache formats have no place for ALevel. }
+    function FormatLine(ARequest: TRALRequest; ASnapshot: TRALLogSnapshot;
+      ALevel: TRALLogLevel): StringRAL;
+    { The line of a message of the application: an object in lfJSON, else as in
+      lfText. }
+    function FormatMessage(ALevel: TRALLogLevel; const AMessage: StringRAL): StringRAL;
+    /// Whether Level lets a line of ALevel through.
+    function IsWritten(ALevel: TRALLogLevel): boolean;
     /// Keeps what the line of ARequest needs; called when the request arrives.
     procedure Keep(ARequest: TRALRequest);
     /// Adds the decoded body to the snapshot of ARequest (LogBodies).
@@ -138,13 +167,16 @@ type
     procedure Release;
     /// The finish handler: writes the line and drops the reference of the request.
     procedure RequestDone(ARequest: TRALRequest);
-    { Writes ALine: fires the event, then queues the line for the console and
+    /// The level of the line of a finished request.
+    function RequestLevel(ARequest: TRALRequest): TRALLogLevel;
+    { Writes ALine: fires the events, then queues the line for the console and
       the file, which the writer thread writes. }
-    procedure Write(ARequest: TRALRequest; const ALine: StringRAL);
+    procedure Write(ARequest: TRALRequest; ALevel: TRALLogLevel; const ALine: StringRAL);
   end;
 
   { One line per request, written when the answer is ready (status, bytes and
-    duration known). Headers named in RedactHeaders appear as '***'. }
+    duration known), and the application's own messages (Log), each with a level
+    that Level filters. Headers named in RedactHeaders appear as '***'. }
   TRALLogPlugin = class(TRALPlugin)
   private
     FRedactHeaders: TStrings;
@@ -156,6 +188,7 @@ type
     function GetFileName: string;
     function GetFlushInterval: IntegerRAL;
     function GetFormat: TRALLogFormat;
+    function GetLevel: TRALLogLevel;
     function GetLogBodies: boolean;
     function GetLogHeaders: boolean;
     function GetMaxBodyLog: IntegerRAL;
@@ -163,6 +196,8 @@ type
     function GetMaxFileSize: Int64RAL;
     function GetMaxQueuedSize: IntegerRAL;
     function GetOnLog: TRALOnLogLine;
+    function GetOnLogLevel: TRALOnLogLevelLine;
+    function GetOnRequestLevel: TRALOnLogRequestLevel;
     function GetRotateDaily: boolean;
     /// Copies Redact to the sink.
     procedure RedactChanged(Sender: TObject);
@@ -170,6 +205,7 @@ type
     procedure SetFileName(const AValue: string);
     procedure SetFlushInterval(const AValue: IntegerRAL);
     procedure SetFormat(const AValue: TRALLogFormat);
+    procedure SetLevel(const AValue: TRALLogLevel);
     procedure SetLogBodies(const AValue: boolean);
     procedure SetLogHeaders(const AValue: boolean);
     procedure SetMaxBodyLog(const AValue: IntegerRAL);
@@ -177,6 +213,8 @@ type
     procedure SetMaxFileSize(const AValue: Int64RAL);
     procedure SetMaxQueuedSize(const AValue: IntegerRAL);
     procedure SetOnLog(const AValue: TRALOnLogLine);
+    procedure SetOnLogLevel(const AValue: TRALOnLogLevelLine);
+    procedure SetOnRequestLevel(const AValue: TRALOnLogRequestLevel);
     procedure SetRedactHeaders(const AValue: TStrings);
     procedure SetRotateDaily(const AValue: boolean);
   protected
@@ -186,6 +224,13 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
+    { Writes a message of the application at ALevel, where and as the request
+      lines go; nothing when Level leaves ALevel out. Any thread may call it, in
+      or out of a request, and with no server linked. }
+    procedure Log(ALevel: TRALLogLevel; const AMessage: StringRAL); overload;
+    /// The same, with the arguments of a SysUtils.Format, only run if it is written.
+    procedure Log(ALevel: TRALLogLevel; const AFormat: string;
+      const AArgs: array of const); overload;
     procedure ProcessRequest(ARequest: TRALRequest; AResponse: TRALResponse;
       var AHandled: boolean); override;
     procedure ValidateRequest(ARequest: TRALRequest; AResponse: TRALResponse); override;
@@ -201,6 +246,10 @@ type
     property FileName: string read GetFileName write SetFileName;
     /// Format of the lines.
     property Format: TRALLogFormat read GetFormat write SetFormat default lfCommon;
+    { The least serious level written: llWarning writes critical, error and
+      warning lines. A request line is an error on a 5xx, a warning on a 4xx and
+      info otherwise (OnRequestLevel changes it); llNone turns the log off. }
+    property Level: TRALLogLevel read GetLevel write SetLevel default llInfo;
     /// JSON lines carry the request body, up to MaxBodyLog bytes.
     property LogBodies: boolean read GetLogBodies write SetLogBodies default False;
     /// JSON lines carry the request headers (RedactHeaders hidden).
@@ -224,6 +273,12 @@ type
     { Fired for each line, on the thread that served the request, outside the
       log's lock: requests of other threads may fire it at the same time }
     property OnLog: TRALOnLogLine read GetOnLog write SetOnLog;
+    /// As OnLog, fired right after it, with the level of the line.
+    property OnLogLevel: TRALOnLogLevelLine read GetOnLogLevel write SetOnLogLevel;
+    { Changes the level of a request line before it is written, on the thread
+      that served the request: a slow answer made a warning, say. }
+    property OnRequestLevel: TRALOnLogRequestLevel read GetOnRequestLevel
+      write SetOnRequestLevel;
     /// Headers written as '***'.
     property RedactHeaders: TStrings read FRedactHeaders write SetRedactHeaders;
     /// Rotates the file when the day changes.
@@ -618,6 +673,7 @@ begin
   FMaxQueued := RALLogDefaultMaxQueuedSize;
   FStreamDay := -1;
   FFormat := lfCommon;
+  FLevel := llInfo;
   FMaxBodyLog := 1024;
   FRedact := TStringList.Create;
   FRedact.CaseSensitive := False;
@@ -732,18 +788,40 @@ end;
 procedure TRALLogSink.RequestDone(ARequest: TRALRequest);
 var
   vSnap: TRALLogSnapshot;
+  vLevel: TRALLogLevel;
 begin
   try
     vSnap := TakeSnapshot(ARequest);
     try
       if FOwner <> nil then
-        Write(ARequest, FormatLine(ARequest, vSnap));
+      begin
+        vLevel := RequestLevel(ARequest);
+        if IsWritten(vLevel) then
+          Write(ARequest, vLevel, FormatLine(ARequest, vSnap, vLevel));
+      end;
     finally
       vSnap.Free;
     end;
   finally
     Release;
   end;
+end;
+
+function TRALLogSink.IsWritten(ALevel: TRALLogLevel): boolean;
+begin
+  Result := (ALevel <> llNone) and (ALevel <= FLevel);
+end;
+
+function TRALLogSink.RequestLevel(ARequest: TRALRequest): TRALLogLevel;
+begin
+  if ARequest.ResponseStatus >= 500 then
+    Result := llError
+  else if ARequest.ResponseStatus >= 400 then
+    Result := llWarning
+  else
+    Result := llInfo;
+  if Assigned(FOnRequestLevel) then
+    FOnRequestLevel(FOwner, ARequest, Result);
 end;
 
 procedure TRALLogSink.Rotate(const AFileName: string);
@@ -860,7 +938,8 @@ begin
   end;
 end;
 
-procedure TRALLogSink.Write(ARequest: TRALRequest; const ALine: StringRAL);
+procedure TRALLogSink.Write(ARequest: TRALRequest; ALevel: TRALLogLevel;
+  const ALine: StringRAL);
 var
   vOld, vLen, vNeed: IntegerRAL;
   vWake: boolean;
@@ -868,6 +947,8 @@ begin
   // the application's code runs outside the lock: a slow handler stalls only its request
   if Assigned(FOnLog) then
     FOnLog(FOwner, ARequest, ALine);
+  if Assigned(FOnLogLevel) then
+    FOnLogLevel(FOwner, ARequest, ALevel, ALine);
   FLock.Enter;
   try
     if (not FConsole) and (FFileName = '') then
@@ -945,7 +1026,63 @@ begin
   end;
 end;
 
-function TRALLogSink.FormatLine(ARequest: TRALRequest; ASnapshot: TRALLogSnapshot): StringRAL;
+{ AText on one line: control bytes and DEL as \xHH, so a message (the text of an
+  exception, what a client sent) never forges another line }
+function LogOneLine(const AText: StringRAL): StringRAL;
+var
+  vInt: IntegerRAL;
+  vChar: AnsiChar;
+begin
+  Result := '';
+  for vInt := POSINISTR to RALHighStr(AText) do
+  begin
+    vChar := AText[vInt];
+    if (vChar < ' ') or (vChar = #127) then
+      Result := Result + '\x' + StringRAL(IntToHex(Ord(vChar), 2))
+    else
+      Result := Result + vChar;
+  end;
+end;
+
+const
+  /// The level in a lfText line, all of one width.
+  cLogLevelText: array[TRALLogLevel] of StringRAL = ('[    NONE]', '[CRITICAL]',
+    '[   ERROR]', '[ WARNING]', '[    INFO]', '[ VERBOSE]', '[   DEBUG]');
+  /// The level in a JSON line.
+  cLogLevelName: array[TRALLogLevel] of StringRAL = ('none', 'critical', 'error',
+    'warning', 'info', 'verbose', 'debug');
+
+/// A lfText line, dated ATime (UTC).
+function LogTextLine(ATime: TDateTime; ALevel: TRALLogLevel; const AText: StringRAL): StringRAL;
+begin
+  Result := RALDateTimeToISO8601(ATime, True) + ' ' + cLogLevelText[ALevel] + ' ' +
+    LogOneLine(AText);
+end;
+
+function TRALLogSink.FormatMessage(ALevel: TRALLogLevel; const AMessage: StringRAL): StringRAL;
+var
+  vJson: TRALJSONObject;
+  vNow: TDateTime;
+begin
+  vNow := RALDateTimeToGMT(Now);
+  if FFormat <> lfJSON then
+  begin
+    Result := LogTextLine(vNow, ALevel, AMessage);
+    Exit;
+  end;
+  vJson := TRALJSONObject.Create;
+  try
+    vJson.Add('time', RALDateTimeToISO8601(vNow, True));
+    vJson.Add('level', cLogLevelName[ALevel]);
+    vJson.Add('message', AMessage);
+    Result := vJson.ToJSON;
+  finally
+    vJson.Free;
+  end;
+end;
+
+function TRALLogSink.FormatLine(ARequest: TRALRequest; ASnapshot: TRALLogSnapshot;
+  ALevel: TRALLogLevel): StringRAL;
 const
   cMonths: array[1..12] of string = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul',
     'Aug', 'Sep', 'Oct', 'Nov', 'Dec');
@@ -992,10 +1129,16 @@ begin
             LogEscaped(vAgent, False) + '"';
         end;
       end;
+    lfText:
+      Result := LogTextLine(vNow, ALevel, ARequest.ClientInfo.IP + ' ' +
+        LogEscaped(vUser, True) + ' ' + RALMethodToHTTPMethod(ARequest.Method) + ' ' +
+        ARequest.Query + ' ' + StringRAL(IntToStr(ARequest.ResponseStatus)) + ' ' +
+        vBytes + ' ' + StringRAL(IntToStr(Round(vMs))) + 'ms');
   else
     vJson := TRALJSONObject.Create;
     try
       vJson.Add('time', RALDateTimeToISO8601(vNow, True));
+      vJson.Add('level', cLogLevelName[ALevel]);
       vJson.Add('remote', ARequest.ClientInfo.IP);
       vJson.Add('method', RALMethodToHTTPMethod(ARequest.Method));
       vJson.Add('path', ARequest.Query);
@@ -1048,6 +1191,8 @@ begin
   FSink.FLock.Enter;
   try
     FSink.FOnLog := nil;
+    FSink.FOnLogLevel := nil;
+    FSink.FOnRequestLevel := nil;
     FSink.FOwner := nil;
   finally
     FSink.FLock.Leave;
@@ -1074,6 +1219,19 @@ begin
   FSink.AddRef;
   FSink.Keep(ARequest);
   ARequest.AddFinishHandler({$IFDEF FPC}@{$ENDIF}FSink.RequestDone);
+end;
+
+procedure TRALLogPlugin.Log(ALevel: TRALLogLevel; const AMessage: StringRAL);
+begin
+  if FSink.IsWritten(ALevel) then
+    FSink.Write(nil, ALevel, FSink.FormatMessage(ALevel, AMessage));
+end;
+
+procedure TRALLogPlugin.Log(ALevel: TRALLogLevel; const AFormat: string;
+  const AArgs: array of const);
+begin
+  if FSink.IsWritten(ALevel) then
+    Log(ALevel, StringRAL(SysUtils.Format(AFormat, AArgs)));
 end;
 
 procedure TRALLogPlugin.ProcessRequest(ARequest: TRALRequest; AResponse: TRALResponse;
@@ -1116,6 +1274,11 @@ end;
 function TRALLogPlugin.GetFormat: TRALLogFormat;
 begin
   Result := FSink.FFormat;
+end;
+
+function TRALLogPlugin.GetLevel: TRALLogLevel;
+begin
+  Result := FSink.FLevel;
 end;
 
 function TRALLogPlugin.GetLogBodies: boolean;
@@ -1164,6 +1327,16 @@ begin
   Result := FSink.FOnLog;
 end;
 
+function TRALLogPlugin.GetOnLogLevel: TRALOnLogLevelLine;
+begin
+  Result := FSink.FOnLogLevel;
+end;
+
+function TRALLogPlugin.GetOnRequestLevel: TRALOnLogRequestLevel;
+begin
+  Result := FSink.FOnRequestLevel;
+end;
+
 function TRALLogPlugin.GetRotateDaily: boolean;
 begin
   Result := FSink.FRotateDaily;
@@ -1195,6 +1368,11 @@ end;
 procedure TRALLogPlugin.SetFormat(const AValue: TRALLogFormat);
 begin
   FSink.FFormat := AValue;
+end;
+
+procedure TRALLogPlugin.SetLevel(const AValue: TRALLogLevel);
+begin
+  FSink.FLevel := AValue;
 end;
 
 procedure TRALLogPlugin.SetLogBodies(const AValue: boolean);
@@ -1230,6 +1408,16 @@ end;
 procedure TRALLogPlugin.SetOnLog(const AValue: TRALOnLogLine);
 begin
   FSink.FOnLog := AValue;
+end;
+
+procedure TRALLogPlugin.SetOnLogLevel(const AValue: TRALOnLogLevelLine);
+begin
+  FSink.FOnLogLevel := AValue;
+end;
+
+procedure TRALLogPlugin.SetOnRequestLevel(const AValue: TRALOnLogRequestLevel);
+begin
+  FSink.FOnRequestLevel := AValue;
 end;
 
 procedure TRALLogPlugin.SetRedactHeaders(const AValue: TStrings);

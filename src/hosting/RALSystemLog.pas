@@ -48,6 +48,10 @@ type
 
     /// Writes AText at ALevel; lines below Level are dropped.
     procedure Write(ALevel: TRALSystemLogLevel; const AText: string);
+    { The TRALOnLogLevelLine of a log plugin: the level of the line in the system
+      log; a llInfo request line goes at RequestLevel. }
+    procedure WriteLogLine(Sender: TObject; ARequest: TRALRequest;
+      ALevel: TRALLogLevel; const ALine: StringRAL);
     /// The TRALOnLogLine of a log plugin: a 5xx is an error, a 4xx a warning.
     procedure WriteRequestLine(Sender: TObject; ARequest: TRALRequest;
       const ALine: StringRAL);
@@ -58,9 +62,9 @@ type
     property Ident: string read FIdent write SetIdent;
     /// Lines below this level are not written.
     property Level: TRALSystemLogLevel read FLevel write FLevel default sllInfo;
-    /// The plugin whose request lines go to the system log (sets its OnLog).
+    /// The plugin whose lines go to the system log (sets its OnLogLevel).
     property LogPlugin: TRALLogPlugin read FLogPlugin write SetLogPlugin;
-    /// The level of a request line answered below 400.
+    /// The level of a llInfo request line (one answered below 400).
     property RequestLevel: TRALSystemLogLevel read FRequestLevel write FRequestLevel default sllInfo;
   end;
 
@@ -149,14 +153,14 @@ begin
     Exit;
   if FLogPlugin <> nil then
   begin
-    FLogPlugin.OnLog := nil;
+    FLogPlugin.OnLogLevel := nil;
     FLogPlugin.RemoveFreeNotification(Self);
   end;
   FLogPlugin := AValue;
   if FLogPlugin <> nil then
   begin
     FLogPlugin.FreeNotification(Self);
-    FLogPlugin.OnLog := {$IFDEF FPC}@{$ENDIF}WriteRequestLine;
+    FLogPlugin.OnLogLevel := {$IFDEF FPC}@{$ENDIF}WriteLogLine;
   end;
 end;
 
@@ -233,6 +237,27 @@ end;
 procedure TRALSystemLog.WriteText(const AText: string);
 begin
   Write(FLevel, AText);
+end;
+
+procedure TRALSystemLog.WriteLogLine(Sender: TObject; ARequest: TRALRequest;
+  ALevel: TRALLogLevel; const ALine: StringRAL);
+var
+  vLevel: TRALSystemLogLevel;
+begin
+  case ALevel of
+    llNone: Exit;
+    llCritical: vLevel := sllCritical;
+    llError: vLevel := sllError;
+    llWarning: vLevel := sllWarning;
+    llInfo:
+      if ARequest <> nil then
+        vLevel := FRequestLevel
+      else
+        vLevel := sllInfo;
+  else
+    vLevel := sllDebug;
+  end;
+  Write(vLevel, string(ALine));
 end;
 
 procedure TRALSystemLog.WriteRequestLine(Sender: TObject; ARequest: TRALRequest;
