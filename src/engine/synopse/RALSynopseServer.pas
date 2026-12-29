@@ -705,9 +705,10 @@ begin
 
     if IPConfig.IPv6Enabled then
       vAddr := Format('[%s]:%d', [IPConfig.IPv6Bind, Self.Port])
+    else if RALIsAnyAddress(IPConfig.IPv4Bind) then
+      vAddr := IntToStr(Self.Port) // mORMot2 binds 0.0.0.0
     else
-      vAddr := IntToStr(Self.Port);
-
+      vAddr := Format('%s:%d', [Trim(string(IPConfig.IPv4Bind)), Self.Port]);
 
     vOptions := [hsoNoXPoweredHeader, hsoNoStats, hsoHeadersInterning,
                  hsoThreadSmooting, hsoHeadersUnfiltered];
@@ -771,7 +772,6 @@ begin
     { MaximumAllowedContentLength is not set (mORMot2 resets the socket, and no
       client sees the 413); no OnSendFile: mORMot2 sends a STATICFILE answer itself }
     FHttp.ServerName := 'RAL_Mormot2';
-    FHttp.OnTerminate := {$IFDEF FPC}@{$ENDIF}OnHttpTerminate;
     FHttp.OnRequest := {$IFDEF FPC}@{$ENDIF}OnCommandProcess;
 
     {$IFDEF RALWindows}
@@ -800,6 +800,10 @@ begin
     begin
       THttpServerSocketGeneric(FHttp).WaitStarted;
     end;
+    { only once it started: the thread of a start that failed (the port is
+      taken) would wait in Synchronize for the main thread, and the free below
+      for it, forever when the main one does not pump }
+    FHttp.OnTerminate := {$IFDEF FPC}@{$ENDIF}OnHttpTerminate;
     except
       if FHttp <> nil then
       begin
@@ -819,6 +823,11 @@ begin
   else
   begin
     if FHttp <> nil then begin
+      { a stop asked here has nothing left for OnHttpTerminate to do, and the
+        thread would deliver it through Synchronize: with the server stopped by
+        another thread and the main one not pumping (a Windows service, whose
+        main thread sat in the dispatcher), the WaitFor below never returned }
+      FHttp.OnTerminate := nil;
       FHttp.Shutdown;
       { http.sys has no socket of ours to close, and it does not shut down with
         Terminate + WaitFor: it serves with SEVERAL threads on the same kernel
