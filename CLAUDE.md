@@ -403,7 +403,10 @@ itself (no `SvcMgr`), and on Linux is the foreground process of a `Type=notify` 
 (`sd_notify` over the `NOTIFY_SOCKET` datagram socket; SIGTERM/SIGINT stop with
 `Shutdown`, SIGHUP is `OnReload`; the handlers only set a flag of their own each and
 write() a byte to a pipe of the process the host polls - no lock, no `TEvent` - and a
-stop wins over a reload asked with it). FPC reads the
+stop wins over a reload asked with it). As a Windows service the SCM dispatcher has a
+thread of its own (`TRALServiceDispatcher`): the server and the events run on the thread
+that called `Run`, because an engine thread stopped on another one waits in `Synchronize`
+for a main thread that would be sitting in the dispatcher. FPC reads the
 environment it started with: libc's `setenv` does not reach `GetEnvironmentVariable`.
 `TRALSystemLog` is syslog (journal under systemd) or `ReportEvent`. Errors of these
 units and of the new engines are `ERALException` with codes 6400-6407

@@ -27,7 +27,9 @@ type
 
   { The host of one server: Run reads the command line (install, uninstall,
     start, stop, console) and, without one, runs as the service or daemon the
-    system started. Stopping is TRALServer.Shutdown: running requests finish. }
+    system started. Stopping is TRALServer.Shutdown: running requests finish.
+    The server, OnStart, OnReload and OnStop always run on the thread that
+    called Run, as a Windows service too. }
   TRALServiceHost = class(TRALComponent)
   private
     FDescription: string;
@@ -50,6 +52,11 @@ type
     FWakeEvent: TEvent;
     {$ENDIF}
 
+    {$IFDEF RALWindows}
+    { Runs as the service the service manager started; False when it did not
+      start this program. }
+    function RunService: boolean;
+    {$ENDIF}
     procedure SetServer(const AValue: TRALServer);
   protected
     /// Passes AText to OnLog.
@@ -158,6 +165,11 @@ const
   SERVICE_CONTROL_SHUTDOWN_ = 5;
   /// Control: the parameters changed.
   SERVICE_CONTROL_PARAMCHANGE_ = 6;
+  { The exit code of a service that failed; the service-specific code says how
+    (cServiceFailed) }
+  ERROR_SERVICE_SPECIFIC_ERROR_ = 1066;
+  /// Service-specific exit code: the server did not start, or the run raised.
+  cServiceFailed = 1;
   /// The process was not started by the service control manager.
   ERROR_FAILED_SERVICE_CONTROLLER_CONNECT_ = 1063;
   /// ChangeServiceConfig2 level: the description.
@@ -271,6 +283,14 @@ var
   gStatus: TRALServiceStatus;
   /// The name of the running service.
   gName: WideString;
+  /// Set by ServiceMain when the service manager started the service.
+  gServiceEntered: boolean;
+  /// The service-specific exit code reported with SERVICE_STOPPED (0 = none).
+  gServiceError: DWORD;
+  /// Wakes Run: ServiceMain was called, or the dispatcher ended without it.
+  gServiceStart: TEvent;
+  /// Wakes ServiceMain: the server stopped.
+  gServiceEnd: TEvent;
   {$ENDIF}
 
 {$IFDEF RALWindows}
@@ -285,6 +305,12 @@ begin
     gStatus.dwControlsAccepted := SERVICE_ACCEPT_STOP_ or SERVICE_ACCEPT_SHUTDOWN_ or
       SERVICE_ACCEPT_PARAMCHANGE_;
   gStatus.dwWin32ExitCode := 0;
+  gStatus.dwServiceSpecificExitCode := 0;
+  if (AState = SERVICE_STOPPED_) and (gServiceError <> 0) then
+  begin
+    gStatus.dwWin32ExitCode := ERROR_SERVICE_SPECIFIC_ERROR_;
+    gStatus.dwServiceSpecificExitCode := gServiceError;
+  end;
   gStatus.dwWaitHint := AWaitHint;
   if (AState = SERVICE_RUNNING_) or (AState = SERVICE_STOPPED_) then
     gStatus.dwCheckPoint := 0
@@ -313,20 +339,43 @@ begin
   end;
 end;
 
-/// The service entry point the dispatcher calls.
+{ The service entry point the dispatcher calls, on a thread Windows made: it
+  only talks to the service manager, and the thread that called Run runs the
+  server meanwhile. }
 procedure ServiceMain(AArgCount: DWORD; AArgs: Pointer); stdcall;
 begin
   gStatusHandle := RegisterServiceCtrlHandlerExW(PWideChar(gName), @ServiceHandler, nil);
-  if gStatusHandle = 0 then
-    Exit;
   ReportStatus(SERVICE_START_PENDING_, 30000);
-  try
-    gHost.RunUntilStopped(True);
-  except
-    on E: Exception do
-      gHost.Log('service failed: ' + E.Message);
-  end;
+  gServiceEntered := True;
+  gServiceStart.SetEvent;
+  gServiceEnd.WaitFor(INFINITE);
   ReportStatus(SERVICE_STOPPED_, 0);
+end;
+
+type
+  { Holds the process's connection to the service manager, which keeps its
+    thread until the service stops: the thread that called Run stays free for
+    the server, and for what other threads Synchronize to it while it stops. }
+  TRALServiceDispatcher = class(TThread)
+  private
+    /// Why the dispatcher ended without the service (GetLastError).
+    FError: DWORD;
+  protected
+    procedure Execute; override;
+  end;
+
+procedure TRALServiceDispatcher.Execute;
+var
+  vTable: array[0..1] of TRALServiceTableEntry;
+begin
+  vTable[0].lpServiceName := PWideChar(gName);
+  vTable[0].lpServiceProc := @ServiceMain;
+  vTable[1].lpServiceName := nil;
+  vTable[1].lpServiceProc := nil;
+  { returns when the service stopped; fails at once outside the SCM }
+  if not StartServiceCtrlDispatcherW(@vTable) then
+    FError := GetLastError;
+  gServiceStart.SetEvent;
 end;
 
 /// Handles Ctrl+C and console close in console mode.
@@ -862,11 +911,47 @@ begin
 end;
 {$ENDIF}
 
-function TRALServiceHost.Run: boolean;
 {$IFDEF RALWindows}
+function TRALServiceHost.RunService: boolean;
 var
-  vTable: array[0..1] of TRALServiceTableEntry;
+  vDispatcher: TRALServiceDispatcher;
+begin
+  Result := True;
+  gHost := Self;
+  gName := WideString(FServiceName);
+  gServiceEntered := False;
+  gServiceError := 0;
+  gServiceStart := TEvent.Create(nil, True, False, '');
+  gServiceEnd := TEvent.Create(nil, True, False, '');
+  vDispatcher := TRALServiceDispatcher.Create(False);
+  try
+    gServiceStart.WaitFor(INFINITE);
+    if gServiceEntered then
+      try
+        RunUntilStopped(True);
+      except
+        on E: Exception do
+        begin
+          { reported as an error: with code 0 the service manager would take
+            it for a normal stop }
+          gServiceError := cServiceFailed;
+          Log('service failed: ' + E.Message);
+        end;
+      end;
+  finally
+    // ServiceMain reports the stop and returns, and the dispatcher with it
+    gServiceEnd.SetEvent;
+    vDispatcher.WaitFor;
+    if not gServiceEntered then
+      Result := vDispatcher.FError <> ERROR_FAILED_SERVICE_CONTROLLER_CONNECT_;
+    vDispatcher.Free;
+    FreeAndNil(gServiceEnd);
+    FreeAndNil(gServiceStart);
+  end;
+end;
 {$ENDIF}
+
+function TRALServiceHost.Run: boolean;
 begin
   Result := True;
   case CommandOf(ParamStr(1)) of
@@ -877,15 +962,7 @@ begin
     scConsole, scRun: RunConsole;
   else
     {$IFDEF RALWindows}
-    gHost := Self;
-    gName := WideString(FServiceName);
-    vTable[0].lpServiceName := PWideChar(gName);
-    vTable[0].lpServiceProc := @ServiceMain;
-    vTable[1].lpServiceName := nil;
-    vTable[1].lpServiceProc := nil;
-    { returns when the service stopped; fails at once outside the SCM }
-    if not StartServiceCtrlDispatcherW(@vTable) then
-      Result := GetLastError <> ERROR_FAILED_SERVICE_CONTROLLER_CONNECT_;
+    Result := RunService;
     {$ELSE}
     { under systemd (or any supervisor) the daemon is the foreground process }
     RunConsole;
