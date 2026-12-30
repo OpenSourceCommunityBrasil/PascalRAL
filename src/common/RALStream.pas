@@ -544,11 +544,7 @@ begin
     Exit;
   try
     repeat
-      {$IFDEF FPC}
-      vWhen := FileDateToDateTime(vRec.Time);
-      {$ELSE}
       vWhen := vRec.TimeStamp;
-      {$ENDIF}
       { a day old: nothing alive spools for that long. A file in use cannot be
         deleted on Windows anyway; elsewhere the age is the protection }
       if Now - vWhen > 1 then
@@ -1063,6 +1059,7 @@ end;
 
 function StreamToBytes(AStream: TStream): TBytes;
 begin
+  Result := nil;
   AStream.Position := 0;
   SetLength(Result, AStream.Size);
   if Length(Result) = 0 then
@@ -1080,7 +1077,7 @@ var
 begin
   AStream.Position := 0;
 
-  vFile := TFileStream.Create(AFileName, fmCreate);
+  vFile := TFileStream.Create(string(AFileName), fmCreate);
   try
     vFile.Size := AStream.Size;
     vFile.Position := 0;
@@ -1180,17 +1177,14 @@ procedure TRALBinaryWriter.WriteSize(ASize: UInt64RAL);
 var
   vByte: Byte;
 begin
-  while ASize >= 0 do begin
+  repeat
     vByte := ASize and 127;
     ASize := ASize shr 7;
     if ASize > 0 then
       vByte := vByte or 128;
 
     WriteByte(vByte);
-
-    if ASize = 0 then
-      Break;
-  end;
+  until ASize = 0;
 end;
 
 constructor TRALBinaryWriter.Create(const AStream: TStream);
@@ -1392,6 +1386,7 @@ function TRALBinaryWriter.ReadBytes: TBytes;
 var
   vQWord: UInt64RAL;
 begin
+  Result := nil;
   vQWord := ReadSize;
   CheckSize(vQWord);
   SetLength(Result, vQWord);
@@ -1417,6 +1412,7 @@ end;
 
 function TRALBinaryWriter.ReadBytesDirect(ALength: integer): TBytes;
 begin
+  Result := nil;
   SetLength(Result, ALength);
   if ALength > 0 then
     ReadExact(Result[0], ALength);
@@ -1436,17 +1432,12 @@ begin
 end;
 
 constructor TRALStringStream.Create(AString: StringRAL);
-var
-  vBytes: TBytes;
 begin
   inherited Create;
   WriteString(AString);
 end;
 
 constructor TRALStringStream.Create(AStream: TStream);
-var
-  vStream: TStringStream;
-  vBytes: TBytes;
 begin
   inherited Create;
   WriteStream(AStream);

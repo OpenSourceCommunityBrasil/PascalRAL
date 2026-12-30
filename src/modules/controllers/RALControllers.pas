@@ -16,9 +16,9 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALServer, RALRoutes
+  RALTypes
   {$IF Defined(RALHasAttributes) and Defined(RALHasExtRTTI)}
-  , TypInfo, Rtti, RALConsts, RALTools, RALJson, RALParams, RALRequest, RALResponse,
+  , RALServer, RALRoutes, TypInfo, Rtti, RALConsts, RALTools, RALJson, RALParams, RALRequest, RALResponse,
   RALObjectJSON, RALObjectBinding, RALObjectRTTI, RALFloatText
   {$IFEND};
 

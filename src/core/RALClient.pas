@@ -1,12 +1,14 @@
 ﻿/// The client component, the base of its engines, and the TLS policy of the client.
 unit RALClient;
 
+{$I PascalRAL.inc}
+
 interface
 
 uses
   Classes, SysUtils, SyncObjs, DateUtils,
   RALExceptions, RALErrorCodes, RALCustomObjects, RALTypes, RALAuthBase, RALRequest,
-  RALResponse, RALCompress, RALCripto, RALConsts, RALTools, RALToken, RALJson, RALParams,
+  RALResponse, RALCompress, RALCripto, RALConsts, RALTools, RALToken, RALParams,
   RALMIMETypes, RALStream, RALSSE, RALCookieJar, RALTLSLayer;
 
 type
@@ -422,7 +424,6 @@ type
     FParent: TRALClient;
     FRequest: TRALRequest;
     /// Not used.
-    FRequestLifeCicle: boolean;
     /// Answer of the request.
     FResponse: TRALResponse;
     FRoute: StringRAL;
@@ -1091,7 +1092,7 @@ end;
 
 function TRALClientAuthTransport.URL(const ARoute: StringRAL): StringRAL;
 begin
-  if SameText(Copy(ARoute, 1, 7), 'http://') or SameText(Copy(ARoute, 1, 8), 'https://') then
+  if SameText(string(Copy(ARoute, 1, 7)), 'http://') or SameText(string(Copy(ARoute, 1, 8)), 'https://') then
     Result := ARoute
   else
     Result := FClient.GetURL(ARoute);
@@ -1144,9 +1145,9 @@ begin
   CheckEngineDefs;
 
   // the class is kept, so GetEngineClass never takes the lock of GetClass
-  vPos := EnginesDefs.IndexOfName(AEngine.EngineName);
+  vPos := EnginesDefs.IndexOfName(string(AEngine.EngineName));
   if vPos < 0 then
-    EnginesDefs.AddObject(AEngine.EngineName + '=' + AEngine.ClassName, TObject(AEngine))
+    EnginesDefs.AddObject(string(AEngine.EngineName) + '=' + AEngine.ClassName, TObject(AEngine))
   else
     EnginesDefs.Objects[vPos] := TObject(AEngine);
 end;
@@ -1158,7 +1159,7 @@ begin
   if EnginesDefs = nil then
     Exit;
   // only its own entry: the class kept there dies with the engine's package
-  vPos := EnginesDefs.IndexOfName(AEngine.EngineName);
+  vPos := EnginesDefs.IndexOfName(string(AEngine.EngineName));
   if (vPos >= 0) and (EnginesDefs.Objects[vPos] = TObject(AEngine)) then
     EnginesDefs.Delete(vPos);
 end;
@@ -1169,7 +1170,7 @@ var
 begin
   Result := nil;
   CheckEngineDefs;
-  vPos := EnginesDefs.IndexOfName(AEngineName);
+  vPos := EnginesDefs.IndexOfName(string(AEngineName));
   if vPos >= 0 then
     Result := TRALClientHTTPClass(EnginesDefs.Objects[vPos]);
 end;
@@ -1192,13 +1193,13 @@ begin
   { the class answers, not an instance: at design time there is none, since
     SetEngineType drops the engine it was holding. A name that is not known
     yet answers True - better to show a property than to hide one by accident. }
-  vClass := GetEngineClass(FEngineType);
+  vClass := GetEngineClass(StringRAL(FEngineType));
 
-  if SameText(AName, 'ShareConnection') then
+  if SameText(string(AName), 'ShareConnection') then
   begin
     Result := (vClass = nil) or vClass.SupportsSharedConnection;
   end
-  else if SameText(AName, 'HTTPVersion') then
+  else if SameText(string(AName), 'HTTPVersion') then
   begin
     { Only where there is a choice to make. An engine that speaks HTTP/1.1 and
       nothing else has one possible answer, and an engine below HTTP has none -
@@ -1207,7 +1208,7 @@ begin
       hidden here is a knob, never information. }
     Result := (vClass = nil) or vClass.SupportsHTTP2;
   end
-  else if SameText(AName, 'KeepAliveInterval') then
+  else if SameText(string(AName), 'KeepAliveInterval') then
   begin
     { the engine needs a mechanism, and an HTTP engine h2, the only version with
       an idle multiplexed connection; a QUIC engine has one without asking }
@@ -1229,9 +1230,9 @@ begin
 
   FEngineType := AValue;
   DropEngine; // the kept instance is of the old class
-  vClass := GetEngineClass(AValue);
+  vClass := GetEngineClass(StringRAL(AValue));
   if vClass <> nil then
-    FEngine := Trim(vClass.EngineName + ' ' + vClass.EngineVersion);
+    FEngine := StringRAL(Trim(string(vClass.EngineName + ' ' + vClass.EngineVersion)));
 
   FUserAgent := 'RALClient ' + RALVERSION + '; Engine ' + FEngine;
 
@@ -1309,7 +1310,7 @@ begin
         end;
       except
         on e: Exception do
-          vException := e.Message;
+          vException := StringRAL(e.Message);
       end;
 
       // AResponse is always a valid object here, exactly as in the threaded
@@ -1320,7 +1321,6 @@ begin
         OnThreadResponse(Self, vResponse, vException);
     finally
       ReleaseEngine(vClient);
-      vClient := nil;
       FreeAndNil(vResponse);
       FreeAndNil(vRequest);
     end;
@@ -1386,7 +1386,6 @@ begin
         // read here, before the engine goes away.
         AdvanceIndexUrl(vIndexFrom, vClient.IndexUrl);
         ReleaseEngine(vClient);
-        vClient := nil;
       end;
       FreeAndNil(vRequest);
     end;
@@ -1419,7 +1418,7 @@ begin
     then leaves the engine marked old, and it is closed when given back -
     never the other way round, an old class marked current }
   vGeneration := FEngineGeneration;
-  vClass := GetEngineClass(EngineType);
+  vClass := GetEngineClass(StringRAL(EngineType));
   if vClass = nil then
     raise ERALException.CreateFmt(ecEngineNotFound, [EngineType]);
   Result := vClass.Create(Self);
@@ -1434,7 +1433,7 @@ begin
   if (AIndexUrl < 0) or (AIndexUrl >= FBaseURL.Count) then
     Exit;
 
-  Result := RALTrim(FBaseURL.Strings[AIndexUrl]);
+  Result := RALTrim(StringRAL(FBaseURL.Strings[AIndexUrl]));
   { a URL without a scheme is http; another scheme (inproc://) stays }
   if Pos(StringRAL('://'), Result) = 0 then
     Result := 'http://' + Result;
@@ -1903,7 +1902,7 @@ begin
   { the class answers, as in IsPropertyRelevant: at design time there is no
     instance, and an EngineType not known yet imposes no floor at all }
   vMinimum := 0;
-  vClass := GetEngineClass(FEngineType);
+  vClass := GetEngineClass(StringRAL(FEngineType));
   if vClass <> nil then
     vMinimum := vClass.MinKeepAliveInterval;
 
@@ -2085,7 +2084,7 @@ begin
 
   { OnTerminate of a thread is delivered through Synchronize, so from the main
     thread the queue has to be pumped here or the wait never ends }
-  vMainThread := {$IF (DEFINED(FPC)) OR (NOT DEFINED(DELPHIXE3UP))}TThread.CurrentThread.ThreadID{$ELSE}TThread.Current.ThreadID{$IFEND} = MainThreadID;
+  vMainThread := TThread.CurrentThread.ThreadID = MainThreadID;
   { no deadline: a thread outliving the wait would go on reading the fields of
     a freed client (its engine reads BaseURL, Retry, the cookie lock...). The
     threads are cancelled instead, so the wait ends within one attempt }
@@ -2251,6 +2250,7 @@ var
   vInt, vLen: IntegerRAL;
   vByte: Byte;
 begin
+  Result := '';
   { engines spell the same hash differently - OpenSSL and mORMot separate the
     bytes with ':', Indy uses its own layout, and people paste it in lower
     case. Comparing raw text would fail on presentation, so both sides are
@@ -2289,7 +2289,7 @@ procedure RALSplitHostPort(const AValue: StringRAL; out AHost: StringRAL;
 var
   vInt, vBracket, vColon, vColonCount: IntegerRAL;
 begin
-  AHost := Trim(AValue);
+  AHost := StringRAL(Trim(string(AValue)));
   APort := 0;
 
   vBracket := 0;
@@ -2333,7 +2333,7 @@ var
   vHttps: boolean;
 begin
   vValue := AURL;
-  vHttps := SameText(Copy(vValue, 1, 6), 'https:');
+  vHttps := SameText(string(Copy(vValue, 1, 6)), 'https:');
 
   vInt := Pos(StringRAL('://'), vValue);
   if vInt > 0 then
@@ -2682,9 +2682,9 @@ var
 begin
   { first, so the key matches the list even when the check below raises; on one
     line, since it goes into a key }
-  FPinsKey := StringReplace(StringReplace(StringRAL(FPins.Text),
-                              StringRAL(#13), StringRAL(''), [rfReplaceAll]),
-                            StringRAL(#10), StringRAL(','), [rfReplaceAll]);
+  FPinsKey := StringRAL(StringReplace(StringReplace(FPins.Text,
+                              #13, '', [rfReplaceAll]),
+                            #10, ',', [rfReplaceAll]));
 
   for vInt := 0 to Pred(FPins.Count) do
     if RALPinFingerprint(StringRAL(FPins.Strings[vInt])) = '' then
@@ -2930,12 +2930,12 @@ begin
     Exit;
   end;
 
-  Result := IntToStr(Ord(vVerify)) + ';' + vPins + ';';
+  Result := StringRAL(IntToStr(Ord(vVerify))) + ';' + vPins + ';';
   if (Parent.TLSLayer <> nil) and Parent.TLSLayer.TLSClientEnabled then
     Result := Result + 'L' + Parent.TLSLayer.TLSClientKey + ';';
   if vMethod.Code <> nil then
-    Result := Result + IntToHex(NativeUInt(vMethod.Code), 8) + ':' +
-                       IntToHex(NativeUInt(vMethod.Data), 8);
+    Result := Result + StringRAL(IntToHex(NativeUInt(vMethod.Code), 8) + ':' +
+                       IntToHex(NativeUInt(vMethod.Data), 8));
 
   FPolicyKey := Result;
   FPolicyPins := vPins;
@@ -3218,10 +3218,10 @@ begin
   begin
     vParam := ARequest.Params.GetKind['Accept-Encoding', rpkHEADER];
     if vParam <> nil then
-      Result := Trim(vParam.AsString);
+      Result := StringRAL(Trim(string(vParam.AsString)));
   end;
   if (Result = '') and (Parent <> nil) then
-    Result := Trim(Parent.AcceptEncoding);
+    Result := StringRAL(Trim(string(Parent.AcceptEncoding)));
   { an answer read in pieces is decoded in pieces, and only gzip and deflate
     can be (zstd and brotli only whole): those are all it offers }
   if (Result = '') and StreamWanted then
@@ -3362,8 +3362,8 @@ begin
 
       // read by Prepare and SetAuthHeader: Digest signs the method and the url
       vParams.Sorted := True;
-      vParams.Add('method=' + RALMethodToHTTPMethod(AMethod));
-      vParams.Add('url=' + vURL);
+      vParams.Add(string('method=' + RALMethodToHTTPMethod(AMethod)));
+      vParams.Add(string('url=' + vURL));
 
       if (FParent.Authentication <> nil) and
          (not FParent.Authentication.IsAuthenticated) and
@@ -3505,7 +3505,7 @@ begin
   until not vRepeat;
 
   if vErrorCode <> 0 then
-    raise ERALException.Create(AResponse.ResponseText);
+    raise ERALException.Create(string(AResponse.ResponseText));
 end;
 
 function TRALClientHTTP.GetURL(ARoute: StringRAL; ARequest: TRALRequest;
@@ -3521,8 +3521,8 @@ begin
     if AIndexUrl >= FParent.BaseURL.Count then
       Exit;
 
-    vURL := Trim(FParent.BaseURL.Strings[AIndexUrl]);
-    if Pos('://', vURL) = 0 then
+    vURL := StringRAL(Trim(FParent.BaseURL.Strings[AIndexUrl]));
+    if Pos(StringRAL('://'), vURL) = 0 then
       vURL := 'http://' + vURL;
 
     if (vURL <> '') and (vURL[RALHighStr(vURL)] = '/') then
@@ -3894,7 +3894,7 @@ begin
     end;
   except
     on e: Exception do
-      FException := e.Message;
+      FException := StringRAL(e.Message);
   end;
 
   { given back here, not in the destructor: the destructor runs after

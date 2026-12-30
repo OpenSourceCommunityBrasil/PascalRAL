@@ -280,6 +280,7 @@ var
   vIn, vOut: TStream;
   vSink: TRALGrpcBytesSink;
 begin
+  Result := nil;
   vClass := GetCompressClass(ctGZip);
   if vClass = nil then
     raise ERALGrpcError.CreateStatus(RAL_GRPC_UNIMPLEMENTED,
@@ -534,6 +535,7 @@ var
   vData: TBytes;
   vLength: Cardinal;
 begin
+  Result := nil;
   if ACompress then
     vData := GzipBytes(AMessage, True, 0)
   else
@@ -675,6 +677,7 @@ var
   vInt: IntegerRAL;
   vLength: Cardinal;
 begin
+  Result := nil;
   vText := StringRAL('grpc-status:' + IntToStr(AStatus) + #13#10);
   if AMessage <> '' then
     vText := vText + 'grpc-message:' + RALGrpcEncodeMessage(AMessage) + #13#10;

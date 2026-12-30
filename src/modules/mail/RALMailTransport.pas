@@ -257,7 +257,7 @@ var
   vRead: IntegerRAL;
 begin
   if FChannel = nil then
-    Fail(emMailNotConnected);
+    Fail(StringRAL(emMailNotConnected));
   if FCount = Length(FBuffer) then
   begin
     { the bytes not consumed go to the front only when that frees as much as it
@@ -278,9 +278,9 @@ begin
   begin
     Close;
     if vRead = 0 then
-      Fail(emMailClosed)
+      Fail(StringRAL(emMailClosed))
     else
-      Fail(emMailTimeout);
+      Fail(StringRAL(emMailTimeout));
   end;
   Inc(FCount, vRead);
 end;
@@ -289,6 +289,7 @@ function TRALMailLink.ReadLine: RawByteString;
 var
   vInt, vScanned, vLength: IntegerRAL;
 begin
+  Result := '';
   // bytes after FStart already searched for the line end (Fill may move FStart)
   vScanned := 0;
   repeat
@@ -351,6 +352,7 @@ function TRALMailLink.ReadBytes(ACount: IntegerRAL): RawByteString;
 var
   vDone, vTake: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, ACount);
   if ACount > 0 then
     SetCodePage(Result, cUTF8, False);
@@ -373,7 +375,7 @@ end;
 procedure TRALMailLink.Write(const AData; ASize: IntegerRAL);
 begin
   if FChannel = nil then
-    Fail(emMailNotConnected);
+    Fail(StringRAL(emMailNotConnected));
   if ASize > 0 then
     FChannel.WriteAll(AData, ASize, FReadTimeout);
 end;
@@ -389,7 +391,7 @@ var
   vRead: IntegerRAL;
 begin
   if FChannel = nil then
-    Fail(emMailNotConnected);
+    Fail(StringRAL(emMailNotConnected));
   SetLength(vBlock, 65536);
   repeat
     vRead := AStream.Read(vBlock[0], Length(vBlock));

@@ -240,22 +240,22 @@ begin
     vHTML.Add('  <head>');
     vHTML.Add('    <meta charset="UTF-8">');
     vHTML.Add('    <title>RAL Swagger</title>');
-    vHTML.Add('    <link rel="stylesheet" type="text/css" href="' + vURL + 'swagger-ui.css"' +
-      ' integrity="' + SWAGGER_UI_CSS_SRI + '" crossorigin="anonymous" />');
-    vHTML.Add('    <link rel="icon" type="image/png" href="' + vURL +
-      'favicon-32x32.png" sizes="32x32" />');
-    vHTML.Add('    <link rel="icon" type="image/png" href="' + vURL +
-      'favicon-16x16.png" sizes="16x16" />');
-    vHTML.Add('    <link rel="stylesheet" type="text/css" href=".' + Domain + '/swagger.css" />');
+    vHTML.Add(string('    <link rel="stylesheet" type="text/css" href="' + vURL + 'swagger-ui.css"' +
+      ' integrity="' + SWAGGER_UI_CSS_SRI + '" crossorigin="anonymous" />'));
+    vHTML.Add(string('    <link rel="icon" type="image/png" href="' + vURL +
+      'favicon-32x32.png" sizes="32x32" />'));
+    vHTML.Add(string('    <link rel="icon" type="image/png" href="' + vURL +
+      'favicon-16x16.png" sizes="16x16" />'));
+    vHTML.Add(string('    <link rel="stylesheet" type="text/css" href=".' + Domain + '/swagger.css" />'));
     vHTML.Add('  </head>');
     vHTML.Add('  <body>');
     vHTML.Add('    <div id="swagger-ui"></div>');
-    vHTML.Add('    <script src="' + vURL + 'swagger-ui-bundle.js" charset="UTF-8"' +
-      ' integrity="' + SWAGGER_UI_BUNDLE_SRI + '" crossorigin="anonymous"></script>');
-    vHTML.Add('    <script src="' + vURL + 'swagger-ui-standalone-preset.js" charset="UTF-8"' +
-      ' integrity="' + SWAGGER_UI_PRESET_SRI + '" crossorigin="anonymous"></script>');
-    vHTML.Add('    <script src=".' + Domain +
-      '/swagger-initializer.js" charset="UTF-8"></script>');
+    vHTML.Add(string('    <script src="' + vURL + 'swagger-ui-bundle.js" charset="UTF-8"' +
+      ' integrity="' + SWAGGER_UI_BUNDLE_SRI + '" crossorigin="anonymous"></script>'));
+    vHTML.Add(string('    <script src="' + vURL + 'swagger-ui-standalone-preset.js" charset="UTF-8"' +
+      ' integrity="' + SWAGGER_UI_PRESET_SRI + '" crossorigin="anonymous"></script>'));
+    vHTML.Add(string('    <script src=".' + Domain +
+      '/swagger-initializer.js" charset="UTF-8"></script>'));
     vHTML.Add('  </body>');
     vHTML.Add('</html>');
 
@@ -353,7 +353,7 @@ begin
   vScript := TStringList.Create;
   try
     vScript.Add('window.onload = function() {');
-    vScript.Add('  const definitionURL = ".' + Domain + '/swagger.json";');
+    vScript.Add(string('  const definitionURL = ".' + Domain + '/swagger.json";'));
     vScript.Add('');
     vScript.Add('  window.ui = SwaggerUIBundle({');
     vScript.Add('    url: definitionURL,');
@@ -388,7 +388,7 @@ var
 begin
   if FileExists(FSwaggerFile) then
   begin
-    AResponse.Answer(FSwaggerFile);
+    AResponse.Answer(StringRAL(FSwaggerFile));
     AResponse.ContentDispositionInline := True;
   end
   else
@@ -439,7 +439,7 @@ var
 begin
   if FileExists(FPostmanFile) then
   begin
-    AResponse.Answer(FPostmanFile);
+    AResponse.Answer(StringRAL(FPostmanFile));
   end
   else
   begin

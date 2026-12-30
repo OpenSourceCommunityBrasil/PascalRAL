@@ -3,6 +3,9 @@ unit RALWizardForm;
 
 {$I ..\..\core\PascalRAL.inc}
 
+// the wizard only runs in the IDE, which is Windows
+{$WARN UNIT_PLATFORM OFF}
+
 interface
                         
 uses
@@ -105,7 +108,7 @@ begin
     Exit;
   end;
 
-  if not DirectoryExists(eDirAplicacao.Text) then
+  if not SysUtils.DirectoryExists(eDirAplicacao.Text) then
   begin
     ShowMessage(emWizardDirNotFound);
     eDirAplicacao.SetFocus;

@@ -12,7 +12,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALConsts, RALClient, RALRequest, RALResponse, RALObjectJSON,
+  RALTypes, RALClient, RALRequest, RALResponse, RALObjectJSON,
   RALObjectBinding;
 
 type

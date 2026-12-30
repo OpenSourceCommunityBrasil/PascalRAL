@@ -26,8 +26,11 @@ uses
   {$IF Defined(FPC) and Defined(LINUX)}
     Linux,         // RALTickMicro
   {$IFEND}
-  Classes, SysUtils, Variants, StrUtils, TypInfo, DateUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALCompress, RALFloatText;
+  {$IFDEF RALWindows}
+    RALExceptions, RALErrorCodes, // RandomBytes
+  {$ENDIF}
+  Classes, SysUtils, Variants, TypInfo, DateUtils,
+  RALTypes, RALConsts, RALCompress, RALFloatText;
 
 /// A monotonic clock in microseconds, for durations only (not the time of day).
 function RALTickMicro: Int64RAL;
@@ -1030,6 +1033,7 @@ var
   vFile: TFileStream;
 {$ENDIF}
 begin
+  Result := nil;
   SetLength(Result, numOfBytes);
   if numOfBytes <= 0 then
     Exit;
@@ -1083,11 +1087,11 @@ end;
 
 function StrCriptoToCripto(const AStr: StringRAL): TRALCriptoType;
 begin
-  if SameText(AStr, 'aes128cbc_pkcs7') then
+  if SameText(string(AStr), 'aes128cbc_pkcs7') then
     Result := crAES128
-  else if SameText(AStr, 'aes192cbc_pkcs7') then
+  else if SameText(string(AStr), 'aes192cbc_pkcs7') then
     Result := crAES192
-  else if SameText(AStr, 'aes256cbc_pkcs7') then
+  else if SameText(string(AStr), 'aes256cbc_pkcs7') then
     Result := crAES256
   else
     Result := crNone;
@@ -1107,6 +1111,7 @@ function OnlyNumbers(const AValue: StringRAL): StringRAL;
 var
   vInt, vOut: IntegerRAL;
 begin
+  Result := '';
   { written in place, one allocation - concatenating a digit at a time
     reallocated the whole result for each one }
   SetLength(Result, Length(AValue));
@@ -1140,15 +1145,15 @@ begin
     if vInt2 <= RALHighStr(AValue) then
     begin
       case UpCase(AFormat[vInt1]) of
-        'D': sDia := sDia + AValue[vInt2];
-        'M': sMes := sMes + AValue[vInt2];
-        'A': sAno := sAno + AValue[vInt2];
-        'Y': sAno := sAno + AValue[vInt2];
-        'H': sHor := sHor + AValue[vInt2];
-        'N': sMin := sMin + AValue[vInt2];
-        'I': sMin := sMin + AValue[vInt2]; // php
-        'S': sSeg := sSeg + AValue[vInt2];
-        'Z': sMil := sMil + AValue[vInt2];
+        'D': sDia := sDia + StringRAL(AValue[vInt2]);
+        'M': sMes := sMes + StringRAL(AValue[vInt2]);
+        'A': sAno := sAno + StringRAL(AValue[vInt2]);
+        'Y': sAno := sAno + StringRAL(AValue[vInt2]);
+        'H': sHor := sHor + StringRAL(AValue[vInt2]);
+        'N': sMin := sMin + StringRAL(AValue[vInt2]);
+        'I': sMin := sMin + StringRAL(AValue[vInt2]); // php
+        'S': sSeg := sSeg + StringRAL(AValue[vInt2]);
+        'Z': sMil := sMil + StringRAL(AValue[vInt2]);
       end;
       vInt2 := vInt2 + 1;
     end
@@ -1158,13 +1163,13 @@ begin
     end;
   end;
 
-  wAno := StrToInt(sAno);
-  wMes := StrToInt(sMes);
-  wDia := StrToInt(sDia);
-  wHor := StrToInt(sHor);
-  wMin := StrToInt(sMin);
-  wSeg := StrToInt(sSeg);
-  wMil := StrToInt(sMil);
+  wAno := StrToInt(string(sAno));
+  wMes := StrToInt(string(sMes));
+  wDia := StrToInt(string(sDia));
+  wHor := StrToInt(string(sHor));
+  wMin := StrToInt(string(sMin));
+  wSeg := StrToInt(string(sSeg));
+  wMil := StrToInt(string(sMil));
 
   if (wAno = 0) or (wMes = 0) or (wDia = 0) then
   begin

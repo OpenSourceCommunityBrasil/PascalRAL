@@ -287,6 +287,7 @@ var
   vAll: TStringList;
   vIdx: Integer;
 begin
+  Result := nil;
   vAll := TStringList.Create;
   try
     FillList(vAll, AList, AComma);

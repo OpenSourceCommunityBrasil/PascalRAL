@@ -200,6 +200,7 @@ end;
 
 function RALSCRAMBytes(const AText: StringRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AText));
   if Result <> nil then
     Move(Pointer(AText)^, Result[0], Length(Result));
@@ -207,6 +208,7 @@ end;
 
 function RALSCRAMText(const ABytes: TBytes): StringRAL;
 begin
+  Result := '';
   SetLength(Result, Length(ABytes));
   if ABytes <> nil then
     Move(ABytes[0], Pointer(Result)^, Length(ABytes));
@@ -259,6 +261,7 @@ var
   vBlock, vIter, vInt, vDone, vTake: IntegerRAL;
   vU, vT, vSalt: TBytes;
 begin
+  Result := nil;
   SetLength(Result, ALength);
   vHash := NewHash(AAlg);
   try
@@ -390,6 +393,7 @@ function XorBytes(const A, B: TBytes): TBytes;
 var
   vInt: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, Length(A));
   for vInt := 0 to High(A) do
     Result[vInt] := A[vInt] xor B[vInt];

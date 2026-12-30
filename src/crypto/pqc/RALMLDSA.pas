@@ -78,7 +78,6 @@ implementation
 const
   Q = 8380417;
   QInv = 58728449; // q^-1 mod 2^32
-  N = 256;
 
 type
   TPoly = array[0..255] of Integer;
@@ -336,6 +335,7 @@ end;
 
 function Cat(const A, B: TBytes): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(A) + Length(B));
   if Length(A) > 0 then
     Move(A[0], Result[0], Length(A));
@@ -679,6 +679,7 @@ function W1Encode(const AP: TDP; const AW1: TPolyVec): TBytes;
 var
   I, vBits, vSize: IntegerRAL;
 begin
+  Result := nil;
   vBits := W1Bits(AP);
   vSize := 32 * vBits;
   SetLength(Result, AP.K * vSize);
@@ -825,18 +826,17 @@ end;
 
 function SignFromMu(const AP: TDP; const ASk, AMu, ARnd: TBytes): TBytes;
 var
-  vRho, vKey, vTr, vRhoPP, vCT, vW1Enc, vIn: TBytes;
+  vRho, vKey, vRhoPP, vCT, vW1Enc, vIn: TBytes;
   vS1, vS2, vT0, vA, vY, vYHat, vW, vW1, vZ, vCS2, vR0, vH, vCT0: TPolyVec;
   vS1Hat, vS2Hat, vT0Hat: TPolyVec;
   vC, vCHat, vTmp, vAcc: TPoly;
   vOff, I, J, K, vKappa, vCount: IntegerRAL;
   vA1, vA0: Integer;
   vBad: boolean;
-  vHPoly: TPolyVec;
 begin
+  Result := nil;
   vRho := Copy(ASk, 0, 32);
   vKey := Copy(ASk, 32, 32);
-  vTr := Copy(ASk, 64, 64);
   SetLength(vS1, AP.L);
   SetLength(vS2, AP.K);
   SetLength(vT0, AP.K);
@@ -1151,6 +1151,7 @@ const
   // the last byte of 2.16.840.1.101.3.4.2.x
   Last: array[TRALMLDSAPreHash] of Byte = (4, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12);
 begin
+  Result := nil;
   SetLength(Result, 11);
   Result[0] := $06; Result[1] := $09; Result[2] := $60; Result[3] := $86;
   Result[4] := $48; Result[5] := $01; Result[6] := $65; Result[7] := $03;
@@ -1218,6 +1219,7 @@ end;
 
 function RndFor(ADeterministic: boolean): TBytes;
 begin
+  Result := nil;
   if ADeterministic then
   begin
     SetLength(Result, 32);

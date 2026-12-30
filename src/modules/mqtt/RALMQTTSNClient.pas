@@ -265,7 +265,9 @@ type
 
 const
   /// QoS -1 of MQTT-SN, for TRALMQTTSNClient.Publish(..., MQTTSN_QoSMinusOne, ...).
+  {$IFDEF FPC}{$PUSH}{$WARN 4110 OFF}{$ENDIF} // outside the enumeration on purpose
   MQTTSN_QoSMinusOne = TRALMQTTQoS(3);
+  {$IFDEF FPC}{$POP}{$ENDIF}
 
 implementation
 

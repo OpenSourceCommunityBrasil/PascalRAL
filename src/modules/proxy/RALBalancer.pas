@@ -722,7 +722,7 @@ begin
     if (AText[vInt] = '"') or (AText[vInt] = '\') or (AText[vInt] < ' ') or (AText[vInt] = #127) then
       Result := Result + '\x' + StringRAL(IntToHex(Ord(AText[vInt]), 2))
     else
-      Result := Result + AText[vInt];
+      Result := Result + StringRAL(AText[vInt]);
   if Result = '' then
     Result := '-';
 end;
@@ -739,7 +739,7 @@ begin
       '\': Result := Result + '\\';
       #0..#31: Result := Result + '\u00' + StringRAL(IntToHex(Ord(AText[vInt]), 2));
     else
-      Result := Result + AText[vInt];
+      Result := Result + StringRAL(AText[vInt]);
     end;
   Result := Result + '"';
 end;
@@ -895,6 +895,7 @@ end;
 /// The first ALen bytes of ABuf as text.
 function BufText(const ABuf: TBuf; ALen: IntegerRAL): StringRAL;
 begin
+  Result := '';
   SetLength(Result, ALen);
   if ALen > 0 then
     Move(ABuf.Data[ABuf.Start], Pointer(Result)^, ALen);
@@ -999,9 +1000,9 @@ begin
       vItem := '';
     end
     else if (vChar >= 'A') and (vChar <= 'Z') then
-      vItem := vItem + AnsiChar(Ord(vChar) + 32)
+      vItem := vItem + StringRAL(AnsiChar(Ord(vChar) + 32))
     else
-      vItem := vItem + vChar;
+      vItem := vItem + StringRAL(vChar);
   end;
 end;
 
@@ -1244,7 +1245,7 @@ begin
       vItem := '';
     end
     else
-      vItem := vItem + AValues[vInt];
+      vItem := vItem + StringRAL(AValues[vInt]);
   end;
   Result := vSeen;
 end;
@@ -2384,7 +2385,6 @@ begin
     Exit;
   end;
   vBackend := nil;
-  vPool := nil;
   if (FBalancer.FMode = bmHTTP) and not FUpgrade and (FVersion = 'HTTP/1.1') then
   begin
     vPool := PoolOf(Self);
@@ -2693,7 +2693,6 @@ var
   vHello: TRALTLSClientHello;
   vRes: TRALTLSPeekResult;
   vNeedSNI: boolean;
-  vInt: IntegerRAL;
 begin
   vNeedSNI := FBalancer.FRouting.NeedSNI;
   if vNeedSNI then
@@ -2994,7 +2993,7 @@ procedure TRALBalancerBackend.ProcessResponseHead;
 var
   vEnd, vInt, vStatus: IntegerRAL;
   vHead: THead;
-  vLine, vName, vValue, vConnection, vTE, vCL, vOut, vLocation: StringRAL;
+  vName, vValue, vConnection, vTE, vCL, vOut, vLocation: StringRAL;
   vHasTE, vHasCL, vClose, vKeepClient: boolean;
   vLength: Int64RAL;
   vClient: TRALBalancerClient;

@@ -115,9 +115,6 @@ function RALParseIP(const AAddress: StringRAL; out ABytes: TRALIPBytes): boolean
 
 implementation
 
-uses
-  RALConsts;
-
 { The address of a Forwarded or X-Forwarded-For entry: quotes, brackets and a
   port taken off ('"[2001:db8::1]:4711"' -> '2001:db8::1', '1.2.3.4:80' -> '1.2.3.4') }
 function BareAddress(const AValue: StringRAL): StringRAL;

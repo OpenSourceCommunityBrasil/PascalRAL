@@ -2305,8 +2305,8 @@ var
       vArgObj := TRALJSONObject.Create;
       vArgObj.Add('name', AArgName);
       vArgObj.Add('description');
-      vInner := NamedTypeJSON(FSchema, FSchema.FindType(Copy(AArgType, 1, Pos('!', AArgType + '!') - 1)));
-      if Pos('!', AArgType) > 0 then
+      vInner := NamedTypeJSON(FSchema, FSchema.FindType(Copy(AArgType, 1, Pos(StringRAL('!'), AArgType + '!') - 1)));
+      if Pos(StringRAL('!'), AArgType) > 0 then
       begin
         vType := TRALJSONObject.Create;
         vType.Add('kind', 'NON_NULL');

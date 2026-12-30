@@ -10,6 +10,7 @@ uses
 
 type
 
+  {$M+}
   /// Builds the OpenAPI document of a server and its modules.
   TRALSwaggerExporter = class
   private
@@ -46,6 +47,7 @@ type
     /// Module whose settings fill the document.
     property SwaggerModule: TRALSwaggerModule read FSwaggerModule write FSwaggerModule;
   end;
+  {$M-}
 
 implementation
 
@@ -160,7 +162,7 @@ begin
 
   while FSchemas.Count > 0 do
   begin
-    vSchemas.Add(FSchemas.Strings[0], TRALJSONObject(FSchemas.Objects[0]));
+    vSchemas.Add(StringRAL(FSchemas.Strings[0]), TRALJSONObject(FSchemas.Objects[0]));
     FSchemas.Delete(0);
   end;
 
@@ -176,10 +178,10 @@ var
   vjAux1: TRALJSONObject;
   vAux: StringRAL;
 begin
-  vAux := FSwaggerModule.SystemDescription.Text;
-  vAux := StringReplace(vAux, #13#10, '<br/>', [rfReplaceAll]);
-  vAux := StringReplace(vAux, #13, '<br/>', [rfReplaceAll]);
-  vAux := StringReplace(vAux, #10, '<br/>', [rfReplaceAll]);
+  vAux := StringRAL(FSwaggerModule.SystemDescription.Text);
+  vAux := StringRAL(StringReplace(string(vAux), #13#10, '<br/>', [rfReplaceAll]));
+  vAux := StringRAL(StringReplace(string(vAux), #13, '<br/>', [rfReplaceAll]));
+  vAux := StringRAL(StringReplace(string(vAux), #10, '<br/>', [rfReplaceAll]));
 
   Result := TRALJSONObject.Create;
   Result.Add('title', FSwaggerModule.Title);
@@ -285,7 +287,7 @@ begin
     for vInt := 0 to Pred(FSwaggerModule.ServersUrl.Count) do
     begin
       vItem := TRALJSONObject.Create;
-      vItem.Add('url', FSwaggerModule.ServersUrl.Strings[vInt]);
+      vItem.Add('url', StringRAL(FSwaggerModule.ServersUrl.Strings[vInt]));
 
       Result.Add(vItem);
     end;
@@ -347,7 +349,6 @@ var
   vMethod: TRALMethod;
   vStrMethod, vStrOperation, vStrRoute, vStrAux: StringRAL;
   vInt: IntegerRAL;
-  vRouteParam: TRALRouteParam;
   vURIParams: TStringList;
   { what the route says of its own body and answer (OpenAPISchemas), for the
     method being written }
@@ -401,7 +402,7 @@ var
     Result := TRALJSONObject.Create;
     Result.Add('name', AParam.ParamName);
     Result.Add('in', AType);
-    Result.Add('description', AParam.Description.Text);
+    Result.Add('description', StringRAL(AParam.Description.Text));
     Result.Add('required', (AParam.Required) or (AType = 'path'));
 
     rbAux1 := TRALJSONObject.Create;
@@ -417,7 +418,7 @@ var
     csText: StringRAL;
     csJSON: TRALJSONValue;
   begin
-    Result := FSchemas.IndexOf(AClassName) >= 0;
+    Result := FSchemas.IndexOf(string(AClassName)) >= 0;
     if Result or not Assigned(RALObjectSchemaProvider) then
       Exit;
     csText := RALObjectSchemaProvider(AClassName, ARules);
@@ -426,7 +427,7 @@ var
     csJSON := TRALJSON.ParseJSON(csText);
     Result := csJSON is TRALJSONObject;
     if Result then
-      FSchemas.AddObject(AClassName, csJSON)
+      FSchemas.AddObject(string(AClassName), csJSON)
     else
       csJSON.Free;
   end;
@@ -438,7 +439,7 @@ var
     spInt: IntegerRAL;
     spParam: TRALRouteParam;
   begin
-    if FSchemas.IndexOf(LowerCase(ARoute.Name)) >= 0 then
+    if FSchemas.IndexOf(LowerCase(string(ARoute.Name))) >= 0 then
       Exit;
 
     spAux1 := TRALJSONObject.Create;
@@ -454,7 +455,7 @@ var
 
       spAux3 := TRALJSONObject.Create;
       AddSchemaType(spAux3, spParam.ParamType);
-      spAux3.Add('description', spParam.Description.Text);
+      spAux3.Add('description', StringRAL(spParam.Description.Text));
 
       spAux2.Add(spParam.ParamName, spAux3);
 
@@ -471,7 +472,7 @@ var
     if spArr1 <> nil then
       spAux1.Add('required', spArr1);
 
-    FSchemas.AddObject(LowerCase(ARoute.Name), spAux1);
+    FSchemas.AddObject(LowerCase(string(ARoute.Name)), spAux1);
   end;
 
   procedure getRequestParameters;
@@ -516,7 +517,7 @@ var
           else if ARoute.InputParams.Count > 0 then
           begin
             rbAux1 := TRALJSONObject.Create;
-            rbAux1.Add('$ref', '#/components/schemas/' + LowerCase(ARoute.Name));
+            rbAux1.Add('$ref', '#/components/schemas/' + StringRAL(LowerCase(string(ARoute.Name))));
 
             rbAux2 := TRALJSONObject.Create;
             rbAux2.Add('schema', rbAux1);
@@ -552,12 +553,12 @@ var
 
     for rbInt := 0 to Pred(vURIParams.Count) do
     begin
-      rbStr1 := vURIParams.Strings[rbInt];
+      rbStr1 := StringRAL(vURIParams.Strings[rbInt]);
       rbIdx := ARoute.URIParams.IndexOf(rbStr1);
       if rbIdx >= 0 then
         rbAux1 := getParameter(TRALRouteParam(ARoute.URIParams.Items[rbIdx]), 'path')
       else
-        rbAux1 := getParameterStr(vURIParams.Strings[rbInt], 'path');
+        rbAux1 := getParameterStr(StringRAL(vURIParams.Strings[rbInt]), 'path');
       rbParameters.Add(rbAux1);
     end;
 
@@ -577,20 +578,20 @@ begin
   try
     // convertendo a route em operation
     vStrOperation := vStrRoute;
-    vStrOperation := StringReplace(vStrOperation, '/', '_', [rfReplaceAll]);
-    vStrOperation := StringReplace(vStrOperation, ':', '', [rfReplaceAll]);
+    vStrOperation := StringRAL(StringReplace(string(vStrOperation), '/', '_', [rfReplaceAll]));
+    vStrOperation := StringRAL(StringReplace(string(vStrOperation), ':', '', [rfReplaceAll]));
 
     vURIParams.LineBreak := '/';
-    vURIParams.Text := vStrRoute;
+    vURIParams.Text := string(vStrRoute);
     vStrRoute := '';
     vInt := 0;
     while vInt < vURIParams.Count do
     begin
-      vStrAux := vURIParams.Strings[vInt];
+      vStrAux := StringRAL(vURIParams.Strings[vInt]);
       if (vStrAux <> '') and (vStrAux[POSINISTR] = ':') then
       begin
         System.Delete(vStrAux, POSINISTR, 1);
-        vURIParams.Strings[vInt] := vStrAux;
+        vURIParams.Strings[vInt] := string(vStrAux);
         vStrAux := '{' + vStrAux + '}';
         vInt := vInt + 1;
       end
@@ -624,7 +625,7 @@ begin
           Continue;
 
         // a method another route of the path documented first stays as it is
-        vStrMethod := LowerCase(RALMethodToHTTPMethod(vMethod));
+        vStrMethod := StringRAL(LowerCase(string(RALMethodToHTTPMethod(vMethod))));
         if vRoute.Get(vStrMethod) <> nil then
           Continue;
 
@@ -644,14 +645,14 @@ begin
         else if (AModule <> nil) and (AModule.Name <> '') then
         begin
           vTags := TRALJSONArray.Create;
-          vTags.Add(AModule.Name);
+          vTags.Add(StringRAL(AModule.Name));
 
           vjMethod.Add('tags', vTags);
         end
         else if (AModule = nil) and (AServer <> nil) and (AServer.Name <> '') then
         begin
           vTags := TRALJSONArray.Create;
-          vTags.Add(AServer.Name);
+          vTags.Add(StringRAL(AServer.Name));
 
           vjMethod.Add('tags', vTags);
         end;
@@ -659,7 +660,7 @@ begin
         if FSwaggerModule.ShowCustomNames then
           vjMethod.Add('summary', ARoute.Name);
 
-        vjMethod.Add('description', Trim(ARoute.Description.Text));
+        vjMethod.Add('description', StringRAL(Trim(ARoute.Description.Text)));
         vjMethod.Add('operationId', vStrOperation + '_' + vStrMethod);
 
         getRequestParameters;

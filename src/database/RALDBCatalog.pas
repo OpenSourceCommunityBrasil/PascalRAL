@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils, DB, Contnrs,
-  RALTypes, RALTools, RALExceptions, RALDBBase;
+  RALTypes, RALTools, RALDBBase;
 
 type
   /// One column of a table, as the catalog describes it.
@@ -276,12 +276,12 @@ var
     vType: StringRAL;
   begin
     vType := AColumn.DBType;
-    vOpen := Pos('(', vType);
-    vClose := Pos(')', vType);
+    vOpen := Pos(StringRAL('('), vType);
+    vClose := Pos(StringRAL(')'), vType);
     if (vOpen = 0) or (vClose < vOpen) then
       Exit;
     vType := Copy(vType, vOpen + 1, vClose - vOpen - 1);
-    vComma := Pos(',', vType);
+    vComma := Pos(StringRAL(','), vType);
     if vComma > 0 then
     begin
       AColumn.Scale := StrToIntDef(Trim(string(Copy(vType, vComma + 1, MaxInt))), 0);
@@ -463,7 +463,7 @@ begin
       vColumn.Nullable := FieldInt(vQuery, 'NOT_NULL') = 0;
       { rdb$default_source keeps the clause as written ("default 1"); the other
         catalogs give only the value }
-      vColumn.DefaultValue := Trim(FieldText(vQuery, 'DEFAULT_SOURCE'));
+      vColumn.DefaultValue := StringRAL(Trim(string(FieldText(vQuery, 'DEFAULT_SOURCE'))));
       if SameText(Copy(string(vColumn.DefaultValue), 1, 8), 'default ') then
         vColumn.DefaultValue := StringRAL(Trim(Copy(string(vColumn.DefaultValue), 9, MaxInt)));
       vColumn.KeyOrder := FieldInt(vQuery, 'KEY_ORDER');

@@ -11,7 +11,7 @@ unit RALChatOutbox;
 interface
 
 uses
-  Classes, SysUtils, SyncObjs, Contnrs,
+  Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALChatMessage, RALChatChannel;
 
 const

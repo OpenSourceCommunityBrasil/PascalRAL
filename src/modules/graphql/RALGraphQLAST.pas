@@ -850,7 +850,7 @@ begin
     begin
       vLine := vLines[vInt];
       vSpaces := 0;
-      while (vSpaces < Length(vLine)) and (vLine[vSpaces + 1] in [' ', #9]) do
+      while (vSpaces < Length(vLine)) and CharInSet(vLine[vSpaces + 1], [' ', #9]) do
         Inc(vSpaces);
       if vSpaces = Length(vLine) then
         Continue;

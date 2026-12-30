@@ -1341,6 +1341,7 @@ var
   vDetail: string;
   vOpen: TMsQuicOpenVersion;
   vApi: Pointer;
+  vSize: Integer;
 begin
   FLoadError := '';
   if MsQuicApi <> nil then
@@ -1359,11 +1360,12 @@ begin
 
   // A mismatch here would not fail loudly: MsQuic would read the settings it is
   // given at the offsets it expects and silently configure something else.
-  if SizeOf(QUIC_SETTINGS) <> QUIC_SETTINGS_SIZE then
+  vSize := SizeOf(QUIC_SETTINGS);
+  if vSize <> QUIC_SETTINGS_SIZE then
   begin
     FLoadError := Format('QUIC_SETTINGS is %d bytes, expected %d - the record' +
       ' layout does not match the one msquic.dll was built with',
-      [SizeOf(QUIC_SETTINGS), QUIC_SETTINGS_SIZE]);
+      [vSize, QUIC_SETTINGS_SIZE]);
     Result := QUIC_STATUS_INTERNAL_ERROR;
     Exit;
   end;

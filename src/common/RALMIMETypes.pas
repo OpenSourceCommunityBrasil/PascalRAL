@@ -437,9 +437,9 @@ begin
   try
     for vInt := 0 to Pred(FInternalMIMEList.Count) do
     begin
-      if SameText(FInternalMIMEList.ValueFromIndex[vInt], AContentType) then
+      if SameText(FInternalMIMEList.ValueFromIndex[vInt], string(AContentType)) then
       begin
-        Result := FInternalMIMEList.Names[vInt];
+        Result := StringRAL(FInternalMIMEList.Names[vInt]);
         Break;
       end;
     end;
@@ -538,7 +538,7 @@ var
   vFound : boolean;
 begin
   Result := '';
-  vExt := ExtractFileExt(AFileName);
+  vExt := StringRAL(ExtractFileExt(string(AFileName)));
   vSlot := ExtSlot(vExt, vFound);
   if vFound then
   begin
@@ -672,7 +672,7 @@ begin
   Result := not vFound;
   if Result then
   begin
-    FInternalMIMEList.Add(AExt + '=' + AType);
+    FInternalMIMEList.Add(string(AExt + '=' + AType));
     ExtAdd(AExt, AType);
   end;
 end;
@@ -702,7 +702,7 @@ function TRALMIMEType.GetSystemTypes: boolean;
             begin
               LType := Trim(LReg.ReadString('Content Type'));
               if LType <> '' then
-                AddMIMEType(LExt, LType);
+                AddMIMEType(StringRAL(LExt), StringRAL(LType));
             end;
           end;
         end;
@@ -716,7 +716,7 @@ function TRALMIMEType.GetSystemTypes: boolean;
             begin
               LExt := Trim(LReg.ReadString('Extension')); // do not localize
               if (LExt <> '') and (LExt[POSINISTR] = '.') then
-                AddMIMEType(LExt, LType);
+                AddMIMEType(StringRAL(LExt), StringRAL(LType));
             end;
           end;
         end;
@@ -833,7 +833,6 @@ function TRALMIMEType.GetSystemTypes: boolean;
   end;
   {$ENDIF}
 begin
-  Result := False;
   try
     {$IFDEF RALWindows}
     LoadRegistry;
@@ -865,14 +864,14 @@ begin
   if FInternalMIMEList.Count = 0 then
     Exit;
 
-  AExt := LowerCase(AExt);
+  AExt := StringRAL(LowerCase(string(AExt)));
 
   vPinIni := 0;
   vPinFim := FInternalMIMEList.Count - 1;
   while (vPinIni <= vPinFim) do
   begin
     vPinMeio := vPinIni + ((vPinFim - vPinIni) shr 1);
-    vName := LowerCase(FInternalMIMEList.Names[vPinMeio]);
+    vName := StringRAL(LowerCase(FInternalMIMEList.Names[vPinMeio]));
     if vName > AExt then
       vPinFim := vPinMeio - 1
     else if vName < AExt then
@@ -887,7 +886,7 @@ var
   vInt : IntegerRAL;
 begin
   for vInt := Low(RAL_MIME_TYPES) to High(RAL_MIME_TYPES) do
-    AddMIMEType(RAL_MIME_TYPES[vInt].Ext, RAL_MIME_TYPES[vInt].MIME);
+    AddMIMEType(StringRAL(RAL_MIME_TYPES[vInt].Ext), StringRAL(RAL_MIME_TYPES[vInt].MIME));
 end;
 
 class function TRALMIMEType.GetInstance: TRALMIMEType;

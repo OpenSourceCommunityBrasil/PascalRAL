@@ -205,6 +205,7 @@ var
   vLen: IntegerRAL;
   vDummy: Byte;
 begin
+  Result := nil;
   vLen := Length(APlain);
   SetLength(Result, vLen + 16);
   vDummy := 0;

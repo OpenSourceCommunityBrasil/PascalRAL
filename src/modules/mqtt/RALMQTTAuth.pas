@@ -336,7 +336,7 @@ function RALMQTTNewSCRAMClient(AAlg: TRALMQTTHashAlg; const AUserName,
 implementation
 
 uses
-  RALSHA1, RALSHA2_32, RALSHA2_64, RALHashBase, RALBase64, RALTools, RALUrlCoder;
+  RALBase64, RALTools, RALUrlCoder;
 
 type
   /// The client side of SCRAM.

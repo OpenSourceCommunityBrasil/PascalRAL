@@ -98,7 +98,7 @@ end;
 { floor(x / q) for x < 2^24 }
 function DivQ(AValue: Cardinal): Cardinal; inline;
 begin
-  Result := Cardinal((UInt64(AValue) * DivM) shr 45);
+  Result := Cardinal((UInt64(AValue) * UInt64(DivM)) shr 45);
 end;
 
 function BitRev7(AValue: IntegerRAL): IntegerRAL;
@@ -221,6 +221,7 @@ end;
 
 function Cat(const A, B: TBytes): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(A) + Length(B));
   if Length(A) > 0 then
     Move(A[0], Result[0], Length(A));
@@ -472,6 +473,7 @@ var
   vE2, vV, vMu: TPoly;
   I, J, vN, vC1: IntegerRAL;
 begin
+  Result := nil;
   SetLength(vRho, 32);
   Move(AEk[384 * AP.K], vRho[0], 32);
   SetLength(vT, AP.K);
@@ -532,6 +534,7 @@ var
   I, vC1: IntegerRAL;
   vBit: Cardinal;
 begin
+  Result := nil;
   vC1 := 32 * AP.Du;
   SetLength(vU, AP.K);
   SetLength(vS, AP.K);
@@ -673,6 +676,7 @@ var
   vDiff, vEq: Cardinal;
   vMask: Byte;
 begin
+  Result := nil;
   Init;
   vP := Params(AParam);
   if (Length(ACipher) <> RALMLKEMCipherSize(AParam)) or

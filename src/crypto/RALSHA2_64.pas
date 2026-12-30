@@ -5,7 +5,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALHashBase, RALTypes, RALTools, RALBase64;
+  RALHashBase, RALTypes, RALTools;
 
 type
   /// The SHA-2 variants of 64-bit words.
@@ -47,6 +47,9 @@ implementation
   negative) }
 {$Q-}
 {$R-}
+{ FPC reads a hex literal past High(Int64) as negative and warns, though the
+  value it stores is right }
+{$IFDEF FPC}{$WARN 4110 OFF}{$ENDIF}
 
 const
   /// The round constants of SHA-384/512.
@@ -156,6 +159,7 @@ var
   vIndex: IntegerRAL;
   vLenBit: UInt64RAL;
 begin
+  Result := nil;
   vIndex := GetIndex;
   vLenBit := GetLenBit;
 

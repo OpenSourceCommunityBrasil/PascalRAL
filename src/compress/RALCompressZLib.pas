@@ -8,11 +8,12 @@ interface
 {$I ..\core\PascalRAL.inc}
 
 uses
-  Classes, SysUtils, ZLib,
+  Classes, SysUtils,
   {$IFDEF FPC}
-    { after ZLib: the names of zbase and zdeflate (paszlib, no library to
-      load) must win over those of FPC's ZLib, which binds the C library }
+    { paszlib, no library to load: FPC's ZLib binds the C library }
     ZStream, zbase, zdeflate, zinflate,
+  {$ELSE}
+    ZLib,
   {$ENDIF}
   RALExceptions, RALErrorCodes, RALCompress, RALTypes, RALConsts, RALCRC32, RALHashBase,
   RALStream;
@@ -211,9 +212,9 @@ end;
   a single lock }
 procedure TRALCompressZLib.InitCompress(AInStream, AOutStream: TStream);
 var
-  vSize: LongWord;
   vWindowBits, vMemLevel: Integer;
   {$IFDEF FPC}
+  vSize: LongWord;
   vCRC32: TRALCRC32;
   vDigest: TBytes;
   {$ENDIF}
@@ -222,10 +223,10 @@ begin
     of nothing is still a stream (20, 8 and 2 bytes), which a strict decoder
     expects under that Content-Encoding. Decompress still takes an empty body
     as an empty one }
-  vSize := AInStream.Size;
   ZLibSizes(AInStream.Size, vWindowBits, vMemLevel);
 
   {$IFDEF FPC}
+  vSize := AInStream.Size;
   { FPC's zlib writes no gzip framing: the header and the trailer are written
     here, the CRC taken from the same pieces that go to the compressor }
   vCRC32 := nil;

@@ -341,7 +341,6 @@ begin
   else
     vId := ARequest.Params.GetKind[FCookieName, rpkCOOKIE].AsString;
     vNow := RALTickMicro div 1000;
-    vGone := nil;
     FLock.Enter;
     try
       if FStopping then

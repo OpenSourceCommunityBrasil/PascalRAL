@@ -24,7 +24,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALBase64, RALJson, RALHashBase,
+  RALExceptions, RALErrorCodes, RALTypes, RALBase64, RALJson, RALHashBase,
   RALSHA2_32, RALOpenSSL, RALASN1, SyncObjs;
 
 type
@@ -310,6 +310,7 @@ function Join(const AParts: array of TBytes): TBytes;
 var
   vInt, vPos, vLen: IntegerRAL;
 begin
+  Result := nil;
   vLen := 0;
   for vInt := 0 to High(AParts) do
     vLen := vLen + Length(AParts[vInt]);
@@ -328,6 +329,7 @@ function Bytes(const AValue: array of Byte): TBytes;
 var
   vInt: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, Length(AValue));
   for vInt := 0 to High(AValue) do
     Result[vInt] := AValue[vInt];
@@ -427,6 +429,7 @@ function FixSize(const AValue: TBytes; ASize: IntegerRAL): TBytes;
 var
   vValue: TBytes;
 begin
+  Result := nil;
   vValue := StripZeros(AValue);
   SetLength(Result, ASize);
   FillChar(Result[0], ASize, 0);
@@ -735,6 +738,7 @@ end;
 
 class function TRALJWSKey.InputBytes(const AInput: StringRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AInput));
   if Length(AInput) > 0 then
     Move(Pointer(AInput)^, Result[0], Length(AInput));

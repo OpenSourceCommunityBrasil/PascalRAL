@@ -210,7 +210,7 @@ const
   cLatin1 = 'AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty';
 var
   vInt, vLast, vCode: integer;
-  vChar: CharRAL;
+  vChar: AnsiChar;
 begin
   Result := '';
   vInt := POSINISTR;
@@ -222,7 +222,7 @@ begin
     if vCode >= $80 then
     begin
       if (vCode = $C3) and (vInt <= vLast) and (Ord(AValue[vInt]) in [$80..$BF]) then
-        vChar := CharRAL(cLatin1[POSINISTR + Ord(AValue[vInt]) - $80])
+        vChar := AnsiChar(cLatin1[POSINISTR + Ord(AValue[vInt]) - $80])
       else
         vChar := '?';
       while (vInt <= vLast) and ((Ord(AValue[vInt]) and $C0) = $80) do
@@ -235,8 +235,8 @@ begin
     else if (vCode < $20) or (vCode = $7F) then
       vChar := ' '
     else
-      vChar := CharRAL(vCode);
-    Result := Result + vChar;
+      vChar := AnsiChar(vCode);
+    Result := Result + StringRAL(vChar);
   end;
 end;
 
@@ -258,7 +258,7 @@ begin
     begin
       if vEscape then
       begin
-        Result := Result + vChar;
+        Result := Result + StringRAL(vChar);
         vEscape := False;
       end
       else if vChar = '\' then
@@ -268,7 +268,7 @@ begin
       else if vChar = ',' then
         Result := Result + ';'
       else
-        Result := Result + vChar;
+        Result := Result + StringRAL(vChar);
     end
     else if vChar = '"' then
       vInQuote := True
@@ -280,7 +280,7 @@ begin
         Result := Result + ',';
     end
     else
-      Result := Result + vChar;
+      Result := Result + StringRAL(vChar);
   end;
   if (Result <> '') and (Result[RALHighStr(Result)] = ',') then
     Delete(Result, RALHighStr(Result), 1);

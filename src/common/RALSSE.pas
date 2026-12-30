@@ -8,7 +8,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools;
+  RALExceptions, RALErrorCodes, RALTypes, RALTools;
 
 type
   /// One event as the reader hands it over.

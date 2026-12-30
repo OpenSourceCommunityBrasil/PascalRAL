@@ -8,6 +8,9 @@ interface
 uses
   Classes, SysUtils, ToolsAPI;
 
+{ the IDE still requires the methods it deprecated (NewDefaultModule) }
+{$WARN SYMBOL_DEPRECATED OFF}
+
 type
 
   /// Creates the stand-alone project.

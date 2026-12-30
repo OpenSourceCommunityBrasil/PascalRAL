@@ -363,9 +363,9 @@ end;
 procedure TRALIndyClientHTTP.ReadStreamHead(AResponse: TRALResponse);
 begin
   AResponse.StatusCode := FHttp.ResponseCode;
-  AResponse.ContentType := FHttp.Response.ContentType;
-  AResponse.ContentEncoding := FHttp.Response.ContentEncoding;
-  AResponse.ContentEncription := FHttp.Response.RawHeaders.Values['Content-Encription'];
+  AResponse.ContentType := StringRAL(FHttp.Response.ContentType);
+  AResponse.ContentEncoding := StringRAL(FHttp.Response.ContentEncoding);
+  AResponse.ContentEncription := StringRAL(FHttp.Response.RawHeaders.Values['Content-Encription']);
   // the headers and cookies too: who reads the pieces may need them now
   AResponse.Params.AppendParams(FHttp.Response.RawHeaders, rpkHEADER);
   AResponse.Params.AppendParams(FHttp.Response.CustomHeaders, rpkHEADER);
@@ -407,7 +407,7 @@ begin
   FHttp.Request.CustomHeaders.FoldLines := False;
   FHttp.ConnectTimeout := Parent.ConnectTimeout;
   FHttp.ReadTimeout := Parent.RequestTimeout;
-  FHttp.Request.UserAgent := Parent.UserAgent;
+  FHttp.Request.UserAgent := string(Parent.UserAgent);
   FHttp.RedirectMaximum := Parent.MaxRedirects;
   // 0: the 3xx is the answer, never followed
   FHttp.HandleRedirects := Parent.MaxRedirects > 0;
@@ -494,7 +494,7 @@ begin
     added without domain and path never matches the URL in
     GenerateClientCookies and silently goes nowhere, and one that did would
     stay in the jar for every request after this one. }
-  vURI := TIdURI.Create(AURL);
+  vURI := TIdURI.Create(string(AURL));
   try
     vCookieText := ARequest.Params.CookieHeaderText(JarCookiesFor(vURI));
   finally
@@ -519,7 +519,7 @@ begin
   // string when no compression unit is linked, and then the server answers
   // uncompressed.
 
-  FHttp.Request.AcceptEncoding := AcceptEncodingFor(ARequest);
+  FHttp.Request.AcceptEncoding := string(AcceptEncodingFor(ARequest));
 
   ARequest.CriptoKey := Parent.CriptoOptions.Key;
   ARequest.ContentCripto := Parent.CriptoOptions.CriptType;
@@ -561,35 +561,35 @@ begin
       a transport, where one client's ContentType became another's. Anyone
       giving this engine a shared TIdHTTP has to move them into the per-request
       headers first. }
-    FHttp.Request.ContentType := ARequest.ContentType;
-    FHttp.Request.ContentDisposition := ARequest.ContentDisposition;
+    FHttp.Request.ContentType := string(ARequest.ContentType);
+    FHttp.Request.ContentDisposition := string(ARequest.ContentDisposition);
     { after TakeWireStream: only now ContentEncoding says what was done to the
       body }
     if ARequest.ContentCompress <> ctNone then
-      FHttp.Request.ContentEncoding := ARequest.ContentEncoding;
+      FHttp.Request.ContentEncoding := string(ARequest.ContentEncoding);
 
     FCurrent := ARequest;
     try
       case AMethod of
         amGET:
-          FHttp.Get(AURL, vDest);
+          FHttp.Get(string(AURL), vDest);
         amPOST:
-          FHttp.Post(AURL, vSource, vDest);
+          FHttp.Post(string(AURL), vSource, vDest);
         amPUT:
-          FHttp.Put(AURL, vSource, vDest);
+          FHttp.Put(string(AURL), vSource, vDest);
         amPATCH:
-          FHttp.Patch(AURL, vSource, vDest);
+          FHttp.Patch(string(AURL), vSource, vDest);
         amDELETE:
-          FHttp.Delete(AURL, vDest);
+          FHttp.Delete(string(AURL), vDest);
         amTRACE:
-          FHttp.Trace(AURL, vDest);
+          FHttp.Trace(string(AURL), vDest);
         amHEAD:
-          FHttp.Head(AURL);
+          FHttp.Head(string(AURL));
         amOPTIONS:
-          FHttp.Options(AURL, vDest);
+          FHttp.Options(string(AURL), vDest);
         amQUERY:
           // TIdHTTP has no QUERY of its own: the method it uses for all of them
-          TIdHTTPAccess(FHttp).DoRequest('QUERY', AURL, vSource, vDest, []);
+          TIdHTTPAccess(FHttp).DoRequest('QUERY', string(AURL), vSource, vDest, []);
       end;
       if not HeadRead then
       begin
@@ -597,15 +597,15 @@ begin
         AResponse.Params.AppendParams(FHttp.Response.CustomHeaders, rpkHEADER);
       end;
 
-      AResponse.ContentEncoding := FHttp.Response.ContentEncoding;
+      AResponse.ContentEncoding := StringRAL(FHttp.Response.ContentEncoding);
       AResponse.Params.CompressType := AResponse.ContentCompress;
 
       AResponse.ContentEncription := AResponse.ParamByName('Content-Encription').AsString;
       AResponse.Params.CriptoOptions.CriptType := AResponse.ContentCripto;
       AResponse.Params.CriptoOptions.Key := Parent.CriptoOptions.Key;
 
-      AResponse.ContentType := FHttp.Response.ContentType;
-      AResponse.ContentDisposition := FHttp.Response.ContentDisposition;
+      AResponse.ContentType := StringRAL(FHttp.Response.ContentType);
+      AResponse.ContentDisposition := StringRAL(FHttp.Response.ContentDisposition);
       AResponse.StatusCode := FHttp.ResponseCode;
 
       { Which version answered. Indy parsed it out of the status line, and this
@@ -627,14 +627,14 @@ begin
         means the server has the request }
       // a stream handler cancelled: the socket is dropped below
       on e: ERALStreamCancelled do
-        SetTransportError(AResponse, rteCancelled, -1, e.Message);
+        SetTransportError(AResponse, rteCancelled, -1, StringRAL(e.Message));
       on e: EIdConnectTimeout do
-        SetTransportError(AResponse, rteConnect, 10060, e.Message);
+        SetTransportError(AResponse, rteConnect, 10060, StringRAL(e.Message));
       on e: EIdReadTimeout do
-        SetTransportError(AResponse, rteTimeout, 10060, e.Message);
+        SetTransportError(AResponse, rteTimeout, 10060, StringRAL(e.Message));
       on e: EIdSocketError do
         SetTransportError(AResponse, IsSocketError(e.LastError), e.LastError,
-                          e.Message);
+                          StringRAL(e.Message));
       { the handshake did not get past the certificate. Two ways in, and the
         class alone does not tell them apart: when OpenSSL refuses, the error
         is SSL_ERROR_SSL and Indy raises EIdOSSLUnderlyingCryptoError
@@ -644,12 +644,12 @@ begin
         load is a different class and stays rteOther, because it is not a
         certificate problem. }
       on e: EIdOSSLUnderlyingCryptoError do
-        SetTransportError(AResponse, rteCertificate, -1, e.Message);
+        SetTransportError(AResponse, rteCertificate, -1, StringRAL(e.Message));
       on e: Exception do
         if FCertRefused then
-          SetTransportError(AResponse, rteCertificate, -1, e.Message)
+          SetTransportError(AResponse, rteCertificate, -1, StringRAL(e.Message))
         else
-          SetTransportError(AResponse, rteOther, -1, e.Message);
+          SetTransportError(AResponse, rteOther, -1, StringRAL(e.Message));
     end;
 
     { a failed exchange drops the connection (a late answer would be read as the

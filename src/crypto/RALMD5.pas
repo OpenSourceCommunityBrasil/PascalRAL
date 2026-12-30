@@ -160,6 +160,7 @@ var
   vIndex: IntegerRAL;
   vLenBit: UInt64RAL;
 begin
+  Result := nil;
   vIndex := GetIndex;
   vLenBit := GetLenBit;
 

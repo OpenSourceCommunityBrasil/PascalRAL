@@ -348,7 +348,7 @@ begin
   if (ARequest <> nil) and (ARequest.RouteOwner is TRALModuleRoutes) then
     Result := TRALModuleRoutes(ARequest.RouteOwner).ErrorText(AException)
   else
-    Result := SError500;
+    Result := StringRAL(SError500);
 end;
 
 procedure RALReadBody(ARequest: TRALRequest; AObj: TObject);
@@ -405,7 +405,7 @@ begin
     vFmt := RALFormatterForWrite(ARequest.GetHeader('Accept'), vClass, vType);
     if vFmt = nil then
     begin
-      AResponse.AnswerError(HTTP_NotAcceptable, emObjectNoWriter);
+      AResponse.AnswerError(HTTP_NotAcceptable, StringRAL(emObjectNoWriter));
       Exit;
     end;
     if AObj = nil then
@@ -497,19 +497,19 @@ end;
 function DefaultMessage(ARule: TRALValidationRule): StringRAL;
 begin
   case ARule.Rule of
-    vrRequired: Result := wmValRequired;
+    vrRequired: Result := StringRAL(wmValRequired);
     vrMinLength: Result := StringRAL(Format(wmValMinLength, [string(ARule.Value)]));
     vrMaxLength: Result := StringRAL(Format(wmValMaxLength, [string(ARule.Value)]));
     vrMin: Result := StringRAL(Format(wmValMin, [string(ARule.Value)]));
     vrMax: Result := StringRAL(Format(wmValMax, [string(ARule.Value)]));
-    vrPattern: Result := wmValPattern;
-    vrEmail: Result := wmValEmail;
-    vrUrl: Result := wmValUrl;
-    vrUUID: Result := wmValUUID;
+    vrPattern: Result := StringRAL(wmValPattern);
+    vrEmail: Result := StringRAL(wmValEmail);
+    vrUrl: Result := StringRAL(wmValUrl);
+    vrUUID: Result := StringRAL(wmValUUID);
     vrIn: Result := StringRAL(Format(wmValIn, [string(ARule.Value)]));
-    vrDate: Result := wmValDate;
+    vrDate: Result := StringRAL(wmValDate);
   else
-    Result := wmValCustom;
+    Result := StringRAL(wmValCustom);
   end;
 end;
 
@@ -619,7 +619,7 @@ begin
     vWriter.Name('type');
     vWriter.ValueString('about:blank');
     vWriter.Name('title');
-    vWriter.ValueString(wmValTitle);
+    vWriter.ValueString(StringRAL(wmValTitle));
     vWriter.Name('status');
     vWriter.ValueInteger(AStatus);
     if ARequest.TraceId <> '' then

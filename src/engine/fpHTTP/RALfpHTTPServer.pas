@@ -10,7 +10,7 @@ uses
   fphttpserver, sslbase, fpHTTP, httpprotocol, fphttpclient, opensslsockets,
   ssockets, HTTPDefs, DateUtils,
   RALServer, RALTypes, RALConsts, RALRequest, RALResponse,
-  RALParams, RALMultipartCoder, RALTools, RALResponseStream, RALCustomObjects,
+  RALParams, RALTools, RALResponseStream, RALCustomObjects,
   RALExceptions, RALTLSLayer;
 
 { fcl-web 3.3 gives each connection to a TFPHTTPServerConnectionHandler, where 3.2
@@ -290,7 +290,7 @@ uses
   {$ENDIF}
   // CloseSocket for the handlers still open past the wait
   sockets,
-  RALMIMETypes, RALUpgrade, RALPlugin, RALContent, RALErrorCodes,
+  RALMIMETypes, RALUpgrade, RALContent, RALErrorCodes,
   // RALfpOpenSSLAvailable
   RALfpHTTPClient;
 
@@ -1358,8 +1358,10 @@ begin
           filed as form fields, so AssignParamsUrl(rpkFIELD) handed back the
           client's credentials. They are headers, filed before ValidateRequest
           as on every other engine: a validating plugin reads them too }
+        {$PUSH}{$WARN 5043 OFF} // deprecated in fcl-web, with no replacement in FPC 3.2
         for vInt := 0 to ARequest.FieldCount - 1 do
           Params.AddParam(ARequest.FieldNames[vInt], ARequest.FieldValues[vInt], rpkHEADER);
+        {$POP}
 
         { Only take what the params actually carry. FPC parses the standard
           headers into TRequest's own properties and leaves just the unknown

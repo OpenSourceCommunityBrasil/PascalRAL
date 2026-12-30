@@ -764,6 +764,7 @@ function TRALMQTTFileStore.MessageRecord(AMessage: TRALMQTTStoredMessage): TByte
 var
   vPos: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, 12 + Length(AMessage.Data));
   vPos := 0;
   PutInt64(Result, vPos, AMessage.Seq);

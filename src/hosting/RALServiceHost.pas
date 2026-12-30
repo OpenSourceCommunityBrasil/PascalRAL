@@ -9,12 +9,12 @@ unit RALServiceHost;
 interface
 
 uses
-  Classes, SysUtils, SyncObjs,
+  Classes, SysUtils,
   {$IFDEF RALWindows}
-  Windows,
+  Windows, SyncObjs,
   {$ELSE}
   {$IFDEF FPC}
-  ctypes, BaseUnix, Sockets,
+  BaseUnix, Sockets,
   {$ELSE}
   Posix.Base, Posix.Signal, Posix.SysSocket, Posix.SysUn, Posix.Unistd, Posix.Stdlib, Posix.Fcntl,
   {$ENDIF}

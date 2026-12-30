@@ -330,12 +330,8 @@ type
     function ParseNumber(out AValue: IntegerRAL): Boolean;
     /// Parses an atom and its repetition.
     function ParseRepeat(var AFlags: TFlags; ADepth: IntegerRAL): IntegerRAL;
-    /// The next code point, not taken.
-    function Peek: Cardinal;
     /// The byte at AOffset from the position.
     function PeekAt(AOffset: IntegerRAL): Byte;
-    /// A class node of \d, \w or \s.
-    function PerlClassNode(ALetter: Cardinal; const AFlags: TFlags): IntegerRAL;
   public
     /// A parser of AText for AOwner.
     constructor Create(AOwner: TRALRegex; const AText: RawByteString);
@@ -626,19 +622,6 @@ begin
     Result := 0;
 end;
 
-function TParser.Peek: Cardinal;
-var
-  vPos: IntegerRAL;
-begin
-  if AtEnd then
-  begin
-    Result := 0;
-    Exit;
-  end;
-  vPos := FPos;
-  Result := DecodeRune(PByte(Pointer(FText)), FLen, vPos);
-end;
-
 function TParser.Next: Cardinal;
 begin
   if AtEnd then
@@ -899,28 +882,6 @@ begin
   for vInt := 0 to AList.Count - 1 do
     Dispose(PRALRegexRange(AList[vInt]));
   AList.Free;
-end;
-
-function TParser.PerlClassNode(ALetter: Cardinal; const AFlags: TFlags): IntegerRAL;
-var
-  vList: TList;
-  vNeg: Boolean;
-  vRanges: array of TRALRegexRange;
-  vInt: IntegerRAL;
-  vFlags: TFlags;
-begin
-  vList := TList.Create;
-  try
-    AddPerlRanges(ALetter, vList, vNeg);
-    SetLength(vRanges, vList.Count);
-    for vInt := 0 to vList.Count - 1 do
-      vRanges[vInt] := TRALRegexRange(vList[vInt]^);
-  finally
-    FreeRangeList(vList);
-  end;
-  vFlags := AFlags;
-  vFlags.IgnoreCase := False; // \d \w \s are ASCII: folding adds nothing they lack
-  Result := ClassNode(vRanges, vNeg, vFlags);
 end;
 
 function TParser.ParseHex: Cardinal;
@@ -1986,7 +1947,6 @@ var
   vTmp: IntegerRAL;
   vOk: Boolean;
 begin
-  vTop := 0;
   if System.Length(ACtx.Stack) < 16 then
     SetLength(ACtx.Stack, 16);
   ACtx.Stack[0].PC := APC;
@@ -2090,7 +2050,6 @@ var
   vInst: PRALRegexInst;
   vOk, vMatched: Boolean;
 begin
-  Result := False;
   if AWantCaps then
     vNCap := 2 * FCapCount
   else
@@ -2647,6 +2606,7 @@ var
   vList: TRALRegexMatches;
   vInt, vLast, vCount: IntegerRAL;
 begin
+  Result := nil;
   vList := Matches(AText);
   SetLength(Result, System.Length(vList) + 1);
   vLast := 1;

@@ -439,9 +439,9 @@ begin
       { A Set-Cookie param holds a whole cookie line and goes out as it is; every
         engine builds its cookies from here, so CR and LF are taken out here. }
       if RALSameName(vParam.ParamName, 'Set-Cookie') then
-        ADest.Add(RALSafeHeaderText(vParam.AsString))
+        ADest.Add(string(RALSafeHeaderText(vParam.AsString)))
       else
-        ADest.Add(RALSafeHeaderText(vParam.ParamName + '=' + vParam.AsString) + vAttrs);
+        ADest.Add(string(RALSafeHeaderText(vParam.ParamName + '=' + vParam.AsString) + vAttrs));
     end;
   end;
 end;
@@ -459,7 +459,7 @@ begin
     begin
       if Result <> '' then
         Result := Result + HTTPLineBreak;
-      Result := Result + AHeader + vDest.Strings[vInt];
+      Result := Result + AHeader + StringRAL(vDest.Strings[vInt]);
     end;
   finally
     FreeAndNil(vDest);
@@ -591,7 +591,7 @@ function TRALResponse.AddCookie(const AName: StringRAL; const AValue: StringRAL
   ): TRALResponse;
 begin
   CheckNotCommitted;
-  inherited AddCookie(AName, AValue);
+  AddCookiePair(AName, AValue);
   Result := Self;
 end;
 

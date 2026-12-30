@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs,
-  RALTypes, RALConsts, RALTools, RALErrorCodes, RALExceptions, RALJson,
+  RALTypes, RALTools, RALErrorCodes, RALExceptions, RALJson,
   RALSocket, RALWebSocket, RALWebSocketClient, RALWebSocketHub;
 
 type

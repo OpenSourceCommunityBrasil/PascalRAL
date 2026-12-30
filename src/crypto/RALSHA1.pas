@@ -5,7 +5,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALHashBase, RALTypes, RALTools, RALBase64;
+  RALHashBase, RALTypes, RALTools;
 
 type
 
@@ -134,6 +134,7 @@ var
   vIndex: IntegerRAL;
   vLenBit: uint64;
 begin
+  Result := nil;
   vIndex := GetIndex;
   vLenBit := GetLenBit;
 

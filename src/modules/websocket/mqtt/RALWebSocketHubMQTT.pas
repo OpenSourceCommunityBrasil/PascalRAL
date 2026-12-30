@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALConsts, RALTools, RALMQTTTypes, RALMQTTClient, RALWebSocketHub;
+  RALTypes, RALTools, RALMQTTTypes, RALMQTTClient, RALWebSocketHub;
 
 const
   /// TRALHubMQTTBackplane.TopicPrefix when nobody says otherwise.

@@ -307,8 +307,6 @@ const
   cAF_INET6 = 23;
   /// SOL_SOCKET on this platform.
   cSOL_SOCKET = $FFFF;
-  /// SO_REUSEADDR on this platform.
-  cSO_REUSEADDR = $0004;
   /// SO_KEEPALIVE on this platform.
   cSO_KEEPALIVE = $0008;
   /// SO_BROADCAST on this platform.
@@ -321,8 +319,6 @@ const
   cIPV6_V6ONLY = 27;
   /// NI_NUMERICHOST on this platform.
   cNI_NUMERICHOST = 2;
-  /// NI_NUMERICSERV on this platform.
-  cNI_NUMERICSERV = 8;
   /// The "would block" error on this platform.
   cEAGAIN = 10035;      // WSAEWOULDBLOCK
   /// The "connect in progress" error on this platform.
@@ -492,8 +488,6 @@ const
   cIPV6_V6ONLY = 27;
   /// NI_NUMERICHOST on this platform.
   cNI_NUMERICHOST = 2;
-  /// NI_NUMERICSERV on this platform.
-  cNI_NUMERICSERV = 8;
   /// The "would block" error on this platform.
   cEAGAIN = 35;
   /// The "connect in progress" error on this platform.
@@ -536,8 +530,6 @@ const
   cTCP_KEEPCNT = 6;
   /// NI_NUMERICHOST on this platform.
   cNI_NUMERICHOST = 1;
-  /// NI_NUMERICSERV on this platform.
-  cNI_NUMERICSERV = 2;
   /// The "would block" error on this platform.
   cEAGAIN = 11;
   /// The "connect in progress" error on this platform.
@@ -1304,7 +1296,10 @@ procedure TRALSocket.Listen(const AAddress: StringRAL; APort: IntegerRAL;
 var
   vList: PAddrInfo;
   vError: Integer;
-  vOne, vZero: Integer;
+  vZero: Integer;
+  {$IFNDEF RALWindows}
+  vOne: Integer;
+  {$ENDIF}
   vFamily: TRALIPFamily;
   vBacklog: Integer;
 begin
@@ -1320,10 +1315,10 @@ begin
     if FHandle = cInvalid then
       RaiseSocket('socket', LastError);
     FFamily := vList^.ai_family;
-    vOne := 1;
     { Windows: SO_REUSEADDR would let another process take the port; its
       default already allows a restart while old connections close }
     {$IFNDEF RALWindows}
+    vOne := 1;
     sys_setsockopt(FHandle, cSOL_SOCKET, cSO_REUSEADDR, @vOne, SizeOf(vOne));
     {$ENDIF}
     if (AFamily = mifAny) and (FFamily = cAF_INET6) then

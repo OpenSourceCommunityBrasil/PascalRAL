@@ -153,7 +153,7 @@ begin
           the client reads it only where the server shows error details, as
           TRALServer.ErrorText does; OnScanUpload had it whole }
         if not ((Server is TRALServer) and not TRALServer(Server).HideErrorDetails) then
-          vThreat := SError503;
+          vThreat := StringRAL(SError503);
         AResponse.AddHeader('Retry-After', cRetryAfter);
         AResponse.AnswerProblem(HTTP_ServiceUnavailable,
           StringRAL(Format(RALGetErrorMessage(ecScanFailed), [string(vName), string(vThreat)])));

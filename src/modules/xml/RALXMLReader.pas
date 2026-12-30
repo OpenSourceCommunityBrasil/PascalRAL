@@ -568,8 +568,6 @@ const
   cRBrack = Ord(']');
   /// Byte of '-'.
   cDash = Ord('-');
-  /// Byte of ':'.
-  cColon = Ord(':');
   /// Byte of the blank.
   cSpace = 32;
   /// Byte of the tab.
@@ -1788,6 +1786,7 @@ var
   vInt, vLen: IntegerRAL;
   vSpace: boolean;
 begin
+  Result := '';
   // a tokenized attribute type collapses its blanks (XML 1.0 3.3.3)
   SetLength(Result, Length(AValue));
   vLen := 0;

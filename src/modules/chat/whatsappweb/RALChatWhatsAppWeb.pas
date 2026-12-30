@@ -816,6 +816,7 @@ end;
 /// A byte array of one byte.
 function OneByte(AValue: Byte): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 1);
   Result[0] := AValue;
 end;
@@ -823,6 +824,7 @@ end;
 /// A byte array of two bytes (the ADV signature prefixes).
 function TwoBytes(A, B: Byte): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 2);
   Result[0] := A;
   Result[1] := B;
@@ -831,6 +833,7 @@ end;
 /// The bytes of a text as a text (the content of a node).
 function BytesText(const A: TBytes): StringRAL;
 begin
+  Result := '';
   SetLength(Result, Length(A));
   if Length(A) > 0 then
     Move(A[0], Pointer(Result)^, Length(A));

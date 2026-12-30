@@ -271,7 +271,6 @@ var
   vIO: TIdIOHandler;
   vBytes: TIdBytes;
 begin
-  Result := -1;
   try
     vIO := FContext.Connection.IOHandler;
     if vIO.InputBufferIsEmpty then
@@ -462,12 +461,12 @@ begin
   begin
     AResponseInfo.ResponseNo := StatusCode;
     AResponseInfo.Server := 'RAL_Indy';
-    AResponseInfo.ContentEncoding := ContentEncoding;
+    AResponseInfo.ContentEncoding := string(ContentEncoding);
 
     vParam := Params.GetKind['WWW-Authenticate', rpkHEADER];
     if vParam <> nil then
     begin
-      AResponseInfo.WWWAuthenticate.Add(RALSafeHeaderText(vParam.AsString));
+      AResponseInfo.WWWAuthenticate.Add(string(RALSafeHeaderText(vParam.AsString)));
       AResponse.Params.DelParam('WWW-Authenticate');
     end;
 
@@ -491,8 +490,8 @@ begin
       FreeAndNil(vCookies);
     end;
 
-    AResponseInfo.ContentType := ContentType;
-    AResponseInfo.ContentDisposition := ContentDisposition;
+    AResponseInfo.ContentType := string(ContentType);
+    AResponseInfo.ContentDisposition := string(ContentDisposition);
     AResponseInfo.CloseConnection := not AKeepAlive;
   end;
 end;
@@ -518,25 +517,25 @@ begin
       with vRequest do
       begin
         AddHeader('RALEngine', ENGINEINDY);
-        ClientInfo.IP := ARequestInfo.RemoteIP;
+        ClientInfo.IP := StringRAL(ARequestInfo.RemoteIP);
         ClientInfo.Port := AContext.Binding.PeerPort;
         { the socket of this connection with the peer's port above it: the system
           hands a closed socket's handle to the next connection }
         ClientInfo.ConnectionID := (Int64RAL(AContext.Binding.PeerPort) shl 48) xor
           Int64RAL(AContext.Binding.Handle);
         ClientInfo.MACAddress := '';
-        ClientInfo.UserAgent := ARequestInfo.UserAgent;
+        ClientInfo.UserAgent := StringRAL(ARequestInfo.UserAgent);
 
-        ContentType := ARequestInfo.ContentType;
+        ContentType := StringRAL(ARequestInfo.ContentType);
         // the request's own, not the empty response's
-        ContentDisposition := ARequestInfo.ContentDisposition;
-        ContentEncoding := ARequestInfo.ContentEncoding;
-        AcceptEncoding := ARequestInfo.AcceptEncoding;
+        ContentDisposition := StringRAL(ARequestInfo.ContentDisposition);
+        ContentEncoding := StringRAL(ARequestInfo.ContentEncoding);
+        AcceptEncoding := StringRAL(ARequestInfo.AcceptEncoding);
         ContentSize := ARequestInfo.ContentLength;
 
         // Indy decoded the path, the query string came apart (QueryParams)
-        SetDecodedPath(ARequestInfo.Document);
-        Method := HTTPMethodToRALMethod(ARequestInfo.Command);
+        SetDecodedPath(StringRAL(ARequestInfo.Document));
+        Method := HTTPMethodToRALMethod(StringRAL(ARequestInfo.Command));
 
         if AContext.Data is TRALAuthorization then
         begin
@@ -563,13 +562,13 @@ begin
           Indy's Params mixes the query string with a urlencoded form, both already
           decoded - and AppendParamLine decoded them again, so a '%2B' turned into a
           space: the raw text goes through the one parser }
-        Params.AppendParamsText(ARequestInfo.QueryParams, rpkQUERY);
+        Params.AppendParamsText(StringRAL(ARequestInfo.QueryParams), rpkQUERY);
 
         ValidateRequest(vRequest, vResponse);
         if vResponse.StatusCode < HTTP_BadRequest then
         begin
-          Params.AppendParamsText(ARequestInfo.FormParams, rpkFIELD);
-          AddCookies(Params.GetKind['Cookie', rpkHEADER].AsString);
+          Params.AppendParamsText(StringRAL(ARequestInfo.FormParams), rpkFIELD);
+          AddCookies(StringRAL(Params.GetKind['Cookie', rpkHEADER].AsString));
 
           { Indy parsed the Authorization header in OnParseAuthentication;
             without one, the JWT may still be in the raltoken cookie, which
@@ -583,7 +582,7 @@ begin
             work on it in place }
           SetWireBody(ARequestInfo.PostStream, boBorrowedWritable);
 
-          Host := ARequestInfo.Host;
+          Host := StringRAL(ARequestInfo.Host);
           { HttpVersion is the scheme, which the request line does not carry (it
             says HTTP/1.1 over TLS too) }
           if Self.SSLEnabled then
@@ -592,7 +591,7 @@ begin
             HttpVersion := 'HTTP';
           vInt := Pos('/', ARequestInfo.Version);
           if vInt > 0 then
-            Protocol := Copy(ARequestInfo.Version, vInt + 1, 3)
+            Protocol := StringRAL(Copy(ARequestInfo.Version, vInt + 1, 3))
           else
             Protocol := '1.0';
 
@@ -708,12 +707,12 @@ begin
   VHandled := True;
   if not HasAuthentication then
     Exit;
-  vType := AuthTypeOf(AAuthType);
+  vType := AuthTypeOf(StringRAL(AAuthType));
   if vType = ratNone then
     Exit;
   vAuth := TRALAuthorization.Create;
   vAuth.AuthType := vType;
-  vAuth.AuthString := AAuthData;
+  vAuth.AuthString := StringRAL(AAuthData);
   AContext.Data := vAuth;
 end;
 
@@ -807,7 +806,7 @@ begin
   begin
     with FHttp.Bindings.Add do
     begin
-      IP := Self.IPConfig.IPv6Bind;
+      IP := string(Self.IPConfig.IPv6Bind);
       Port := Self.Port;
       IPVersion := Id_IPv6;
     end;
@@ -815,7 +814,7 @@ begin
 
   with FHttp.Bindings.Add do
   begin
-    IP := Self.IPConfig.IPv4Bind;
+    IP := string(Self.IPConfig.IPv4Bind);
     Port := Self.Port;
     IPVersion := Id_IPv4;
   end;
@@ -963,7 +962,7 @@ end;
 
 procedure TIdSSLOptionsRAL.GetPassword(var Password: string);
 begin
-  Password := FKeyPassword;
+  Password := string(FKeyPassword);
 end;
 
 end.

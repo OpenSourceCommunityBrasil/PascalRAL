@@ -8,7 +8,7 @@ interface
 uses
   Classes, SysUtils, DB, DateUtils, FMTBcd,
   RALExceptions, RALErrorCodes, RALTypes, RALStorage, RALTools, RALBase64, RALStream,
-  RALMIMETypes, RALStorageTypes, RALJson, RALConsts;
+  RALMIMETypes, RALStorageTypes, RALJson;
 
 type
   /// The layout of the JSON: RAL's DBWare document or a plain array of records.
@@ -341,7 +341,7 @@ begin
     dtfISO8601:
       Result := RALDateTimeToISO8601(AValue, FFormatOptions.DateTimeIsUTC);
     dtfCustom:
-      Result := FormatDateTime(FFormatOptions.CustomDateTimeFormat, AValue);
+      Result := StringRAL(FormatDateTime(string(FFormatOptions.CustomDateTimeFormat), AValue));
   end;
 end;
 
@@ -509,7 +509,7 @@ begin
   begin
     { escaped once here, for every record: an alias may hold a quote or a
       backslash, and opensql runs the SQL the client sends }
-    FFieldNames[vInt] := StringToJSONString(CharCaseValue(ADataset.Fields[vInt].FieldName));
+    FFieldNames[vInt] := StringToJSONString(CharCaseValue(StringRAL(ADataset.Fields[vInt].FieldName)));
     FFieldTypes[vInt] := TRALDB.FieldTypeToRALFieldType(ADataset.Fields[vInt].DataType);
   end;
 end;
@@ -551,7 +551,7 @@ begin
               vValue := WriteFieldBoolean(FFieldNames[vInt], ADataset.Fields[vInt].AsBoolean);
             { a memo is text, as the readers take it (see RALStorageBIN) }
             sftString, sftMemo:
-              vValue := WriteFieldString(FFieldNames[vInt], ADataset.Fields[vInt].AsWideString);
+              vValue := WriteFieldString(FFieldNames[vInt], StringRAL(ADataset.Fields[vInt].AsWideString));
             sftBlob:
               begin
                 vMem := TMemoryStream.Create;
@@ -623,7 +623,7 @@ begin
   for vInt := 0 to Pred(vjObj.Count) do
   begin
     vName := vjObj.GetName(vInt);
-    vField := ADataset.Fields.FindField(vName);
+    vField := ADataset.Fields.FindField(string(vName));
     if vField <> nil then
     begin
       vType := vField.DataType;
@@ -666,14 +666,14 @@ begin
     FFoundFields[vInt] := nil;
     FFieldTypes[vInt] := TRALDB.FieldTypeToRALFieldType(vType);
 
-    ADataset.FieldDefs.Add(vName, vType, vSize);
+    ADataset.FieldDefs.Add(string(vName), vType, vSize);
   end;
 
   RALStorageOpen(ADataset);
 
   for vInt := 0 to Pred(ADataset.FieldCount) do
   begin
-    vName := ADataset.Fields[vInt].FieldName;
+    vName := StringRAL(ADataset.Fields[vInt].FieldName);
 
     for vSize := 0 to Pred(vjObj.Count) do
     begin
@@ -778,7 +778,7 @@ procedure TRALStorageJSON_DBWare.WriteHeaders(ADataset: TDataSet; AStream: TStre
 var
   vJson: StringRAL;
 begin
-  vJson := Format('"sign":"RAL","version":%d', [GetStoreVersion]);
+  vJson := StringRAL(Format('"sign":"RAL","version":%d', [GetStoreVersion]));
   WriteStringToStream(AStream, vJson);
 end;
 
@@ -800,7 +800,7 @@ begin
     WriteCharToStream(AStream, Ord('['));
 
     // name
-    FFieldNames[vInt] := CharCaseValue(ADataset.Fields[vInt].FieldName);
+    FFieldNames[vInt] := CharCaseValue(StringRAL(ADataset.Fields[vInt].FieldName));
     WriteStringToStream(AStream, WriteString(FFieldNames[vInt]) + ',');
 
     // type
@@ -867,7 +867,7 @@ begin
             vValue := WriteBoolean(ADataset.Fields[vInt].AsBoolean);
           // the memo as text, as in the RAW writer
           sftString, sftMemo:
-            vValue := WriteString(ADataset.Fields[vInt].AsString);
+            vValue := WriteString(StringRAL(ADataset.Fields[vInt].AsString));
           sftBlob:
             begin
               vMem := TMemoryStream.Create;
@@ -975,7 +975,7 @@ begin
       vSize := vSizeValue;
 
       vField := ADataset.FieldDefs.AddFieldDef;
-      vField.Name := vName;
+      vField.Name := string(vName);
       vField.DataType := vType;
 
       if FFieldTypes[vInt] in [sftString, sftBCD] then
@@ -1004,7 +1004,7 @@ begin
 
     for vInt := 0 to Pred(ADataset.FieldCount) do
     begin
-      vName := ADataset.Fields[vInt].FieldName;
+      vName := StringRAL(ADataset.Fields[vInt].FieldName);
 
       for vSize := 0 to Pred(vjArr1.Count) do
       begin

@@ -22,6 +22,9 @@
         <Verbosity>
           <ShowLineNum Value="True"/>
         </Verbosity>
+        <CompilerMessages>
+          <IgnoredMessages idx6058="True" idx5092="True" idx5091="True" idx5060="True" idx5058="True" idx5057="True" idx5024="True" idx5023="True" idx4055="True"/>
+        </CompilerMessages>
       </Other>
     </CompilerOptions>
     <Description Value="PascalRAL | Curve25519, Ed25519, HKDF and AES-GCM"/>

@@ -72,6 +72,10 @@ type
 
 implementation
 
+{ TBufDataset leaves LoadBlobIntoBuffer abstract - only the packets of a query
+  reach it, not a dataset in memory - and FPC warns at every Create }
+{$WARN 4046 OFF}{$WARN 5062 OFF}
+
 { the connection of a sqldb transaction: TPQTransactionHandle from FPC 3.2.3 on,
   the protected field of TPQTrans in 3.2.2 }
 {$IF DECLARED(TPQTransactionHandle)}

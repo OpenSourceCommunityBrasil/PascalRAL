@@ -201,7 +201,7 @@ uses
   mormot.net.server.win,
   {$IFEND}
   {$ENDIF}
-  mormot.core.log, mormot.core.threads;
+  mormot.core.log, mormot.core.threads, mormot.core.buffers;
 
 type
   {$IFDEF RALMormotServerWin}
@@ -684,7 +684,7 @@ begin
       {$ENDIF}
       SSL.CertificateFile := TFileName(vCert);
       SSL.PrivateKeyFile := TFileName(vKey);
-      SSL.PrivateKeyPassword := string(vPass);
+      SSL.PrivateKeyPassword := StringRAL(string(vPass));
     end;
   end;
   if not AValue then
@@ -704,11 +704,11 @@ begin
     {$ENDIF}
 
     if IPConfig.IPv6Enabled then
-      vAddr := Format('[%s]:%d', [IPConfig.IPv6Bind, Self.Port])
+      vAddr := StringRAL(Format('[%s]:%d', [IPConfig.IPv6Bind, Self.Port]))
     else if RALIsAnyAddress(IPConfig.IPv4Bind) then
-      vAddr := IntToStr(Self.Port) // mORMot2 binds 0.0.0.0
+      vAddr := StringRAL(IntToStr(Self.Port)) // mORMot2 binds 0.0.0.0
     else
-      vAddr := Format('%s:%d', [Trim(string(IPConfig.IPv4Bind)), Self.Port]);
+      vAddr := StringRAL(Format('%s:%d', [string(RALTrim(IPConfig.IPv4Bind)), Self.Port]));
 
     vOptions := [hsoNoXPoweredHeader, hsoNoStats, hsoHeadersInterning,
                  hsoThreadSmooting, hsoHeadersUnfiltered];
@@ -779,7 +779,7 @@ begin
     begin
       { aRegisterUri False: registering needs administrator rights; error 5 of
         AddUrl is the missing netsh add urlacl }
-      vError := THttpApiServer(FHttp).AddUrl('', IntToStr(Self.Port), SSL.Enabled,
+      vError := THttpApiServer(FHttp).AddUrl('', StringRAL(IntToStr(Self.Port)), SSL.Enabled,
                                             RawUtf8(FHttpSysDomain), False);
       if vError <> 0 then
         raise ERALException.CreateFmt(ecHttpSysAddUrl, [Self.Port, vError]);
@@ -870,18 +870,18 @@ function TRALSynopseServer.IsPropertyRelevant(const AName: StringRAL): boolean;
 begin
   { Only what the CURRENT mode can act on. A value left behind by another mode
     stays where it is and is ignored - see the note on the base method. }
-  if SameText(AName, 'HttpSysDomain') then
+  if SameText(string(AName), 'HttpSysDomain') then
     Result := FMode = smHttpSys
-  else if SameText(AName, 'MaxKeepAliveConnections') then
+  else if SameText(string(AName), 'MaxKeepAliveConnections') then
     Result := FMode = smThreads
-  else if SameText(AName, 'MaxConnections') then
+  else if SameText(string(AName), 'MaxConnections') then
     Result := FMode <> smThreads
   { smHttpSys takes the certificate from the machine store: the file properties
     are hidden there; SSL.Enabled stays in every mode }
-  else if SameText(AName, 'SSL.CertificateFile') or
-          SameText(AName, 'SSL.PrivateKeyFile') or
-          SameText(AName, 'SSL.PrivateKeyPassword') or
-          SameText(AName, 'SSL.CACertificatesFile') then
+  else if SameText(string(AName), 'SSL.CertificateFile') or
+          SameText(string(AName), 'SSL.PrivateKeyFile') or
+          SameText(string(AName), 'SSL.PrivateKeyPassword') or
+          SameText(string(AName), 'SSL.CACertificatesFile') then
     Result := FMode <> smHttpSys
   else
     Result := inherited IsPropertyRelevant(AName);

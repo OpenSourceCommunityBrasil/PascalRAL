@@ -9,6 +9,7 @@ uses
   RALMIMETypes;
 
 type
+  {$M+}
   /// Builds a Postman collection (v2.1) of a server's routes.
   TRALPostmanExporter = class
   private
@@ -35,6 +36,7 @@ type
     /// Lists the OPTIONS methods too.
     property AllowCORSVerbs: boolean read FAllowCORSVerbs write FAllowCORSVerbs;
   end;
+  {$M-}
 
 implementation
 
@@ -61,7 +63,6 @@ end;
 procedure TRALPostmanExporter.ExportToStream(AServer: TRALServer; AStream: TStream);
 var
   vJson, vAuth: TRALJSONObject;
-  vStr: StringRAL;
   vBytes: TBytes;
 begin
   vJson := TRALJSONObject.Create;
@@ -135,10 +136,10 @@ begin
 
   // no _exporter_id: it held the address of the server object, read by anyone
   Result := TRALJSONObject.Create;
-  Result.Add('_postman_id', GUIDToString(vpGUID));
+  Result.Add('_postman_id', StringRAL(GUIDToString(vpGUID)));
   { a server created in code has no Name: the program's name says what it is }
   if AServer.Name <> '' then
-    Result.Add('name', AServer.Name)
+    Result.Add('name', StringRAL(AServer.Name))
   else
     Result.Add('name', StringRAL(ChangeFileExt(ExtractFileName(ParamStr(0)), '')));
   Result.Add('schema', vSchema);
@@ -190,7 +191,7 @@ begin
   vVar := TRALJSONObject.Create;
   vVar.Add('key', 'ral_url');
   vVar.Add('type', 'string');
-  vVar.Add('value', 'http://localhost:' + IntToStr(AServer.Port));
+  vVar.Add('value', 'http://localhost:' + StringRAL(IntToStr(AServer.Port)));
 
   Result.Add(vVar);
 
@@ -287,11 +288,11 @@ begin
           System.Delete(vStr, POSINISTR, 1);
 
         vList.LineBreak := '/';
-        vList.Text := vStr;
+        vList.Text := string(vStr);
 
         for vInt := 0 to Pred(vList.Count) do
         begin
-          vStr := Trim(vList.Strings[vInt]);
+          vStr := StringRAL(Trim(vList.Strings[vInt]));
 
           if (vStr <> '') and (vStr[POSINISTR] = ':') then
           begin
@@ -306,7 +307,7 @@ begin
             vAux5 := TRALJSONObject.Create;
             vAux5.Add('key', vStr);
             if vRouteParam <> nil then
-              vAux5.Add('description', Trim(vRouteParam.Description.Text));
+              vAux5.Add('description', StringRAL(Trim(vRouteParam.Description.Text)));
 
             vAux4.Add(vAux5);
           end;
@@ -326,6 +327,7 @@ begin
       case vMethod of
         amDELETE, amPOST, amPATCH, amPUT:
           begin
+            vAux6 := nil;
             if ARoute.InputParams.Count > 0 then
             begin
               vAux6 := TRALJSONObject.Create;
@@ -339,13 +341,13 @@ begin
 
               vAux5 := TRALJSONObject.Create;
               vAux5.Add('key', vRouteParam.ParamName);
-              vAux5.Add('description', Trim(vRouteParam.Description.Text));
+              vAux5.Add('description', StringRAL(Trim(vRouteParam.Description.Text)));
               vAux5.Add('type', 'text');
 
               vAux3.Add(vAux5);
             end;
 
-            if ARoute.InputParams.Count > 0 then
+            if vAux6 <> nil then
             begin
               vAux6.Add('formdata', vAux3);
               vAux1.Add('body', vAux6);
@@ -362,7 +364,7 @@ begin
 
               vAux5 := TRALJSONObject.Create;
               vAux5.Add('key', vRouteParam.ParamName);
-              vAux5.Add('description', vRouteParam.Description.Text);
+              vAux5.Add('description', StringRAL(vRouteParam.Description.Text));
 
               vAux3.Add(vAux5);
             end;
@@ -403,10 +405,10 @@ begin
           vStr := TRALServerJWTAuth(AAuth).JSONKey;
           vFunc.Add('pm.test("setToken", function () {');
           vFunc.Add('    var jsonData = pm.response.json();');
-          vFunc.Add('    pm.collectionVariables.set(''token'', jsonData.' + vStr + ');');
+          vFunc.Add(string('    pm.collectionVariables.set(''token'', jsonData.' + vStr + ');'));
           vFunc.Add('});');
 
-          vAux4.Add(vFunc.Text);
+          vAux4.Add(StringRAL(vFunc.Text));
         finally
           FreeAndNil(vFunc);
         end;

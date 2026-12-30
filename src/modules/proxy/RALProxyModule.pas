@@ -538,7 +538,6 @@ begin
 
         vStart := RALTickMicro;
         vResp := nil;
-        vError := rteNone;
         try
           try
             vClient.Execute(vPath, ARequest.Method, vResp,

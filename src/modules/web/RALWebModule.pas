@@ -32,6 +32,7 @@ type
 
   TRALWebModule = class;
 
+  {$M+}
   { What the WebModule keeps for one browser between its requests. A browser
     opens several connections at once, so its requests run in parallel: every
     access to the values and objects is locked, but not the objects themselves.
@@ -113,6 +114,7 @@ type
       TRALWebModule.SessionTimeout counts from. }
     property LastDate: TDateTime read FLastDate write FLastDate;
   end;
+  {$M-}
 
   { What the WebModule knows of the file a request asks for, read with one
     call to the system. CanAnswerRoute leaves it in TRALRequest.RouteData for
@@ -653,7 +655,7 @@ begin
   Result := nil;
   Lock;
   try
-    vInt := FObjects.IndexOf(AName);
+    vInt := FObjects.IndexOf(string(AName));
     if vInt >= 0 then
       Result := FObjects.Objects[vInt];
   finally
@@ -668,7 +670,7 @@ begin
   Result := '';
   Lock;
   try
-    vInt := FValues.IndexOf(AName);
+    vInt := FValues.IndexOf(string(AName));
     if vInt >= 0 then
       Result := TRALWebSessionValue(FValues.Objects[vInt]).Value;
   finally
@@ -700,7 +702,7 @@ begin
       begin
         vValue := TRALWebSessionValue.Create;
         vValue.Value := vObject.Items[vInt].AsString;
-        FValues.AddObject(vObject.Names[vInt], vValue);
+        FValues.AddObject(string(vObject.Names[vInt]), vValue);
       end;
     finally
       Unlock;
@@ -748,7 +750,7 @@ begin
     raise ERALException.CreateFmt(ecSessionObjectNotStored, [AName]);
   Lock;
   try
-    vInt := FObjects.IndexOf(AName);
+    vInt := FObjects.IndexOf(string(AName));
     if vInt >= 0 then
     begin
       if AValue <> FObjects.Objects[vInt] then
@@ -756,7 +758,7 @@ begin
       FObjects.Objects[vInt] := AValue;
     end
     else
-      FObjects.AddObject(AName, AValue);
+      FObjects.AddObject(string(AName), AValue);
   finally
     Unlock;
   end;
@@ -769,14 +771,14 @@ var
 begin
   Lock;
   try
-    vInt := FValues.IndexOf(AName);
+    vInt := FValues.IndexOf(string(AName));
     if vInt >= 0 then
       TRALWebSessionValue(FValues.Objects[vInt]).Value := AValue
     else
     begin
       vValue := TRALWebSessionValue.Create;
       vValue.Value := AValue;
-      FValues.AddObject(AName, vValue);
+      FValues.AddObject(string(AName), vValue);
     end;
   finally
     Unlock;
@@ -855,7 +857,7 @@ var
 begin
   Lock;
   try
-    vInt := FObjects.IndexOf(AName);
+    vInt := FObjects.IndexOf(string(AName));
     Result := vInt >= 0;
     if Result then
     begin
@@ -875,7 +877,7 @@ var
 begin
   Lock;
   try
-    vInt := FValues.IndexOf(AName);
+    vInt := FValues.IndexOf(string(AName));
     Result := vInt >= 0;
     if Result then
     begin
@@ -893,7 +895,7 @@ function TRALWebSession.HasValue(const AName: StringRAL): boolean;
 begin
   Lock;
   try
-    Result := FValues.IndexOf(AName) >= 0;
+    Result := FValues.IndexOf(string(AName)) >= 0;
   finally
     Unlock;
   end;
@@ -1342,7 +1344,7 @@ begin
   vParam := AResponse.Params.GetKind['Vary', rpkHEADER];
   if vParam = nil then
     AResponse.Params.AddParam('Vary', AName, rpkHEADER)
-  else if Pos(LowerCase(AName), LowerCase(vParam.AsString)) = 0 then
+  else if Pos(StringRAL(LowerCase(string(AName))), StringRAL(LowerCase(string(vParam.AsString)))) = 0 then
     vParam.AsString := vParam.AsString + ', ' + AName;
 end;
 
@@ -1928,6 +1930,7 @@ var
   vBytes: TBytes;
   vInt: IntegerRAL;
 begin
+  Result := '';
   vBytes := RandomBytes(24);
   SetLength(Result, Length(vBytes) * 2);
   for vInt := 0 to High(vBytes) do
@@ -2284,12 +2287,12 @@ begin
   except
     Exit;
   end;
-  vDot1 := Pos('.', vText);
+  vDot1 := Pos(StringRAL('.'), vText);
   if vDot1 <= 1 then
     Exit;
   AName := Copy(vText, 1, vDot1 - 1);
   vText := Copy(vText, vDot1 + 1, MaxInt);
-  vDot2 := Pos('.', vText);
+  vDot2 := Pos(StringRAL('.'), vText);
   if vDot2 <= 1 then
     Exit;
   ATime := StrToInt64Def(string(Copy(vText, 1, vDot2 - 1)), -1);

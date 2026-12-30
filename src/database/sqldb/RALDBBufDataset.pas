@@ -185,6 +185,10 @@ type
 
 implementation
 
+{ TBufDataset leaves LoadBlobIntoBuffer abstract - only the packets of a query
+  reach it, not a dataset in memory - and FPC warns at every Create }
+{$WARN 4046 OFF}{$WARN 5062 OFF}
+
 { The TBufDataset format of a native answer, from the content type it came with. fcl-db
   reads only dfXML (dfXMLUTF8 has no reader); its text goes through the system code
   page, which is UTF-8 under RAL. }

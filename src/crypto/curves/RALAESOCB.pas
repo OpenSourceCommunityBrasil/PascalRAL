@@ -240,6 +240,7 @@ var
   vState: TOCBState;
   vOut, vTag: TBytes;
 begin
+  Result := nil;
   CheckParams(ANonce, ATagSize);
   InitState(vState, AKey);
   try

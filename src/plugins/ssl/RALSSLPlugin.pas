@@ -38,12 +38,12 @@ type
     procedure AttachTo(ALayer: IRALTLSLayer);
     procedure CheckLibrary;
     procedure SetSNICertificates(AValue: TStrings);
-  protected
-    procedure ServerActivating; override;
-    procedure ServerDeactivating; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    procedure ServerActivating; override;
+    procedure ServerDeactivating; override;
 
     { A new server context of this profile that offers AALPN; the caller frees
       it. nil while the plugin is off }
@@ -279,6 +279,7 @@ function TRALSSLPlugin.TLSLayerPEM(out ACertPEM, AKeyPEM,
   var
     vStream: TFileStream;
   begin
+    Result := '';
     vStream := TFileStream.Create(string(AFile), fmOpenRead or fmShareDenyNone);
     try
       SetLength(Result, vStream.Size);
@@ -336,8 +337,8 @@ begin
       vPos := Pos(',', vValue);
       if (vLine = '') or (vPos = 0) then
         raise ERALSSLPlugin.Create('SNICertificates: use name=certfile,keyfile');
-      vContext.AddCertificate(Trim(vLine), Trim(Copy(vValue, 1, vPos - 1)),
-        Trim(Copy(vValue, vPos + 1, MaxInt)), FKeyPassword);
+      vContext.AddCertificate(StringRAL(Trim(vLine)), StringRAL(Trim(Copy(vValue, 1, vPos - 1))),
+        StringRAL(Trim(Copy(vValue, vPos + 1, MaxInt))), FKeyPassword);
     end;
     if FClientCAFile <> '' then
       vContext.RequestClientCertificate(FRequireClientCert, FClientCAFile)
@@ -448,7 +449,7 @@ begin
     key behind the same file name, must not look alike) }
   vText := UTF8Encode(FCAFile + '|' + FCAPEM + '|' + FCertFile + '|' + FCertPEM +
     '|' + FKeyFile + '|' + FKeyPEM + '|' + FKeyPassword + '|' +
-    IntToStr(Ord(FMinVersion)) + '|' + IntToStr(Ord(FUseSystemCAs)));
+    StringRAL(IntToStr(Ord(FMinVersion)) + '|' + IntToStr(Ord(FUseSystemCAs))));
   SetLength(vBytes, Length(vText));
   if Length(vText) > 0 then
     Move(vText[1], vBytes[0], Length(vText));

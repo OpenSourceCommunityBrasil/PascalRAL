@@ -65,6 +65,10 @@ type
 
 implementation
 
+{ TBufDataset leaves LoadBlobIntoBuffer abstract - only the packets of a query
+  reach it, not a dataset in memory - and FPC warns at every Create }
+{$IFDEF FPC}{$WARN 4046 OFF}{$WARN 5062 OFF}{$ENDIF}
+
 { Zeos 7 keeps TParams and Zeos 8 its own TZParams: both are reached through
   ParamByName, never by the type of the list }
 

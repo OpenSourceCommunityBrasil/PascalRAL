@@ -146,10 +146,7 @@ type
   end;
 
 const
-  /// The curve constant d of edwards25519.
-  cD: TRALGF = ($78a3, $1359, $4dca, $75eb, $d8ab, $4141, $0a4d, $0070, $e898,
-    $7779, $4079, $8cc7, $fe73, $2b6f, $6cee, $5203);
-  /// 2d.
+  /// Twice the curve constant d of edwards25519.
   cD2: TRALGF = ($f159, $26b2, $9b94, $ebd6, $b156, $8283, $149a, $00e0, $d130,
     $eef3, $80f2, $198e, $fce7, $56df, $d9dc, $2406);
   /// The x of the base point.
@@ -173,6 +170,7 @@ var
   vInt: IntegerRAL;
   vTemp: Cardinal;
 begin
+  Result := nil;
   if Length(AKey) <> 32 then
     raise ERALWhatsAppError.Create(rsWAKeySize);
   SetLength(Result, 60);
@@ -276,6 +274,7 @@ end;
 
 function RALWABytes(const A, B: TBytes): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(A) + Length(B));
   if Length(A) > 0 then
     Move(A[0], Result[0], Length(A));
@@ -295,6 +294,7 @@ end;
 
 function RALWACopy(const A: TBytes; AStart, ACount: IntegerRAL): TBytes;
 begin
+  Result := nil;
   if AStart >= Length(A) then
     ACount := 0
   else if AStart + ACount > Length(A) then
@@ -310,6 +310,7 @@ function RALWABigEndian(AValue: Int64RAL; AWidth: IntegerRAL): TBytes;
 var
   vInt: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, AWidth);
   for vInt := AWidth - 1 downto 0 do
   begin
@@ -329,6 +330,7 @@ end;
 
 function RALWAText(const AText: StringRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AText));
   if AText <> '' then
     Move(AText[1], Result[0], Length(AText));
@@ -338,6 +340,7 @@ function RALWAHex(const A: TBytes): StringRAL;
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, 2 * Length(A));
   for vInt := 0 to Length(A) - 1 do
   begin
@@ -362,6 +365,7 @@ function RALWAUnhex(const AText: StringRAL): TBytes;
 var
   vInt, vHigh, vLow: IntegerRAL;
 begin
+  Result := nil;
   if Odd(Length(AText)) then
     raise ERALWhatsAppError.Create(rsWABadHex);
   SetLength(Result, Length(AText) div 2);
@@ -385,6 +389,7 @@ end;
 
 function RALWAUnbase64(const AText: StringRAL): TBytes;
 begin
+  Result := nil;
   if AText = '' then
     SetLength(Result, 0)
   else
@@ -454,6 +459,7 @@ var
   vBlocks, vBlock, vIter, vJ, vCopy: IntegerRAL;
   vSaltInt, vU, vT: TBytes;
 begin
+  Result := nil;
   SetLength(Result, ADKLen);
   vBlocks := (ADKLen + 31) div 32; // SHA-256 output is 32 bytes
   for vBlock := 1 to vBlocks do
@@ -500,6 +506,7 @@ function RALWAAESCBCEncrypt(const AKey, AIV, APlain: TBytes): TBytes;
 var
   vPad, vInt: IntegerRAL;
 begin
+  Result := nil;
   if Length(AIV) <> 16 then
     raise ERALWhatsAppError.Create(rsWAIVSize);
   vPad := 16 - Length(APlain) mod 16;
@@ -534,6 +541,7 @@ var
   vCounter, vBlock, vZero: TBytes;
   vPos, vInt: IntegerRAL;
 begin
+  Result := nil;
   if Length(AIV) <> 16 then
     raise ERALWhatsAppError.Create(rsWAIVSize);
   vKeys := ExpandKey(AKey);
@@ -753,6 +761,7 @@ var
   vX: array[0..63] of Int64RAL;
   vInt: IntegerRAL;
 begin
+  Result := nil;
   for vInt := 0 to 63 do
     vX[vInt] := ADigest[vInt];
   SetLength(Result, 32);
@@ -767,6 +776,7 @@ var
   vInt, vJdx: IntegerRAL;
   vSign: Byte;
 begin
+  Result := nil;
   if Length(ARandom) <> 64 then
     raise ERALWhatsAppError.Create(rsWARandomSize);
   vScalar := Clamp(APrivate);

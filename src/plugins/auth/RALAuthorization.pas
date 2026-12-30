@@ -8,7 +8,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALConsts, RALTools, RALRequest, RALResponse, RALRoutes, RALPlugin,
+  RALTypes, RALTools, RALRequest, RALResponse, RALRoutes, RALPlugin,
   RALCustomObjects, RALAuthBase;
 
 type

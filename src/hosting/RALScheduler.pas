@@ -170,8 +170,6 @@ type
     procedure Reap(AWait: boolean);
     /// Called as a run of AJob ends, with the exception it raised or nil.
     procedure RunFinished(AJob: TRALScheduledJob; AError: Exception);
-    procedure ServerActivating; override;
-    procedure ServerDeactivating; override;
     /// Starts a run of AJob on a thread of its own.
     procedure StartRun(AJob: TRALScheduledJob);
     /// Starts the runs that are due at ANow; the earliest next run (0 = none).
@@ -180,6 +178,8 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
+    procedure ServerActivating; override;
+    procedure ServerDeactivating; override;
     { A health check (TRALOnHealthCheck shape): unhealthy when a job's last
       run failed; the output lists each job's next run and when it failed, with
       the error only where the server shows error details (HideErrorDetails off). }
@@ -406,8 +406,8 @@ function TRALCronExpression.DayMatches(ATime: TDateTime): boolean;
 var
   vDay, vWeek: boolean;
 begin
-  vDay := DayOf(ATime) in FFields[cfDay];
-  vWeek := (DayOfWeek(ATime) - 1) in FFields[cfWeekDay];
+  vDay := Byte(DayOf(ATime)) in FFields[cfDay];
+  vWeek := Byte(DayOfWeek(ATime) - 1) in FFields[cfWeekDay];
   if FAnyDay and FAnyWeekDay then
     Result := True
   else if FAnyDay then
@@ -583,7 +583,6 @@ procedure TRALJobRun.Execute;
 var
   vError: Exception;
 begin
-  vError := nil;
   try
     FJob.Execute;
   except

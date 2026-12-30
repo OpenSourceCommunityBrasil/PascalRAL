@@ -874,11 +874,11 @@ procedure TRALBaseModule.AnswerStatus(ARequest: TRALRequest; AResponse: TRALResp
 var
   vString: StringRAL;
 begin
-  vString := Trim(FServer.ServerStatus.Text);
+  vString := StringRAL(Trim(FServer.ServerStatus.Text));
   if vString = EmptyStr then
     vString := RALDefaultPage;
-  vString := StringReplace(vString, '%ralversion%', RALVERSION, [rfReplaceAll]);
-  vString := StringReplace(vString, '%ralengine%', FServer.Engine, [rfReplaceAll]);
+  vString := StringRAL(StringReplace(string(vString), '%ralversion%', RALVERSION, [rfReplaceAll]));
+  vString := StringRAL(StringReplace(string(vString), '%ralengine%', string(FServer.Engine), [rfReplaceAll]));
   AResponse.Answer(HTTP_OK, vString, rctTEXTHTML);
 end;
 
@@ -1205,7 +1205,7 @@ begin
 
   if not AResponse.Detached then
   begin
-    vStream.Close;
+    vRef.Close;
     Exit;
   end;
   if not AWait then
@@ -1217,10 +1217,10 @@ begin
     vWait := FStreamKeepAlive;
   while not vStream.WaitClosed(vWait) do
   begin
-    if vStream.IsEventStream and (FStreamKeepAlive > 0) then
-      vStream.SendComment('ping')
+    if vRef.IsEventStream and (FStreamKeepAlive > 0) then
+      vRef.SendComment('ping')
     else
-      vStream.Connected;
+      vRef.Connected;
   end;
 end;
 
@@ -1274,7 +1274,7 @@ begin
     Result := TRALRoute(FRoutes.Add);
     Result.Route := ARoute;
     Result.OnReply := AReplyProc;
-    Result.Description.Text := ADescription;
+    Result.Description.Text := string(ADescription);
   finally
     FRoutes.EndUpdate;
   end;
@@ -1288,7 +1288,7 @@ begin
     Result := TRALRoute(FRoutes.Add);
     Result.Route := ARoute;
     Result.OnReplyGen := AReplyProc;
-    Result.Description.Text := ADescription;
+    Result.Description.Text := string(ADescription);
   finally
     FRoutes.EndUpdate;
   end;
@@ -1303,7 +1303,7 @@ begin
     Result.Route := ARoute;
     Result.BodyClass := ABodyClass;
     Result.OnReplyObject := AReplyProc;
-    Result.Description.Text := ADescription;
+    Result.Description.Text := string(ADescription);
   finally
     FRoutes.EndUpdate;
   end;
@@ -1377,7 +1377,7 @@ end;
 function TRALServer.ErrorText(AException: Exception): StringRAL;
 begin
   if FHideErrorDetails or (AException = nil) then
-    Result := SError500
+    Result := StringRAL(SError500)
   else
     Result := StringRAL(AException.Message);
 end;
@@ -1600,7 +1600,7 @@ begin
     begin
       AResponse.Answer(AStatusCode, '<!DOCTYPE html><html><head><title>' +
         RALHtmlEscape(StringRAL(AException.ClassName)) + '</title></head><body><h1>' +
-        IntToStr(AStatusCode) + ' ' + RALHtmlEscape(StringRAL(AException.ClassName)) +
+        StringRAL(IntToStr(AStatusCode)) + ' ' + RALHtmlEscape(StringRAL(AException.ClassName)) +
         '</h1><p>' + RALHtmlEscape(vDetail) + '</p><p>' + RALHtmlEscape(ARequest.Query) +
         '</p><pre>' + RALHtmlEscape(vStack) + '</pre></body></html>', rctTEXTHTML);
       Exit;
@@ -1982,7 +1982,7 @@ begin
     RALAtomicInc(FGateParked[1]);
   end;
   try
-    vMain := {$IF (DEFINED(FPC)) OR (NOT DEFINED(DELPHIXE3UP))}TThread.CurrentThread.ThreadID{$ELSE}TThread.Current.ThreadID{$IFEND} = MainThreadID;
+    vMain := TThread.CurrentThread.ThreadID = MainThreadID;
     FGateLock.Enter;
     try
       { new requests go to the other half; the ones let in before are all in
@@ -2710,7 +2710,7 @@ begin
   try
     Result := TRALRoute(FRoutes.Add);
     Result.Route := ARoute;
-    Result.Description.Text := ADescription;
+    Result.Description.Text := string(ADescription);
   finally
     FRoutes.EndUpdate;
   end;

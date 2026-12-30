@@ -876,6 +876,7 @@ var
   vDone, vRead: IntegerRAL;
   vWait: Int64RAL;
 begin
+  Result := '';
   SetLength(Result, ACount);
   vDone := FTail - FHead;
   if vDone > ACount then
@@ -912,6 +913,7 @@ function TRALRedisConnection.ReadLine: RawByteString;
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   vInt := FHead;
   repeat
     while vInt + 1 < FTail do

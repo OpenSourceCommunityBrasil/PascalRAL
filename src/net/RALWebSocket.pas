@@ -1241,6 +1241,7 @@ var
   vCoder: TRALStreamCoder;
   vOut: TRALWSCappedStream;
 begin
+  Result := nil;
   vCoder := RALCreateStreamDecoder(ctDeflate);
   if vCoder = nil then
     CodecError(RALWSCloseInternalError, 'deflate');
@@ -1463,6 +1464,7 @@ var
   vLen, vInt: IntegerRAL;
   vMask: TBytes;
 begin
+  Result := nil;
   if ACount < 0 then
     ACount := 0;
   vLen := 2;
@@ -1598,6 +1600,7 @@ end;
 
 function RALWSTextBytes(const AText: StringRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AText));
   if AText <> '' then
     Move(Pointer(AText)^, Result[0], Length(AText));
@@ -1619,6 +1622,7 @@ end;
 
 function TRALWebSocketMessage.Text: StringRAL;
 begin
+  Result := '';
   SetLength(Result, Length(FData));
   if Length(FData) > 0 then
     Move(FData[0], Pointer(Result)^, Length(FData));

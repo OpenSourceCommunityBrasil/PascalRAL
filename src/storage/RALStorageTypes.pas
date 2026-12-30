@@ -64,6 +64,7 @@ type
     property UpdateSQL: TStrings read FUpdateSQL write SetUpdateSQL;
   end;
 
+  {$M+}
   /// Description of one field, as a server sends it in a schema.
   TRALDBInfoField = class
   private
@@ -120,6 +121,7 @@ type
     /// Table the field belongs to.
     property TableName: StringRAL read FTableName write FTableName;
   end;
+  {$M-}
 
   /// List of field descriptions; it owns them.
   TRALDBInfoFields = class
@@ -154,6 +156,7 @@ type
     property FieldName[AName: StringRAL]: TRALDBInfoField read GetFieldName;
   end;
 
+  {$M+}
   /// Description of one table, as a server sends it.
   TRALDBInfoTable = class
   private
@@ -180,6 +183,7 @@ type
     /// Schema of the table.
     property Schema: StringRAL read FSchema write FSchema;
   end;
+  {$M-}
 
   /// List of table descriptions; it owns them.
   TRALDBInfoTables = class
@@ -625,20 +629,20 @@ var
   vOldParams: TStringList;
   vObjParam: TParam;
 const
-  cEndParam: set of char = [';', '=', '>', '<', ' ', ',', '(', ')', '-', '+',
+  cEndParam: set of AnsiChar = [';', '=', '>', '<', ' ', ',', '(', ')', '-', '+',
     '/', '*', '!', '''', '"', '|', #0..#31, #127..#255];
 
   procedure AddParamSQL;
   var
     vIdxParam: IntegerRAL;
   begin
-    vParamName := Trim(vParamName);
+    vParamName := StringRAL(Trim(string(vParamName)));
     if vParamName <> '' then
     begin
-      if AParams.FindParam(vParamName) = nil then
-        AParams.CreateParam(ftUnknown, vParamName, ptInput);
+      if AParams.FindParam(string(vParamName)) = nil then
+        AParams.CreateParam(ftUnknown, string(vParamName), ptInput);
 
-      vIdxParam := vOldParams.IndexOf(vParamName);
+      vIdxParam := vOldParams.IndexOf(string(vParamName));
       if vIdxParam >= 0 then
         vOldParams.Delete(vIdxParam);
     end;
@@ -683,7 +687,7 @@ begin
       else if (vParam) then
       begin
         if (not CharInSet(vSQLChar, cEndParam)) then
-          vParamName := vParamName + vSQLChar
+          vParamName := vParamName + StringRAL(ASQL[vInt])
         else
           AddParamSQL;
       end;
@@ -876,7 +880,7 @@ begin
   Result := nil;
   for vInt := 0 to Pred(FFields.Count) do
   begin
-    if SameText(Field[vInt].FieldName, AName) then
+    if SameText(string(Field[vInt].FieldName), string(AName)) then
     begin
       Result := Field[vInt];
       Break;
@@ -1069,7 +1073,7 @@ begin
   Result := nil;
   for vInt := 0 to Pred(FTables.Count) do
   begin
-    if SameText(Table[vInt].Name, AName) then
+    if SameText(string(Table[vInt].Name), string(AName)) then
     begin
       Result := Table[vInt];
       Break;

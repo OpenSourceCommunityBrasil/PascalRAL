@@ -657,6 +657,7 @@ end;
 
 function TRALWhatsAppNode.ContentText: StringRAL;
 begin
+  Result := '';
   SetLength(Result, Length(FContent));
   if Length(FContent) > 0 then
     Move(FContent[0], Result[1], Length(FContent));
@@ -1108,6 +1109,7 @@ var
   vStart, vInt: IntegerRAL;
   vByte: Byte;
 begin
+  Result := '';
   vStart := GetByte;
   SetLength(Result, 2 * (vStart and 127));
   for vInt := 0 to (vStart and 127) - 1 do
@@ -1255,6 +1257,7 @@ var
   vIn: TMemoryStream;
   vOut: TRALWAInflateStream;
 begin
+  Result := nil;
   vZip := TRALCompressZLib.Create;
   vIn := TMemoryStream.Create;
   vOut := TRALWAInflateStream.Create(RALWhatsAppMaxInflatedSize);

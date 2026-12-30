@@ -10,7 +10,7 @@ uses
   bufstream,
   {$ENDIF}
   Classes, SysUtils, DB, TypInfo, Variants,
-  RALExceptions, RALErrorCodes, RALStorageTypes, RALDBBase, RALTypes, RALConsts,
+  RALExceptions, RALErrorCodes, RALStorageTypes, RALDBBase, RALTypes,
   RALStream, RALMIMETypes, RALStorage;
 
 type
@@ -37,6 +37,7 @@ type
     property Stream: TMemoryStream read FStream;
   end;
 
+  {$M+}
   /// The answer of one statement: its dataset or count, or its error.
   TRALDBSQLResponse = class
   private
@@ -96,7 +97,9 @@ type
     /// The message of the error.
     property StrError: StringRAL read GetStrError write SetStrError;
   end;
+  {$M-}
 
+  {$M+}
   /// One statement of a DBWare request: SQL, params, kind and answer.
   TRALDBSQL = class
   private
@@ -129,7 +132,9 @@ type
     /// Index of the statement in the request, or -1.
     property SQLIndex: IntegerRAL read FSQLIndex write FSQLIndex;
   end;
+  {$M-}
 
+  {$M+}
   /// The statements of a DBWare request and their answers: the envelope on the wire.
   TRALDBSQLCache = class
   private
@@ -210,6 +215,7 @@ type
     /// The storage the datasets travel in; assigning copies it.
     property Storage: TRALStorageLink read FStorage write SetStorage;
   end;
+  {$M-}
 
 implementation
 
@@ -422,7 +428,7 @@ begin
   if IsPublishedProp(ADataset, 'SQL') then begin
     vStrings := TStrings(GetObjectProp(ADataset, 'SQL'));
     if vStrings <> nil then
-      Result := Trim(vStrings.Text);
+      Result := StringRAL(Trim(vStrings.Text));
   end;
 end;
 
@@ -480,7 +486,7 @@ begin
       vParam := TParam(Result.Add);
       vParam.Name := GetStrProp(vColetItem, 'Name');
 
-      vType := GetEnumProp(vColetItem, 'DataType');
+      vType := StringRAL(GetEnumProp(vColetItem, 'DataType'));
       vParam.DataType := RALNameToFieldType(vType);
 
       { TParam.Size is an Integer: read as an Integer, so the assignment is
@@ -517,7 +523,7 @@ var
   vStorType: TRALFieldType;
 begin
   // name
-  AWriter.WriteString(AParam.Name);
+  AWriter.WriteString(StringRAL(AParam.Name));
 
   // datatype
   vStorType := TRALDB.FieldTypeToRALFieldType(AParam.DataType);
@@ -553,9 +559,9 @@ begin
       sftQWord   : AWriter.WriteQWord(AParam.AsLargeInt);
       sftDouble  : AWriter.WriteFloat(AParam.AsFloat);
       sftBoolean : AWriter.WriteBoolean(AParam.AsBoolean);
-      sftString  : AWriter.WriteString(AParam.AsString);
+      sftString  : AWriter.WriteString(StringRAL(AParam.AsString));
       sftBlob    : AWriter.WriteBytes(AParam.AsBlob);
-      sftMemo    : AWriter.WriteString(AParam.AsString);
+      sftMemo    : AWriter.WriteString(StringRAL(AParam.AsString));
       sftDateTime: AWriter.WriteDateTime(AParam.AsDateTime);
       sftBCD     : AWriter.WriteString(RALBCDToText(AParam.AsFMTBCD));
     end;
@@ -572,7 +578,7 @@ begin
   vParam := TParam(AParams.Add);
 
   // name
-  vParam.Name := AWriter.ReadString;
+  vParam.Name := string(AWriter.ReadString);
 
   // datatype - a byte of the request body, checked before it becomes
   // an enum: the value below is read by a case over it (see
@@ -611,7 +617,7 @@ begin
     sftQWord   : vParam.AsLargeInt := AWriter.ReadQWord;
     sftDouble  : vParam.AsFloat := AWriter.ReadFloat;
     sftBoolean : vParam.AsBoolean := AWriter.ReadBoolean;
-    sftString  : vParam.AsString := AWriter.ReadString;
+    sftString  : vParam.AsString := string(AWriter.ReadString);
     sftBlob    : vParam.AsBlob := AWriter.ReadBytes;
     { Value keeps the wide memo set above: AsMemo would make it
       ftMemo, which is ANSI on Delphi and binds what CP_ACP has no
@@ -651,7 +657,7 @@ begin
   { a byte from the request body: checked before it becomes an enum, which
     indexes two tables further down }
   vByte := AWriter.ReadByte;
-  if vByte > Ord(High(TRALStorageFormat)) then
+  if vByte > Byte(High(TRALStorageFormat)) then
     raise ERALException.CreateFmt(ecStorageLinkNotFound, [IntToStr(vByte)]);
   vFormat := TRALStorageFormat(vByte);
   if vFormat = rsfAuto then
@@ -755,9 +761,9 @@ begin
       begin
         vDBSQL := TRALDBSQL(FSQLList.Items[vInt1]);
 
-        vDBSQL.SQLIndex := vStrSQLList.IndexOf(vDBSQL.SQL);
+        vDBSQL.SQLIndex := vStrSQLList.IndexOf(string(vDBSQL.SQL));
         if vDBSQL.SQLIndex < 0 then
-          vDBSQL.SQLIndex := vStrSQLList.Add(vDBSQL.SQL);
+          vDBSQL.SQLIndex := vStrSQLList.Add(string(vDBSQL.SQL));
       end;
 
       // tamanho do index de sqls
@@ -765,7 +771,7 @@ begin
 
       // escrevendo os sqls indexados
       for vInt1 := 0 to Pred(vStrSQLList.Count) do
-        vWriter.WriteString(vStrSQLList.Strings[vInt1]);
+        vWriter.WriteString(StringRAL(vStrSQLList.Strings[vInt1]));
     finally
       FreeAndNil(vStrSQLList);
     end;
@@ -820,7 +826,7 @@ procedure TRALDBSQLCache.SaveToFile(AFileName: StringRAL);
 var
   vFile: TRALBufFileStream;
 begin
-  vFile := TRALBufFileStream.Create(AFileName, fmCreate);
+  vFile := TRALBufFileStream.Create(string(AFileName), fmCreate);
   try
     SaveToStream(vFile);
     vFile.Position := 0;
@@ -892,7 +898,7 @@ procedure TRALDBSQLCache.ResponseToFile(AFileName: StringRAL);
 var
   vFile: TRALBufFileStream;
 begin
-  vFile := TRALBufFileStream.Create(AFileName, fmCreate);
+  vFile := TRALBufFileStream.Create(string(AFileName), fmCreate);
   try
     ResponseToStream(vFile);
     vFile.Position := 0;
@@ -934,7 +940,7 @@ begin
 
       // lendo os index de sql
       for vInt2 := 1 to vInt1 do
-        vStrSQLList.Add(vWriter.ReadString);
+        vStrSQLList.Add(string(vWriter.ReadString));
 
       // tamanho do cache
       vInt1 := vWriter.ReadInteger;
@@ -956,7 +962,7 @@ begin
 
         // index do sql
         vDBSQL.SQLIndex := vWriter.ReadInteger;
-        vDBSQL.SQL := vStrSQLList.Strings[vDBSQL.SQLIndex];
+        vDBSQL.SQL := StringRAL(vStrSQLList.Strings[vDBSQL.SQLIndex]);
 
         // qtd de parametros
         ReadParams(vWriter, vDBSQL.Params, vWriter.ReadByte, FVersion);
@@ -973,7 +979,7 @@ procedure TRALDBSQLCache.LoadFromFile(AFileName: StringRAL);
 var
   vFile: TFileStream;
 begin
-  vFile := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
+  vFile := TFileStream.Create(string(AFileName), fmOpenRead or fmShareDenyWrite);
   try
     LoadFromStream(vFile);
   finally
@@ -1058,7 +1064,7 @@ procedure TRALDBSQLCache.ReponseFromFile(AFileName: StringRAL);
 var
   vFile: TFileStream;
 begin
-  vFile := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
+  vFile := TFileStream.Create(string(AFileName), fmOpenRead or fmShareDenyWrite);
   try
     ResponseFromStream(vFile);
   finally

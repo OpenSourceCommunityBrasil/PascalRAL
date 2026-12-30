@@ -14,7 +14,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALExceptions, RALErrorCodes, RALCripto, RALTypes, RALConsts, RALTools, RALOpenSSL;
+  RALExceptions, RALErrorCodes, RALCripto, RALTypes, RALTools, RALOpenSSL;
 
 type
   /// Key size of the OpenSSL AES cipher (always CBC).
@@ -65,10 +65,8 @@ const
 function TRALCriptoOpenSSL.CanCript: boolean;
 begin
   Result := inherited;
-  if not TRALOpenSSL.GetInstance.Loaded then begin
-    Result := False;
+  if not TRALOpenSSL.GetInstance.Loaded then
     raise ERALException.Create(ecOpenSSLNotLoaded);
-  end;
 end;
 
 constructor TRALCriptoOpenSSL.Create;

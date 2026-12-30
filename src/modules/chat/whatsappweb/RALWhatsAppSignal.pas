@@ -264,6 +264,7 @@ const
 /// The single byte AValue as bytes.
 function OneByte(AValue: Byte): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 1);
   Result[0] := AValue;
 end;
@@ -271,6 +272,7 @@ end;
 /// 32 bytes of AValue.
 function Filled(AValue: Byte; ACount: IntegerRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, ACount);
   if ACount > 0 then
     FillChar(Result[0], ACount, AValue);

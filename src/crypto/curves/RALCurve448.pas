@@ -305,6 +305,7 @@ var
   vInt: IntegerRAL;
   vBit, vSwap: UInt64RAL;
 begin
+  Result := nil;
   if (Length(AScalar) <> 56) or (Length(APoint) <> 56) then
     raise ERALException.Create('X448 needs a 56-byte scalar and a 56-byte point');
   Move(AScalar[0], vK[0], 56);

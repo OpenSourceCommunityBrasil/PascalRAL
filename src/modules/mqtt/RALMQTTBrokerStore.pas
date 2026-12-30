@@ -376,6 +376,7 @@ function ReadString(var AReader: TRALMQTTRecordReader): StringRAL;
 var
   vLen: IntegerRAL;
 begin
+  Result := '';
   vLen := ReadWord(AReader);
   if vLen > AReader.Left then
     raise EReadError.Create(emMQTTTruncated);
@@ -389,6 +390,7 @@ end;
 /// The bytes left, copied.
 function ReadRest(var AReader: TRALMQTTRecordReader): TBytes;
 begin
+  Result := nil;
   SetLength(Result, AReader.Left);
   if AReader.Left > 0 then
     Move(AReader.Data^, Result[0], AReader.Left);

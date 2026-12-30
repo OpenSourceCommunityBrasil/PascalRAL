@@ -219,6 +219,7 @@ function RALMQTTSNFrame(AType: Byte; const ABody: TBytes): TBytes;
 var
   vLen: IntegerRAL;
 begin
+  Result := nil;
   vLen := Length(ABody) + 2;
   if vLen <= 255 then
   begin
@@ -281,6 +282,7 @@ end;
 
 function RALMQTTSNShortName(AId: Word): StringRAL;
 begin
+  Result := '';
   SetLength(Result, 2);
   Result[1] := AnsiChar(AId shr 8);
   Result[2] := AnsiChar(AId and $FF);
@@ -290,6 +292,7 @@ function RALMQTTSNPlainData(const AUser: StringRAL; const APassword: TBytes): TB
 var
   vLen: IntegerRAL;
 begin
+  Result := nil;
   vLen := Length(AUser);
   SetLength(Result, vLen + Length(APassword) + 2);
   Result[0] := 0;

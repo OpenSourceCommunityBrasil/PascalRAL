@@ -573,8 +573,8 @@ begin
   vBytes := RandomBytes(ABytes);
   Result := '';
   for vInt := 0 to High(vBytes) do
-    Result := Result + Copy(cHexDigits, (vBytes[vInt] shr 4) + 1, 1) +
-      Copy(cHexDigits, (vBytes[vInt] and 15) + 1, 1);
+    Result := Result + StringRAL(Copy(cHexDigits, (vBytes[vInt] shr 4) + 1, 1)) +
+      StringRAL(Copy(cHexDigits, (vBytes[vInt] and 15) + 1, 1));
 end;
 
 /// Header AName of ARequest, or ''.
@@ -1022,7 +1022,7 @@ begin
        (ABlank and (vChar = ' ')) then
       Result := Result + '\x' + StringRAL(IntToHex(Ord(vChar), 2))
     else
-      Result := Result + vChar;
+      Result := Result + StringRAL(vChar);
   end;
 end;
 
@@ -1040,7 +1040,7 @@ begin
     if (vChar < ' ') or (vChar = #127) then
       Result := Result + '\x' + StringRAL(IntToHex(Ord(vChar), 2))
     else
-      Result := Result + vChar;
+      Result := Result + StringRAL(vChar);
   end;
 end;
 
@@ -2268,7 +2268,7 @@ begin
           if Server is TRALServer then
             vOutput := TRALServer(Server).ErrorText(e)
           else
-            vOutput := SError500;
+            vOutput := StringRAL(SError500);
         end;
       end;
       Result := Result and vHealthy;

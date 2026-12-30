@@ -22,13 +22,6 @@ Type
                      , IOTARepositoryWizard160
                      {$ENDIF}
                      )
-  private
-    /// Class of the main form or module.
-    FClassName: string;
-    /// File of the main unit.
-    FFileName: string;
-    /// Name of the main unit.
-    FUnitIdent: string;
   public
     /// Shows the options form and creates the project.
     procedure Execute;

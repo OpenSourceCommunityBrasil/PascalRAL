@@ -40,7 +40,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALParams, RALRequest, RALResponse,
+  RALExceptions, RALErrorCodes, RALTypes, RALParams, RALRequest, RALResponse,
   RALCompress, RALCripto, RALClient, RALTools;
 
 const
@@ -351,6 +351,7 @@ var
   vDest: PByte;
   vBodyLen: Int64RAL;
 begin
+  Result := nil;
   { The body is encoded first and the headers are built afterwards:
     TakeWireStream decides between a raw body and multipart and writes back
     ContentType (with the boundary) and ContentEncoding (what it actually

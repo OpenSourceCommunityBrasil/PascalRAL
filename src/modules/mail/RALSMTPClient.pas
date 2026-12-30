@@ -13,7 +13,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALExceptions, RALErrorCodes,
-  RALStream, RALClient, RALSocket, RALTLS, RALSCRAM, RALMailMIME, RALMailTransport, RALDKIM;
+  RALStream, RALClient, RALTLS, RALSCRAM, RALMailMIME, RALMailTransport, RALDKIM;
 
 type
   /// How the connection is protected.
@@ -471,7 +471,7 @@ begin
   if (FUserName = '') and (vToken = '') then
     Exit;
   if not HasExtension('AUTH', vMechs) then
-    raise ERALSMTPError.CreateReply(0, emMailNoAuth);
+    raise ERALSMTPError.CreateReply(0, StringRAL(emMailNoAuth));
   vMechs := ' ' + StringRAL(UpperCase(string(vMechs))) + ' ';
   if vMethod = maAuto then
   begin
@@ -559,11 +559,11 @@ begin
             password (RFC 5802 5) }
           vCode := ReadReply(vText);
           if vCode = 235 then
-            raise ERALSMTPError.CreateReply(0, emMailServerProof);
+            raise ERALSMTPError.CreateReply(0, StringRAL(emMailServerProof));
           if vCode <> 334 then
             raise ERALSMTPError.CreateReply(vCode, vText);
           if not vScram.CheckServerFinal(TRALBase64.Decode(RALTrim(vText))) then
-            raise ERALSMTPError.CreateReply(0, emMailServerProof);
+            raise ERALSMTPError.CreateReply(0, StringRAL(emMailServerProof));
           SendLine('');
           Expect(235, vText);
         finally
@@ -665,7 +665,7 @@ begin
         Hello;
       end
       else if FSecurity = msStartTLS then
-        raise ERALSMTPError.CreateReply(0, emMailNoStartTLS);
+        raise ERALSMTPError.CreateReply(0, StringRAL(emMailNoStartTLS));
     end;
     Authenticate;
   except
@@ -782,7 +782,7 @@ var
   vCount, vLength, vRoom: IntegerRAL;
 begin
   if not Connected then
-    raise ERALSMTPError.CreateReply(0, emMailNotConnected);
+    raise ERALSMTPError.CreateReply(0, StringRAL(emMailNotConnected));
   AText := '';
   vCount := 0;
   repeat
@@ -899,7 +899,7 @@ var
 begin
   ClearResults;
   if ARecipients.Count = 0 then
-    raise ERALSMTPError.CreateReply(0, emMailNoRecipient);
+    raise ERALSMTPError.CreateReply(0, StringRAL(emMailNoRecipient));
   // the paths go into the commands as they are: one that could end them goes nowhere
   if not RALMailValidAddress(AFrom, False) then
     raise ERALSMTPError.CreateFmt(ecMailBadAddress, [string(RALSafeHeaderText(AFrom))]);
@@ -1137,7 +1137,7 @@ end;
 procedure TRALSMTPClient.WriteRaw(const AData; ASize: IntegerRAL);
 begin
   if not Connected then
-    raise ERALSMTPError.CreateReply(0, emMailNotConnected);
+    raise ERALSMTPError.CreateReply(0, StringRAL(emMailNotConnected));
   FLink.Write(AData, ASize);
 end;
 

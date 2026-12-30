@@ -9,6 +9,9 @@ uses
   Classes, SysUtils, ToolsAPI,
   RALWizardObjects;
 
+{ the IDE still requires the methods it deprecated (NewDefaultModule) }
+{$WARN SYMBOL_DEPRECATED OFF}
+
 type
 
   /// Creates the CGI project.
@@ -24,8 +27,6 @@ type
     FAuth: integer;
     /// Engine chosen.
     FEngine: integer;
-    /// File of the main unit.
-    FFileName: string;
     /// Class of the main form or module.
     FFormClass: string;
     /// Optional modules chosen (bits).
@@ -34,8 +35,6 @@ type
     FProjectDir: string;
     /// Name of the project.
     FProjectFile: string;
-    /// Name of the main unit.
-    FUnitName: string;
   protected
     /// IOTACreator: the kind of project.
     function GetCreatorType: string;

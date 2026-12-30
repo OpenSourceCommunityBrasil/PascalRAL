@@ -958,6 +958,7 @@ function RALProtoHexText(const AHex: StringRAL): StringRAL;
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AHex) div 2);
   for vInt := 1 to Length(Result) do
     Result[vInt] := AnsiChar(StrToInt('$' + string(Copy(AHex, vInt * 2 - 1, 2))));
@@ -1259,6 +1260,7 @@ end;
 
 function TRALProtoWriter.ToBytes: TBytes;
 begin
+  Result := nil;
   SetLength(Result, FPosition);
   if FPosition > 0 then
     Move(FBuffer[0], Result[0], FPosition);
@@ -1789,6 +1791,7 @@ function TRALProtoReader.ReadBytes: TBytes;
 var
   vLength: IntegerRAL;
 begin
+  Result := nil;
   vLength := ReadLength;
   SetLength(Result, vLength);
   if vLength > 0 then
@@ -2164,6 +2167,7 @@ function TRALProtoReader.ReadString: StringRAL;
 var
   vLength: IntegerRAL;
 begin
+  Result := '';
   vLength := ReadLength;
   SetLength(Result, vLength);
   if vLength > 0 then
@@ -2241,6 +2245,7 @@ var
   vLength: IntegerRAL;
   vData: PByte;
 begin
+  Result := '';
   vLength := ReadLength;
   vData := PByte(NativeUInt(FData) + NativeUInt(FPosition));
   if not ValidUTF8(vData, vLength) then

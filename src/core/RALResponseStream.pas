@@ -11,7 +11,7 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs,
-  RALExceptions, RALTypes, RALConsts, RALCustomObjects, RALSSE, RALCompress;
+  RALExceptions, RALTypes, RALCustomObjects, RALSSE, RALCompress;
 
 type
   { Why a stream ended: as asked, the client left, a send timed out, the server stopped,
@@ -234,7 +234,6 @@ var
   vTrailer: RawByteString;
   vNotify: boolean;
 begin
-  vNotify := False;
   FLock.Enter;
   try
     if FClosed then

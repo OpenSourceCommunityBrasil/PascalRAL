@@ -1756,6 +1756,7 @@ function CollapseWildcards(const APattern: RawByteString): RawByteString;
 var
   vInt, vLen: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(APattern));
   vLen := 0;
   for vInt := 1 to Length(APattern) do
@@ -2005,6 +2006,7 @@ var
   vInt, vCount: IntegerRAL;
   vMax, vValue: Int64;
 begin
+  Result := nil;
   SetLength(Result, 0);
   if not ParseSet(ASet, vRanges) then
     raise Exception.Create('bad set');

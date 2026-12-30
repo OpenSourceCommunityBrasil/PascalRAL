@@ -83,6 +83,23 @@ the `uniGUI29Core.bpl` of a Delphi 12 install requires `rtl290.bpl` (the `26` th
 The seven traps behind this recipe, and `dcc32` called directly, are in
 [reference.md](reference.md). Read it when a build fails in a way not listed here.
 
+## No warnings, no hints
+
+The packages build with no message of ours on Delphi 13 and on Lazarus, and a change
+keeps it that way: read the output, not only the exit code. What is left comes from
+`src/others` (third party) and from mORMot2.
+
+- An implicit string cast (`W1057`, `W1058`) gets an explicit `string(...)` or
+  `StringRAL(...)`; see `ral-portability` for the two that change the text.
+- FPC's `5093`/`5094` (a managed `Result` not initialized) is right: the function
+  receives the old value of the variable it assigns. Start with `Result := nil` or `''`.
+- The FPC messages with nothing to fix (unused parameter of an event or an override, a
+  variable that a `var` parameter fills, pointer to ordinal) are off in the
+  `<IgnoredMessages>` of every `.lpk`, not in the sources: a `{$WARN n OFF}` before the
+  `uses` clause is lost when the compiler goes into another unit.
+- A unit that FPC calls unused may be used on Windows or on Delphi: build those before
+  taking it out, or put it under the same `{$IFDEF}` as the code that needs it.
+
 ## Check what came out
 
 Size is a hint; the proof is the list of units inside each `.bpl`:

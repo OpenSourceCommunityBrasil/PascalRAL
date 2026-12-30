@@ -304,7 +304,6 @@ function Wrap(
   Value: TRALJSON
 ): TRALJSONObject;
 begin
-  Result := nil;
   try
     Result := TRALJSONObject.Create;
   except
@@ -384,6 +383,7 @@ const
 var
   I: Integer;
 begin
+  Result := '';
   if Length(Bytes) > MaxInt div 2 then
     raise EIntOverflow.Create('Hexadecimal output is too large.');
   SetLength(Result, Length(Bytes) * 2);
@@ -433,8 +433,8 @@ begin
   Settings := TFormatSettings.Create;
   {$ENDIF}
   Settings.DecimalSeparator := '.';
-  Result := FloatToStrF(Value, ffGeneral, 17, 0, Settings);
-  if (Pos('.', Result) = 0) and (Pos('E', Result) = 0) and (Pos('e', Result) = 0) then
+  Result := StringRAL(FloatToStrF(Value, ffGeneral, 17, 0, Settings));
+  if (Pos(StringRAL('.'), Result) = 0) and (Pos(StringRAL('E'), Result) = 0) and (Pos(StringRAL('e'), Result) = 0) then
     Result := Result + '.0';
 end;
 
@@ -468,7 +468,7 @@ var
 begin
   for I := 1 to Length(Text) do
   begin
-    if Pos(Text[I], 'ilmsux') = 0 then
+    if Pos(Text[I], StringRAL('ilmsux')) = 0 then
       raise ERALException.Create(ecBSONInvalidRegexOption);
     if (I > 1) and (Text[I] <= Text[I - 1]) then
       raise ERALException.Create(ecBSONRegexOptionsOrder);
@@ -653,7 +653,7 @@ begin
       Name := ReadText(Finish - 1, True);
       if IsArray then
       begin
-        if Name <> IntToStr(Index) then
+        if string(Name) <> IntToStr(Index) then
           raise ERALException.Create(ecBSONNonSequentialArrayIndexes);
       end
       else if Result.AsObject.Find(Name) <> nil then
@@ -738,7 +738,7 @@ begin
         Obj := TRALJSONObject.Create;
         try
           AddOwned(Obj, 'base64', TRALJSONString.Create(TRALBase64.Encode(Bytes)));
-          AddOwned(Obj, 'subType', TRALJSONString.Create(LowerCase(IntToHex(SubType, 2))));
+          AddOwned(Obj, 'subType', TRALJSONString.Create(StringRAL(LowerCase(IntToHex(SubType, 2)))));
         except
           Obj.Free;
           raise;
@@ -761,7 +761,7 @@ begin
         Result := TRALJSONBoolean.Create(SubType = 1);
       end;
     $09:
-      Result := Wrap('$date', WrapString('$numberLong', IntToStr(ReadSigned64(Limit))));
+      Result := Wrap('$date', WrapString('$numberLong', StringRAL(IntToStr(ReadSigned64(Limit)))));
     $0A:
       Result := TRALJSONNull.Create;
     $0B:
@@ -829,7 +829,7 @@ begin
           Number := ReadSigned32(Limit)
         else
           Number := ReadSigned64(Limit);
-        Text := IntToStr(Number);
+        Text := StringRAL(IntToStr(Number));
         if FCanonical then
         begin
           if Kind = $10 then
@@ -847,8 +847,8 @@ begin
         Stamp := Read32(Limit);
         Obj := TRALJSONObject.Create;
         try
-          AddOwned(Obj, 't', TRALJSONNumber.Create(IntToStr(Int64(Stamp))));
-          AddOwned(Obj, 'i', TRALJSONNumber.Create(IntToStr(Int64(Increment))));
+          AddOwned(Obj, 't', TRALJSONNumber.Create(StringRAL(IntToStr(Int64(Stamp)))));
+          AddOwned(Obj, 'i', TRALJSONNumber.Create(StringRAL(IntToStr(Int64(Increment)))));
         except
           Obj.Free;
           raise;
@@ -990,7 +990,7 @@ begin
       WriteElement(Value.AsObject.Names[I], Value.AsObject.Items[I], Depth)
   else
     for I := 0 to Value.AsArray.Count - 1 do
-      WriteElement(IntToStr(I), Value.AsArray[I], Depth);
+      WriteElement(StringRAL(IntToStr(I)), Value.AsArray[I], Depth);
   WriteByte(0);
   Finish := FStream.Position;
   if Finish - Start > MaxInt then
@@ -1096,7 +1096,7 @@ begin
       rjkNumber:
         begin
           Text := Value.ToJSON;
-          if (Pos('.', Text) > 0) or (Pos('e', Text) > 0) or (Pos('E', Text) > 0) then
+          if (Pos(StringRAL('.'), Text) > 0) or (Pos(StringRAL('e'), Text) > 0) or (Pos(StringRAL('E'), Text) > 0) then
             Kind := $01
           else
           begin

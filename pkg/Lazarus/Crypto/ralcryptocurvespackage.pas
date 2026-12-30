@@ -8,7 +8,8 @@ unit RALCryptoCurvesPackage;
 interface
 
 uses
-  RALCurve25519, RALEd25519, RALHKDF, RALAESGCM, LazarusPackageIntf;
+  RALCurve25519, RALEd25519, RALHKDF, RALAESGCM, RALAESOCB, RALAESEAX, 
+  RALCurve448, RALEd448, LazarusPackageIntf;
 
 implementation
 

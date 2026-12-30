@@ -397,7 +397,7 @@ begin
   vBody := ARequest.Params.Count([rpkBODY, rpkFIELD]) > 0;
   if FRequired and vBody and (ARequest.ContentCripto = crNone) then
   begin
-    AResponse.Answer(HTTP_UnsupportedMedia, emCryptBodyRequired, rctTEXTPLAIN);
+    AResponse.Answer(HTTP_UnsupportedMedia, StringRAL(emCryptBodyRequired), rctTEXTPLAIN);
     AHandled := True;
     Exit;
   end;
@@ -408,9 +408,9 @@ begin
        vFull) then
   begin
     if vFull then
-      AResponse.Answer(HTTP_ServiceUnavailable, emCryptReplayFull, rctTEXTPLAIN)
+      AResponse.Answer(HTTP_ServiceUnavailable, StringRAL(emCryptReplayFull), rctTEXTPLAIN)
     else
-      AResponse.Answer(HTTP_BadRequest, emCryptReplayed, rctTEXTPLAIN);
+      AResponse.Answer(HTTP_BadRequest, StringRAL(emCryptReplayed), rctTEXTPLAIN);
     AHandled := True;
   end;
 end;
@@ -433,7 +433,7 @@ begin
       FNonces[0] := vList;
       FNoncesSince := Now;
     end;
-    Result := not (FNonces[0].Find(ANonce, vIndex) or FNonces[1].Find(ANonce, vIndex));
+    Result := not (FNonces[0].Find(string(ANonce), vIndex) or FNonces[1].Find(string(ANonce), vIndex));
     if not Result then
       Exit;
     if (FReplayCacheSize > 0) and
@@ -443,7 +443,7 @@ begin
       Result := False;
       Exit;
     end;
-    FNonces[0].Add(ANonce);
+    FNonces[0].Add(string(ANonce));
   finally
     FLock.Release;
   end;
@@ -464,12 +464,12 @@ begin
   begin
     if (ARequest.ContentCripto = crNone) and (ARequest.ContentSize > 0) then
     begin
-      AResponse.Answer(HTTP_UnsupportedMedia, emCryptBodyRequired, rctTEXTPLAIN);
+      AResponse.Answer(HTTP_UnsupportedMedia, StringRAL(emCryptBodyRequired), rctTEXTPLAIN);
       Exit;
     end;
     if ARequest.AcceptCripto = crNone then
     begin
-      AResponse.Answer(HTTP_NotAcceptable, emCryptAcceptRequired, rctTEXTPLAIN);
+      AResponse.Answer(HTTP_NotAcceptable, StringRAL(emCryptAcceptRequired), rctTEXTPLAIN);
       Exit;
     end;
   end;
@@ -478,7 +478,7 @@ begin
   vNonce := NonceOf(ARequest);
   if vNonce = '' then
   begin
-    AResponse.Answer(HTTP_BadRequest, emCryptNonceInvalid, rctTEXTPLAIN);
+    AResponse.Answer(HTTP_BadRequest, StringRAL(emCryptNonceInvalid), rctTEXTPLAIN);
     Exit;
   end;
   // what the client's MAC covers, worked out here as it was there

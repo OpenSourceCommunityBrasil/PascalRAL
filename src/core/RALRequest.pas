@@ -5,7 +5,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALConsts, RALParams, RALBase64, RALCustomObjects, RALTools,
+  RALTypes, RALConsts, RALParams, RALCustomObjects, RALTools,
   RALMIMETypes, RALStream, RALCompress, RALToken;
 
 type
@@ -427,7 +427,6 @@ var
   vRole: StringRAL;
   vAny: boolean;
 begin
-  Result := True;
   vAny := False;
   vStart := POSINISTR;
   for vInt := POSINISTR to RALHighStr(ARoles) + 1 do
@@ -521,7 +520,7 @@ begin
   if FHttpVersion = '' then
     Result := 'http://'
   else
-    Result := LowerCase(FHttpVersion) + '://';
+    Result := StringRAL(LowerCase(string(FHttpVersion)) + '://');
   Result := Result + FHost + FQuery;
 end;
 
@@ -703,7 +702,7 @@ end;
 function TRALRequest.AddCookie(const AName: StringRAL; const AValue: StringRAL
   ): TRALRequest;
 begin
-  inherited AddCookie(AName, AValue);
+  AddCookiePair(AName, AValue);
   Result := Self;
 end;
 

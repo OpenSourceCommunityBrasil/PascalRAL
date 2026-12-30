@@ -389,6 +389,7 @@ end;
 
 function RALUTF8Bytes(const AText: StringRAL): TBytes;
 begin
+  Result := nil;
   { StringRAL is UTF8String on every compiler: its bytes are the UTF-8 }
   SetLength(Result, Length(AText));
   if Length(AText) > 0 then
@@ -408,6 +409,7 @@ var
   vPos: IntegerRAL;
   vMagic: TBytes;
 begin
+  Result := nil;
   if (ACost < 4) or (ACost > 31) or (Length(ASalt) <> 16) then
     raise ERangeError.Create('bcrypt: cost 4..31 and a 16-byte salt');
   { the key is the password with its terminating zero, cut at 72 bytes (b$) }
@@ -473,28 +475,28 @@ begin
   begin
     vC1 := AData[vPos];
     Inc(vPos);
-    Result := Result + cBcryptAlphabet[POSINISTR + Integer((vC1 shr 2) and $3F)];
+    Result := Result + StringRAL(cBcryptAlphabet[POSINISTR + Integer((vC1 shr 2) and $3F)]);
     vC1 := (vC1 and $03) shl 4;
     if vPos >= ALength then
     begin
-      Result := Result + cBcryptAlphabet[POSINISTR + Integer(vC1 and $3F)];
+      Result := Result + StringRAL(cBcryptAlphabet[POSINISTR + Integer(vC1 and $3F)]);
       Break;
     end;
     vC2 := AData[vPos];
     Inc(vPos);
     vC1 := vC1 or ((vC2 shr 4) and $0F);
-    Result := Result + cBcryptAlphabet[POSINISTR + Integer(vC1 and $3F)];
+    Result := Result + StringRAL(cBcryptAlphabet[POSINISTR + Integer(vC1 and $3F)]);
     vC1 := (vC2 and $0F) shl 2;
     if vPos >= ALength then
     begin
-      Result := Result + cBcryptAlphabet[POSINISTR + Integer(vC1 and $3F)];
+      Result := Result + StringRAL(cBcryptAlphabet[POSINISTR + Integer(vC1 and $3F)]);
       Break;
     end;
     vC2 := AData[vPos];
     Inc(vPos);
     vC1 := vC1 or ((vC2 shr 6) and $03);
-    Result := Result + cBcryptAlphabet[POSINISTR + Integer(vC1 and $3F)];
-    Result := Result + cBcryptAlphabet[POSINISTR + Integer(vC2 and $3F)];
+    Result := Result + StringRAL(cBcryptAlphabet[POSINISTR + Integer(vC1 and $3F)]);
+    Result := Result + StringRAL(cBcryptAlphabet[POSINISTR + Integer(vC2 and $3F)]);
   end;
 end;
 

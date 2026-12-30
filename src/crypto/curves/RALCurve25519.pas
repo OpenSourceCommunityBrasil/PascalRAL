@@ -222,6 +222,7 @@ var
   vInt: IntegerRAL;
   vBit: Int64RAL;
 begin
+  Result := nil;
   if (Length(AScalar) <> 32) or (Length(APoint) <> 32) then
     raise ERALException.Create('X25519 needs a 32-byte scalar and a 32-byte point');
   Move(AScalar[0], vZ[0], 32);

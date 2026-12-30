@@ -714,15 +714,15 @@ end;
 
 procedure TRALDBModule.SetLibLocation(AValue: String);
 begin
-  if FLibLocation = AValue then Exit;
+  if FLibLocation = string(AValue) then Exit;
   { empty is "the driver finds it"; an absolute path stays as it is; only a
     relative one is taken from the executable's folder }
-  if AValue = EmptyStr then
-    FLibLocation := EmptyStr
-  else if (ExtractFileDrive(AValue) <> '') or (AValue[1] = PathDelim) then
-    FLibLocation := AValue
+  if AValue = '' then
+    FLibLocation := ''
+  else if (ExtractFileDrive(string(AValue)) <> '') or (AValue[1] = PathDelim) then
+    FLibLocation := string(AValue)
   else
-    FLibLocation := ExpandFileName(ExtractFilePath(ParamStr(0)) + AValue);
+    FLibLocation := ExpandFileName(ExtractFilePath(ParamStr(0)) + string(AValue));
 end;
 
 procedure TRALDBModule.AnswerException(AResponse: TRALResponse; AException: Exception);
@@ -733,19 +733,19 @@ begin
   begin
     { RAL's own words, which say nothing of the database }
     AResponse.StatusCode := HTTP_TooManyRequests;
-    AResponse.Params.AddParam('Exception', AException.Message, rpkBODY);
+    AResponse.Params.AddParam('Exception', StringRAL(AException.Message), rpkBODY);
   end
   else if AException is ERALDBProcError then
   begin
     { RAL's own words too: a refused or unknown procedure }
     AResponse.StatusCode := ERALDBProcError(AException).StatusCode;
-    AResponse.Params.AddParam('Exception', AException.Message, rpkBODY);
+    AResponse.Params.AddParam('Exception', StringRAL(AException.Message), rpkBODY);
   end
   else if RALDBSQLRefused(AException) then
   begin
     { and a refused statement, whose reason the developer has to read }
     AResponse.StatusCode := HTTP_Forbidden;
-    AResponse.Params.AddParam('Exception', AException.Message, rpkBODY);
+    AResponse.Params.AddParam('Exception', StringRAL(AException.Message), rpkBODY);
   end
   else
   begin
@@ -1326,7 +1326,7 @@ begin
 
   { a RAL dataset sends the call as a DBWare cache (etProc), and reads the answer
     in the same envelope: outputs and every result set }
-  if Pos(StringRAL(rctAPPLICATIONOCTETSTREAM), LowerCase(ARequest.Core.ContentType)) > 0 then
+  if Pos(StringRAL(rctAPPLICATIONOCTETSTREAM), StringRAL(LowerCase(string(ARequest.Core.ContentType)))) > 0 then
   begin
     vCache := ARequest.SQLCache;
     if (vCache.Count = 0) or (vCache.SQLList[0].ExecType <> etProc) or
@@ -1354,7 +1354,7 @@ begin
     begin
       vRALParam := ARequest.Params.Index[vInt];
       if (vRALParam.Kind in [rpkQUERY, rpkFIELD]) and
-         (Pos(StringRAL('ral_'), LowerCase(vRALParam.ParamName)) <> 1) and
+         (Pos(StringRAL('ral_'), StringRAL(LowerCase(string(vRALParam.ParamName)))) <> 1) and
          FirstOf(vRALParam.ParamName) then
         vNames.AddObject(string(vRALParam.ParamName), vRALParam);
     end;
@@ -1362,9 +1362,9 @@ begin
     { a JSON object, also from a client that labels it text/plain; a form or a
       multipart already came as fields }
     vBody := '';
-    if Pos(StringRAL('multipart'), LowerCase(ARequest.Core.ContentType)) = 0 then
+    if Pos(StringRAL('multipart'), StringRAL(LowerCase(string(ARequest.Core.ContentType)))) = 0 then
       vBody := StringRAL(Trim(string(ARequest.Core.RequestText)));
-    if (vBody <> '') and ((Pos(StringRAL('json'), LowerCase(ARequest.Core.ContentType)) > 0) or
+    if (vBody <> '') and ((Pos(StringRAL('json'), StringRAL(LowerCase(string(ARequest.Core.ContentType)))) > 0) or
        (vBody[POSINISTR] = '{')) then
     begin
       vJSON := TRALJSON.ParseJSON(vBody);
@@ -1557,7 +1557,7 @@ begin
     begin
       vField := vFields.NewField;
       vField.TableName := ADatabase.GetFieldTable(ADataset, vInt);
-      vField.FieldName := ADataset.Fields[vInt].FieldName;
+      vField.FieldName := StringRAL(ADataset.Fields[vInt].FieldName);
       vField.FieldType := ADataset.Fields[vInt].DataType;
       vField.Flags := TRALDB.GetFieldProviderFlags(ADataset.Fields[vInt]);
       { which client gets this field in the native format - the one of this
@@ -1592,12 +1592,8 @@ end;
 function TRALDBModule.FindDatabaseDriver(ARequest: TRALRequest; AResponse: TRALResponse): TRALDBBase;
 var
   vClass: TRALDBClass;
-  vUnit: StringRAL;
 begin
-  Result := nil;
-  vClass := nil;
-
-  vClass := GetDatabaseClass(FDatabaseLink);
+  vClass := GetDatabaseClass(StringRAL(FDatabaseLink));
 
   if vClass <> nil then
   begin
@@ -1608,7 +1604,7 @@ begin
     Result.Username := FUsername;
     Result.Password := FPassword;
     Result.Port := FPort;
-    Result.LibLocation := FLibLocation;
+    Result.LibLocation := StringRAL(FLibLocation);
     Result.CharacterSet := FCharacterSet;
     if FConnectionParams.Count > 0 then
       Result.ConnectionParams := FConnectionParams;
@@ -1698,7 +1694,7 @@ begin
       end;
       for vInt := 0 to Pred(vSQLCache.Count) do
         if vInt <> vFailed then
-          vSQLCache.SQLList[vInt].Response.StrError := emDBRolledBack;
+          vSQLCache.SQLList[vInt].Response.StrError := StringRAL(emDBRolledBack);
     end
     else
       try
@@ -1793,7 +1789,7 @@ begin
 
     // the catalog of the database is the application's to give, as a statement is
     CheckSQL(ARequest.Core, StringRAL(vSQL.Text));
-    vQuery := vDB.OpenNative(vSQL.Text, vParams);
+    vQuery := vDB.OpenNative(StringRAL(vSQL.Text), vParams);
     try
       vJSON := TRALJSONArray.Create;
       try
@@ -1802,14 +1798,14 @@ begin
 
         while not vQuery.Eof do begin
           vjObj := TRALJSONObject.Create;
-          vjObj.Add('table_name', vQuery.Fields[0].AsString);
+          vjObj.Add('table_name', StringRAL(vQuery.Fields[0].AsString));
           if vQuery.FieldCount > 1 then
             vjObj.Add('system_table', vQuery.Fields[1].AsInteger = 1)
           else
             vjObj.Add('system_table', False);
 
           if vQuery.FieldCount > 2 then
-            vjObj.Add('schema_name', vQuery.Fields[2].AsString)
+            vjObj.Add('schema_name', StringRAL(vQuery.Fields[2].AsString))
           else
             vjObj.Add('schema_name', EmptyStr);
 
@@ -1853,17 +1849,17 @@ var
   var
     vInt: IntegerRAL;
   begin
-    AType := LowerCase(AType);
+    AType := StringRAL(LowerCase(string(AType)));
     if (Pos(StringRAL('varchar'), AType) > 0) or (Pos(StringRAL('char'), AType) > 0) then
     begin
       vField.RALFieldType := sftString;
 
-      vInt := Pos('(', AType);
+      vInt := Pos(StringRAL('('), AType);
       if vInt > 0 then
       begin
         Delete(AType, 1, vInt);
-        vInt := Pos(')', AType);
-        vField.Length := StrToInt(Copy(AType, 1, vInt-1));
+        vInt := Pos(StringRAL(')'), AType);
+        vField.Length := StrToInt(string(Copy(AType, 1, vInt-1)));
       end
       else begin
         vField.Length := 255;
@@ -1892,18 +1888,18 @@ var
       else
         vField.RALFieldType := sftDouble;
 
-      vInt := Pos('(', AType);
+      vInt := Pos(StringRAL('('), AType);
       if vInt > 0 then
       begin
         Delete(AType, 1, vInt);
-        vInt := Pos(',', AType);
+        vInt := Pos(StringRAL(','), AType);
 
-        vField.Precision := StrToInt(Copy(AType, 1, vInt-1));
+        vField.Precision := StrToInt(string(Copy(AType, 1, vInt-1)));
 
         Delete(AType, 1, vInt);
-        vInt := Pos(')', AType);
+        vInt := Pos(StringRAL(')'), AType);
 
-        vField.Scale := StrToInt(Copy(AType, 1, vInt-1));
+        vField.Scale := StrToInt(string(Copy(AType, 1, vInt-1)));
       end
       else begin
         vField.Precision := 15;
@@ -2088,7 +2084,7 @@ begin
   try
     case FDatabaseType of
       dtFirebird: begin
-        vTable := UpperCase(vTable);
+        vTable := StringRAL(UpperCase(string(vTable)));
 
         vSQL.Add('select f.rdb$field_type, f.rdb$field_sub_type, f.rdb$field_length,');
         vSQL.Add('       f.rdb$character_length, f.rdb$field_precision,');
@@ -2107,14 +2103,14 @@ begin
         vSQL.Add('left join rdb$collations cl on cl.rdb$character_set_id = f.rdb$character_set_id and');
         vSQL.Add('     cl.rdb$collation_id = coalesce(f.rdb$collation_id,rf.rdb$collation_id)');
         vSQL.Add('left join rdb$field_dimensions fd on fd.rdb$field_name = f.rdb$field_name');
-        vSQL.Add('where rf.rdb$relation_name = ' + QuotedStr(vTable));
+        vSQL.Add(string('where rf.rdb$relation_name = ' + QuotedStr(string(vTable))));
         vSQL.Add('order by rf.rdb$field_position');
       end;
       dtSQLite: begin
-        vSQL.Add('pragma table_info(' + vTable + ')');
+        vSQL.Add(string('pragma table_info(' + vTable + ')'));
       end;
       dtMySQL: begin
-        vSQL.Add('show columns from ' + vTable);
+        vSQL.Add(string('show columns from ' + vTable));
       end;
       dtPostgreSQL: begin
         vSQL.Add('select t.typbasetype, t.typtypmod, a.atttypid, a.atttypmod,');
@@ -2130,7 +2126,7 @@ begin
         vSQL.Add('inner join pg_catalog.pg_type t on a.atttypid = t.oid');
         vSQL.Add('left join pg_catalog.pg_attrdef d on d.adnum = a.attnum and d.adrelid = c.oid');
         vSQL.Add('where a.attnum > 0 and not a.attisdropped and');
-        vSQL.Add('      lower(c.relname) = ' + QuotedStr(LowerCase(vTable)));
+        vSQL.Add(string('      lower(c.relname) = ' + QuotedStr(LowerCase(string(vTable)))));
         // a param: QuotedStr is no escape where a backslash escapes the quote
         if vSchema <> EmptyStr then
         begin
@@ -2143,7 +2139,7 @@ begin
 
     // the catalog of the database is the application's to give, as a statement is
     CheckSQL(ARequest.Core, StringRAL(vSQL.Text));
-    vQuery := vDB.OpenNative(vSQL.Text, vParams);
+    vQuery := vDB.OpenNative(StringRAL(vSQL.Text), vParams);
     try
       vFields := TRALDBInfoFields.Create;
       try
@@ -2155,28 +2151,28 @@ begin
 
           case FDatabaseType of
             dtFirebird: begin
-              vField.FieldName := vQuery.FieldByName('rdb$field_name').AsString;
+              vField.FieldName := StringRAL(vQuery.FieldByName('rdb$field_name').AsString);
               AssignFirebirdDateTypeField;
             end;
             dtSQLite: begin
-              vField.FieldName := vQuery.Fields[1].AsString;
-              AssignOthersDateTypeField(vQuery.Fields[2].AsString);
+              vField.FieldName := StringRAL(vQuery.Fields[1].AsString);
+              AssignOthersDateTypeField(StringRAL(vQuery.Fields[2].AsString));
               if vQuery.Fields[3].AsInteger = 1 then
                 AddFieldAttribute('not_null');
               if vQuery.Fields[5].AsInteger = 1 then
                 AddFieldAttribute('pk');
             end;
             dtMySQL: begin
-              vField.FieldName := vQuery.Fields[0].AsString;
-              AssignOthersDateTypeField(vQuery.Fields[1].AsString);
+              vField.FieldName := StringRAL(vQuery.Fields[0].AsString);
+              AssignOthersDateTypeField(StringRAL(vQuery.Fields[1].AsString));
               if vQuery.Fields[2].AsString = 'NO' then
                 AddFieldAttribute('not_null');
               if vQuery.Fields[3].AsString = 'PRI' then
                 AddFieldAttribute('pk');
             end;
             dtPostgreSQL : begin
-              vField.FieldName := vQuery.FieldByName('attname').AsString;
-              vField.Schema := vQuery.FieldByName('nspname').AsString;
+              vField.FieldName := StringRAL(vQuery.FieldByName('attname').AsString);
+              vField.Schema := StringRAL(vQuery.FieldByName('nspname').AsString);
               AssignPostgresDateTypeField;
             end;
           end;

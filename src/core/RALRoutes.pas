@@ -4,8 +4,8 @@ unit RALRoutes;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, SyncObjs, TypInfo,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools, RALMIMETypes, RALBase64,
+  Classes, SysUtils, SyncObjs, TypInfo,
+  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools, RALMIMETypes,
   RALRequest, RALParams, RALResponse, RALRegex, RALThreadSafe;
 
 type
@@ -681,7 +681,7 @@ begin
   FAllowText := RALAllowedMethodsText(FAllowedMethods);
   FSkipAuthMethods := [];
   FCallback := False;
-  FName := 'ralroute' + IntToStr(Index);
+  FName := StringRAL('ralroute' + IntToStr(Index));
   FRoute := '/';
   UpdateSegments;
   FDescription := TStringList.Create;
@@ -754,7 +754,7 @@ begin
     if Assigned(RALObjectRouteRunner) then
       RALObjectRouteRunner(Self, ARequest, AResponse)
     else
-      AResponse.Answer(HTTP_InternalError, emObjectsNotLinked);
+      AResponse.Answer(HTTP_InternalError, StringRAL(emObjectsNotLinked));
   end
   else if Assigned(OnReplyGen) then
     OnReplyGen(ARequest, AResponse)
@@ -921,12 +921,12 @@ begin
       vPos := Pos(StringRAL('('), vPart);
       if vPos > 0 then
       begin
-        vName := LowerCase(RALTrim(Copy(vPart, 1, vPos - 1)));
+        vName := StringRAL(LowerCase(string(RALTrim(Copy(vPart, 1, vPos - 1)))));
         vArgs := Copy(vPart, vPos + 1, Length(vPart) - vPos - 1);
       end
       else
       begin
-        vName := LowerCase(vPart);
+        vName := StringRAL(LowerCase(string(vPart)));
         vArgs := '';
       end;
       vComma := Pos(StringRAL(','), vArgs);
@@ -1002,7 +1002,7 @@ var
   vParam: TRALRouteParam;
   vSeen: TStringList;
 begin
-  AValue := Trim(AValue);
+  AValue := StringRAL(Trim(string(AValue)));
   if Pos(StringRAL('<'), AValue) > 0 then
   begin
     // a constraint may hold '//' or '..': only the segments are tidied, not the text
@@ -1590,7 +1590,7 @@ end;
 
 function TRALBaseRoute.GetDisplayName: string;
 begin
-  Result := FName;
+  Result := string(FName);
   inherited;
 end;
 
@@ -1602,13 +1602,13 @@ begin
   if Self = nil then
     Exit;
 
-  vName := Collection.GetNamePath;
+  vName := StringRAL(Collection.GetNamePath);
   {$IFDEF FPC}
   if (Collection.Owner <> nil) and (Collection.Owner is TComponent) then
     vName := TComponent(Collection.Owner).Name;
   {$ENDIF}
 
-  Result := vName + '_' + FName;
+  Result := string(vName + '_' + FName);
 end;
 
 procedure TRALBaseRoute.SetAllowedMethods(const AValue: TRALMethods);
@@ -2429,7 +2429,7 @@ begin
   inherited Create(ACollection);
   FDescription := TStringList.Create;
   TStringList(FDescription).OnChanging := {$IFDEF FPC}@{$ENDIF}DescriptionChanging;
-  FName := 'group' + IntToStr(Index);
+  FName := StringRAL('group' + IntToStr(Index));
   FPrefix := '';
   FSkipAuthMethods := [];
 end;
@@ -2876,7 +2876,7 @@ end;
 
 function TRALRouteParam.GetDisplayName: string;
 begin
-  Result := FParamName;
+  Result := string(FParamName);
   inherited;
 end;
 
@@ -2982,7 +2982,7 @@ begin
   TStringList(FValues).CaseSensitive := True;
   TStringList(FValues).OnChanging := {$IFDEF FPC}@{$ENDIF}ListChanging;
 
-  FParamName := 'routeparam' + IntToStr(Index);
+  FParamName := StringRAL('routeparam' + IntToStr(Index));
   FParamType := prtString;
 end;
 

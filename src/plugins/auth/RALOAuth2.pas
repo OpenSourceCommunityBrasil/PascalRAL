@@ -649,10 +649,10 @@ begin
   try
     vHave.Delimiter := ' ';
     vHave.StrictDelimiter := True;
-    vHave.DelimitedText := AHave;
+    vHave.DelimitedText := string(AHave);
     vNeed.Delimiter := ' ';
     vNeed.StrictDelimiter := True;
-    vNeed.DelimitedText := ANeeded;
+    vNeed.DelimitedText := string(ANeeded);
     Result := True;
     for vInt := 0 to Pred(vNeed.Count) do
       if (Trim(vNeed.Strings[vInt]) <> '') and (vHave.IndexOf(vNeed.Strings[vInt]) < 0) then
@@ -744,7 +744,7 @@ begin
   try
     { by the hash, with a binary search: this runs for every request of the
       resource server }
-    Result := FRevoked.Find(TokenKey(AJTI), vInt);
+    Result := FRevoked.Find(string(TokenKey(AJTI)), vInt);
   finally
     FLock.Release;
   end;
@@ -758,7 +758,7 @@ begin
   FLock.Acquire;
   try
     Prune;
-    if FRefresh.Find(TokenKey(AToken), vInt) and
+    if FRefresh.Find(string(TokenKey(AToken)), vInt) and
        (TRALOAuth2Ticket(FRefresh.Objects[vInt]).Expires >= Now) then
       Result := TRALOAuth2Ticket(FRefresh.Objects[vInt]).Clone;
   finally
@@ -803,11 +803,11 @@ begin
   FLock.Acquire;
   try
     Prune;
-    if not FRevoked.Find(TokenKey(AJTI), vInt) then
+    if not FRevoked.Find(string(TokenKey(AJTI)), vInt) then
     begin
       vTicket := TRALOAuth2Ticket.Create;
       vTicket.Expires := AExpires;
-      FRevoked.AddObject(TokenKey(AJTI), vTicket);
+      FRevoked.AddObject(string(TokenKey(AJTI)), vTicket);
     end;
   finally
     FLock.Release;
@@ -819,7 +819,7 @@ begin
   FLock.Acquire;
   try
     Prune;
-    FCodes.AddObject(TokenKey(ACode), ATicket);
+    FCodes.AddObject(string(TokenKey(ACode)), ATicket);
   finally
     FLock.Release;
   end;
@@ -831,7 +831,7 @@ begin
   FLock.Acquire;
   try
     Prune;
-    FRefresh.AddObject(TokenKey(AToken), ATicket);
+    FRefresh.AddObject(string(TokenKey(AToken)), ATicket);
   finally
     FLock.Release;
   end;
@@ -847,7 +847,7 @@ begin
     Prune;
     { kept by the hash of the token, never the token itself: a dump of this
       list is no key to anything. Expired and not pruned yet: no ticket }
-    if AList.Find(TokenKey(AKey), vInt) then
+    if AList.Find(string(TokenKey(AKey)), vInt) then
     begin
       Result := TRALOAuth2Ticket(AList.Objects[vInt]);
       AList.Delete(vInt);
@@ -992,7 +992,7 @@ begin
     how a code would be handed to someone else }
   if (vClient = '') or (vRedirect = '') or (not CheckRedirect(vClient, vRedirect)) then
   begin
-    AResponse.Answer(HTTP_BadRequest, RALChallengeText(wmOAuth2RedirectURI), rctTEXTPLAIN);
+    AResponse.Answer(HTTP_BadRequest, RALChallengeText(StringRAL(wmOAuth2RedirectURI)), rctTEXTPLAIN);
     Exit;
   end;
 
@@ -1197,7 +1197,7 @@ begin
     vArray.Add(TRALJWT.AlgorithmName(FAlgorithm));
     vJson.Add('token_endpoint_auth_signing_alg_values_supported', vArray);
 
-    AResponse.Answer(HTTP_OK, StringReplace(vJson.ToJSON, '\/', '/', [rfReplaceAll]),
+    AResponse.Answer(HTTP_OK, StringRAL(StringReplace(string(vJson.ToJSON), '\/', '/', [rfReplaceAll])),
       rctAPPLICATIONJSON);
   finally
     vJson.Free;
@@ -1257,7 +1257,7 @@ begin
     if not (ogClientCredentials in FGrants) then
     begin
       AnswerError(AResponse, HTTP_BadRequest, 'unsupported_grant_type',
-        wmOAuth2UnsupportedGrant);
+        StringRAL(wmOAuth2UnsupportedGrant));
       Exit;
     end;
     if not CheckClient(ARequest, AResponse, vClient) then
@@ -1265,7 +1265,7 @@ begin
     vScope := FieldOf(ARequest, 'scope');
     if not CheckScope(ARequest, vClient, vClient, vScope) then
     begin
-      AnswerError(AResponse, HTTP_BadRequest, 'invalid_scope', wmOAuth2InvalidScope);
+      AnswerError(AResponse, HTTP_BadRequest, 'invalid_scope', StringRAL(wmOAuth2InvalidScope));
       Exit;
     end;
     AnswerTokens(ARequest, AResponse, vClient, vClient, vScope,
@@ -1276,7 +1276,7 @@ begin
     if not (ogRefreshToken in FGrants) then
     begin
       AnswerError(AResponse, HTTP_BadRequest, 'unsupported_grant_type',
-        wmOAuth2UnsupportedGrant);
+        StringRAL(wmOAuth2UnsupportedGrant));
       Exit;
     end;
     if not CheckClient(ARequest, AResponse, vClient, True) then
@@ -1285,13 +1285,13 @@ begin
     vTicket := FStore.TakeRefreshToken(vToken);
     if vTicket = nil then
     begin
-      AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', wmOAuth2InvalidGrant);
+      AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', StringRAL(wmOAuth2InvalidGrant));
       Exit;
     end;
     try
       if vTicket.ClientID <> vClient then
       begin
-        AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', wmOAuth2InvalidGrant);
+        AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', StringRAL(wmOAuth2InvalidGrant));
         Exit;
       end;
       { a refresh may narrow the scope, never widen it }
@@ -1300,7 +1300,7 @@ begin
         vScope := vTicket.Scope
       else if not HasScopes(vTicket.Scope, vScope) then
       begin
-        AnswerError(AResponse, HTTP_BadRequest, 'invalid_scope', wmOAuth2InvalidScope);
+        AnswerError(AResponse, HTTP_BadRequest, 'invalid_scope', StringRAL(wmOAuth2InvalidScope));
         Exit;
       end;
       AnswerTokens(ARequest, AResponse, vClient, vTicket.Subject, vScope, True);
@@ -1313,7 +1313,7 @@ begin
     if not (ogAuthorizationCode in FGrants) then
     begin
       AnswerError(AResponse, HTTP_BadRequest, 'unsupported_grant_type',
-        wmOAuth2UnsupportedGrant);
+        StringRAL(wmOAuth2UnsupportedGrant));
       Exit;
     end;
     if not CheckClient(ARequest, AResponse, vClient, True) then
@@ -1324,24 +1324,24 @@ begin
       vTicket := FStore.TakeCode(vCode);
     if vTicket = nil then
     begin
-      AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', wmOAuth2InvalidGrant);
+      AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', StringRAL(wmOAuth2InvalidGrant));
       Exit;
     end;
     try
       if vTicket.ClientID <> vClient then
       begin
-        AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', wmOAuth2InvalidGrant);
+        AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', StringRAL(wmOAuth2InvalidGrant));
         Exit;
       end;
       if vTicket.RedirectURI <> FieldOf(ARequest, 'redirect_uri') then
       begin
-        AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', wmOAuth2RedirectURI);
+        AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', StringRAL(wmOAuth2RedirectURI));
         Exit;
       end;
       if not RALSameSecret(PKCEChallenge(FieldOf(ARequest, 'code_verifier')),
          vTicket.CodeChallenge) then
       begin
-        AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', wmOAuth2PKCE);
+        AnswerError(AResponse, HTTP_BadRequest, 'invalid_grant', StringRAL(wmOAuth2PKCE));
         Exit;
       end;
       AnswerTokens(ARequest, AResponse, vClient, vTicket.Subject, vTicket.Scope, True);
@@ -1350,10 +1350,10 @@ begin
     end;
   end
   else if vGrant = '' then
-    AnswerError(AResponse, HTTP_BadRequest, 'invalid_request', wmOAuth2InvalidRequest)
+    AnswerError(AResponse, HTTP_BadRequest, 'invalid_request', StringRAL(wmOAuth2InvalidRequest))
   else
     AnswerError(AResponse, HTTP_BadRequest, 'unsupported_grant_type',
-      wmOAuth2UnsupportedGrant);
+      StringRAL(wmOAuth2UnsupportedGrant));
 end;
 
 procedure TRALServerOAuth2.AnswerTokens(ARequest: TRALRequest; AResponse: TRALResponse;
@@ -1396,7 +1396,7 @@ begin
   else
   begin
     { HttpVersion is the scheme (the name it always had) }
-    Result := LowerCase(ARequest.HttpVersion);
+    Result := StringRAL(LowerCase(string(ARequest.HttpVersion)));
     if Result = '' then
       Result := 'http';
     Result := Result + '://' + ARequest.Host;
@@ -1458,7 +1458,7 @@ var
   vJWT: TRALJWT;
   vKey: TRALJWSKey;
 begin
-  AReason := wmJWTInvalid;
+  AReason := StringRAL(wmJWTInvalid);
   case FValidation of
     ovIntrospection:
       Result := Introspect(AToken, AClaims, AReason);
@@ -1509,7 +1509,7 @@ begin
     FOnValidateClient(ARequest, AClientID, vSecret, Result);
 
   if not Result then
-    AnswerError(AResponse, HTTP_Unauthorized, 'invalid_client', wmOAuth2InvalidClient,
+    AnswerError(AResponse, HTTP_Unauthorized, 'invalid_client', StringRAL(wmOAuth2InvalidClient),
       vBasic);
 end;
 
@@ -1525,8 +1525,8 @@ begin
   end;
   { exact match only: a prefix match is how redirect_uri checks get bypassed }
   for vInt := 0 to Pred(FRedirectURIs.Count) do
-    if (FRedirectURIs.Names[vInt] = AClientID) and
-       (FRedirectURIs.ValueFromIndex[vInt] = ARedirectURI) then
+    if (StringRAL(FRedirectURIs.Names[vInt]) = AClientID) and
+       (StringRAL(FRedirectURIs.ValueFromIndex[vInt]) = ARedirectURI) then
       Exit(True);
 end;
 
@@ -1580,13 +1580,13 @@ begin
     try
       GetEngineList(vEngines);
       for vInt := 0 to High(cPreferred) do
-        if vEngines.IndexOf(cPreferred[vInt]) >= 0 then
+        if vEngines.IndexOf(string(cPreferred[vInt])) >= 0 then
         begin
           vEngine := cPreferred[vInt];
           Break;
         end;
       if (vEngine = '') and (vEngines.Count > 0) then
-        vEngine := vEngines.Strings[0];
+        vEngine := StringRAL(vEngines.Strings[0]);
     finally
       vEngines.Free;
     end;
@@ -1595,7 +1595,7 @@ begin
   vClient := TRALClient.Create(nil);
   vResponse := nil;
   try
-    vClient.EngineType := vEngine;
+    vClient.EngineType := string(vEngine);
     { what comes back here is trust itself (keys, a verdict on a token): never
       over a connection whose server nobody checked }
     if ASSL <> nil then
@@ -1617,8 +1617,8 @@ begin
       if AFields <> nil then
       begin
         for vInt := 0 to Pred(AFields.Count) do
-          vClient.Request.Params.AddParam(AFields.Names[vInt],
-            AFields.ValueFromIndex[vInt], rpkFIELD);
+          vClient.Request.Params.AddParam(StringRAL(AFields.Names[vInt]),
+            StringRAL(AFields.ValueFromIndex[vInt]), rpkFIELD);
         vClient.Post(AURL, vResponse);
       end
       else
@@ -1673,7 +1673,7 @@ var
   vItem: TRALIntrospected;
 begin
   Result := False;
-  AReason := wmJWTInvalid;
+  AReason := StringRAL(wmJWTInvalid);
 
   { what is no bearer token at all (RFC 6750 2.1) never costs a call to the
     issuer, made with this server's own secret }
@@ -1684,7 +1684,7 @@ begin
 
   FLock.Acquire;
   try
-    if FIntrospectCache.Find(vKey, vInt) then
+    if FIntrospectCache.Find(string(vKey), vInt) then
     begin
       vItem := TRALIntrospected(FIntrospectCache.Objects[vInt]);
       if vItem.Expires > Now then
@@ -1701,7 +1701,7 @@ begin
         rest refused until one ends }
       if (FMaxIntrospections > 0) and (FIntrospecting >= FMaxIntrospections) then
       begin
-        AReason := wmOAuth2Busy;
+        AReason := StringRAL(wmOAuth2Busy);
         Exit;
       end;
       Inc(FIntrospecting);
@@ -1714,7 +1714,7 @@ begin
   begin
     vFields := TStringList.Create;
     try
-      vFields.Add('token=' + AToken);
+      vFields.Add(string('token=' + AToken));
       vFields.Add('token_type_hint=access_token');
       vText := Fetch(FIntrospectionURL, vFields, FIntrospectionClientID,
         FIntrospectionClientSecret, vStatus);
@@ -1733,7 +1733,7 @@ begin
       vItem.JSON := vText;
       FLock.Acquire;
       try
-        if FIntrospectCache.Find(vKey, vInt) then
+        if FIntrospectCache.Find(string(vKey), vInt) then
         begin
           FIntrospectCache.Objects[vInt].Free;
           FIntrospectCache.Delete(vInt);
@@ -1742,7 +1742,7 @@ begin
           whole cache, which sent every user back to the issuer at once }
         if (FIntrospectCacheSize > 0) and (FIntrospectCache.Count >= FIntrospectCacheSize) then
           TrimIntrospectCache;
-        FIntrospectCache.AddObject(vKey, vItem);
+        FIntrospectCache.AddObject(string(vKey), vItem);
       finally
         FLock.Release;
       end;
@@ -1761,13 +1761,13 @@ begin
     vValue := TRALJSONObject(vJson).Get('active');
     if (vValue = nil) or (not vValue.AsBoolean) then
     begin
-      AReason := wmOAuth2Revoked;
+      AReason := StringRAL(wmOAuth2Revoked);
       Exit;
     end;
     AClaims.AsJSON := vText;
     if (AClaims.Expiration > 0) and (IncSecond(AClaims.Expiration, FClockSkew) < Now) then
     begin
-      AReason := wmJWTExpired;
+      AReason := StringRAL(wmJWTExpired);
       Exit;
     end;
     if (FAudience <> '') and not AClaims.HasAudience(FAudience) then
@@ -1913,7 +1913,7 @@ begin
     Exit;
   vRoute := TRALRoute(ARequest.ResolvedRoute);
   if vRoute <> nil then
-    Result := Trim(FRouteScopes.Values[FixRoute(vRoute.GetFullRoute)]);
+    Result := StringRAL(Trim(FRouteScopes.Values[string(FixRoute(vRoute.GetFullRoute))]));
 end;
 
 function TRALServerOAuth2.ResolveRoute(ARequest: TRALRequest;
@@ -1959,7 +1959,7 @@ begin
     matches none (the module's Domain left out, a typo) asked nothing of anyone }
   for vInt := 0 to FRouteScopes.Count - 1 do
   begin
-    vRoute := Trim(FRouteScopes.Names[vInt]);
+    vRoute := StringRAL(Trim(FRouteScopes.Names[vInt]));
     if vRoute = '' then
       Continue;
     vRoute := FixRoute(vRoute);
@@ -2140,7 +2140,7 @@ begin
     begin
       FOnValidateToken(ARequest, AResponse, vClaims, vValid);
       if not vValid then
-        vReason := wmJWTRefused;
+        vReason := StringRAL(wmJWTRefused);
     end;
     if not vValid then
     begin
@@ -2159,7 +2159,7 @@ begin
       AResponse.Answer(HTTP_Forbidden);
       vChallenge := 'Bearer realm="RAL", error="insufficient_scope", scope=' +
         RALQuoteString(vScope) + ', error_description="' +
-        RALChallengeText(wmOAuth2Scope) + '"' + MetadataParam;
+        RALChallengeText(StringRAL(wmOAuth2Scope)) + '"' + MetadataParam;
       RALAddChallenge(AResponse, vChallenge);
     end;
   finally
@@ -2173,7 +2173,7 @@ var
   vJWT: TRALJWT;
 begin
   Result := False;
-  AReason := wmJWTInvalid;
+  AReason := StringRAL(wmJWTInvalid);
   vJWT := TRALJWT.Create;
   try
     vJWT.Header.Algorithm := FAlgorithm;
@@ -2185,9 +2185,9 @@ begin
       if vJWT.IsValidSignature then
       begin
         if (vJWT.Payload.Expiration > 0) and (vJWT.Payload.Expiration < Now) then
-          AReason := wmJWTExpired
+          AReason := StringRAL(wmJWTExpired)
         else if (vJWT.Payload.NotBefore > 0) and (vJWT.Payload.NotBefore > Now) then
-          AReason := wmJWTNotYetValid;
+          AReason := StringRAL(wmJWTNotYetValid);
       end;
       Exit;
     end;
@@ -2197,7 +2197,7 @@ begin
       Exit;
     if TokenRevoked(vJWT.Payload.Id) then
     begin
-      AReason := wmOAuth2Revoked;
+      AReason := StringRAL(wmOAuth2Revoked);
       Exit;
     end;
     AClaims.AsJSON := vJWT.Payload.AsJSON;
@@ -2332,7 +2332,7 @@ begin
     if FRefreshToken <> '' then
     begin
       vFields.Add('grant_type=refresh_token');
-      vFields.Add('refresh_token=' + FRefreshToken);
+      vFields.Add(string('refresh_token=' + FRefreshToken));
       Result := RequestToken(ATransport, vFields, AResponse, vError);
       if (Result <> 0) or (vError = '') then
         Exit; // a token, or a transport failure already written
@@ -2344,9 +2344,9 @@ begin
     if FPendingCode <> '' then
     begin
       vFields.Add('grant_type=authorization_code');
-      vFields.Add('code=' + FPendingCode);
-      vFields.Add('redirect_uri=' + FPendingRedirect);
-      vFields.Add('code_verifier=' + FPendingVerifier);
+      vFields.Add(string('code=' + FPendingCode));
+      vFields.Add(string('redirect_uri=' + FPendingRedirect));
+      vFields.Add(string('code_verifier=' + FPendingVerifier));
       { a code is single use: whatever the answer, it is spent }
       FPendingCode := '';
     end
@@ -2354,11 +2354,11 @@ begin
     begin
       vFields.Add('grant_type=client_credentials');
       if FScope <> '' then
-        vFields.Add('scope=' + FScope);
+        vFields.Add(string('scope=' + FScope));
     end
     else
     begin
-      ATransport.Fail(AResponse, emOAuth2NoToken);
+      ATransport.Fail(AResponse, StringRAL(emOAuth2NoToken));
       Result := -1;
       Exit;
     end;
@@ -2366,7 +2366,7 @@ begin
     Result := RequestToken(ATransport, vFields, AResponse, vError);
     if (Result = 0) and (vError <> '') then
     begin
-      ATransport.Fail(AResponse, Format(emOAuth2TokenFailed, [vError]));
+      ATransport.Fail(AResponse, StringRAL(Format(emOAuth2TokenFailed, [vError])));
       Result := -1;
     end;
   finally
@@ -2403,13 +2403,13 @@ begin
     if Member('error_description') <> '' then
       AError := AError + ': ' + Member('error_description');
     if AError = '' then
-      AError := emOAuth2NoToken;
+      AError := StringRAL(emOAuth2NoToken);
     Exit;
   end;
   Lock;
   try
     FAccessToken := Member('access_token');
-    vInt := StrToIntDef(Member('expires_in'), 0);
+    vInt := StrToIntDef(string(Member('expires_in')), 0);
     if vInt > 0 then
       FExpiresAt := IncSecond(Now, vInt)
     else
@@ -2447,7 +2447,7 @@ begin
   vResponse := ATransport.NewResponse;
   try
     for vInt := 0 to Pred(AFields.Count) do
-      vRequest.Params.AddParam(AFields.Names[vInt], AFields.ValueFromIndex[vInt], rpkFIELD);
+      vRequest.Params.AddParam(StringRAL(AFields.Names[vInt]), StringRAL(AFields.ValueFromIndex[vInt]), rpkFIELD);
     if FAudience <> '' then
       vRequest.Params.AddParam('audience', FAudience, rpkFIELD);
 
@@ -2479,7 +2479,7 @@ begin
       end;
       if not (vJson is TRALJSONObject) then
       begin
-        AError := IntToStr(vResponse.StatusCode);
+        AError := StringRAL(IntToStr(vResponse.StatusCode));
         Exit;
       end;
 
@@ -2492,12 +2492,12 @@ begin
         if Member('error_description') <> '' then
           AError := AError + ': ' + Member('error_description');
         if AError = '' then
-          AError := emOAuth2NoToken;
+          AError := StringRAL(emOAuth2NoToken);
         Exit;
       end;
 
       FAccessToken := vAccess;
-      vInt := StrToIntDef(Member('expires_in'), 0);
+      vInt := StrToIntDef(string(Member('expires_in')), 0);
       if vInt > 0 then
         FExpiresAt := IncSecond(Now, vInt)
       else
@@ -2585,7 +2585,7 @@ begin
   vPort := DEFAULTSERVERPORT;
   if FServer <> nil then
     vPort := FServer.Port;
-  Result := 'http://127.0.0.1:' + IntToStr(vPort) + FixRoute(FPath);
+  Result := 'http://127.0.0.1:' + StringRAL(IntToStr(vPort)) + FixRoute(FPath);
 end;
 
 procedure TRALOAuth2Loopback.Reply(ARequest: TRALRequest; AResponse: TRALResponse);

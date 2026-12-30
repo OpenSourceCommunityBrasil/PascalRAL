@@ -5,7 +5,7 @@ interface
 
 uses
   Classes, SysUtils, DB,
-  RALExceptions, RALErrorCodes, RALTypes, RALCustomObjects, RALStorageTypes, RALStorage,
+  RALExceptions, RALErrorCodes, RALTypes, RALCustomObjects, RALStorageTypes,
   RALRequest, RALResponse;
 
 type
@@ -296,7 +296,7 @@ type
 implementation
 
 uses
-  FmtBCD, RALConsts, RALTools, RALFloatText;
+  FmtBCD, RALTools, RALFloatText;
 
 var
   /// The registered drivers.
@@ -484,9 +484,9 @@ begin
   CheckDatabaseDefs;
   { the class is kept: keeping only the name forced GetDatabaseClass through
     the global lock of the class registry }
-  vPos := DatabasesDefs.IndexOfName(ADatabase.DatabaseName);
+  vPos := DatabasesDefs.IndexOfName(string(ADatabase.DatabaseName));
   if vPos < 0 then
-    DatabasesDefs.AddObject(ADatabase.DatabaseName + '=' + ADatabase.ClassName, TObject(ADatabase))
+    DatabasesDefs.AddObject(string(ADatabase.DatabaseName) + '=' + ADatabase.ClassName, TObject(ADatabase))
   else
     DatabasesDefs.Objects[vPos] := TObject(ADatabase);
 end;
@@ -498,7 +498,7 @@ begin
   if DatabasesDefs = nil then
     Exit;
   // only its own entry: the class kept there dies with the driver's package
-  vPos := DatabasesDefs.IndexOfName(ADatabase.DatabaseName);
+  vPos := DatabasesDefs.IndexOfName(string(ADatabase.DatabaseName));
   if (vPos >= 0) and (DatabasesDefs.Objects[vPos] = TObject(ADatabase)) then
     DatabasesDefs.Delete(vPos);
 end;
@@ -585,7 +585,7 @@ var
 begin
   Result := nil;
   CheckDatabaseDefs;
-  vPos := DatabasesDefs.IndexOfName(ADatabaseName);
+  vPos := DatabasesDefs.IndexOfName(string(ADatabaseName));
   if vPos >= 0 then
     Result := TRALDBClass(DatabasesDefs.Objects[vPos]);
 end;
@@ -878,7 +878,6 @@ var
   vName: StringRAL;
   vParamType: TParamType;
 begin
-  Result := nil;
   vParams := CatalogParams(['pname1', 'pname2'], [AName, StringRAL(UpperCase(string(AName)))]);
   try
     vQuery := ADB.OpenCompatible('select rdb$procedure_name, rdb$procedure_type ' +
@@ -1143,7 +1142,6 @@ function TRALDBBase.GetProcInfo(const AName: StringRAL; AParamNames: TStrings): 
 var
   vSchema, vName: StringRAL;
 begin
-  Result := nil;
   SplitProcName(AName, vSchema, vName);
   case DatabaseType of
     dtFirebird: Result := FirebirdProcInfo(Self, vName);
@@ -1519,7 +1517,7 @@ begin
       '''': Result := Result + '''''';
       '\': Result := Result + '\\';
     else
-      Result := Result + AText[vInt];
+      Result := Result + StringRAL(AText[vInt]);
     end;
   Result := Result + '''';
 end;

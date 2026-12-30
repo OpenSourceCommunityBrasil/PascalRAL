@@ -235,6 +235,7 @@ const
 /// The bytes of a text.
 function BytesOf(const AText: StringRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AText));
   if Length(AText) > 0 then
     Move(AText[1], Result[0], Length(AText));
@@ -243,6 +244,7 @@ end;
 /// A text of bytes.
 function TextOf(const ABytes: TBytes): StringRAL;
 begin
+  Result := '';
   SetLength(Result, Length(ABytes));
   if Length(ABytes) > 0 then
     Move(ABytes[0], Result[1], Length(ABytes));
@@ -265,6 +267,7 @@ var
   vData: TBytes;
   vIdx, vOut, vBlock: Integer;
 begin
+  Result := '';
   SetLength(vData, AStream.Size);
   AStream.Position := 0;
   if Length(vData) > 0 then

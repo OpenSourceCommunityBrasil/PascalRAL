@@ -99,7 +99,7 @@ begin
       for vInt := 0 to Pred(vTables.Count) do
       begin
         if not vTables.Table[vInt].IsSystem then
-          Proc(vTables.Table[vInt].Name);
+          Proc(string(vTables.Table[vInt].Name));
       end;
     end;
   finally

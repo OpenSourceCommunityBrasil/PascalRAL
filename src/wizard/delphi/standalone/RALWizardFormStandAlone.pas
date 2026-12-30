@@ -69,13 +69,13 @@ type
 
   /// The form (dfm) source of the stand-alone project.
   TRALWizardFormStandAloneFile = class(TRALWizardBaseFile)
-  protected
+  public
     function GetSource: string; override;
   end;
 
   /// The unit source of the main form.
   TRALWizardUnitStandAloneFile = class(TRALWizardBaseFile)
-  protected
+  public
     function GetSource: string; override;
   end;
 

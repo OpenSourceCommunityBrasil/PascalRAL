@@ -584,7 +584,7 @@ begin
       if Pos(StringRAL(' '), vOrder) > 0 then
       begin
         vColName := Copy(vOrder, 1, Pos(StringRAL(' '), vOrder) - 1);
-        vDir := RALTrim(LowerCase(Copy(vOrder, Pos(StringRAL(' '), vOrder) + 1, MaxInt)));
+        vDir := RALTrim(StringRAL(LowerCase(string(Copy(vOrder, Pos(StringRAL(' '), vOrder) + 1, MaxInt)))));
       end;
       // only an exposed column (the order of a hidden one tells about it), only asc or desc
       vColumn := vEntry.Column(vColName);

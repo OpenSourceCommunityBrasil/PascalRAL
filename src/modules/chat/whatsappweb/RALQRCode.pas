@@ -192,6 +192,7 @@ var
   vRoot: Byte;
   vInt, vJdx: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, ADegree);
   FillChar(Result[0], ADegree, 0);
   Result[ADegree - 1] := 1;
@@ -215,6 +216,7 @@ var
   vInt, vJdx: IntegerRAL;
   vFactor: Byte;
 begin
+  Result := nil;
   SetLength(Result, Length(ADivisor));
   FillChar(Result[0], Length(Result), 0);
   for vInt := AStart to AStart + ACount - 1 do
@@ -512,6 +514,7 @@ var
   vDivisor, vEcc: TBytes;
   vParts: array of TBytes;
 begin
+  Result := nil;
   vBlocks := cEccBlocks[FLevel, FVersion];
   vEccLen := cEccPerBlock[FLevel, FVersion];
   vRaw := RawDataModules(FVersion) div 8;
@@ -794,6 +797,7 @@ var
   end;
 
 begin
+  Result := '';
   if ABorder < 0 then
     ABorder := 0;
   vLen := 0;

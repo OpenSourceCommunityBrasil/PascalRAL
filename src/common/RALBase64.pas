@@ -230,9 +230,9 @@ end;
 
 class function TRALBase64.ToBase64Url(const AValue: StringRAL): StringRAL;
 begin
-  Result := StringReplace(AValue, '+', '-', [rfReplaceAll]);
-  Result := StringReplace(Result, '/', '_', [rfReplaceAll]);
-  Result := StringReplace(Result, '=', '', [rfReplaceAll]);
+  Result := StringRAL(StringReplace(string(AValue), '+', '-', [rfReplaceAll]));
+  Result := StringRAL(StringReplace(string(Result), '/', '_', [rfReplaceAll]));
+  Result := StringRAL(StringReplace(string(Result), '=', '', [rfReplaceAll]));
 end;
 
 class function TRALBase64.DecodeBuffer(AInput: PByte; ALength: IntegerRAL): StringRAL;
@@ -241,6 +241,7 @@ var
   vChars, vInt, vSize: IntegerRAL;
   vByte: PByte;
 begin
+  Result := '';
   if ALength <= 0 then
     raise ERALException.Create(ecHMACEmptyText);
   { the characters that carry data, counted the way DecodeBase64 reads them,
@@ -329,8 +330,8 @@ end;
 
 class function TRALBase64.FromBase64Url(const AValue: StringRAL): StringRAL;
 begin
-  Result := StringReplace(AValue, '-', '+', [rfReplaceAll]);
-  Result := StringReplace(Result, '_', '/', [rfReplaceAll]);
+  Result := StringRAL(StringReplace(string(AValue), '-', '+', [rfReplaceAll]));
+  Result := StringRAL(StringReplace(string(Result), '_', '/', [rfReplaceAll]));
   while (Length(Result) mod 4) <> 0 do
     Result := Result + '=';
 end;

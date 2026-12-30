@@ -1125,7 +1125,6 @@ begin
     vTried := Trim(vOrder.CommaText);
     for vInt := 0 to vOrder.Count - 1 do
     begin
-      vConn := nil;
       try
         vConn := NewSentinelConnection(vOrder[vInt]);
         try

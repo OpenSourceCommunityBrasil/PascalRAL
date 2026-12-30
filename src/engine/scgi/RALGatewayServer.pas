@@ -63,7 +63,6 @@ type
     procedure ConnectionDone(AConnection: TRALGatewayConnection);
     procedure SetAllowedPeers(const AValue: TStrings);
   protected
-    function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
     { Reads the block of CGI variables of the protocol from AConnection into
       AVars, as the bytes they are; False when it is malformed or the
       connection closed }
@@ -76,6 +75,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
+    function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
     { The reason phrase of AStatusCode for a status line ('OK', 'Not Found'),
       'Unknown' for a code it does not know }
     class function ReasonPhrase(AStatusCode: IntegerRAL): string;

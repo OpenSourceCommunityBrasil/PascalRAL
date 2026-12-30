@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs,
-  RALTypes, RALConsts, RALMIMETypes, RALTools, RALBase64, RALCustomObjects, RALClient, RALRequest,
+  RALTypes, RALMIMETypes, RALTools, RALBase64, RALCustomObjects, RALClient, RALRequest,
   RALResponse, RALJson, RALJSONRPC, RALMCPServer;
 
 type

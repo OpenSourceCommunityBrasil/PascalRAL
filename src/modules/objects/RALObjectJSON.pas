@@ -863,6 +863,7 @@ var
   vInt, vLen, vOut: IntegerRAL;
   vCode: Byte;
 begin
+  Result := '';
   vLen := Length(AText);
   SetLength(Result, vLen * 6 + 2);
   vOut := POSINISTR;
@@ -1235,10 +1236,10 @@ begin
         vSep := (vChar in ['A'..'Z']) and (vPrevLower or ((vInt < RALHighStr(APropName)) and
           (vInt > POSINISTR) and (APropName[vInt + 1] in ['a'..'z'])));
         if vSep and (Result <> '') and (Result[RALHighStr(Result)] <> vSepChar) then
-          Result := Result + vSepChar;
+          Result := Result + StringRAL(vSepChar);
         if vChar in ['A'..'Z'] then
           vChar := AnsiChar(Ord(vChar) + 32);
-        Result := Result + vChar;
+        Result := Result + StringRAL(vChar);
         vPrevLower := (APropName[vInt] in ['a'..'z', '0'..'9']);
       end;
     end;
@@ -1833,7 +1834,7 @@ begin
         { one character that fits the type (an AnsiChar up to #255, a
           WideChar one UTF-16 unit), never cut to its first unit or low byte }
         vText := vItem.AsString;
-        vChars := UTF8Decode(vText);
+        vChars := UnicodeString(vText);
         if vChars = '' then
           SetOrdProp(AObj, vProp, 0)
         else if Length(vChars) > 1 then

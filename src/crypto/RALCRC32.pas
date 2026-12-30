@@ -92,6 +92,7 @@ end;
 
 function TRALCRC32.Finalize: TBytes;
 begin
+  Result := nil;
   HashCRC32(GetIndex);
   FCRC32 := not FCRC32;
 
@@ -132,7 +133,7 @@ end;
 
 procedure TRALCRC32.UpdateCRC32(AOctet: Byte);
 begin
-  FCRC32 := Crc_32_Tab[Byte(FCRC32 xor LongInt(AOctet))] xor
+  FCRC32 := Crc_32_Tab[Byte(FCRC32 xor AOctet)] xor
             ((FCRC32 shr 8) and $00FFFFFF);
 end;
 

@@ -156,8 +156,6 @@ type
 const
   /// Wire type of an A record.
   cWireA = 1;
-  /// Wire type of a CNAME record.
-  cWireCNAME = 5;
   /// Wire type of a PTR record.
   cWirePTR = 12;
   /// Wire type of an MX record.
@@ -1112,6 +1110,7 @@ var
   vTry, vBad: TRALDNSResult;
   vAnswered, vHaveBad, vDone: Boolean;
 begin
+  Result.Records := nil;
   ClearResult(Result);
   vName := LowerName(AName);
   if (vName <> '') and (vName[Length(vName)] = '.') then

@@ -335,7 +335,6 @@ var
   vList: TStringList;
 begin
   vPage := 0;
-  vPerPage := 0;
   vRQL := '';
   for vInt := 0 to AParams.Count - 1 do
   begin

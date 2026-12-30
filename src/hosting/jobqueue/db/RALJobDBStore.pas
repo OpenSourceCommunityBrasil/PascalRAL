@@ -206,7 +206,6 @@ var
   vDeadline: Int64RAL;
   vTry, vFirst: IntegerRAL;
 begin
-  Result := False;
   if FDBModule = nil then
     raise ERALException.Create(ecJobStoreNoDB);
   vDeadline := (RALTickMicro div 1000) + cLockRetryTime;

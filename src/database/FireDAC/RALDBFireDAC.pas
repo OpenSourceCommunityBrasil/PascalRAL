@@ -121,13 +121,13 @@ begin
     Exit;
 
   FConnector.Params.Clear;
-  FConnector.Params.Add('DriverID=' + FindProtocol);
-  FConnector.Params.Add('Database=' + Database);
-  FConnector.Params.Add('Server=' + Hostname);
+  FConnector.Params.Add(string('DriverID=' + FindProtocol));
+  FConnector.Params.Add(string('Database=' + Database));
+  FConnector.Params.Add(string('Server=' + Hostname));
   if Username <> '' then
-    FConnector.Params.Add('User_Name=' + Username);
+    FConnector.Params.Add(string('User_Name=' + Username));
   if Password <> '' then
-    FConnector.Params.Add('Password=' + Password);
+    FConnector.Params.Add(string('Password=' + Password));
   if Port <> 0 then
     FConnector.Params.Add('Port=' + IntToStr(Port));
   FConnector.LoginPrompt := False;
@@ -136,7 +136,7 @@ begin
     Without it Firebird refuses accented text with "Malformed string" - the
     StringFormat=Unicode below only applies to SQLite. }
   if CharacterSet <> '' then
-    FConnector.Params.Add('CharacterSet=' + CharacterSet)
+    FConnector.Params.Add(string('CharacterSet=' + CharacterSet))
   else if DatabaseType = dtFirebird then
     FConnector.Params.Add('CharacterSet=UTF8');
 
@@ -173,14 +173,14 @@ begin
       FPhysLink := TFDPhysSQLiteDriverLink.Create(nil);
   end;
 
-  FPhysLink.VendorLib := LibLocation;
+  FPhysLink.VendorLib := string(LibLocation);
   try
     FConnector.Open;
   except
     on e: Exception do
     begin
       if Assigned(OnErrorConnect) then
-        OnErrorConnect(FConnector, e.Message, Request);
+        OnErrorConnect(FConnector, StringRAL(e.Message), Request);
       raise;
     end;
   end;
@@ -208,7 +208,7 @@ end;
 
 function TRALDBFireDAC.GetFieldTable(ADataset: TDataSet; AFieldIndex: IntegerRAL): StringRAL;
 begin
-  Result := {$IFDEF DELPHIXE4UP}TFDQuery{$ELSE}TADQuery{$ENDIF}(ADataset).GetFieldColumn(ADataset.Fields[AFieldIndex]).OriginTabName;
+  Result := StringRAL({$IFDEF DELPHIXE4UP}TFDQuery{$ELSE}TADQuery{$ENDIF}(ADataset).GetFieldColumn(ADataset.Fields[AFieldIndex]).OriginTabName);
 end;
 
 constructor TRALDBFireDAC.Create;
@@ -295,7 +295,7 @@ procedure TRALDBFireDAC.OnConnError(ASender: TObject;
       var AException: Exception);
 begin
   if Assigned(OnErrorConnect) then
-    OnErrorConnect(ASender, AException.Message, Request);
+    OnErrorConnect(ASender, StringRAL(AException.Message), Request);
 end;
 
 procedure TRALDBFireDAC.OnQueryError(ASender: TObject;
@@ -303,7 +303,7 @@ procedure TRALDBFireDAC.OnQueryError(ASender: TObject;
       var AException: Exception);
 begin
   if Assigned(OnErrorQuery) then
-    OnErrorQuery(ASender, AException.Message, Request);
+    OnErrorQuery(ASender, StringRAL(AException.Message), Request);
 end;
 
 { The query a request runs, with its params - freed right here when any of that
@@ -320,7 +320,7 @@ begin
   try
     Result.Connection := FConnector;
     Result.OnError := OnQueryError;
-    Result.SQL.Text := ASQL;
+    Result.SQL.Text := string(ASQL);
     if AParams <> nil then
       for vInt := 0 to Pred(AParams.Count) do
       begin

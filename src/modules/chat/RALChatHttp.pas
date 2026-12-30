@@ -212,6 +212,7 @@ var
   vIdx, vOut: Integer;
   vByte: Byte;
 begin
+  Result := '';
   SetLength(Result, Length(AText) * 3);
   vOut := 0;
   for vIdx := 1 to Length(AText) do
@@ -254,6 +255,7 @@ var
   vIdx, vOut: Integer;
   vHigh, vLow: Integer;
 begin
+  Result := '';
   SetLength(Result, Length(AText));
   vOut := 0;
   vIdx := 1;

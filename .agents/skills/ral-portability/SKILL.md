@@ -70,6 +70,15 @@ off, except hashing and ciphers, which turn them off locally.
 - **Delphi's RTL is UTF-16**: `SameText`, `Trim`, `LowerCase`, `StringReplace`,
   `GetEnumName` over a `StringRAL` convert both ways (warning `W1057`). On hot paths use
   `RALSameName`, `RALTrim`, `RALPosText`.
+- **Two implicit conversions change the text on Delphi**, and `W1057` is the only sign:
+  - `Result := Result + vChar`, with `vChar: AnsiChar` or `AText[i]` of a `StringRAL`,
+    goes through the ANSI code page: every byte above 127 becomes two (`é` comes out as
+    `C3 83 C2 A9`). Write `Result + StringRAL(vChar)`.
+  - `Pos('x', AText)` picks the `UnicodeString` overload and returns a UTF-16 index,
+    wrong for a `Copy` or `Delete` of the UTF-8 text after an accent. Write
+    `Pos(StringRAL('x'), AText)`.
+- `CharRAL` is `Char` before Delphi 10.1 and `UTF8Char` from it on: a variable that
+  holds a byte of a `StringRAL` is an `AnsiChar`, never a `CharRAL`.
 - **FPC with `LazUTF8`** (pulled in by `RALTypes`) re-encodes an untyped non-ASCII
   literal passed straight to a `StringRAL`: `'ç'` becomes `Ã§`. Go through a typed
   constant, or declare `{$codepage utf8}`.

@@ -91,7 +91,7 @@ implementation
 uses
   { IsHttp and hfConnectionClose, for the same test mORMot makes before it
     reopens on a redirect - see DoRedirect }
-  mormot.core.text, mormot.net.http;
+  mormot.core.text, mormot.core.unicode, mormot.net.http;
 
 const
   { mORMot2 returns this from THttpClientSocket.Request when the request failed
@@ -258,8 +258,8 @@ begin
   AResponse.Clear;
   AResponse.AddHeader('RALEngine', ENGINESYNOPSE);
 
-  vHttp := nil;
   vFailed := False;
+  vResult := 0;
   vKeepAlive := 0;
   vBody := nil;
   vSink := nil;
@@ -347,7 +347,7 @@ begin
             { same reason as the verdict block below: leave through the
               response and not through a raise, or the outer except
               reclassifies it }
-            SetTransportError(AResponse, rteCertificate, -1, e.Message);
+            SetTransportError(AResponse, rteCertificate, -1, StringRAL(e.Message));
             Exit;
           end;
           raise;
@@ -376,7 +376,7 @@ begin
         if not AcceptServerCert(FCert) then
         begin
           DropSocket;
-          SetTransportError(AResponse, rteCertificate, -1, emCertRejected);
+          SetTransportError(AResponse, rteCertificate, -1, StringRAL(emCertRejected));
           Exit;
         end;
       end;
@@ -528,7 +528,7 @@ begin
         on e: ERALStreamCancelled do
         begin
           vFailed := True;
-          SetTransportError(AResponse, rteCancelled, -1, e.Message);
+          SetTransportError(AResponse, rteCancelled, -1, StringRAL(e.Message));
         end;
         on e: ENetSock do
         begin
@@ -536,14 +536,14 @@ begin
           // socket already connected: a timeout here means the request went
           // out and the server may have run it, so it must not be replayed.
           if e.LastError = nrTimeout then
-            SetTransportError(AResponse, rteTimeout, 10060, e.Message)
+            SetTransportError(AResponse, rteTimeout, 10060, StringRAL(e.Message))
           else
-            SetTransportError(AResponse, rteOther, 10061, e.Message);
+            SetTransportError(AResponse, rteOther, 10061, StringRAL(e.Message));
         end;
         on e: Exception do
         begin
           vFailed := True;
-          SetTransportError(AResponse, rteOther, -1, e.Message);
+          SetTransportError(AResponse, rteOther, -1, StringRAL(e.Message));
         end;
       end;
     finally
@@ -558,12 +558,12 @@ begin
     on e: ENetSock do
     begin
       vFailed := True;
-      SetTransportError(AResponse, rteConnect, 10061, e.Message);
+      SetTransportError(AResponse, rteConnect, 10061, StringRAL(e.Message));
     end;
     on e: Exception do
     begin
       vFailed := True;
-      SetTransportError(AResponse, rteOther, -1, e.Message);
+      SetTransportError(AResponse, rteOther, -1, StringRAL(e.Message));
     end;
   end;
 

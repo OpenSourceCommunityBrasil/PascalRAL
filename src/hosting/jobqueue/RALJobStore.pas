@@ -11,7 +11,7 @@ uses
   {$ENDIF}
   {$IFDEF FPC}
     {$IFDEF UNIX}
-    BaseUnix, Unix,
+    Unix,
     {$ENDIF}
   {$ELSE}
     {$IFDEF POSIX}
@@ -266,7 +266,7 @@ uses
   {$IFNDEF FPC}
   IOUtils,
   {$ENDIF}
-  RALConsts, RALTools;
+  RALTools;
 
 const
   /// The first bytes of a job's data file.
@@ -1114,6 +1114,7 @@ var
   var
     vLen: Integer;
   begin
+    Result := '';
     vStream.ReadBuffer(vLen, SizeOf(vLen));
     if (vLen < 0) or (vLen > vStream.Size - vStream.Position) then
       raise EReadError.Create(AId);

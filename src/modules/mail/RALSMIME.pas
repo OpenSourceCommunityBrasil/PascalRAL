@@ -327,16 +327,12 @@ const
   OID_ATTR_SIGNING_TIME = '1.2.840.113549.1.9.5';
   /// id-mgf1.
   OID_MGF1 = '1.2.840.113549.1.1.8';
-  /// id-pSpecified.
-  OID_RSAES_OAEP_SPECIFIED = '1.2.840.113549.1.1.9';
   /// PBES2.
   OID_PBES2_ALG = '1.2.840.113549.1.5.13';
   /// PBKDF2.
   OID_PBKDF2_ALG = '1.2.840.113549.1.5.12';
   /// hmacWithSHA1.
   OID_HMAC_SHA1 = '1.2.840.113549.2.7';
-  /// hmacWithSHA224.
-  OID_HMAC_SHA224 = '1.2.840.113549.2.8';
   /// hmacWithSHA256.
   OID_HMAC_SHA256_ALG = '1.2.840.113549.2.9';
   /// hmacWithSHA384.
@@ -384,6 +380,7 @@ type
 /// The bytes of A followed by the bytes of B.
 function Cat(const A, B: TBytes): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(A) + Length(B));
   if Length(A) > 0 then
     Move(A[0], Result[0], Length(A));
@@ -394,6 +391,7 @@ end;
 /// A zero-based slice of ALength bytes from AStart.
 function Slice(const A: TBytes; AStart, ALength: IntegerRAL): TBytes;
 begin
+  Result := nil;
   if ALength < 0 then
     ALength := 0;
   SetLength(Result, ALength);
@@ -441,6 +439,7 @@ function ReadAll(AStream: TStream): TBytes;
 var
   vLen: Int64RAL;
 begin
+  Result := nil;
   vLen := AStream.Size - AStream.Position;
   SetLength(Result, vLen);
   if vLen > 0 then
@@ -450,6 +449,7 @@ end;
 /// The bytes written to a memory stream.
 function StreamBytes(AStream: TMemoryStream): TBytes;
 begin
+  Result := nil;
   SetLength(Result, AStream.Size);
   if AStream.Size > 0 then
     Move(AStream.Memory^, Result[0], AStream.Size);
@@ -460,6 +460,7 @@ function LowerAscii(const AText: StringRAL): StringRAL;
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AText));
   for vInt := 1 to Length(AText) do
     if (AText[vInt] >= 'A') and (AText[vInt] <= 'Z') then
@@ -473,6 +474,7 @@ function ToCRLF(const AData: TBytes): TBytes;
 var
   vInt, vOut: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, Length(AData) * 2);
   vOut := 0;
   for vInt := 0 to High(AData) do
@@ -511,6 +513,7 @@ var
   vInt, vOut: IntegerRAL;
   vClean: TBytes;
 begin
+  Result := nil;
   SetLength(vClean, Length(AData));
   vOut := 0;
   for vInt := 0 to High(AData) do
@@ -627,7 +630,7 @@ var
   vT: array[0..3] of Byte;
 begin
   vNk := Length(AKey) div 4;
-  if not (Length(AKey) in [16, 24, 32]) then
+  if (Length(AKey) <> 16) and (Length(AKey) <> 24) and (Length(AKey) <> 32) then
     raise ERALSMIME.Create(emSMIMEBadKeySize);
   ASchedule.Rounds := vNk + 6;
   vTotal := 16 * (ASchedule.Rounds + 1);
@@ -733,6 +736,7 @@ var
   vBlock, vPrev: TAESBlock;
   vInt, vPos, vPad, vTotal, vJ: IntegerRAL;
 begin
+  Result := nil;
   if Length(AIV) <> 16 then
     raise ERALSMIME.Create(emSMIMEBadKeySize);
   AESExpand(AKey, vKeys);
@@ -955,6 +959,7 @@ var
   vDigest, vInput: TBytes;
   vPos, vIndex, vLen: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, ALength);
   SetLength(vCounter, 4);
   vPos := 0;
@@ -1582,6 +1587,7 @@ var
   vStart, vStop, vPos: IntegerRAL;
   vDER: TBytes;
 begin
+  Result := nil;
   SetLength(Result, 0);
   vPos := 1;
   while True do
@@ -1720,12 +1726,11 @@ var
   vDigestOID: StringRAL;
   vSigAlg: TBytes;
   vSigAlgOID: StringRAL;
-  vSignature, vContentDigest, vAttrDigest, vMsgDigest, vToVerify, vSigned: TBytes;
+  vSignature, vContentDigest, vAttrDigest, vToVerify, vSigned: TBytes;
   vCertDER: TBytes;
-  vFound, vHasDigest: Boolean;
+  vFound: Boolean;
   vCert: TRALX509Certificate;
   vKey: TRALRSAKey;
-  vTime: TDateTime;
   vWhen: TDateTime;
   vSigTime: TDateTime;
   vHasAttrs: Boolean;
@@ -1858,7 +1863,7 @@ begin
   if ASigningTime = 0 then
     ASigningTime := RALNowUTC;
   if not DigestOf(ADigestOID, AContent, vDigest) then
-    raise ERALSMIME.Create(StringRAL(Format(emSMIMEUnsupported, [string(ADigestOID)])));
+    raise ERALSMIME.Create(Format(emSMIMEUnsupported, [string(ADigestOID)]));
   vAttrs := DerSet([
     DerSequence([DerOID(OID_ATTR_CONTENT_TYPE), DerSet([DerOID(OID_CMS_DATA)])]),
     DerSequence([DerOID(OID_ATTR_SIGNING_TIME), DerSet([DerTime(ASigningTime)])]),
@@ -1892,7 +1897,6 @@ var
   vInt, vIdx: IntegerRAL;
   vHasContent: Boolean;
   vAll: Boolean;
-  vSignersDER: TBytes;
 begin
   Result := False;
   ResetInfo(AInfo);
@@ -1914,7 +1918,6 @@ begin
     raise ERALSMIME.Create(emSMIMENoContent);
 
   SetLength(vPool, 0);
-  SetLength(vSignersDER, 0);
   vIdx := 3;
   SetLength(vSigners, 0);
   while vIdx < Length(vSD) do
@@ -2035,7 +2038,7 @@ var
   vOID: StringRAL;
   vKeySize, vInt: IntegerRAL;
   vGCM: Boolean;
-  vKey, vIV, vEnc, vTag, vWrapped, vInfos, vKeyAlg, vEci, vAlgId, vBody: TBytes;
+  vKey, vWrapped, vInfos, vKeyAlg: TBytes;
   vPub: TRALRSAKey;
 begin
   if Length(ARecipients) = 0 then
@@ -2284,6 +2287,7 @@ var
   vWide: UnicodeString;
   vInt: IntegerRAL;
 begin
+  Result := nil;
   vWide := UnicodeString(APassword);
   SetLength(Result, Length(vWide) * 2 + 2);
   for vInt := 1 to Length(vWide) do

@@ -260,14 +260,14 @@ begin
     dtfCustom:
       begin
         if (Frac(AValue) <> 0) and (Trunc(AValue) <> 0) then
-          vFormat := Format('%s %s', [FFormatOptions.CustomDateFormat,
-            FFormatOptions.CustomTimeFormat])
+          vFormat := StringRAL(Format('%s %s', [FFormatOptions.CustomDateFormat,
+            FFormatOptions.CustomTimeFormat]))
         else if (Frac(AValue) <> 0) and (Trunc(AValue) = 0) then
           vFormat := FFormatOptions.CustomTimeFormat
         else
           vFormat := FFormatOptions.CustomDateFormat;
 
-        Result := FormatDateTime(vFormat, AValue);
+        Result := StringRAL(FormatDateTime(string(vFormat), AValue));
       end;
   end;
 
@@ -277,7 +277,7 @@ end;
 
 function TRALStorageCSV.CSVFormatFloat(AValue: Double): StringRAL;
 begin
-  Result := FloatToStr(AValue, CSVFormatSettings);
+  Result := StringRAL(FloatToStr(AValue, CSVFormatSettings));
 end;
 
 function TRALStorageCSV.CSVFormatSettings: TFormatSettings;
@@ -289,9 +289,9 @@ begin
   Result.ThousandSeparator := Char(FFormatOptions.ThousandSeparator);
   if FFormatOptions.DateTimeFormat = dtfCustom then
   begin
-    Result.ShortDateFormat := FFormatOptions.CustomDateFormat;
-    Result.LongTimeFormat := FFormatOptions.CustomTimeFormat;
-    Result.ShortTimeFormat := FFormatOptions.CustomTimeFormat;
+    Result.ShortDateFormat := string(FFormatOptions.CustomDateFormat);
+    Result.LongTimeFormat := string(FFormatOptions.CustomTimeFormat);
+    Result.ShortTimeFormat := string(FFormatOptions.CustomTimeFormat);
   end;
 end;
 
@@ -316,7 +316,7 @@ var
   vText: StringRAL;
 begin
   Result := False;
-  vText := Trim(CSVUnquote(AValue));
+  vText := StringRAL(Trim(string(CSVUnquote(AValue))));
   if vText = '' then
     Exit;
 
@@ -334,9 +334,9 @@ begin
         Result := RALTryISO8601ToDateTime(vText, ADate);
       end;
     dtfCustom:
-      Result := TryStrToDateTime(vText, ADate, CSVFormatSettings) or
-        TryStrToDate(vText, ADate, CSVFormatSettings) or
-        TryStrToTime(vText, ADate, CSVFormatSettings);
+      Result := TryStrToDateTime(string(vText), ADate, CSVFormatSettings) or
+        TryStrToDate(string(vText), ADate, CSVFormatSettings) or
+        TryStrToTime(string(vText), ADate, CSVFormatSettings);
   end;
 end;
 
@@ -352,6 +352,7 @@ function TRALStorageCSV.CSVFormatMemo(AValue: StringRAL): StringRAL;
 var
   vInt, vOut, vQuotes: IntegerRAL;
 begin
+  Result := '';
   vQuotes := 0;
   for vInt := POSINISTR to RALHighStr(AValue) do
     if AValue[vInt] = '"' then
@@ -415,12 +416,12 @@ begin
   for vInt := 0 to Pred(ADataset.FieldCount) do
   begin
     if vInt > 0 then
-      vFields := vFields + FFormatOptions.FColumnSeparator;
+      vFields := vFields + StringRAL(FFormatOptions.FColumnSeparator);
     { a name holding the separator, a quote or a line break - an alias, which
       opensql takes from the SQL the client sends - split the header or ran
       into the records: it is quoted like a text value, which the reader
       already unquotes. Any other name goes as it always did }
-    FFieldNames[vInt] := CharCaseValue(ADataset.Fields[vInt].FieldName);
+    FFieldNames[vInt] := CharCaseValue(StringRAL(ADataset.Fields[vInt].FieldName));
     vName := FFieldNames[vInt];
     if (Pos(StringRAL(FFormatOptions.FColumnSeparator), vName) > 0) or
        (Pos(StringRAL('"'), vName) > 0) or (Pos(StringRAL(#13), vName) > 0) or
@@ -470,7 +471,7 @@ begin
           sftBoolean:
             vValue := CSVFormatBoolean(ADataset.Fields[vInt].AsBoolean);
           sftString:
-            vValue := CSVFormatString(ADataset.Fields[vInt].AsWideString);
+            vValue := CSVFormatString(StringRAL(ADataset.Fields[vInt].AsWideString));
           sftBlob:
             begin
               vMem := TMemoryStream.Create;
@@ -482,7 +483,7 @@ begin
               end;
             end;
           sftMemo:
-            vValue := CSVFormatMemo(ADataset.Fields[vInt].AsWideString);
+            vValue := CSVFormatMemo(StringRAL(ADataset.Fields[vInt].AsWideString));
           sftDateTime:
             vValue := CSVFormatDateTime(ADataset.Fields[vInt].AsDateTime);
         else
@@ -670,7 +671,7 @@ begin
   for vInt := 0 to High(vLine1) do
   begin
     vName := CSVUnquote(RALTrim(vLine1[vInt]));
-    vField := ADataset.Fields.FindField(vName);
+    vField := ADataset.Fields.FindField(string(vName));
     if vField <> nil then
     begin
       vType := vField.DataType;
@@ -724,14 +725,14 @@ begin
     FFoundFields[vInt] := nil;
     FFieldTypes[vInt] := TRALDB.FieldTypeToRALFieldType(vType);
 
-    ADataset.FieldDefs.Add(vName, vType, vSize);
+    ADataset.FieldDefs.Add(string(vName), vType, vSize);
   end;
 
   RALStorageOpen(ADataset);
 
   for vInt := 0 to Pred(ADataset.FieldCount) do
   begin
-    vName := ADataset.Fields[vInt].FieldName;
+    vName := StringRAL(ADataset.Fields[vInt].FieldName);
 
     for vSize := 0 to High(vLine1) do
     begin

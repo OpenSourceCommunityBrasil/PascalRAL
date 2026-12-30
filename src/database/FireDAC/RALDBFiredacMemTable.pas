@@ -282,7 +282,7 @@ var
   vField: TField;
   vPrefix: StringRAL;
 begin
-  if Trim(ASQL) = '' then
+  if Trim(string(ASQL)) = '' then
     Exit;
 
   vParams := TParams.Create;
@@ -299,7 +299,7 @@ begin
       begin
         // params tipo new_field, old_field
         vField := Self.FindField(Copy(vParam.Name, 5, Length(vParam.Name)));
-        vPrefix := Copy(vParam.Name, 1, 3)
+        vPrefix := StringRAL(Copy(vParam.Name, 1, 3))
       end;
 
       if vField <> nil then
@@ -397,11 +397,11 @@ procedure TRALDBFDMemTable.InternalDelete;
 var
   vSQL: StringRAL;
 begin
-  vSQL := FUpdateSQL.DeleteSQL.Text;
-  if Trim(vSQL) = '' then
+  vSQL := StringRAL(FUpdateSQL.DeleteSQL.Text);
+  if Trim(string(vSQL)) = '' then
     vSQL := FRALConnection.ConstructDeleteSQL(Self, FUpdateTable, FUpdateMode);
 
-  if Trim(vSQL) = '' then
+  if Trim(string(vSQL)) = '' then
     raise ERALException.Create(ecDBUpdateSQLMissing);
 
   CacheSQL(vSQL);
@@ -437,8 +437,7 @@ begin
   vReplace := not FLoading;
 
   vTables := TStringList.Create;
-
-  vInfo := nil;
+  vField := nil;
 
   try
     vInfo := SchemaFor(StringRAL(Trim(FSQL.Text)));
@@ -457,14 +456,14 @@ begin
         vType := vInfo.Field[vInt].RALFieldType;
 
         // update table
-        if vTables.IndexOf(vInfo.Field[vInt].TableName) < 0 then
-          vTables.Add(vInfo.Field[vInt].TableName);
+        if vTables.IndexOf(string(vInfo.Field[vInt].TableName)) < 0 then
+          vTables.Add(string(vInfo.Field[vInt].TableName));
 
         if not vReplace then
           Continue;
 
         vField := FieldDefs.AddFieldDef;
-        vField.Name := vInfo.Field[vInt].FieldName;
+        vField.Name := string(vInfo.Field[vInt].FieldName);
 
         { A server of this driver answers in FireDAC's own format, with its
           own field types - and the Fields Editor builds its persistent fields
@@ -505,12 +504,14 @@ begin
     except
       on e: Exception do
       begin
+        if vField = nil then
+          raise;
         raise ERALException.CreateFmt(ecDBFieldLoad, [vField.Name, e.Message]);
       end;
     end;
 
     if (vTables.Count = 1) and (FUpdateTable = '') then
-      FUpdateTable := vTables.Strings[0];
+      FUpdateTable := StringRAL(vTables.Strings[0]);
   finally
     Self.EnableControls;
     FreeAndNil(vTables); // vInfo belongs to the schema cache
@@ -553,12 +554,12 @@ begin
   begin
     case State of
       dsInsert:
-        vSQL := FUpdateSQL.InsertSQL.Text;
+        vSQL := StringRAL(FUpdateSQL.InsertSQL.Text);
       dsEdit:
-        vSQL := FUpdateSQL.UpdateSQL.Text;
+        vSQL := StringRAL(FUpdateSQL.UpdateSQL.Text);
     end;
 
-    if Trim(vSQL) = '' then
+    if Trim(string(vSQL)) = '' then
     begin
       if FUpdateTable = '' then
         raise ERALException.Create(ecDBUpdateSQLMissing);
@@ -572,7 +573,7 @@ begin
     end;
 
     // an edit that changed nothing has no statement to send
-    if (Trim(vSQL) = '') and (State <> dsEdit) then
+    if (Trim(string(vSQL)) = '') and (State <> dsEdit) then
       raise ERALException.Create(ecDBUpdateSQLMissing);
 
     CacheSQL(vSQL);
@@ -621,7 +622,7 @@ begin
     vException := AException;
     if vException = '' then
       vException := RALDBResponseError(AResponse);
-    CallFailed(Trim('HTTP ' + IntToStr(AResponse.StatusCode) + ' ' + vException));
+    CallFailed(StringRAL(Trim('HTTP ' + IntToStr(AResponse.StatusCode) + ' ' + string(vException))));
   end;
 end;
 
@@ -777,7 +778,7 @@ begin
     vException := AException;
     if vException = '' then
       vException := RALDBResponseError(AResponse);
-    CallFailed(Trim('HTTP ' + IntToStr(AResponse.StatusCode) + ' ' + vException));
+    CallFailed(StringRAL(Trim('HTTP ' + IntToStr(AResponse.StatusCode) + ' ' + string(vException))));
   end;
 end;
 
@@ -862,7 +863,7 @@ var
 begin
   if FParamCheck then
   begin
-    vSQL := TStringList(Sender).Text;
+    vSQL := StringRAL(TStringList(Sender).Text);
     TRALDB.ParseSQLParams(vSQL, FParams);
   end
   else
@@ -910,7 +911,7 @@ begin
     vException := AException;
     if vException = '' then
       vException := RALDBResponseError(AResponse);
-    CallFailed(Trim('HTTP ' + IntToStr(AResponse.StatusCode) + ' ' + vException));
+    CallFailed(StringRAL(Trim('HTTP ' + IntToStr(AResponse.StatusCode) + ' ' + string(vException))));
   end;
 end;
 
@@ -918,7 +919,6 @@ procedure TRALDBFDMemTable.OnQueryResponse(Sender: TObject; AResponse: TRALRespo
   AException: StringRAL);
 var
   vMem: TStream;
-  vNative: boolean;
   vException: StringRAL;
   vDBSQL: TRALDBSQL;
   vSQLCache: TRALDBSQLCache;
@@ -991,7 +991,7 @@ begin
     vException := AException;
     if vException = '' then
       vException := RALDBResponseError(AResponse);
-    vException := Trim('HTTP ' + IntToStr(AResponse.StatusCode) + ' ' + vException);
+    vException := StringRAL(Trim('HTTP ' + IntToStr(AResponse.StatusCode) + ' ' + string(vException)));
     if Assigned(FOnError) then
       FOnError(Self, vException);
   end;
@@ -1010,7 +1010,7 @@ end;
 
 function TRALDBFDMemTable.ParamByName(const AValue: StringRAL): TParam;
 begin
-  Result := FParams.FindParam(AValue);
+  Result := FParams.FindParam(string(AValue));
 end;
 
 procedure TRALDBFDMemTable.SetActive(AValue: boolean);

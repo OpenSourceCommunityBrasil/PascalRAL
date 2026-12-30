@@ -123,6 +123,7 @@ const
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(ABytes) * 2);
   for vInt := 0 to High(ABytes) do
   begin
@@ -138,18 +139,18 @@ var
   vRest: StringRAL;
 begin
   Result := '';
-  vPos := Pos('://', AURL);
+  vPos := Pos(StringRAL('://'), AURL);
   if vPos <= 1 then
     Exit;
   vRest := Copy(AURL, vPos + 3, MaxInt);
   vEnd := Length(vRest) + 1;
-  vStop := Pos('/', vRest);
+  vStop := Pos(StringRAL('/'), vRest);
   if (vStop > 0) and (vStop < vEnd) then
     vEnd := vStop;
-  vStop := Pos('?', vRest);
+  vStop := Pos(StringRAL('?'), vRest);
   if (vStop > 0) and (vStop < vEnd) then
     vEnd := vStop;
-  vStop := Pos('#', vRest);
+  vStop := Pos(StringRAL('#'), vRest);
   if (vStop > 0) and (vStop < vEnd) then
     vEnd := vStop;
   Result := StringRAL(LowerCase(string(Copy(AURL, 1, vPos + 2 + vEnd - 1))));
@@ -160,7 +161,7 @@ function AuthorityOf(const AOrigin: StringRAL): StringRAL;
 var
   vPos: IntegerRAL;
 begin
-  vPos := Pos('://', AOrigin);
+  vPos := Pos(StringRAL('://'), AOrigin);
   if vPos > 0 then
     Result := Copy(AOrigin, vPos + 3, MaxInt)
   else
@@ -365,7 +366,7 @@ function TRALCSRFPlugin.ValidToken(const AToken, ABinding: StringRAL): boolean;
 var
   vDot: IntegerRAL;
 begin
-  vDot := Pos('.', AToken);
+  vDot := Pos(StringRAL('.'), AToken);
   Result := (vDot = 33) and
     RALSameSecret(Copy(AToken, vDot + 1, MaxInt), Mac(Copy(AToken, 1, vDot - 1), ABinding));
 end;

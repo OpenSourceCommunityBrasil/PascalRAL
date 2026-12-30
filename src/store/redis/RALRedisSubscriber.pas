@@ -365,7 +365,7 @@ begin
               DoError(StringRAL(vReply.Text))
             else if (vReply.Kind in [rrkArray, rrkPush]) and (vReply.Count >= 3) then
             begin
-              vKind := LowerCase(vReply[0].AsString);
+              vKind := StringRAL(LowerCase(string(vReply[0].AsString)));
               if vKind = 'message' then
                 DoMessage(vReply[1].AsString, '', vReply[2].Text)
               else if (vKind = 'pmessage') and (vReply.Count >= 4) then

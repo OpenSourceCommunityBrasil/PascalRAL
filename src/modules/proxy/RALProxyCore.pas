@@ -1024,7 +1024,6 @@ begin
     vServer := TRALUpstreamServer(FServers.Items[vInt]);
     if vServer.Down then
       Continue;
-    vOk := False;
     // a client of its own: the check never waits behind the traffic
     vClient := TRALClient.Create(nil);
     try

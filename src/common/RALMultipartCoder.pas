@@ -11,6 +11,7 @@ uses
 
 type
 
+  {$M+}
   /// Base class for the Multipart object of the request
   TRALMultipartFormData = class
   private
@@ -69,11 +70,13 @@ type
     /// The field name of the part.
     property Name: StringRAL read FName write FName;
   end;
+  {$M-}
 
   /// Event fired at the end of the processing of MultipartForm
   TRALMultipartFormDataComplete = procedure(Sender: TObject;
     AFormData: TRALMultipartFormData; var AFreeData: boolean) of object;
 
+  {$M+}
   /// Base class for the object that will parse Multipart from the HTTP Request
   TRALMultipartDecoder = class
   private
@@ -165,7 +168,9 @@ type
       copies }
     property SliceParts: boolean read FSliceParts write FSliceParts;
   end;
+  {$M-}
 
+  {$M+}
   /// Base class for the object that will create a Multipart on HTTP response
   TRALMultipartEncoder = class
   private
@@ -220,6 +225,7 @@ type
     /// The multipart type ContentType announces: multipart/form-data, or multipart/mixed
     property MediaType: StringRAL read FMediaType write FMediaType;
   end;
+  {$M-}
 
 implementation
 
@@ -278,7 +284,7 @@ begin
   vField := TRALMultipartFormData.Create;
   vField.Name := AName;
   if AFileName <> '' then
-    vField.Filename := ExtractFileName(AFileName);
+    vField.Filename := StringRAL(ExtractFileName(string(AFileName)));
   vField.AsStream := AFileStream;
 
   if AContentType <> '' then
@@ -311,7 +317,7 @@ var
 begin
   vField := TRALMultipartFormData.Create;
   vField.Name := AName;
-  vField.Filename := ExtractFileName(AFileName);
+  vField.Filename := StringRAL(ExtractFileName(string(AFileName)));
   vField.OpenFile(AFileName);
 
   if AContentType <> '' then
@@ -344,20 +350,20 @@ begin
     part looks like a file on the wire is the caller's decision (see
     TRALParams.EncodeBody). }
   if AItem.Filename <> '' then
-    Result := Format('--%s' + HTTPLineBreak +
+    Result := StringRAL(Format('--%s' + HTTPLineBreak +
       'Content-Disposition: %s; name="%s"; filename="%s"' + HTTPLineBreak +
       'Content-Type: %s' + HTTPLineBreak + HTTPLineBreak,
-      [Boundary, AItem.Disposition, AItem.Name, AItem.Filename, AItem.ContentType])
+      [Boundary, AItem.Disposition, AItem.Name, AItem.Filename, AItem.ContentType]))
   else
-    Result := Format('--%s' + HTTPLineBreak +
+    Result := StringRAL(Format('--%s' + HTTPLineBreak +
       'Content-Disposition: %s; name="%s"' + HTTPLineBreak +
       'Content-Type: %s' + HTTPLineBreak + HTTPLineBreak,
-      [Boundary, AItem.Disposition, AItem.Name, AItem.ContentType]);
+      [Boundary, AItem.Disposition, AItem.Name, AItem.ContentType]));
 end;
 
 function TRALMultipartEncoder.EndDelimiter: StringRAL;
 begin
-  Result := Format('--%s--', [Boundary]);
+  Result := StringRAL(Format('--%s--', [Boundary]));
 end;
 
 function TRALMultipartEncoder.AsStream: TStream;
@@ -489,6 +495,7 @@ function SafeFileName(const AName: StringRAL): StringRAL;
 var
   vInt, vStart, vOut: IntegerRAL;
 begin
+  Result := '';
   vStart := POSINISTR;
   for vInt := POSINISTR to RALHighStr(AName) do
     if AName[vInt] in ['/', '\', ':'] then
@@ -518,6 +525,7 @@ var
     vQuoted: boolean;
     vChr: AnsiChar;
   begin
+    Result := '';
     vLen := Length(AStr);
     SetLength(Result, vLen);
     vOut := 0;
@@ -625,8 +633,8 @@ begin
   if (FBufferStream <> nil) and (FFreeBuffer) then
     FBufferStream.Free;
 
-  if FileExists(AFileName) then
-    FBufferStream := TFileStream.Create(AFileName, fmOpenRead)
+  if FileExists(string(AFileName)) then
+    FBufferStream := TFileStream.Create(string(AFileName), fmOpenRead)
   else
     FBufferStream := TMemoryStream.Create;
   FFreeBuffer := True;
@@ -685,12 +693,12 @@ procedure TRALMultipartDecoder.SetContentType(AValue: StringRAL);
 var
   vInt: IntegerRAL;
 begin
-  vInt := Pos('boundary', LowerCase(AValue));
+  vInt := Pos(StringRAL('boundary'), StringRAL(LowerCase(string(AValue))));
   if vInt > 0 then
   begin
     Delete(AValue, 1, vInt);
-    Delete(AValue, 1, Pos('=', AValue));
-    vInt := Pos(';', AValue);
+    Delete(AValue, 1, Pos(StringRAL('='), AValue));
+    vInt := Pos(StringRAL(';'), AValue);
     if vInt > 0 then
       Delete(AValue, vInt, Length(AValue));
     { RFC 2046 lets the boundary travel quoted - boundary="..." is what .NET's

@@ -48,6 +48,12 @@ function RALWebBrokerActiveServer: TRALWebBrokerServer;
 
 implementation
 
+{$IFNDEF DELPHI10_4UP}
+  { WebBroker is AnsiString in the older versions; what goes through it (cookies,
+    header names and media types) is ASCII }
+  {$WARN IMPLICIT_STRING_CAST_LOSS OFF}
+{$ENDIF}
+
 const
   /// What is read when the web server lists no headers.
   cKnownHeaders: array[0..27] of string = ('Accept', 'Accept-Charset',
@@ -157,7 +163,7 @@ var
 
   procedure AddByName(const AName: string);
   begin
-    vValue := ARequest.GetFieldByName(AName);
+    vValue := string(ARequest.GetFieldByName(AName));
     if vValue <> '' then
       ARALRequest.Params.AddParam(StringRAL(AName), StringRAL(vValue), rpkHEADER);
   end;
@@ -173,7 +179,7 @@ begin
     end;
     {$ENDIF}
     if vList.Count = 0 then
-      vList.Text := ARequest.GetFieldByName('ALL_RAW');
+      vList.Text := string(ARequest.GetFieldByName('ALL_RAW'));
     if vList.Count > 0 then
     begin
       for vInt := 0 to vList.Count - 1 do
@@ -251,16 +257,16 @@ begin
       vRequest.ContentType := StringRAL(ARequest.ContentType);
       vRequest.ContentSize := ARequest.ContentLength;
 
-      vQuery := ARequest.PathInfo;
+      vQuery := string(ARequest.PathInfo);
       if vQuery = '' then
         vQuery := '/';
       if ARequest.Query <> '' then
-        vQuery := vQuery + '?' + ARequest.Query;
+        vQuery := vQuery + '?' + string(ARequest.Query);
       vRequest.Query := StringRAL(vQuery);
       vRequest.Method := HTTPMethodToRALMethod(StringRAL(ARequest.Method));
       vRequest.Protocol := StringRAL(ARequest.ProtocolVersion);
       vRequest.Host := StringRAL(ARequest.Host);
-      if SameText(ARequest.GetFieldByName('HTTPS'), 'on') then
+      if SameText(string(ARequest.GetFieldByName('HTTPS')), 'on') then
         vRequest.HttpVersion := 'HTTPS'
       else
         vRequest.HttpVersion := 'HTTP';

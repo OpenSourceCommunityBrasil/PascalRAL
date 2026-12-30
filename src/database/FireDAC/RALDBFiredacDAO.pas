@@ -206,14 +206,14 @@ begin
   try
     try
       if AException <> '' then
-        raise ERALException.Create(AException);
+        raise ERALException.Create(string(AException));
 
       if AResponse.StatusCode = HTTP_OK then
       begin
-        Self.vRowsAffectedRemote := StrToInt(AffectedRowsFromResponse(AResponse));
+        Self.vRowsAffectedRemote := StrToInt(string(AffectedRowsFromResponse(AResponse)));
       end
       else
-        raise ERALException.Create(RALDBResponseError(AResponse));
+        raise ERALException.Create(string(RALDBResponseError(AResponse)));
     except
       on e: Exception do
       begin
@@ -262,7 +262,7 @@ begin
 
       vRALClient.Request.Clear;
       vRALClient.Request.Params.AddParam('SQL', vStringStreamAux, rpkBODY);
-      vRALClient.Request.Params.AddParam('ParamCount', Self.Params.Count.ToString, rpkBODY);
+      vRALClient.Request.Params.AddParam('ParamCount', StringRAL(Self.Params.Count.ToString), rpkBODY);
 
       for i := 0 to Self.Params.Count - 1 do
       begin
@@ -301,17 +301,17 @@ begin
         end;
 
         if Self.Params[i].IsNull then
-          vRALClient.Request.Params.AddParam('N' + i.ToString, 'true', rpkBODY)
+          vRALClient.Request.Params.AddParam('N' + StringRAL(i.ToString), 'true', rpkBODY)
         else
-          vRALClient.Request.Params.AddParam('N' + i.ToString, 'false', rpkBODY);
+          vRALClient.Request.Params.AddParam('N' + StringRAL(i.ToString), 'false', rpkBODY);
 
         TMemoryStream(vStreamAux).Clear;
         vBinaryWriter.Write(vBytesAux);
         vStreamAux.Position := 0;
 
-        vRALClient.Request.Params.AddParam('P' + i.ToString, vStreamAux, rpkBODY);
+        vRALClient.Request.Params.AddParam('P' + StringRAL(i.ToString), vStreamAux, rpkBODY);
 
-        vRALClient.Request.Params.AddParam('F' + i.ToString, RALFieldTypeName(Self.Params[i].DataType), rpkBODY);
+        vRALClient.Request.Params.AddParam('F' + StringRAL(i.ToString), RALFieldTypeName(Self.Params[i].DataType), rpkBODY);
       end;
 
       vRALClient.Request.Params.AddParam('Type', '2', rpkBODY);
@@ -352,16 +352,16 @@ begin
   try
     try
       if AException <> '' then
-        raise ERALException.Create(AException);
+        raise ERALException.Create(string(AException));
 
       if AResponse.StatusCode = HTTP_OK then
       begin
         Self.CommitUpdates;
 
-        Self.vRowsAffectedRemote := StrToInt(AffectedRowsFromResponse(AResponse));
+        Self.vRowsAffectedRemote := StrToInt(string(AffectedRowsFromResponse(AResponse)));
       end
       else
-        raise ERALException.Create(RALDBResponseError(AResponse));
+        raise ERALException.Create(string(RALDBResponseError(AResponse)));
     except
       on e: Exception do
       begin
@@ -408,7 +408,7 @@ begin
 
       vRALClient.Request.Clear;
       vRALClient.Request.Params.AddParam('SQL', vStringStreamAux, rpkBODY);
-      vRALClient.Request.Params.AddParam('ParamCount', Self.Params.Count.ToString, rpkBODY);
+      vRALClient.Request.Params.AddParam('ParamCount', StringRAL(Self.Params.Count.ToString), rpkBODY);
 
       for i := 0 to Self.Params.Count - 1 do
       begin
@@ -444,17 +444,17 @@ begin
         end;
 
         if Self.Params[i].IsNull then
-          vRALClient.Request.Params.AddParam('N' + i.ToString, 'true', rpkBODY)
+          vRALClient.Request.Params.AddParam('N' + StringRAL(i.ToString), 'true', rpkBODY)
         else
-          vRALClient.Request.Params.AddParam('N' + i.ToString, 'false', rpkBODY);
+          vRALClient.Request.Params.AddParam('N' + StringRAL(i.ToString), 'false', rpkBODY);
 
         TMemoryStream(vStreamAux).Clear;
         vBinaryWriter.Write(vBytesAux);
         vStreamAux.Position := 0;
 
-        vRALClient.Request.Params.AddParam('P' + i.ToString, vStreamAux, rpkBODY);
+        vRALClient.Request.Params.AddParam('P' + StringRAL(i.ToString), vStreamAux, rpkBODY);
 
-        vRALClient.Request.Params.AddParam('F' + i.ToString, RALFieldTypeName(Self.Params[i].DataType), rpkBODY);
+        vRALClient.Request.Params.AddParam('F' + StringRAL(i.ToString), RALFieldTypeName(Self.Params[i].DataType), rpkBODY);
       end;
 
       vRALClient.Request.Params.AddParam('Type', '1', rpkBODY);
@@ -506,7 +506,7 @@ begin
   try
     try
       if AException <> '' then
-        raise ERALException.Create(AException);
+        raise ERALException.Create(string(AException));
 
       if AResponse.StatusCode = HTTP_OK then
       begin
@@ -530,12 +530,12 @@ begin
           main thread, here as with FireDAC }
         Self.LoadFromStream(vStreamAux, TFDStorageFormat.sfBinary);
 
-        Self.vRowsAffectedRemote := StrToInt(AffectedRowsFromResponse(AResponse));
+        Self.vRowsAffectedRemote := StrToInt(string(AffectedRowsFromResponse(AResponse)));
 
         Self.CachedUpdates := true;
       end
       else
-        raise ERALException.Create(RALDBResponseError(AResponse));
+        raise ERALException.Create(string(RALDBResponseError(AResponse)));
     except
       on e: Exception do
       begin
@@ -576,7 +576,7 @@ begin
 
       vRALClient.Request.Clear;
       vRALClient.Request.Params.AddParam('SQL', vStringStreamAux, rpkBODY);
-      vRALClient.Request.Params.AddParam('ParamCount', Self.Params.Count.ToString, rpkBODY);
+      vRALClient.Request.Params.AddParam('ParamCount', StringRAL(Self.Params.Count.ToString), rpkBODY);
 
       for i := 0 to Self.Params.Count - 1 do
       begin
@@ -612,17 +612,17 @@ begin
         end;
 
         if Self.Params[i].IsNull then
-          vRALClient.Request.Params.AddParam('N' + i.ToString, 'true', rpkBODY)
+          vRALClient.Request.Params.AddParam('N' + StringRAL(i.ToString), 'true', rpkBODY)
         else
-          vRALClient.Request.Params.AddParam('N' + i.ToString, 'false', rpkBODY);
+          vRALClient.Request.Params.AddParam('N' + StringRAL(i.ToString), 'false', rpkBODY);
 
         TMemoryStream(vStreamAux).Clear;
         vBinaryWriter.Write(vBytesAux);
         vStreamAux.Position := 0;
 
-        vRALClient.Request.Params.AddParam('P' + i.ToString, vStreamAux, rpkBODY);
+        vRALClient.Request.Params.AddParam('P' + StringRAL(i.ToString), vStreamAux, rpkBODY);
 
-        vRALClient.Request.Params.AddParam('F' + i.ToString, RALFieldTypeName(Self.Params[i].DataType), rpkBODY);
+        vRALClient.Request.Params.AddParam('F' + StringRAL(i.ToString), RALFieldTypeName(Self.Params[i].DataType), rpkBODY);
       end;
 
       vRALClient.Request.Params.AddParam('Type', '0', rpkBODY);
@@ -751,8 +751,8 @@ begin
 
       { Read once: both queries get the same text, and OnValidateSQL has to see
         it before either of them reaches the database }
-      vSQL := TStringStream(vAuxStringStream).DataString;
-      vType := ARequest.ParamByName('Type').AsString;
+      vSQL := StringRAL(TStringStream(vAuxStringStream).DataString);
+      vType := StringRAL(ARequest.ParamByName('Type').AsString);
       CheckSQL(ARequest, vSQL);
       if vType = '1' then
         CheckApplyUpdates(ARequest, vSQL);
@@ -762,26 +762,26 @@ begin
         guarded. Both queries are freed in the finally below. }
       vQueryAux := TFDQuery.Create(nil);
       vQueryAux.Connection := vAuxConnClone;
-      vQueryAux.SQL.Text := vSQL;
+      vQueryAux.SQL.Text := string(vSQL);
 
       if vType = '1' then
       begin
         vQueryAux2 := TFDQuery.Create(nil);
         vQueryAux2.Connection := vAuxConnClone;
-        vQueryAux2.SQL.Text := vSQL;
+        vQueryAux2.SQL.Text := string(vSQL);
       end;
 
-      if StrToInt(ARequest.ParamByName('ParamCount').AsString) > 0 then
+      if StrToInt(string(ARequest.ParamByName('ParamCount').AsString)) > 0 then
       begin
         if vQueryAux.Params.Count > 0 then
           vNeedAddParam := false;
 
-        for i := 0 to StrToInt(ARequest.ParamByName('ParamCount').AsString) - 1 do
+        for i := 0 to StrToInt(string(ARequest.ParamByName('ParamCount').AsString)) - 1 do
         begin
           TMemoryStream(vAuxParamStream).Clear;
           vAuxParamStream.Position := 0;
 
-          ARequest.ParamByName('P' + i.ToString).SaveToStream(vAuxParamStream);
+          ARequest.ParamByName('P' + StringRAL(i.ToString)).SaveToStream(vAuxParamStream);
           vAuxParamStream.Position := 0;
 
           vBytesAux := vBinaryReader.ReadBytes(vAuxParamStream.Size);
@@ -790,7 +790,7 @@ begin
             vQueryAux.Params.Add;
 
           vQueryAux.Params[i].DataType :=
-            RALNameToFieldType(ARequest.ParamByName('F' + i.ToString).AsString);
+            RALNameToFieldType(StringRAL(ARequest.ParamByName('F' + StringRAL(i.ToString)).AsString));
 
           { SetData wants the length in CHARACTERS for string types; the
             buffer arrives in bytes, so a wide string halves it }
@@ -799,7 +799,7 @@ begin
           else
             vQueryAux.Params[i].SetData(PByte(vBytesAux), Length(vBytesAux));
 
-          if ARequest.ParamByName('N' + i.ToString).AsString = 'true' then
+          if ARequest.ParamByName('N' + StringRAL(i.ToString)).AsString = 'true' then
             vQueryAux.Params[i].Clear;
 
           if vType = '1' then
@@ -808,14 +808,14 @@ begin
               vQueryAux2.Params.Add;
 
             vQueryAux2.Params[i].DataType :=
-              RALNameToFieldType(ARequest.ParamByName('F' + i.ToString).AsString);
+              RALNameToFieldType(StringRAL(ARequest.ParamByName('F' + StringRAL(i.ToString)).AsString));
 
             if vQueryAux2.Params[i].DataType in [ftWideString, ftFixedWideChar, ftWideMemo] then
               vQueryAux2.Params[i].SetData(PByte(vBytesAux), Length(vBytesAux) div SizeOf(WideChar))
             else
               vQueryAux2.Params[i].SetData(PByte(vBytesAux), Length(vBytesAux));
 
-            if ARequest.ParamByName('N' + i.ToString).AsString = 'true' then
+            if ARequest.ParamByName('N' + StringRAL(i.ToString)).AsString = 'true' then
               vQueryAux2.Params[i].Clear;
           end;
         end;
@@ -872,7 +872,7 @@ begin
         end;
 
         AResponse.Params.AddParam('AffectedRows',
-          vQueryAux2.Delta.DataView.Rows.Count.ToString, rpkBODY);
+          StringRAL(vQueryAux2.Delta.DataView.Rows.Count.ToString), rpkBODY);
       end
       else if vType = '0' then
       begin
@@ -886,7 +886,7 @@ begin
         vAuxStream := nil;
 
         AResponse.Params.AddParam('AffectedRows',
-          vQueryAux.RowsAffected.ToString, rpkBODY);
+          StringRAL(vQueryAux.RowsAffected.ToString), rpkBODY);
 
         vQueryAux.Close;
       end
@@ -895,7 +895,7 @@ begin
         vQueryAux.ExecSQL;
 
         AResponse.Params.AddParam('AffectedRows',
-          vQueryAux.RowsAffected.ToString, rpkBODY);
+          StringRAL(vQueryAux.RowsAffected.ToString), rpkBODY);
 
         vQueryAux.Close;
       end
@@ -924,10 +924,10 @@ begin
           if vRALServer <> nil then
             AResponse.ResponseText := vRALServer.ErrorText(e)
           else
-            AResponse.ResponseText := e.Message;
+            AResponse.ResponseText := StringRAL(e.Message);
         end
         else
-          AResponse.ResponseText := e.Message;
+          AResponse.ResponseText := StringRAL(e.Message);
       end;
     end
   finally
@@ -945,7 +945,7 @@ end;
 
 procedure TRALFDConnection.SetDriverName(const value: StringRAL);
 begin
-  TFDConnection(Self).DriverName := value;
+  TFDConnection(Self).DriverName := string(value);
 end;
 
 procedure TRALFDConnection.SetOnQueryAfterOpen(const value: TOnQueryAfterOpen);
@@ -979,7 +979,7 @@ begin
     vRALModule := TRALModuleRoutes.Create(Self);
     vRALModule.Server := vRALServer;
 
-    vRALModule.CreateRoute(Self.Name + 'Route/Query', OnReplyQuery);
+    vRALModule.CreateRoute(StringRAL(Self.Name) + 'Route/Query', OnReplyQuery);
   end;
 
 end;

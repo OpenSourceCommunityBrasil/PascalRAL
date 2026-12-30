@@ -303,6 +303,7 @@ var
   vHash: TRALDigest64;
   vP: TRALEdPoint;
 begin
+  Result := nil;
   ExpandSeed(ASeed, vHash);
   ScalarBase(vP, vHash);
   SetLength(Result, 32);
@@ -319,6 +320,7 @@ var
   vPrefix, vRPack, vPub: TBytes;
   vI, vJ: IntegerRAL;
 begin
+  Result := nil;
   ExpandSeed(ASeed, vHash);
   ScalarBase(vP, vHash);
   SetLength(vPub, 32);

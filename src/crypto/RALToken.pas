@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, DateUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALSHA2_32, RALSHA2_64, RALHashBase,
+  RALExceptions, RALErrorCodes, RALTypes, RALSHA2_32, RALSHA2_64, RALHashBase,
   RALBase64, RALMD5, RALJson, RALTools, RALJWS;
 
 type
@@ -26,6 +26,7 @@ function RALJWTAlgorithmIsAsymmetric(AAlgorithm: TRALJWTAlgorithm): boolean;
 
 type
 
+  {$M+}
   /// The user name and password of a Basic credential and their base64 form.
   TRALAuthBasic = class
   private
@@ -42,6 +43,7 @@ type
     /// The user name.
     property UserName: StringRAL read FUserName write FUserName;
   end;
+  {$M-}
 
   /// Class for header definitions of JWT Token
   TRALJWTHeader = class(TPersistent)
@@ -132,6 +134,7 @@ type
     property Subject: StringRAL read FSubject write FSubject;
   end;
 
+  {$M+}
   /// Class for the JWT structure definition
   TRALJWT = class
   private
@@ -187,6 +190,7 @@ type
     /// The signed token; assigning it reads header, claims and signature.
     property Token: StringRAL read GetToken write SetToken;
   end;
+  {$M-}
 
   /// What a Digest challenge says (RFC 7616), and the client's counters
   TRALDigestParams = class(TPersistent)
@@ -237,6 +241,7 @@ type
     property UserHash: boolean read FUserHash write FUserHash;
   end;
 
+  {$M+}
   /// Digest computations (RFC 7616, answers RFC 2617 and 2069 servers too)
   TRALDigest = class
   private
@@ -291,6 +296,7 @@ type
     /// The user name.
     property UserName: StringRAL read FUserName write FUserName;
   end;
+  {$M-}
 
 { Reads the auth-params of an Authorization or WWW-Authenticate value into
   AList as name=value, quoted-strings unquoted and unescaped (RFC 9110 11.2).
@@ -385,7 +391,7 @@ begin
           Inc(AIndex);
           vChar := AValue[AIndex];
         end;
-        APiece.Value := APiece.Value + vChar;
+        APiece.Value := APiece.Value + StringRAL(vChar);
         Inc(AIndex);
       end;
       Inc(AIndex); // the closing quote
@@ -425,7 +431,7 @@ begin
     if (not vPiece.IsPair) and (vPiece.Name = '') then
       Continue; // a stray byte
     if vPiece.IsPair then
-      AList.Add(LowerCase(vPiece.Name) + '=' + vPiece.Value)
+      AList.Add(LowerCase(string(vPiece.Name)) + '=' + string(vPiece.Value))
     else if vFirst then
       Result := vPiece.Name
     else
@@ -445,11 +451,11 @@ var
   begin
     if vStart < 0 then
       Exit;
-    vText := Trim(Copy(AValue, vStart - POSINISTR + 1, AUntil - vStart));
+    vText := StringRAL(Trim(string(Copy(AValue, vStart - POSINISTR + 1, AUntil - vStart))));
     while (vText <> '') and (vText[RALHighStr(vText)] = ',') do
-      vText := Trim(Copy(vText, 1, Length(vText) - 1));
+      vText := StringRAL(Trim(string(Copy(vText, 1, Length(vText) - 1))));
     if vText <> '' then
-      AList.Add(vText);
+      AList.Add(string(vText));
   end;
 
 begin
@@ -461,10 +467,10 @@ begin
     if (not vPiece.IsPair) and (vPiece.Name = '') then
       Continue; // a stray byte: never a scheme
     { a bare token right after a scheme is its token68, not a new scheme }
-    if (not vPiece.IsPair) and ((vStart < 0) or (Pos('=', vPiece.Name) = 0)) then
+    if (not vPiece.IsPair) and ((vStart < 0) or (Pos(StringRAL('='), vPiece.Name) = 0)) then
     begin
-      if (vStart >= 0) and (Pos(StringRAL(' '), Trim(Copy(AValue, vStart - POSINISTR + 1,
-          vPiece.First - vStart))) = 0) then
+      if (vStart >= 0) and (Pos(StringRAL(' '), StringRAL(Trim(string(Copy(AValue, vStart - POSINISTR + 1,
+          vPiece.First - vStart))))) = 0) then
         Continue; // "Scheme token68": the token belongs to the scheme
       Flush(vPiece.First);
       vStart := vPiece.First;
@@ -475,8 +481,8 @@ end;
 
 function RALQuoteString(const AValue: StringRAL): StringRAL;
 begin
-  Result := StringReplace(AValue, '\', '\\', [rfReplaceAll]);
-  Result := '"' + StringReplace(Result, '"', '\"', [rfReplaceAll]) + '"';
+  Result := StringRAL(StringReplace(string(AValue), '\', '\\', [rfReplaceAll]));
+  Result := '"' + StringRAL(StringReplace(string(Result), '"', '\"', [rfReplaceAll])) + '"';
 end;
 
 { TRALDigestParams }
@@ -552,7 +558,7 @@ function TRALDigest.Authorization: StringRAL;
 var
   vNC, vHA1, vUser: StringRAL;
 begin
-  vNC := LowerCase(IntToHex(FParams.NC, 8));
+  vNC := StringRAL(LowerCase(IntToHex(FParams.NC, 8)));
   { a cnonce the server cannot predict: it is what makes the client's half of
     the response fresh }
   FParams.CNonce := RALBase64UrlEncode(RandomBytes(16));
@@ -600,7 +606,7 @@ begin
   end;
   try
     vHash.OutputType := rhotHex;
-    Result := LowerCase(vHash.HashAsString(AValue));
+    Result := StringRAL(LowerCase(string(vHash.HashAsString(AValue))));
   finally
     vHash.Free;
   end;
@@ -624,13 +630,13 @@ begin
   vList := TStringList.Create;
   try
     vScheme := RALParseAuthParams(AChallenge, vList);
-    if (vScheme <> '') and not SameText(vScheme, 'Digest') then
+    if (vScheme <> '') and not SameText(string(vScheme), 'Digest') then
       Exit;
 
     vAlgorithm := tdaMD5;
     vSess := False;
     if (vList.Values['algorithm'] <> '') and
-       not ParseAlgorithm(vList.Values['algorithm'], vAlgorithm, vSess) then
+       not ParseAlgorithm(StringRAL(vList.Values['algorithm']), vAlgorithm, vSess) then
       Exit;
     if vList.Values['nonce'] = '' then
       Exit;
@@ -638,24 +644,24 @@ begin
     FParams.Clear;
     FParams.Algorithm := vAlgorithm;
     FParams.SessAlgorithm := vSess;
-    FParams.Realm := vList.Values['realm'];
-    FParams.Nonce := vList.Values['nonce'];
-    FParams.Opaque := vList.Values['opaque'];
-    FParams.Domain := vList.Values['domain'];
-    FParams.Charset := vList.Values['charset'];
+    FParams.Realm := StringRAL(vList.Values['realm']);
+    FParams.Nonce := StringRAL(vList.Values['nonce']);
+    FParams.Opaque := StringRAL(vList.Values['opaque']);
+    FParams.Domain := StringRAL(vList.Values['domain']);
+    FParams.Charset := StringRAL(vList.Values['charset']);
     FParams.Stale := SameText(vList.Values['stale'], 'true');
     FParams.UserHash := SameText(vList.Values['userhash'], 'true');
 
     { qop is a list the server offers; the response names one. auth is the
       one this client does - auth-int needs the body as it goes on the wire }
-    vQop := vList.Values['qop'];
+    vQop := StringRAL(vList.Values['qop']);
     if vQop <> '' then
     begin
-      vQop := StringReplace(vQop, ' ', '', [rfReplaceAll]) + ',';
+      vQop := StringRAL(StringReplace(string(vQop), ' ', '', [rfReplaceAll]) + ',');
       while vQop <> '' do
       begin
         vInt := Pos(StringRAL(','), vQop);
-        vItem := LowerCase(Copy(vQop, 1, vInt - 1));
+        vItem := StringRAL(LowerCase(string(Copy(vQop, 1, vInt - 1))));
         Delete(vQop, 1, vInt);
         if vItem = 'auth' then
           FParams.Qop := 'auth';
@@ -674,7 +680,7 @@ class function TRALDigest.ParseAlgorithm(const AName: StringRAL;
 var
   vName: StringRAL;
 begin
-  vName := UpperCase(Trim(AName));
+  vName := StringRAL(UpperCase(Trim(string(AName))));
   ASess := Copy(vName, Length(vName) - 4, 5) = '-SESS';
   if ASess then
     vName := Copy(vName, 1, Length(vName) - 5);
@@ -829,7 +835,7 @@ begin
     whole "key=value" line, and a key twice is invalid JSON. Renewing a token
     (OnRenewToken) sets claims again }
   DelClaim(AKey);
-  FCustomClaims.Add(AKey + '=' + AValue);
+  FCustomClaims.Add(string(AKey + '=' + AValue));
 end;
 
 procedure TRALJWTParams.AssignTo(Dest: TPersistent);
@@ -865,7 +871,7 @@ procedure TRALJWTParams.DelClaim(const AKey: StringRAL);
 var
   vInt: IntegerRAL;
 begin
-  vInt := FCustomClaims.IndexOfName(AKey);
+  vInt := FCustomClaims.IndexOfName(string(AKey));
   if vInt >= 0 then
     FCustomClaims.Delete(vInt);
 end;
@@ -918,7 +924,7 @@ begin
     vInt := 0;
     while vInt < FCustomClaims.Count do
     begin
-      vJson.Add(FCustomClaims.Names[vInt], FCustomClaims.ValueFromIndex[vInt]);
+      vJson.Add(StringRAL(FCustomClaims.Names[vInt]), StringRAL(FCustomClaims.ValueFromIndex[vInt]));
       vInt := vInt + 1;
     end;
 
@@ -938,7 +944,7 @@ end;
 
 function TRALJWTParams.GetClaim(const AKey: StringRAL): StringRAL;
 begin
-  Result := FCustomClaims.Values[AKey];
+  Result := StringRAL(FCustomClaims.Values[string(AKey)]);
 end;
 
 function TRALJWTParams.HasAudience(const AAudience: StringRAL): boolean;
@@ -947,7 +953,7 @@ var
   vInt: IntegerRAL;
 begin
   Result := FAudience = AAudience;
-  if Result or (Copy(Trim(FAudience), 1, 1) <> '[') then
+  if Result or (Copy(Trim(string(FAudience)), 1, 1) <> '[') then
     Exit;
   vJson := nil;
   try
@@ -1011,14 +1017,14 @@ begin
           if vValue.JsonType = rjtNumber then
             FExpiration := RALGMTToDateTime(UnixToDateTime(vValue.AsInteger))
           else
-            FExpiration := StrToDateTimeDef(vValue.AsString, 0);
+            FExpiration := StrToDateTimeDef(string(vValue.AsString), 0);
         end
         else if RALSameName(vName, 'iat') then
         begin
           if vValue.JsonType = rjtNumber then
             FIssuedAt := RALGMTToDateTime(UnixToDateTime(vValue.AsInteger))
           else
-            FIssuedAt := StrToDateTimeDef(vValue.AsString, 0);
+            FIssuedAt := StrToDateTimeDef(string(vValue.AsString), 0);
         end
         else if RALSameName(vName, 'iss') then
         begin
@@ -1033,7 +1039,7 @@ begin
           if vValue.JsonType = rjtNumber then
             FNotBefore := RALGMTToDateTime(UnixToDateTime(vValue.AsInteger))
           else
-            FNotBefore := StrToDateTimeDef(vValue.AsString, 0);
+            FNotBefore := StrToDateTimeDef(string(vValue.AsString), 0);
         end
         else if RALSameName(vName, 'sub') then
         begin
@@ -1262,8 +1268,8 @@ var
   vStr: StringRAL;
 begin
   // JSON writers may escape / as \/
-  AHeader := StringReplace(AHeader, '\/', '/', [rfReplaceAll]);
-  APayload := StringReplace(APayload, '\/', '/', [rfReplaceAll]);
+  AHeader := StringRAL(StringReplace(string(AHeader), '\/', '/', [rfReplaceAll]));
+  APayload := StringRAL(StringReplace(string(APayload), '\/', '/', [rfReplaceAll]));
 
   vStr := TRALBase64.Encode(AHeader);
   vStr := TRALBase64.ToBase64Url(vStr);

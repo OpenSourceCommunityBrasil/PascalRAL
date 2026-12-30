@@ -11,7 +11,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALConsts, RALTools, RALThreadSafe, RALPlugin, RALRequest, RALResponse,
+  RALTypes, RALTools, RALThreadSafe, RALPlugin, RALRequest, RALResponse,
   RALRoutes;
 
 type
@@ -156,7 +156,7 @@ end;
 
 procedure TRALCORSOptions.AddAllowHeader(AValue: StringRAL);
 begin
-  FAllowHeaders.Add(AValue);
+  FAllowHeaders.Add(string(AValue));
 end;
 
 procedure TRALCORSOptions.AssignTo(Dest: TPersistent);
@@ -182,7 +182,7 @@ var
   vList, vItem: StringRAL;
   vInt: IntegerRAL;
 begin
-  vList := Trim(FAllowOrigin);
+  vList := StringRAL(Trim(string(FAllowOrigin)));
   if (vList = '*') or (vList = '') then
     Exit(vList);
 
@@ -193,13 +193,13 @@ begin
   Result := '';
   if ARequestOrigin = '' then
     Exit;
-  vList := StringReplace(vList, ',', ' ', [rfReplaceAll]);
+  vList := StringRAL(StringReplace(string(vList), ',', ' ', [rfReplaceAll]));
   while vList <> '' do
   begin
     vInt := Pos(StringRAL(' '), vList);
     if vInt = 0 then
       vInt := Length(vList) + 1;
-    vItem := Trim(Copy(vList, 1, vInt - 1));
+    vItem := StringRAL(Trim(string(Copy(vList, 1, vInt - 1))));
     Delete(vList, 1, vInt);
     // scheme and host are case-insensitive; a trailing slash is not part of
     // an origin, but a configured one with it should still match
@@ -273,7 +273,7 @@ begin
   AResponse.Params.AddParam(gHdrAllowHeaders, FOptions.GetAllowHeaders, rpkHEADER);
 
   if FOptions.MaxAge > 0 then
-    AResponse.Params.AddParam(gHdrMaxAge, IntToStr(FOptions.MaxAge), rpkHEADER);
+    AResponse.Params.AddParam(gHdrMaxAge, StringRAL(IntToStr(FOptions.MaxAge)), rpkHEADER);
 end;
 
 class function TRALCORSPlugin.DefaultPriority: IntegerRAL;

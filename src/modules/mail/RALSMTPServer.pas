@@ -14,7 +14,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALBase64, RALServer, RALRequest, RALResponse,
-  RALRoutes, RALCustomObjects, RALStream, RALSocket, RALSocketLoop, RALTLS, RALTLSLayer,
+  RALCustomObjects, RALStream, RALSocket, RALSocketLoop, RALTLS, RALTLSLayer,
   RALSCRAM, RALMailMIME;
 
 const
@@ -506,6 +506,7 @@ function HeloName(const AArgs: RawByteString): RawByteString;
 var
   vInt, vLen: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AArgs));
   vLen := 0;
   for vInt := 1 to Length(AArgs) do
@@ -526,6 +527,7 @@ function UpperAscii(const AText: RawByteString): RawByteString;
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AText));
   for vInt := 1 to Length(AText) do
     if AText[vInt] in ['a'..'z'] then
@@ -1368,14 +1370,14 @@ begin
   vCode := 250;
   vReply := '2.1.0 ok';
   if Assigned(FServer.FOnMailFrom) then
-    FServer.FOnMailFrom(FServer, FSession, UTF8ToString(vPath), vCode, vReply);
+    FServer.FOnMailFrom(FServer, FSession, vPath, vCode, vReply);
   if vCode >= 400 then
   begin
     Reply(StringRAL(IntToStr(vCode)) + ' ' + vReply);
     Exit;
   end;
   ResetTransaction;
-  FEnvelope.FFrom := UTF8ToString(vPath);
+  FEnvelope.FFrom := vPath;
   FEnvelope.FBody8Bit := SameText(string(ParamValue(vParams, 'BODY')), '8BITMIME');
   FEnvelope.FUTF8 := ParamValue(vParams, 'SMTPUTF8') <> '';
   // MAIL was given, even for the null reverse path
@@ -1408,9 +1410,9 @@ begin
   vCode := 250;
   vReply := '2.1.5 ok';
   if Assigned(FServer.FOnRcptTo) then
-    FServer.FOnRcptTo(FServer, FSession, UTF8ToString(vPath), vCode, vReply);
+    FServer.FOnRcptTo(FServer, FSession, vPath, vCode, vReply);
   if vCode < 400 then
-    FEnvelope.FRecipients.Add(string(UTF8ToString(vPath)));
+    FEnvelope.FRecipients.Add(string(vPath));
   Reply(StringRAL(IntToStr(vCode)) + ' ' + vReply);
 end;
 
@@ -1622,7 +1624,7 @@ begin
             vUser := Copy(vPart, 6, MaxInt)
           else if (Copy(vPart, 1, 2) = 'n,') and (RALMailPos('a=', vPart) > 0) then
             vUser := Copy(vPart, RALMailPos('a=', vPart) + 2, MaxInt)
-          else if SameText(Copy(vPart, 1, 12), 'auth=Bearer ') then
+          else if SameText(string(Copy(vPart, 1, 12)), 'auth=Bearer ') then
             vToken := Copy(vPart, 13, MaxInt);
         end;
       finally

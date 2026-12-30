@@ -1463,6 +1463,7 @@ var
   vPos: Int64;
   vUsed, vGot, vScan, vLine: Integer;
 begin
+  Result := '';
   vPos := AData.Position;
   SetLength(Result, 65536);
   vUsed := 0;
@@ -1859,7 +1860,7 @@ end;
 
 procedure TRALMailVerifier.CheckDMARCDomain(AResult: TRALMailVerifyResult; const AFrom: StringRAL);
 var
-  vFrom, vOrg, vRecord, vTag, vVal, vSP: StringRAL;
+  vFrom, vOrg, vRecord, vTag, vVal: StringRAL;
   vFound, vTemp, vAtOrg, vValid, vStrictDKIM, vStrictSPF, vHasRua, vHasSP: Boolean;
   vPolicy, vSub: TRALDMARCPolicy;
   vPct, vInt, vPos, vStart: Integer;
@@ -1968,7 +1969,6 @@ begin
       else if vTag = 'rua' then
         vHasRua := vVal <> '';
     end;
-  vSP := '';
   if not vValid then
   begin
     if not vHasRua then

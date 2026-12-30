@@ -805,8 +805,7 @@ begin
           vUID := StrToInt64Def(ChangeFileExt(vSearch.Name, ''), -1);
           if vUID >= 0 then
             vFiles.Add(Format('%.12d %d %d', [vUID, Int64(vSearch.Size),
-              DateToUnix(RALDateTimeToGMT(
-                {$IFDEF FPC}FileDateToDateTime(vSearch.Time){$ELSE}vSearch.TimeStamp{$ENDIF}))]));
+              DateToUnix(RALDateTimeToGMT(vSearch.TimeStamp))]));
         until FindNext(vSearch) <> 0;
       finally
         FindClose(vSearch);
@@ -863,7 +862,6 @@ begin
       except
         vOk := False;
       end;
-    vChanged := False;
     if not vOk then
     begin
       // no usable index: the files are the truth, with a new UIDVALIDITY
@@ -976,7 +974,7 @@ function TRALMailStore.Root: string;
 begin
   if FFolder = '' then
     raise ERALMailStoreError.CreateKind(mekIO, StringRAL(emMailStoreNoFolder));
-  Result := IncludeTrailingPathDelimiter(UTF8ToString(FFolder));
+  Result := IncludeTrailingPathDelimiter(string(FFolder));
 end;
 
 function TRALMailStore.UserDir(const AUser: StringRAL): string;
@@ -1537,6 +1535,7 @@ var
   vRecords: RawByteString;
   vList: TStringList;
 begin
+  Result := nil;
   vBox := TRALMailbox(OpenLocked(AUser, AMailbox));
   vList := TStringList.Create;
   try
@@ -1597,6 +1596,7 @@ var
   vTake: boolean;
   vRecords: RawByteString;
 begin
+  Result := nil;
   vBox := TRALMailbox(OpenLocked(AUser, AName));
   vWanted := TStringList.Create;
   try

@@ -15,8 +15,8 @@ uses
   Windows,
   {$ENDIF}
   Classes, SysUtils, SyncObjs, DateUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools, RALPlugin, RALServer,
-  RALRSA, RALX509, RALASN1, RALTLSLayer, RALSSLPlugin;
+  RALExceptions, RALErrorCodes, RALTypes, RALTools, RALPlugin, RALServer,
+  RALRSA, RALX509, RALTLSLayer, RALSSLPlugin;
 
 type
   /// Where a TRALSelfSignedPlugin stands
@@ -139,17 +139,11 @@ type
     function GetNotBefore: TDateTime;
     function GetPfxFile: string;
     function GetPrivateKeyFile: string;
-    /// whether ACert is the one in this plugin's own files
-    function IsOwnCertificate(ACert: TRALX509Certificate): boolean;
     /// a new key and certificate; ACN and AHosts empty = the properties
     procedure MakeCertificate(const ACN: StringRAL; AHosts: TStrings;
       out AKey: TRALRSAKey; out ACert: TRALX509Certificate);
     /// decides, makes and hands the certificate to the engine
     procedure Provision;
-    { reads what the engine was given; nil when it cannot be read. AMissing
-      says the engine names files that do not exist. }
-    function ReadEngineCertificate(const ATLS: TRALTLSCertificate;
-      out AMissing: boolean): TRALX509Certificate;
     /// Sets State and LastError and fires OnError.
     procedure ReportError(AError: Exception);
     /// writes the certificate in use to the target files and the PFX
@@ -469,6 +463,7 @@ var
   vBytes: TBytes;
   vInt: IntegerRAL;
 begin
+  Result := '';
   vBytes := RandomBytes(24);
   SetLength(Result, Length(vBytes));
   for vInt := 0 to High(vBytes) do
@@ -588,25 +583,6 @@ begin
     Result := IncludeTrailingPathDelimiter(string(FFolder)) + Result
   else
     Result := RALSelfSignedDefaultFolder + Result;
-end;
-
-function TRALSelfSignedPlugin.IsOwnCertificate(ACert: TRALX509Certificate): boolean;
-var
-  vOwn: TRALX509Certificate;
-begin
-  Result := False;
-  if not FileExists(BaseName + '.crt') then
-    Exit;
-  try
-    vOwn := TRALX509Certificate.FromFile(BaseName + '.crt');
-    try
-      Result := RALSameBytes(vOwn.DER, ACert.DER);
-    finally
-      vOwn.Free;
-    end;
-  except
-    Result := False;
-  end;
 end;
 
 function TRALSelfSignedPlugin.EffectivePfxPassword: StringRAL;
@@ -814,43 +790,6 @@ begin
 
   if vCreated and Assigned(FOnCertificateCreated) then
     FOnCertificateCreated(Self, FCertificate.FingerprintSHA256);
-end;
-
-function TRALSelfSignedPlugin.ReadEngineCertificate(const ATLS: TRALTLSCertificate;
-  out AMissing: boolean): TRALX509Certificate;
-var
-  vData: TBytes;
-begin
-  Result := nil;
-  AMissing := False;
-  try
-    if Length(ATLS.CertificateDER) > 0 then
-      Result := TRALX509Certificate.Create(ATLS.CertificateDER)
-    else if ATLS.CertificatePEM <> '' then
-      Result := TRALX509Certificate.FromPEM(ATLS.CertificatePEM)
-    else if ATLS.CertificateFile <> '' then
-    begin
-      if FileExists(string(ATLS.CertificateFile)) then
-        Result := TRALX509Certificate.FromFile(string(ATLS.CertificateFile))
-      else
-        AMissing := True;
-    end
-    else if ATLS.PfxFile <> '' then
-    begin
-      if not FileExists(string(ATLS.PfxFile)) then
-        AMissing := True
-      else
-      begin
-        { a "PFX" that is a PEM holding the certificate and the key is read
-          here; a real PKCS#12 only when the engine could (it filled the DER) }
-        vData := RALReadFileBytes(string(ATLS.PfxFile));
-        if IsPem(RALBytesToString(vData)) then
-          Result := TRALX509Certificate.FromPEM(RALBytesToString(vData));
-      end;
-    end;
-  except
-    FreeAndNil(Result);
-  end;
 end;
 
 procedure TRALSelfSignedPlugin.Provision;

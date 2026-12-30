@@ -6,7 +6,7 @@ interface
 uses
   Classes, SysUtils, DB,
   RALExceptions, RALErrorCodes, RALTypes, RALStorage, RALTools, RALMIMETypes,
-  RALStorageTypes, RALConsts, RALStream;
+  RALStorageTypes, RALStream;
 
 type
 
@@ -126,7 +126,7 @@ begin
   for vInt := 0 to Pred(ADataset.FieldCount) do
   begin
     // name
-    WriteString(AStream, CharCaseValue(ADataset.Fields[vInt].FieldName));
+    WriteString(AStream, CharCaseValue(StringRAL(ADataset.Fields[vInt].FieldName)));
 
     // type
     vType := TRALDB.FieldTypeToRALFieldType(ADataset.Fields[vInt].DataType);
@@ -182,7 +182,7 @@ begin
             sftQWord    : WriteInt64(AStream, ADataset.Fields[vInt].AsLargeInt);
             sftDouble   : WriteFloat(AStream, ADataset.Fields[vInt].AsFloat);
             sftBoolean  : WriteBoolean(AStream, ADataset.Fields[vInt].AsBoolean);
-            sftString   : WriteString(AStream, ADataset.Fields[vInt].AsString);
+            sftString   : WriteString(AStream, StringRAL(ADataset.Fields[vInt].AsString));
             sftBlob     : begin
               vMem := TMemoryStream.Create;
               try
@@ -306,7 +306,6 @@ function TRALStorageBIN.ReadHeader(AStream: TStream): boolean;
 var
   vHeader: TBytes;
 begin
-  Result := False;
   SetLength(vHeader, 4);
   AStream.Read(vHeader[0], 4);
 
@@ -367,7 +366,7 @@ begin
       raise ERALException.Create(ecStorageInvalidBinary);
 
     vField := ADataset.FieldDefs.AddFieldDef;
-    vField.Name := vName;
+    vField.Name := string(vName);
     vField.DataType := vType;
 
     if FFieldTypes[vInt] in [sftString, sftBCD] then
@@ -397,7 +396,7 @@ begin
   // the fields may be loaded already, and FieldDefs is not reliable then
   for vInt := 0 to Pred(ADataset.FieldCount) do
   begin
-    vName := ADataset.Fields[vInt].FieldName;
+    vName := StringRAL(ADataset.Fields[vInt].FieldName);
 
     for vSize := 0 to Pred(vFields) do
     begin

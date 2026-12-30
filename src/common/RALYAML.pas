@@ -111,6 +111,7 @@ var
   end;
 
 begin
+  Result := '';
   vLen := 2;
   for vInt := POSINISTR to RALHighStr(AText) do
     case Ord(AText[vInt]) of

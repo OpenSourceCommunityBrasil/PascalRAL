@@ -24,7 +24,7 @@ interface
 
 uses
   SysUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALTools, RALConsts;
+  RALExceptions, RALErrorCodes, RALTypes, RALTools;
 
 type
   { A non-negative integer: 32-bit limbs, least significant first, no zero limb at the
@@ -181,6 +181,7 @@ function BigFromBytes(const ABytes: TBytes): TRALBigNum;
 var
   vInt, vLimb, vShift: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, (Length(ABytes) + 3) div 4);
   for vInt := 0 to High(Result) do
     Result[vInt] := 0;
@@ -199,6 +200,7 @@ function BigToBytes(const A: TRALBigNum; ALength: IntegerRAL): TBytes;
 var
   vBytes, vInt, vPos: IntegerRAL;
 begin
+  Result := nil;
   vBytes := (BigBitLength(A) + 7) div 8;
   if ALength < vBytes then
     ALength := vBytes;
@@ -231,6 +233,7 @@ var
   vInt, vNibble, vPos, vLen: IntegerRAL;
   vChar: AnsiChar;
 begin
+  Result := nil;
   { written by index: a CharRAL appended to a StringRAL converts twice on
     Delphi }
   SetLength(vDigits, Length(AHex));
@@ -361,6 +364,7 @@ var
   vCarry: Cardinal;
   vA, vB: Cardinal;
 begin
+  Result := nil;
   vLen := Length(A);
   if Length(B) > vLen then
     vLen := Length(B);
@@ -392,6 +396,7 @@ var
   vBorrow: Cardinal;
   vB: Cardinal;
 begin
+  Result := nil;
   if BigCompare(A, B) < 0 then
     raise ERALBigNum.Create(ecBigNumNegative);
 
@@ -744,6 +749,7 @@ function PadLimbs(const A: TRALBigNum; ASize: IntegerRAL): TRALBigNum;
 var
   vInt: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, ASize);
   for vInt := 0 to ASize - 1 do
     if vInt < Length(A) then

@@ -7,7 +7,7 @@ interface
 
 uses
   Classes, SysUtils, TypInfo, SyncObjs, Contnrs,
-  RALTypes, RALConsts, RALTools, RALMIMETypes, RALJson, RALResponse, RALExceptions,
+  RALTypes, RALTools, RALMIMETypes, RALJson, RALResponse, RALExceptions,
   RALErrorCodes, RALHtml, RALThreadSafe;
 
 const
@@ -2431,6 +2431,7 @@ var
   vCompiled: TObject;
   vStream: TMemoryStream;
 begin
+  Result := '';
   vCompiled := Compile('', ASource);
   vStream := TMemoryStream.Create;
   try
@@ -2449,6 +2450,7 @@ function TRALTemplateEngine.RenderText(const AName: StringRAL;
 var
   vStream: TMemoryStream;
 begin
+  Result := '';
   vStream := TMemoryStream.Create;
   try
     Render(AName, AData, vStream, False);

@@ -150,7 +150,7 @@ type
     constructor Create(AOwner: TComponent); overload; override;
     /// A Basic authenticator; the overload takes the user and password.
     constructor Create(AOwner: TComponent; const AUser: StringRAL;
-                       const APassword: StringRAL); overload;
+                       const APassword: StringRAL); reintroduce; overload;
 
     { False: the user and the password are fixed, so sending them again after a
       401 changes nothing, and a brute force plugin would count the refusal twice. }
@@ -181,7 +181,7 @@ type
     constructor Create(AOwner: TComponent); overload; override;
     /// A Basic authenticator; the overload takes the one user and password.
     constructor Create(AOwner: TComponent; const AUser: StringRAL;
-                       const APassword: StringRAL); overload;
+                       const APassword: StringRAL); reintroduce; overload;
 
     /// Validation process of the authentication is made here
     procedure Validate(ARequest: TRALRequest; AResponse: TRALResponse); override;
@@ -665,7 +665,7 @@ function TRALServerJWTAuth.HasSecretKey(AResponse: TRALResponse): boolean;
 begin
   Result := (FKeys.Count > 0) or (RALTrim(FSignSecretKey) <> '');
   if not Result then
-    AResponse.AnswerError(HTTP_InternalError, emJWTNoSecretKey);
+    AResponse.AnswerError(HTTP_InternalError, StringRAL(emJWTNoSecretKey));
 end;
 
 function TRALServerJWTAuth.CanIssue: boolean;
@@ -789,7 +789,7 @@ begin
     end;
     AResponse.StatusCode := HTTP_OK;
     AResponse.ContentType := rctAPPLICATIONJSON;
-    AResponse.ResponseText := Format('{"%s":"%s"}', [FJSONKey, vToken]);
+    AResponse.ResponseText := StringRAL(Format('{"%s":"%s"}', [FJSONKey, vToken]));
   end
   else
   begin
@@ -907,7 +907,7 @@ begin
     vKey := FKeys.Find(AJWT.Header.KeyID);
     if vKey = nil then
     begin
-      AReason := wmJWTUnknownKey;
+      AReason := StringRAL(wmJWTUnknownKey);
       Result := False;
       Exit;
     end;
@@ -920,22 +920,22 @@ begin
     { IsValidToken read the payload before deciding, so it still tells the
       two cases a client can do something about }
     if (AJWT.Payload.Expiration > 0) and (AJWT.Payload.Expiration < Now) then
-      AReason := wmJWTExpired
+      AReason := StringRAL(wmJWTExpired)
     else if (AJWT.Payload.NotBefore > 0) and (AJWT.Payload.NotBefore > Now) then
-      AReason := wmJWTNotYetValid
+      AReason := StringRAL(wmJWTNotYetValid)
     else
-      AReason := wmJWTInvalid;
+      AReason := StringRAL(wmJWTInvalid);
   end
   else if ((FIssuer <> '') and (AJWT.Payload.Issuer <> FIssuer)) or
           ((FAudience <> '') and not AJWT.Payload.HasAudience(FAudience)) then
   begin
     { signed with our key, but issued by or for someone else that has it too }
-    AReason := wmJWTInvalid;
+    AReason := StringRAL(wmJWTInvalid);
     Result := False;
   end
   else if IsRevoked(AJWT.Payload) then
   begin
-    AReason := wmJWTRevoked;
+    AReason := StringRAL(wmJWTRevoked);
     Result := False;
   end;
 end;
@@ -1129,7 +1129,7 @@ begin
         FOnValidateGen(ARequest, AResponse, vJWT.Payload, vResult);
       if not vResult then
       begin
-        vReason := wmJWTRefused;
+        vReason := StringRAL(wmJWTRefused);
         ARequest.Identity.Clear;
       end;
     end;
@@ -1155,7 +1155,7 @@ begin
   vAux := '';
   vParam := ARequest.Params.GetKind[RALTOKENName, rpkCOOKIE];
   if not vParam.IsNilOrEmpty then
-    vAux := Trim(vParam.AsString);
+    vAux := StringRAL(Trim(string(vParam.AsString)));
   vStr := '';
   if vAux = '' then
     vStr := ARequest.ParamByName('Cookie').AsString;
@@ -1166,16 +1166,16 @@ begin
     vInt := Pos(StringRAL(';'), vStr);
     if vInt > 0 then
     begin
-      vPart := Trim(Copy(vStr, 1, vInt - 1));
+      vPart := StringRAL(Trim(string(Copy(vStr, 1, vInt - 1))));
       vStr := Copy(vStr, vInt + 1, Length(vStr));
     end
     else
     begin
-      vPart := Trim(vStr);
+      vPart := StringRAL(Trim(string(vStr)));
       vStr := '';
     end;
     if Pos(StringRAL(RALTOKENName + '='), vPart) = 1 then
-      vAux := Trim(Copy(vPart, Length(RALTOKENName) + 2, Length(vPart)));
+      vAux := StringRAL(Trim(string(Copy(vPart, Length(RALTOKENName) + 2, Length(vPart)))));
   end;
   if vAux <> '' then
   begin
@@ -1324,7 +1324,7 @@ begin
     { both compared in constant time: "<>" stops at the first wrong character,
       and the time it takes to refuse leaks how much of the secret is right }
     vResult := (vAuthBasic <> nil) and
-       (Trim(FUserName) <> '') and (Trim(FPassword) <> '') and
+       (Trim(string(FUserName)) <> '') and (Trim(string(FPassword)) <> '') and
        RALSameSecret(vAuthBasic.UserName, FUserName) and
        RALSameSecret(vAuthBasic.Password, FPassword);
     if (not vResult) and (vAuthBasic <> nil) and (FPasswords <> nil) then
@@ -1427,7 +1427,6 @@ begin
     Exit;
 
   vConta := 0;
-  vStatus := 0;
   repeat
     vResponse := ATransport.NewResponse;
     vRequest := ATransport.NewRequest;
@@ -1561,13 +1560,13 @@ begin
   vStr := TStringList.Create;
   try
     repeat
-      vInt := Pos('.', vValue);
+      vInt := Pos(StringRAL('.'), vValue);
       if (vInt = 0) and (vValue <> '') then
         vInt := Length(vValue) + 1;
 
       if vInt > 0 then
       begin
-        vStr.Add(Copy(vValue, 1, vInt - 1));
+        vStr.Add(string(Copy(vValue, 1, vInt - 1)));
         Delete(vValue, 1, vInt);
       end;
     until vInt = 0;
@@ -1578,7 +1577,7 @@ begin
         and "/", no padding. Decoding them as plain base64 left any claim
         whose bytes hit those two characters unreadable on the client }
       try
-        vPayload := TRALBase64.Decode(TRALBase64.FromBase64Url(vStr.Strings[1]));
+        vPayload := TRALBase64.Decode(TRALBase64.FromBase64Url(StringRAL(vStr.Strings[1])));
         vOk := True;
       except
         { a payload that is not base64url, or empty, is a token that does not

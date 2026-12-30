@@ -10,16 +10,17 @@ uses
   {$IFDEF FPC}
   LResources,
   {$ENDIF}
-  Classes,
-  RALControllers;
+  Classes{$IFNDEF FPC}, RALControllers{$ENDIF};
 
 /// Registers the components of the package.
 procedure Register;
 
 implementation
 
+{$IFNDEF FPC}
 uses
   RALConsts;
+{$ENDIF}
 
 procedure Register;
 begin

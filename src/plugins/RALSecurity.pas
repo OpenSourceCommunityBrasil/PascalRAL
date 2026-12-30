@@ -2,6 +2,8 @@
   traversal. }
 unit RALSecurity;
 
+{$I ..\core\PascalRAL.inc}
+
 { Each protection is a plugin of its own (see RALPlugin), acting before the body
   of a request is decoded (ppValidate), and brute force also after the
   authentication (ppAuthResult), which an authentication plugin reports to it.
@@ -27,6 +29,7 @@ const
   RALSecurityDefaultIPv6Prefix = 64;
 
 type
+  {$M+}
   /// When an address was last seen, per address, by the flood protection
   TRALClientList = class
   private
@@ -37,6 +40,7 @@ type
     /// Moment of the client's last request.
     property LastAccess: TDateTime read FLastAccess write FLastAccess;
   end;
+  {$M-}
 
   /// Failed tries of an address, kept by the brute force protection
   TRALClientBlockList = class(TRALClientList)

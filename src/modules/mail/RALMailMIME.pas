@@ -428,6 +428,7 @@ var
   vBytes: TBytes;
   vInt: IntegerRAL;
 begin
+  Result := '';
   vBytes := RandomBytes(ALength);
   SetLength(Result, ALength * 2);
   for vInt := 0 to ALength - 1 do
@@ -861,6 +862,7 @@ function RALMailSafeFileName(const AName: StringRAL): StringRAL;
 var
   vInt, vStart, vOut: IntegerRAL;
 begin
+  Result := '';
   vStart := 1;
   for vInt := 1 to Length(AName) do
     if AName[vInt] in ['/', '\', ':'] then
@@ -1424,6 +1426,7 @@ function TRALMailMessage.AsText(AOptions: TRALMailWriteOptions): StringRAL;
 var
   vStream: TMemoryStream;
 begin
+  Result := '';
   vStream := TMemoryStream.Create;
   try
     SaveToStream(vStream, AOptions);
@@ -1500,18 +1503,6 @@ begin
 end;
 
 type
-  /// The headers of one part, unfolded.
-  TRALMailPartHead = record
-    /// Content-Type.
-    ContentType: StringRAL;
-    /// Content-Transfer-Encoding, lower case.
-    Encoding: StringRAL;
-    /// Content-Disposition.
-    Disposition: StringRAL;
-    /// Content-ID, without angle brackets.
-    ContentID: StringRAL;
-  end;
-
   /// A boundary the reader met, in its hash.
   TRALMailBoundary = record
     /// How many open multiparts have it.

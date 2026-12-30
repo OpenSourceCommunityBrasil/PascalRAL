@@ -224,6 +224,7 @@ end;
 
 function StringToBytesUTF8(const AString: StringRAL): TBytes;
 begin
+  Result := nil;
   // a plain copy: TEncoding.UTF8 would replace the bytes that are not valid UTF-8
   SetLength(Result, Length(AString));
   if Length(AString) > 0 then
@@ -279,7 +280,7 @@ var
   vStr: StringRAL;
   vPos: IntegerRAL;
 begin
-  vStr := UpperCase(Trim(AValue));
+  vStr := StringRAL(UpperCase(Trim(string(AValue))));
 
   // 'HTTP/1.1 200 OK', 'HTTP/1.1' and '1.1' all read as 1.1
   if Pos(StringRAL('HTTP/'), vStr) = 1 then

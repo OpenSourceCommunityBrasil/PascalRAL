@@ -52,11 +52,11 @@ uses
   {$ELSE}
   BaseUnix,
   {$ENDIF}
-  RALJson;
+  RALJson, RALTools;
 
 function TickMilliseconds: UInt64;
 begin
-  Result := GetTickCount64;
+  Result := UInt64(RALTickMicro) div 1000;
 end;
 
 function Base64Url(const Bytes: RawByteString): string;
@@ -94,9 +94,9 @@ function JsonQuote(const Value: string): string;
 var
   ValueNode: TRALJSONString;
 begin
-  ValueNode := TRALJSONString.Create(Value);
+  ValueNode := TRALJSONString.Create(StringRAL(Value));
   try
-    Result := ValueNode.ToJSON;
+    Result := string(ValueNode.ToJSON);
   finally
     ValueNode.Free;
   end;
@@ -110,17 +110,17 @@ var
   Root: TRALJSON;
   Value: TRALJSON;
 begin
-  Root := TRALJSON.ParseJSON(Document);
+  Root := TRALJSON.ParseJSON(StringRAL(Document));
   try
     if not (Root is TRALJSONObject) then
       raise ERALException.Create('Expected a JSON object.');
-    Value := Root.AsObject.Find(Name);
+    Value := Root.AsObject.Find(StringRAL(Name));
     if Value = nil then
       Result := ''
     else if Value is TRALJSONString then
-      Result := Value.AsString
+      Result := string(Value.AsString)
     else
-      Result := Value.ToJSON;
+      Result := string(Value.ToJSON);
   finally
     Root.Free;
   end;
@@ -138,19 +138,19 @@ var
 begin
   Result := TStringList.Create;
   try
-    Root := TRALJSON.ParseJSON(Document);
+    Root := TRALJSON.ParseJSON(StringRAL(Document));
     try
       if not (Root is TRALJSONObject) then
         raise ERALException.Create('Expected a JSON object.');
-      Value := Root.AsObject.Find(Name);
+      Value := Root.AsObject.Find(StringRAL(Name));
       if not (Value is TRALJSONArray) then
         raise ERALException.Create('Expected JSON array: ' + Name);
       Items := Value.AsArray;
       for I := 0 to Items.Count - 1 do
         if Items[I] is TRALJSONString then
-          Result.Add(Items[I].AsString)
+          Result.Add(string(Items[I].AsString))
         else
-          Result.Add(Items[I].ToJSON);
+          Result.Add(string(Items[I].ToJSON));
     finally
       Root.Free;
     end;
@@ -164,6 +164,7 @@ function ReadBytes(const Filename: string): RawByteString;
 var
   F: TFileStream;
 begin
+  Result := '';
   F := TFileStream.Create(Filename, fmOpenRead or fmShareDenyWrite);
   try
     if F.Size > 4194304 then
@@ -218,7 +219,8 @@ begin
       FileClose(H);
     end;
     {$IFDEF MSWINDOWS}
-    if not MoveFileEx(PChar(Temp), PChar(Filename), MOVEFILE_REPLACE_EXISTING or MoveFileWriteThrough) then
+    if not MoveFileEx(PChar(Temp), PChar(Filename),
+      DWORD(MOVEFILE_REPLACE_EXISTING) or DWORD(MoveFileWriteThrough)) then
       RaiseLastOSError;
     {$ELSE}
     if not RenameFile(Temp, Filename) then

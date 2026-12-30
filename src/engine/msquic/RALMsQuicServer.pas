@@ -806,7 +806,6 @@ var
   vSignal, vQueued: Boolean;
 begin
   vSignal := False;
-  vQueued := False;
   FQLock.Enter;
   try
     { a stopping pool refuses: nobody would take the work, and the connection
@@ -1124,7 +1123,7 @@ begin
       end
       else if ASize < 1 then
       begin
-        vResponse.Answer(HTTP_BadRequest, emQuicFrameMalformed, rctTEXTPLAIN);
+        vResponse.Answer(HTTP_BadRequest, StringRAL(emQuicFrameMalformed), rctTEXTPLAIN);
       end
       else
       begin
@@ -1134,7 +1133,7 @@ begin
            (not RALQuicReadHeaders(ARequest, ASize, vPos, vRequest.Params)) or
            (not RALQuicReadBlockPtr(ARequest, ASize, vPos, vBody, vBodySize)) then
         begin
-          vResponse.Answer(HTTP_BadRequest, emQuicFrameMalformed, rctTEXTPLAIN);
+          vResponse.Answer(HTTP_BadRequest, StringRAL(emQuicFrameMalformed), rctTEXTPLAIN);
         end
         else
         begin

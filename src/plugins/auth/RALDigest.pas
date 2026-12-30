@@ -61,7 +61,7 @@ type
     constructor Create(AOwner: TComponent); overload; override;
     /// A Digest authenticator; the overload takes the one user and password.
     constructor Create(AOwner: TComponent; const AUser: StringRAL;
-      const APassword: StringRAL); overload;
+      const APassword: StringRAL); reintroduce; overload;
     destructor Destroy; override;
 
     { The base rule, except a stale nonce: the credentials were right, only
@@ -116,7 +116,7 @@ type
     constructor Create(AOwner: TComponent); overload; override;
     /// A Digest authenticator; the overload takes the user and password.
     constructor Create(AOwner: TComponent; const AUser: StringRAL;
-      const APassword: StringRAL); overload;
+      const APassword: StringRAL); reintroduce; overload;
     destructor Destroy; override;
 
     { Takes the nonce of the 401: the strongest Digest challenge this class
@@ -280,7 +280,7 @@ begin
   try
     PruneUsed;
     // a binary search: this runs for every request
-    if FUsed.Find(ANonce, vInt) then
+    if FUsed.Find(string(ANonce), vInt) then
     begin
       Result := ANC > Int64RAL(NativeUInt(FUsed.Objects[vInt]));
       if Result then
@@ -289,7 +289,7 @@ begin
     else
     begin
       Result := True;
-      FUsed.AddObject(ANonce, TObject(NativeUInt(ANC)));
+      FUsed.AddObject(string(ANonce), TObject(NativeUInt(ANC)));
     end;
   finally
     FLock.Release;
@@ -306,10 +306,10 @@ begin
     handed out the same nonce, the client started nc over at 1, and the replay
     cache refused it. A random part makes every nonce new; the signature
     covers both }
-  vStamp := LowerCase(IntToHex(UnixNow, 12));
+  vStamp := StringRAL(LowerCase(IntToHex(UnixNow, 12)));
   vRandom := RandomBytes(8);
   for vInt := 0 to High(vRandom) do
-    vStamp := vStamp + LowerCase(IntToHex(vRandom[vInt], 2));
+    vStamp := vStamp + StringRAL(LowerCase(IntToHex(vRandom[vInt], 2)));
   Result := vStamp + '.' + NonceSignature(vStamp);
 end;
 
@@ -335,7 +335,7 @@ begin
   Result := 0;
   vInt := Pos(StringRAL('.'), ANonce);
   if vInt > 12 then
-    Result := StrToInt64Def('$' + Copy(ANonce, 1, 12), 0);
+    Result := StrToInt64Def(string('$' + Copy(ANonce, 1, 12)), 0);
 end;
 
 procedure TRALServerDigest.PruneUsed;
@@ -354,7 +354,7 @@ begin
     looked at: its entry can go }
   vLimit := vNow - FNonceLifetime - 60;
   for vInt := Pred(FUsed.Count) downto 0 do
-    if NonceTime(FUsed[vInt]) < vLimit then
+    if NonceTime(StringRAL(FUsed[vInt])) < vLimit then
       FUsed.Delete(vInt);
 end;
 
@@ -420,19 +420,19 @@ begin
   try
     RALParseAuthParams(ARequest.Authorization.AuthString, vList);
 
-    vUser := vList.Values['username'];
-    vRealm := vList.Values['realm'];
-    vNonce := vList.Values['nonce'];
-    vNC := LowerCase(vList.Values['nc']);
-    vCNonce := vList.Values['cnonce'];
-    vQop := vList.Values['qop'];
-    vURI := vList.Values['uri'];
+    vUser := StringRAL(vList.Values['username']);
+    vRealm := StringRAL(vList.Values['realm']);
+    vNonce := StringRAL(vList.Values['nonce']);
+    vNC := StringRAL(LowerCase(vList.Values['nc']));
+    vCNonce := StringRAL(vList.Values['cnonce']);
+    vQop := StringRAL(vList.Values['qop']);
+    vURI := StringRAL(vList.Values['uri']);
     vIsHash := SameText(vList.Values['userhash'], 'true');
 
     vAlgorithm := tdaMD5;
     vSess := False;
     if (vList.Values['algorithm'] <> '') and
-       not TRALDigest.ParseAlgorithm(vList.Values['algorithm'], vAlgorithm, vSess) then
+       not TRALDigest.ParseAlgorithm(StringRAL(vList.Values['algorithm']), vAlgorithm, vSess) then
     begin
       Refuse(AResponse, False);
       Exit;
@@ -460,7 +460,7 @@ begin
        (vCNonce = '') or (vIsHash <> FUserHash) or
        (not RALSameName(FixRoute(vPath), FixRoute(vTarget))) or
        (not SameQuery(vQuery, ARequest)) or
-       (vList.Values['opaque'] <> FOpaque) then
+       (StringRAL(vList.Values['opaque']) <> FOpaque) then
     begin
       Refuse(AResponse, False);
       Exit;
@@ -494,9 +494,9 @@ begin
       vHA1 := TRALDigest.HashA1(vAlgorithm, vUser, FRealm, vPassword);
     end;
 
-    vExpected := TRALDigest.ResponseFor(vAlgorithm, vSess, LowerCase(vHA1), vNonce,
+    vExpected := TRALDigest.ResponseFor(vAlgorithm, vSess, StringRAL(LowerCase(string(vHA1))), vNonce,
       vNC, vCNonce, vQop, RALMethodToHTTPMethod(ARequest.Method), vURI);
-    if not RALSameSecret(vExpected, LowerCase(vList.Values['response'])) then
+    if not RALSameSecret(vExpected, StringRAL(LowerCase(vList.Values['response']))) then
     begin
       Refuse(AResponse, False);
       Exit;
@@ -511,7 +511,7 @@ begin
     end;
 
     if FReplayProtection and
-       not CheckReplay(vNonce, StrToInt64Def('$' + vNC, 0)) then
+       not CheckReplay(vNonce, StrToInt64Def(string('$' + vNC), 0)) then
     begin
       Refuse(AResponse, False);
       Exit;
@@ -589,7 +589,7 @@ begin
     vBest := -1;
     vRank := MaxInt;
     for vInt := 0 to Pred(vList.Count) do
-      if vReader.Load(vList.Strings[vInt]) then
+      if vReader.Load(StringRAL(vList.Strings[vInt])) then
         for vOrder := 0 to High(cOrder) do
           if (cOrder[vOrder] = vReader.Params.Algorithm) and (vOrder < vRank) then
           begin
@@ -599,7 +599,7 @@ begin
     if vBest < 0 then
       Exit;
 
-    vReader.Load(vList.Strings[vBest]);
+    vReader.Load(StringRAL(vList.Strings[vBest]));
     vOldNonce := FDigest.Params.Nonce;
     { the nonce the credentials were just refused with, and not stale: they
       are wrong, and one more try is one more failure counted against them }
@@ -638,8 +638,8 @@ begin
     if FDigest.Params.Nonce = '' then
       Exit;
     FDigest.Params.NC := FDigest.Params.NC + 1;
-    FDigest.Method := AVars.Values['method'];
-    FDigest.URL := RequestTarget(AVars.Values['url']);
+    FDigest.Method := StringRAL(AVars.Values['method']);
+    FDigest.URL := RequestTarget(StringRAL(AVars.Values['url']));
     vValue := FDigest.Authorization;
   finally
     Unlock;

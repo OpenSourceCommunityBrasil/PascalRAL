@@ -225,7 +225,7 @@ type
 implementation
 
 uses
-  RALConsts, RALTools;
+  RALTools;
 
 const
   /// Times the outcome of a job is written before the error goes to OnError.

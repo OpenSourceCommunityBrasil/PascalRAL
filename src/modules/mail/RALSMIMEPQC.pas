@@ -54,6 +54,7 @@ var
   vT: UInt64;
   vK: IntegerRAL;
 begin
+  Result := nil;
   if not RALAESExpandKey(@AKEK[0], Length(AKEK), vKey) then
     raise ERALException.Create('Bad key wrap key');
   vN := Length(AData) div 8;
@@ -129,6 +130,7 @@ var
   vPub: TRALPQCKey;
   vSS, vCT, vKEK, vWrapAlg, vKem, vInfo: TBytes;
 begin
+  Result := nil;
   vList := TRecipientList(AContext);
   SetLength(Result, 0);
   vWrapAlg := DerAlgorithm(OID_AES256_WRAP, nil);

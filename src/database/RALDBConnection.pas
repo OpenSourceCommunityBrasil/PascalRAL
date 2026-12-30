@@ -69,7 +69,7 @@ type
     procedure SetProcRoute(AValue: StringRAL);
   public
     /// Creates the connection, owned by AOwner.
-    constructor Create(AOwner: TComponent); overload;
+    constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// Sends the changes in ACache; AResp gets the answer.
@@ -480,7 +480,7 @@ begin
         if vQueue.SQLList[vInt].Response.Error then
         begin
           vText := vQueue.SQLList[vInt].Response.StrError;
-          if (vError = '') or (vError = emDBRolledBack) then
+          if (vError = '') or (string(vError) = emDBRolledBack) then
             vError := vText;
         end;
     end;
@@ -776,8 +776,8 @@ begin
        if vSQLValues <> '' then
          vSQLValues := vSQLValues + ',';
 
-       vSQLFields := vSQLFields + vField.FieldName;
-       vSQLValues := vSQLValues + ':' + vField.FieldName;
+       vSQLFields := vSQLFields + StringRAL(vField.FieldName);
+       vSQLValues := vSQLValues + ':' + StringRAL(vField.FieldName);
      end;
 
      {$IFDEF FPC}
@@ -793,7 +793,7 @@ begin
   if Length(vSQLFields) = 0 then
     Exit;
 
-  Result := Format('insert into %s(%s) values(%s)', [AUpdateTable, vSQLFields, vSQLValues]);
+  Result := StringRAL(Format('insert into %s(%s) values(%s)', [AUpdateTable, vSQLFields, vSQLValues]));
   if vRetFields <> '' then
     Result := Result + ' returning ' + vRetFields;
 end;
@@ -825,7 +825,7 @@ begin
         if vSQLFields <> '' then
           vSQLFields := vSQLFields + ',';
 
-        vSQLFields := vSQLFields + vField.FieldName + ' = :' + vField.FieldName;
+        vSQLFields := vSQLFields + StringRAL(vField.FieldName) + ' = :' + StringRAL(vField.FieldName);
       end;
     end;
 
@@ -837,13 +837,13 @@ begin
       if vSQLWhere <> '' then
         vSQLWhere := vSQLWhere + ' and ';
 
-      vSQLWhere := vSQLWhere + '(' + vField.FieldName;
+      vSQLWhere := vSQLWhere + '(' + StringRAL(vField.FieldName);
 
       // primary key normally cannot be null
       if Assigned(vField.Dataset) and vField.Dataset.Active and (vField.OldValue = NULL) then
          vSQLWhere :=  vSQLWhere + ' is null '
       else
-         vSQLWhere :=  vSQLWhere + '= :' + 'OLD_' + vField.FieldName;
+         vSQLWhere :=  vSQLWhere + '= :' + 'OLD_' + StringRAL(vField.FieldName);
 
       vSQLWhere := vSQLWhere + ')';
     end;
@@ -862,7 +862,7 @@ begin
   if Length(vSQLFields) = 0 then
     Exit;
 
-  Result := Format('update %s set %s where %s', [AUpdateTable, vSQLFields, vSQLWhere]);
+  Result := StringRAL(Format('update %s set %s where %s', [AUpdateTable, vSQLFields, vSQLWhere]));
   if vRetFields <> '' then
     Result := Result + ' returning ' + vRetFields;
 end;
@@ -891,13 +891,13 @@ begin
       if vSQLWhere <> '' then
         vSQLWhere := vSQLWhere + ' and ';
 
-      vSQLWhere := vSQLWhere + '(' + vField.FieldName;
+      vSQLWhere := vSQLWhere + '(' + StringRAL(vField.FieldName);
 
       // primary key normally cannot be null
       if Assigned(vField.Dataset) and vField.Dataset.Active and (vField.OldValue = NULL) then
          vSQLWhere :=  vSQLWhere + ' is null '
       else
-         vSQLWhere :=  vSQLWhere + '= :' + 'OLD_' + vField.FieldName;
+         vSQLWhere :=  vSQLWhere + '= :' + 'OLD_' + StringRAL(vField.FieldName);
 
       vSQLWhere := vSQLWhere + ')';
     end;
@@ -906,7 +906,7 @@ begin
   if Length(vSQLWhere) = 0 then
     Exit;
 
-  Result := Format('delete from %s where %s', [AUpdateTable, vSQLWhere]);
+  Result := StringRAL(Format('delete from %s where %s', [AUpdateTable, vSQLWhere]));
 end;
 
 end.

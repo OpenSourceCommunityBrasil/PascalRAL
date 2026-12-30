@@ -8,10 +8,10 @@ unit RALModuleMailPackage;
 interface
 
 uses
-  RALMailMIME, RALDKIM, RALSMTPClient, RALMailQueue, RALSMTPServer, RALDNS, RALMailVerifier,
-  RALMailTransport, RALIMAPClient, RALPOP3Client,
-  RALSMIME, RALMailStore, RALMailServerBase, RALPOP3Server, RALIMAPServer,
-  RALOpenPGP, RALMailRestModule, RALMailActions,
+  RALMailMIME, RALDKIM, RALSMTPClient, RALMailQueue, RALSMTPServer, RALDNS, 
+  RALMailVerifier, RALMailTransport, RALIMAPClient, RALPOP3Client, RALSMIME, 
+  RALMailStore, RALMailServerBase, RALPOP3Server, RALIMAPServer, RALPGPAEAD, 
+  RALOpenPGP, RALMailRestModule, RALMailActions, RALSMIMEPQC, 
   LazarusPackageIntf;
 
 implementation

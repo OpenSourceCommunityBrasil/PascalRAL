@@ -8,7 +8,7 @@ interface
 uses
   Classes, SysUtils,
   fphttpclient, fphttp, ssockets, sslsockets, opensslsockets, fpopenssl,
-  RALErrorCodes, RALClient, RALTypes, RALConsts, RALParams, RALRequest, RALCompress,
+  RALClient, RALTypes, RALConsts, RALParams, RALRequest, RALCompress,
   RALResponse, RALMIMETypes, RALStream, RALTLSLayer;
 
 type
@@ -99,8 +99,10 @@ uses
   {$IFDEF RALWindows}ctypes,{$ENDIF}
   // ParseURI, the parse fphttpclient itself connects by
   URIParser,
+  {$IFNDEF RALHasFPCertVerify}
   // ERALException, for FPC 3.2.0 (OnGetSocketHandler)
-  RALExceptions,
+  RALExceptions, RALErrorCodes,
+  {$ENDIF}
   // the peer certificate and X509_check_host, for the host name of svAlways
   openssl, dynlibs, RALNetwork;
 

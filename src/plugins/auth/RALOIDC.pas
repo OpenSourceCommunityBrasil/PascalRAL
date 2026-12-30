@@ -409,7 +409,6 @@ begin
     Exit;
   end;
   Result := '';
-  vJson := nil;
   try
     vJson := TRALJSON.ParseJSON(AClaims.GetClaim(Copy(APath, 1, vDot - 1)));
   except
@@ -844,12 +843,12 @@ begin
      ((FMaxPendingLogins > 0) and (UsedStore.Increment('oidc.logins', 1,
        cStateTTL) > FMaxPendingLogins)) then
   begin
-    Fail(ARequest, AResponse, HTTP_TooManyRequests, emOIDCTooManyLogins);
+    Fail(ARequest, AResponse, HTTP_TooManyRequests, StringRAL(emOIDCTooManyLogins));
     Exit;
   end;
   if not Discover then
   begin
-    Fail(ARequest, AResponse, HTTP_BadGateway, emOIDCDiscovery);
+    Fail(ARequest, AResponse, HTTP_BadGateway, StringRAL(emOIDCDiscovery));
     Exit;
   end;
   vReturn := ARequest.ParamByName('return').AsString;
@@ -904,13 +903,12 @@ var
   vHeader: TRALJSONValue;
 begin
   Result := False;
-  AReason := wmJWTInvalid;
+  AReason := StringRAL(wmJWTInvalid);
   { the alg the header names chooses only among what the client allows: an
     issuer key (RS*/ES*), or the client secret (HS*) when there is one }
   vParts := Pos(StringRAL('.'), AIdToken);
   if vParts < 2 then
     Exit;
-  vHeader := nil;
   try
     vHeader := TRALJSON.ParseJSON(TRALBase64.Decode(
       TRALBase64.FromBase64Url(Copy(AIdToken, 1, vParts - 1))));
@@ -945,7 +943,7 @@ begin
     if not vJWT.IsValidToken(AIdToken) then
     begin
       if (vJWT.Payload.Expiration > 0) and (vJWT.Payload.Expiration < Now) then
-        AReason := wmJWTExpired;
+        AReason := StringRAL(wmJWTExpired);
       Exit;
     end;
     AClaims.Assign(vJWT.Payload);
@@ -954,7 +952,7 @@ begin
     vHeader.Free;
   end;
 
-  AReason := wmOIDCClaims;
+  AReason := StringRAL(wmOIDCClaims);
   if (FDiscovery.Issuer <> '') and (AClaims.Issuer <> FDiscovery.Issuer) then
     Exit;
   if not AClaims.HasAudience(FClientID) then
@@ -996,7 +994,7 @@ begin
   if (vState = '') or not UsedStore.Get(cStatePrefix + vState, vStored) or
      not UsedStore.Delete(cStatePrefix + vState) then
   begin
-    Fail(ARequest, AResponse, HTTP_BadRequest, emOIDCState);
+    Fail(ARequest, AResponse, HTTP_BadRequest, StringRAL(emOIDCState));
     Exit;
   end;
   vSep := Pos('|', string(vStored));
@@ -1021,7 +1019,7 @@ begin
   vCookie.Secure := RALSameName(ARequest.HttpVersion, 'HTTPS');
   if (vBinding = '') or not RALSameSecret(vAnswered, vBinding) then
   begin
-    Fail(ARequest, AResponse, HTTP_BadRequest, emOIDCBrowser);
+    Fail(ARequest, AResponse, HTTP_BadRequest, StringRAL(emOIDCBrowser));
     AResponse.AddCookie(vCookie);
     Exit;
   end;
@@ -1035,7 +1033,7 @@ begin
   end;
   if (vCode = '') or not Discover then
   begin
-    Fail(ARequest, AResponse, HTTP_BadRequest, emOIDCDiscovery);
+    Fail(ARequest, AResponse, HTTP_BadRequest, StringRAL(emOIDCDiscovery));
     Exit;
   end;
 
@@ -1064,7 +1062,7 @@ begin
     begin
       vReason := JSONMember(vJson, 'error');
       if vReason = '' then
-        vReason := emOIDCToken;
+        vReason := StringRAL(emOIDCToken);
       Fail(ARequest, AResponse, HTTP_BadGateway, vReason);
       Exit;
     end;
@@ -1082,7 +1080,7 @@ begin
       FOnLogin(Self, ARequest, vClaims, ARequest.Identity, vAllow, vReturn);
     if not vAllow then
     begin
-      Fail(ARequest, AResponse, HTTP_Forbidden, emOIDCRefused);
+      Fail(ARequest, AResponse, HTTP_Forbidden, StringRAL(emOIDCRefused));
       Exit;
     end;
 
@@ -1249,7 +1247,7 @@ begin
   ADevice.ExpiresIn := 0;
   if (not Discover) or (FDiscovery.DeviceEndpoint = '') then
   begin
-    AError := emOIDCNoDevice;
+    AError := StringRAL(emOIDCNoDevice);
     Exit;
   end;
   vFields := TStringList.Create;
@@ -1268,7 +1266,7 @@ begin
     begin
       AError := JSONMember(vJson, 'error');
       if AError = '' then
-        AError := emOIDCNoDevice;
+        AError := StringRAL(emOIDCNoDevice);
       Exit;
     end;
     ADevice.UserCode := JSONMember(vJson, 'user_code');
@@ -1332,7 +1330,7 @@ begin
         end
         else if vStatus = 0 then
         begin
-          AError := emOIDCToken;
+          AError := StringRAL(emOIDCToken);
           Exit;
         end;
       finally

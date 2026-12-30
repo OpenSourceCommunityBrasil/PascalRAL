@@ -21,6 +21,10 @@ uses
   SyncObjs,
   RALJson, RALExceptions, RALErrorCodes, RALBase64, RALDynLibs, RALTypes;
 
+{ the constructors that take a loaded library are private on purpose: only this
+  unit may call them }
+{$IFDEF FPC}{$WARN 3018 OFF}{$ENDIF}
+
 const
   {$IFDEF RALWindows}
     {$IFDEF CPU64}
@@ -1358,6 +1362,7 @@ var
   Size: Integer;
   Buffer: Pointer;
 begin
+  Result := nil;
   FLibrary.BeginOperation;
   try
     Size := FLibrary.i2d_PUBKEY(FHandle, nil);
@@ -1377,6 +1382,7 @@ var
   Context: Pointer;
   Size: NativeUInt;
 begin
+  Result := nil;
   if not FPrivate then
     raise ERALException.Create(ecJWSNoPrivateKey);
   FLibrary.BeginOperation;
@@ -1478,12 +1484,11 @@ var
   Bio: Pointer;
   Buffer: Pointer;
 begin
-  Result := nil;
   BeginOperation;
   try
     if not JWSBindingsAvailable then
       raise ERALException.Create(ecJWSOpenSSL);
-    if (Length(AData) = 0) or (Length(AData) > MaxInt) then
+    if (Length(AData) = 0) or (Int64(Length(AData)) > MaxInt) then
       raise ERALException.Create(ecJWSInvalidKey);
     Snapshot := nil;
     Key := nil;
@@ -1762,8 +1767,8 @@ begin
     try
       Json := TRALJSONObject.Create;
       try
-        Json.Add('e', Param('e')).Add('kty', 'RSA').Add('n', Param('n'));
-        Result := Json.ToJSON;
+        Json.Add('e', StringRAL(Param('e'))).Add('kty', 'RSA').Add('n', StringRAL(Param('n')));
+        Result := string(Json.ToJSON);
       finally
         Json.Free;
       end;
@@ -1779,6 +1784,7 @@ function TRALOpenSSL.SHA256(const Bytes: RawByteString): RawByteString;
 var
   Size: Cardinal;
 begin
+  Result := '';
   BeginOperation;
   try
     SetLength(Result, 32);
@@ -1800,6 +1806,7 @@ var
   Ctx: Pointer;
   Size: NativeUInt;
 begin
+  Result := '';
   BeginOperation;
   try
     PKey := LoadKey(Key);
@@ -1874,6 +1881,7 @@ var
   Size: Integer;
   SAN: UTF8String;
 begin
+  Result := '';
   BeginOperation;
   try
     SAN := '';

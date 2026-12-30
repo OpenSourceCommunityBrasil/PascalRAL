@@ -1364,6 +1364,7 @@ function TRALWebSocketHub.Snapshot: TRALWebSocketConnections;
 var
   vInt: IntegerRAL;
 begin
+  Result := nil;
   FLock.Acquire;
   try
     SetLength(Result, FConnections.Count);

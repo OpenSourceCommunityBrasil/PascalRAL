@@ -12,7 +12,7 @@ interface
 
 uses
   Classes, SysUtils, DB,
-  RALTypes, RALMQTTTypes, RALMQTTTopic, RALMQTTClient;
+  RALTypes, RALMQTTTopic, RALMQTTClient;
 
 const
   /// Default of TRALMQTTDataSetLink.MaxRows.

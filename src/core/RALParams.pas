@@ -39,7 +39,9 @@ type
   /// Values of a name, in the order they came (TRALParam.Values, TRALParams.ValuesOf).
   TRALParamValues = array of StringRAL;
 
+  {$M+}
   TRALParams = class;
+  {$M-}
 
   { One param of a request or response: a name, a kind, and a value kept as text or
     as a stream. }
@@ -48,7 +50,6 @@ type
     /// The value when it is a stream; nil while it is text.
     FContent: TStream;
     /// Not used: ContentDisposition is built from FileName.
-    FContentDisposition: StringRAL;
     FContentDispositionInline: Boolean;
     FContentType: StringRAL;
     /// Made from a pending header block and not in the list yet.
@@ -231,6 +232,7 @@ type
     Owner: TObject;
   end;
 
+  {$M+}
   /// List of params of a request or response, indexed by name.
   TRALParams = class
   public const
@@ -564,6 +566,7 @@ type
     /// Cipher of the body; created the first time it is read.
     property CriptoOptions: TRALCriptoOptions read GetCriptoOptions write SetCriptoOptions;
   end;
+  {$M-}
 
 /// Set-Cookie text of ACookie, with its attributes.
 function GetCookieText(ACookie: TRALCookie): StringRAL;
@@ -630,7 +633,7 @@ begin
 
   // Max-Age as given, or 0 to expire the cookie now
   if ACookie.MaxAge > 0 then
-    Result := Result + '; Max-Age=' + IntToStr(ACookie.MaxAge)
+    Result := Result + '; Max-Age=' + StringRAL(IntToStr(ACookie.MaxAge))
   else if ACookie.MaxAge < 0 then
     Result := Result + '; Max-Age=0';
 
@@ -662,7 +665,7 @@ begin
   Finalize(Result);
   FillChar(Result, SizeOf(Result), 0);
 
-  S := StringReplace(ACookieString, '; ', ';', [rfReplaceAll]);
+  S := StringRAL(StringReplace(string(ACookieString), '; ', ';', [rfReplaceAll]));
   Len := Length(S);
   if Len = 0 then
     Exit;
@@ -681,7 +684,7 @@ begin
     if Part = '' then
       Continue;
 
-    EqPos := Pos('=', Part);
+    EqPos := Pos(StringRAL('='), Part);
     if EqPos > 0 then
     begin
       Name  := Copy(Part, 1, EqPos - 1);
@@ -723,7 +726,7 @@ begin
     else if RALSameName(Name, 'Max-Age') then
     begin
       // 0 in the record means "not set": an expiring Max-Age comes back as -1
-      if not TryStrToInt64(Value, Result.MaxAge) then
+      if not TryStrToInt64(string(Value), Result.MaxAge) then
         Result.MaxAge := 0
       else if Result.MaxAge <= 0 then
         Result.MaxAge := -1;
@@ -953,7 +956,7 @@ begin
   if GetTypedVariant(vVar) then
     Result := vVar
   else
-    Result := StrToDateTimeDef(ContentText, 0);
+    Result := StrToDateTimeDef(string(ContentText), 0);
 end;
 
 function TRALParam.AsDateTime(ACustomFormat: TFormatSettings): TDateTime;
@@ -968,7 +971,7 @@ begin
   if GetTypedVariant(vVar) then
     Result := vVar
   else
-    Result := StrToDateTimeDef(ContentText, 0, ACustomFormat);
+    Result := StrToDateTimeDef(string(ContentText), 0, ACustomFormat);
 end;
 
 
@@ -1178,7 +1181,7 @@ begin
 
   FText := '';
   FIsText := False;
-  if FileExists(AFileName) then
+  if FileExists(string(AFileName)) then
   begin
     { Opened now, so an unreadable file raises here, shared with writers, and
       sent from disk as it is. }
@@ -1205,12 +1208,12 @@ begin
   if GetTypedVariant(vVar) then
     Result := vVar
   else
-    Result := StrToInt64Def(ContentText, 0);
+    Result := StrToInt64Def(string(ContentText), 0);
 end;
 
 procedure TRALParam.SetAsInt64(const AValue: Int64);
 begin
-  SetAsString(IntToStr(AValue));
+  SetAsString(StringRAL(IntToStr(AValue)));
 end;
 
 function TRALParam.GetAsBoolean: Boolean;
@@ -1227,7 +1230,7 @@ begin
   else
   begin
     vStr := ContentText;
-    Result := (vStr = '1') or (SameText(vStr, 'true'));
+    Result := (vStr = '1') or (SameText(string(vStr), 'true'));
   end;
 end;
 
@@ -1281,7 +1284,7 @@ begin
   if GetTypedVariant(vVar) then
     Result := vVar
   else
-    Result := StrToIntDef(ContentText, 0);
+    Result := StrToIntDef(string(ContentText), 0);
 end;
 
 function TRALParam.GetAsStream: TStream;
@@ -1434,9 +1437,9 @@ var
   vExt: StringRAL;
 begin
   if AFolderName = '' then
-    AFolderName := ExtractFileDir(ParamStr(0));
+    AFolderName := StringRAL(ExtractFileDir(ParamStr(0)));
 
-  AFolderName := IncludeTrailingPathDelimiter(AFolderName);
+  AFolderName := StringRAL(IncludeTrailingPathDelimiter(string(AFolderName)));
 
   if AFileName = '' then
   begin
@@ -1457,8 +1460,8 @@ begin
   end;
 
   // only the last path component: the name may come from the wire
-  AFileName := ExtractFileName(StringReplace(StringReplace(AFileName,
-    '\', PathDelim, [rfReplaceAll]), '/', PathDelim, [rfReplaceAll]));
+  AFileName := StringRAL(ExtractFileName(StringReplace(StringReplace(string(AFileName),
+    '\', PathDelim, [rfReplaceAll]), '/', PathDelim, [rfReplaceAll])));
   if AFileName = '' then
     raise ERALException.Create(ecParamFileNameEmpty);
 
@@ -1469,7 +1472,7 @@ procedure TRALParam.SetAsBoolean(const AValue: Boolean);
 var
   vStr: StringRAL;
 begin
-  vStr := IntToStr(Integer(AValue));
+  vStr := StringRAL(IntToStr(Integer(AValue)));
   SetAsString(vStr);
 end;
 
@@ -1477,7 +1480,7 @@ procedure TRALParam.SetAsDouble(const AValue: DoubleRAL);
 var
   vStr: StringRAL;
 begin
-  vStr := FloatToStr(AValue);
+  vStr := StringRAL(FloatToStr(AValue));
   SetAsString(vStr);
 end;
 
@@ -1485,7 +1488,7 @@ procedure TRALParam.SetAsInteger(const AValue: IntegerRAL);
 var
   vStr: StringRAL;
 begin
-  vStr := IntToStr(AValue);
+  vStr := StringRAL(IntToStr(AValue));
   SetAsString(vStr);
 end;
 
@@ -1551,21 +1554,21 @@ var
   var
     vInt, vLen: Integer;
     vQuoted: Boolean;
-    vChr: CharRAL;
+    vChr: AnsiChar;
   begin
     Result := '';
     vLen := Length(AStr);
     vQuoted := False;
     for vInt := 1 to vLen do
     begin
-      vChr := CharRAL(AStr[vInt]);
+      vChr := AStr[vInt];
       if (vChr = '"') then
       begin
         vQuoted := not vQuoted;
       end
       else if not (CharInSet(vChr, [' ', '=', ';', ':'])) or vQuoted then
       begin
-        Result := Result + vChr;
+        Result := Result + StringRAL(vChr);
       end
       else if (CharInSet(vChr, [';', ':', '='])) and (not vQuoted) then
       begin
@@ -1589,7 +1592,7 @@ var
   end;
 
 begin
-  AValue := Trim(AValue);
+  AValue := StringRAL(Trim(string(AValue)));
   // the disposition type (inline, attachment, form-data)
   vStr := GetWord(AValue);
   // the first parameter
@@ -1685,7 +1688,7 @@ begin
       Result.SetTypedDateTime(AValue);
   else
     begin
-      Result.AsString := VarToStr(AValue);
+      Result.AsString := StringRAL(VarToStr(AValue));
       Result.ContentType := gTextPlain;
     end;
   end;
@@ -1707,7 +1710,7 @@ begin
     Exit;
 
   Result := FindOrNewParam(AParamName, rpkBODY);
-  Result.FileName := ExtractFileName(AFileName);
+  Result.FileName := StringRAL(ExtractFileName(string(AFileName)));
   Result.OpenFile(AFileName);
   Result.Kind := rpkBODY;
 
@@ -1725,7 +1728,7 @@ begin
 
   Result := NewParam;
   Result.ParamName := NextParamStr;
-  Result.FileName := ExtractFileName(AFileName);
+  Result.FileName := StringRAL(ExtractFileName(string(AFileName)));
   Result.OpenFile(AFileName);
   Result.Kind := rpkBODY;
 
@@ -1853,13 +1856,13 @@ begin
   { Headers: the separator is read from the first line, since
     TStrings.NameValueSeparator is a Char that is never empty. }
   if (AKind = rpkHEADER) and (ASource.Count > 0) then
-    vSeparator := FindHeaderNameSeparator(ASource.Strings[0]);
+    vSeparator := FindHeaderNameSeparator(StringRAL(ASource.Strings[0]));
 
   if vSeparator = '' then
-    vSeparator := ASource.NameValueSeparator;
+    vSeparator := StringRAL(ASource.NameValueSeparator);
 
   for vInt := 0 to Pred(ASource.Count) do
-    AppendParamLine(ASource.Strings[vInt], vSeparator, AKind);
+    AppendParamLine(StringRAL(ASource.Strings[vInt]), vSeparator, AKind);
 end;
 
 procedure TRALParams.AppendParamsListText(ASource: StringRAL; AKind: TRALParamKind;
@@ -1985,7 +1988,7 @@ begin
     begin
       if vInt > vStart then
       begin
-        vName := 'ral_uriparam' + IntToStr(vIdx);
+        vName := StringRAL('ral_uriparam' + IntToStr(vIdx));
         vParam := FindOrNewParam(vName, AKind);
         vParam.AsString := Copy(AFullURI, vStart, vInt - vStart);
         vParam.Kind := AKind;
@@ -1999,7 +2002,7 @@ procedure TRALParams.AppendParamsUrl(AUrlQuery: StringRAL; AKind: TRALParamKind)
 var
   vInt: IntegerRAL;
 begin
-  vInt := Pos('?', AUrlQuery);
+  vInt := Pos(StringRAL('?'), AUrlQuery);
   if vInt > 0 then
     System.Delete(AUrlQuery, 1, vInt);
 
@@ -2047,9 +2050,9 @@ begin
     if vParam.Kind <> AKind then
       Continue;
     if vHeader then
-      ADest.Add(RALSafeHeaderText(vParam.ParamName + ASeparator + vParam.AsString))
+      ADest.Add(string(RALSafeHeaderText(vParam.ParamName + ASeparator + vParam.AsString)))
     else
-      ADest.Add(vParam.ParamName + ASeparator + vParam.AsString);
+      ADest.Add(string(vParam.ParamName + ASeparator + vParam.AsString));
   end;
 end;
 
@@ -2258,9 +2261,9 @@ begin
       if vParam.Kind <> rpkCOOKIE then
         Continue;
       if RALSameName(vParam.ParamName, 'Set-Cookie') then
-        vNames.Add(NameOf(CookiePairOf(vParam.AsString)))
+        vNames.Add(string(NameOf(CookiePairOf(vParam.AsString))))
       else
-        vNames.Add(vParam.ParamName);
+        vNames.Add(string(vParam.ParamName));
     end;
 
     Result := '';
@@ -2279,7 +2282,7 @@ begin
         vText := '';
       end;
       if (Pos(StringRAL('='), vPair) <= 1) or
-         (vNames.IndexOf(NameOf(vPair)) >= 0) then
+         (vNames.IndexOf(string(NameOf(vPair))) >= 0) then
         Continue;
       if Result <> '' then
         Result := Result + '; ';
@@ -2337,9 +2340,9 @@ begin
       AStream.ReadBuffer(vByte, 1);
       if (vByte = 13) or (vByte = 10) then
         Break;
-      if (vByte > 127) or not (Chr(vByte) in BCHARS) then
+      if (vByte > 127) or not (AnsiChar(vByte) in BCHARS) then
         Exit; // not a delimiter: an ordinary body that starts with two dashes
-      vBoundary := vBoundary + StringRAL(Chr(vByte));
+      vBoundary := vBoundary + StringRAL(AnsiChar(vByte));
     end;
     if (vBoundary = '') or (Length(vBoundary) > 70) then
       Exit;
@@ -2547,7 +2550,7 @@ begin
       { Multipart by the header, or by the bytes for an encrypted body, which
         travels declared as octet-stream. }
       vCTMultipart := '';
-      if Pos(rctMULTIPARTFORMDATA, LowerCase(AContentType)) > 0 then
+      if Pos(StringRAL(rctMULTIPARTFORMDATA), StringRAL(LowerCase(string(AContentType)))) > 0 then
         vCTMultipart := AContentType
       else if (FCriptoOptions <> nil) and (FCriptoOptions.CriptType <> crNone) and StartsWithDelim(vCur) then
         vCTMultipart := BodyContentType(vCur);
@@ -2564,14 +2567,14 @@ begin
           vDecoder.ProcessMultiPart(vCur);
           // bytes with no part and no close delimiter: refused through BodyError
           if (vDecoder.PartCount = 0) and (not vDecoder.Closed) and (vCur.Size > 0) then
-            FBodyError := emMultipartNoPart;
+            FBodyError := StringRAL(emMultipartNoPart);
         finally
           FreeAndNil(vDecoder);
         end;
         if vCurOwned then
           vChain.Add(vCur);
       end
-      else if Pos(rctAPPLICATIONXWWWFORMURLENCODED, LowerCase(AContentType)) > 0 then
+      else if Pos(StringRAL(rctAPPLICATIONXWWWFORMURLENCODED), StringRAL(LowerCase(string(AContentType)))) > 0 then
       begin
         DecodeFields(StreamToString(vCur));
         if vCurOwned then
@@ -2737,8 +2740,8 @@ begin
   { On the request path a multipart or urlencoded body goes uncompressed: Indy
     and libmicrohttpd parse them before anything decompresses. }
   if (not ACompressMultipart) and (Result <> ctNone) and
-     ((Pos(StringRAL(rctMULTIPARTFORMDATA), LowerCase(AContentType)) > 0) or
-      (Pos(StringRAL(rctAPPLICATIONXWWWFORMURLENCODED), LowerCase(AContentType)) > 0)) then
+     ((Pos(StringRAL(rctMULTIPARTFORMDATA), StringRAL(LowerCase(string(AContentType)))) > 0) or
+      (Pos(StringRAL(rctAPPLICATIONXWWWFORMURLENCODED), StringRAL(LowerCase(string(AContentType)))) > 0)) then
     Result := ctNone;
 
   // already compressed (a JPEG, a zip): nothing to gain
@@ -2796,7 +2799,7 @@ begin
     { An encrypted multipart request is declared octet-stream: a server that
       parses multipart itself would drop it. DecodeBody finds the boundary. }
     if (vCipher <> nil) and (not ACompressMultipart) and
-       (Pos(StringRAL(rctMULTIPARTFORMDATA), LowerCase(AContentType)) > 0) then
+       (Pos(StringRAL(rctMULTIPARTFORMDATA), StringRAL(LowerCase(string(AContentType)))) > 0) then
       AContentType := gOctetStream;
   finally
     vCipher.Free;
@@ -2961,12 +2964,12 @@ end;
 function TRALParams.URLEncodedToList(ASource: StringRAL): TStringList;
 begin
   Result := TStringList.Create;
-  if Trim(ASource) = '' then
+  if Trim(string(ASource)) = '' then
     Exit;
 
-  ASource := StringReplace(ASource, '&amp;', '%26', [rfReplaceAll]);
-  ASource := StringReplace(ASource, '&', HTTPLineBreak, [rfReplaceAll]);
-  Result.Text := ASource;
+  ASource := StringRAL(StringReplace(string(ASource), '&amp;', '%26', [rfReplaceAll]));
+  ASource := StringRAL(StringReplace(string(ASource), '&', HTTPLineBreak, [rfReplaceAll]));
+  Result.Text := string(ASource);
 end;
 
 procedure TRALParams.DecodeFields(const ASource: StringRAL; AKind: TRALParamKind = rpkFIELD);
@@ -3055,7 +3058,7 @@ begin
   if Result then
   begin
     if ATrimKey then
-      Result := Trim(FCriptoOptions.Key) <> ''
+      Result := Trim(string(FCriptoOptions.Key)) <> ''
     else
       Result := FCriptoOptions.Key <> '';
   end;
@@ -3413,7 +3416,7 @@ begin
   else
   begin
     Engine := Self.GetParam('RALEngine').AsString;
-    if SameText(Engine, ENGINESYNOPSE) or SameText(Engine, ENGINEINDY) then
+    if SameText(string(Engine), string(ENGINESYNOPSE)) or SameText(string(Engine), string(ENGINEINDY)) then
       Result := gColonSpace
     else
       Result := gEquals;
@@ -3791,6 +3794,7 @@ var
   vInt, vValue, vCount: IntegerRAL;
   vParam: TRALParam;
 begin
+  Result := nil;
   if FPending <> '' then
     FlushPending;
   { counted first, then filled: one allocation }
@@ -3860,7 +3864,7 @@ var
 begin
   vParam := NewParam;
   if AFormData.Name = '' then
-    vParam.ParamName := 'ral_body' + IntToStr(NextParamInt)
+    vParam.ParamName := StringRAL('ral_body' + IntToStr(NextParamInt))
   else
     vParam.ParamName := AFormData.Name;
 

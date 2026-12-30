@@ -97,6 +97,7 @@ var
   vSize, vDone, vTake: IntegerRAL;
   vCount: Byte;
 begin
+  Result := nil;
   vSize := DigestSize(AHash);
   if (ALength < 0) or (ALength > 255 * vSize) then
     raise ERALException.Create('HKDF output length out of range');

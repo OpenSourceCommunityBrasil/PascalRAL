@@ -842,6 +842,7 @@ var
   vBytes: TBytes;
   vInt: IntegerRAL;
 begin
+  Result := '';
   vBytes := RandomBytes(ALength);
   SetLength(Result, ALength);
   for vInt := 0 to ALength - 1 do
@@ -850,6 +851,7 @@ end;
 
 function RALMQTTBytes(const AText: StringRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, System.Length(AText));
   if Result <> nil then
     Move(Pointer(AText)^, Result[0], System.Length(Result));
@@ -857,6 +859,7 @@ end;
 
 function RALMQTTText(const ABytes: TBytes): StringRAL;
 begin
+  Result := '';
   SetLength(Result, System.Length(ABytes));
   if ABytes <> nil then
     Move(ABytes[0], Pointer(Result)^, System.Length(ABytes));
@@ -1350,6 +1353,7 @@ end;
 
 function TRALMQTTWriter.ToBytes: TBytes;
 begin
+  Result := nil;
   SetLength(Result, FSize);
   if FSize > 0 then
     Move(FBuffer[0], Result[0], FSize);
@@ -1454,6 +1458,7 @@ function TRALMQTTReader.ReadBinary: TBytes;
 var
   vLen: IntegerRAL;
 begin
+  Result := nil;
   vLen := ReadWord;
   Need(vLen);
   SetLength(Result, vLen);
@@ -1481,6 +1486,7 @@ function TRALMQTTReader.ReadRest: TBytes;
 var
   vLen: IntegerRAL;
 begin
+  Result := nil;
   vLen := FLength - FPosition;
   SetLength(Result, vLen);
   if vLen > 0 then
@@ -1492,6 +1498,7 @@ function TRALMQTTReader.ReadString: StringRAL;
 var
   vLen: IntegerRAL;
 begin
+  Result := '';
   vLen := ReadWord;
   Need(vLen);
   if not RALMQTTValidUTF8(@FData[FPosition], vLen) then

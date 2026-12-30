@@ -12,6 +12,7 @@ type
   /// How a digest is written as text: raw, hexadecimal, base64 or base64url.
   TRALHashOutputType = (rhotNone, rhotHex, rhotBase64, rhotBase64Url);
 
+  {$M+}
   /// Base of the block hashes: buffering, HMAC and the text forms of a digest.
   TRALHashBase = class
   private
@@ -106,6 +107,7 @@ type
     /// Identifies the formatting of the hash
     property OutputType: TRALHashOutputType read FOutputType write FOutputType;
   end;
+  {$M-}
 
 implementation
 
@@ -139,6 +141,7 @@ end;
 
 function TRALHashBase.Finalize: TBytes;
 begin
+  Result := nil;
   FFinalized := True;
 end;
 
@@ -357,6 +360,7 @@ function TRALHashBase.HMACAsString(AValue: TStream; const AKey: StringRAL): Stri
 var
   vKey, vDigest: TBytes;
 begin
+  Result := '';
   vKey := StringToBytesUTF8(AKey);
 //  SetLength(vKey, Length(AKey));
 //  Move(AKey[PosIniStr], vKey[0], Length(AKey));

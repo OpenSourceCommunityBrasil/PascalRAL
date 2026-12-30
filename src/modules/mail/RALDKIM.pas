@@ -245,6 +245,7 @@ function LowerAscii(const AText: RawByteString): RawByteString;
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   // a new string: Delphi has no UniqueString for RawByteString
   SetLength(Result, Length(AText));
   for vInt := 1 to Length(AText) do
@@ -273,6 +274,7 @@ function StripFWS(const AText: RawByteString): RawByteString;
 var
   vInt, vOut: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AText));
   vOut := 0;
   for vInt := 1 to Length(AText) do
@@ -287,6 +289,7 @@ end;
 /// The bytes of AText.
 function BytesOfRaw(const AText: RawByteString): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AText));
   if Length(AText) > 0 then
     Move(AText[1], Result[0], Length(AText));
@@ -295,6 +298,7 @@ end;
 /// The bytes as a string.
 function RawOfBytes(const ABytes: TBytes): RawByteString;
 begin
+  Result := '';
   SetLength(Result, Length(ABytes));
   if Length(ABytes) > 0 then
     Move(ABytes[0], Result[1], Length(ABytes));

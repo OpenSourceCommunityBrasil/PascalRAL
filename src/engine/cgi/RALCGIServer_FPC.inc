@@ -1,7 +1,7 @@
 /// FPC part of RALCGIServer: CGI through fcl-web.
 uses
   Classes, SysUtils, DateUtils,
-  custcgi, custweb, fpweb, httpDefs, iostream,
+  custcgi, custweb, httpDefs, iostream,
   RALServer, RALRequest, RALResponse, RALTools, RALCompress, RALTypes,
   RALParams, RALConsts, RALNetwork, RALResponseStream, RALCustomObjects,
   RALResponsePages;

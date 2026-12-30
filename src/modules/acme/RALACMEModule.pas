@@ -58,7 +58,6 @@ type
     procedure CreateRoutes;
     procedure SetDomains(Value: TStrings);
     function GetDomains: TStrings;
-    procedure SetDomain(const AValue: StringRAL); override;
     procedure Validate;
     procedure Log(const Text: string);
     function RemainingMs: Integer;
@@ -78,6 +77,7 @@ type
       Days: Integer
     );
   protected
+    procedure SetDomain(const AValue: StringRAL); override;
     /// Makes AToken answer AContent on the challenge route until it is withdrawn.
     procedure PublishChallenge(const AToken, AContent: string);
     procedure WithdrawChallenge(const AToken: string);

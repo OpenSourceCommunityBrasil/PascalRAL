@@ -125,6 +125,7 @@ end;
 
 function Cat2(const A, B: TBytes): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(A) + Length(B));
   if Length(A) > 0 then
     Move(A[0], Result[0], Length(A));
@@ -136,6 +137,7 @@ function ChunkNonce(const AIV: TBytes; AIndex: Int64RAL): TBytes;
 var
   vInt: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, Length(AIV) + 8);
   if Length(AIV) > 0 then
     Move(AIV[0], Result[0], Length(AIV));

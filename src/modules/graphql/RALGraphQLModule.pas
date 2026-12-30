@@ -459,7 +459,6 @@ begin
       vQuery := vBody
     else if (vType = '') or (RALPosText('json', vType) > 0) then
     begin
-      vJSON := nil;
       try
         vJSON := TRALJSON.ParseJSON(vBody);
       except

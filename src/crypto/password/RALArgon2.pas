@@ -76,6 +76,7 @@ end;
 /// The four little-endian bytes of AValue.
 function LE32(AValue: Cardinal): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 4);
   Result[0] := Byte(AValue);
   Result[1] := Byte(AValue shr 8);
@@ -89,6 +90,7 @@ var
   vV: TBytes;
   vPos, vLeft: Cardinal;
 begin
+  Result := nil;
   SetLength(Result, ALength);
   vHash := TRALBLAKE2b.Create(64);
   try

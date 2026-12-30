@@ -207,7 +207,7 @@ end;
         vComp := TRALDBModule(Designer.Root.Components[vInt]);
         if vComp.DatabaseLink <> '' then
         begin
-          vClass := GetDatabaseClass(vComp.DatabaseLink);
+          vClass := GetDatabaseClass(StringRAL(vComp.DatabaseLink));
           if vClass <> nil then
             Proc(vClass.UnitName);
         end;

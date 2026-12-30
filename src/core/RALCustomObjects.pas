@@ -35,6 +35,7 @@ type
     property Version: string read GetVersion;
   end;
 
+  {$M+}
   /// Base class of REQUEST and RESPONSE classes
   TRALHTTPHeaderInfo = class
   private
@@ -94,6 +95,8 @@ type
     function WireCompressMultipart: boolean; virtual;
     /// Whether TakeWire* gives the streams away (False on a client request).
     function WireConsume: boolean; virtual;
+    /// Adds the pair of a Cookie header, with no attributes.
+    procedure AddCookiePair(const AName, AValue: StringRAL);
   public
     /// Creates the object, owned by AOwner.
     constructor Create(AOwner : TObject); virtual;
@@ -233,6 +236,7 @@ type
       line - and an HTTP/2 response does not have one, so it under-reports. }
     property ProtocolVersion: TRALHTTPVersion read FProtocolVersion write FProtocolVersion;
   end;
+  {$M-}
 
 implementation
 
@@ -553,8 +557,13 @@ end;
 function TRALHTTPHeaderInfo.AddCookie(const AName: StringRAL;
   const AValue: StringRAL): TRALHTTPHeaderInfo;
 begin
-  FParams.AddParam(AName, AValue, rpkCOOKIE);
+  AddCookiePair(AName, AValue);
   Result := Self;
+end;
+
+procedure TRALHTTPHeaderInfo.AddCookiePair(const AName, AValue: StringRAL);
+begin
+  FParams.AddParam(AName, AValue, rpkCOOKIE);
 end;
 
 function TRALHTTPHeaderInfo.AddCookie(const ACookie: TRALCookie
@@ -606,7 +615,7 @@ var
     vValue := RALTrim(Copy(vPair, vEquals + 1, Length(vPair)));
     // an empty segment ("a=1;;b=2") is no cookie at all
     if (vName <> '') or (vValue <> '') then
-      AddCookie(vName, vValue);
+      AddCookiePair(vName, vValue);
   end;
 
 begin

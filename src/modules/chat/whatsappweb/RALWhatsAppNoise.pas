@@ -14,7 +14,7 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs,
-  RALTypes, RALCurve25519, RALAESGCM, RALHKDF, RALWhatsAppCrypto;
+  RALTypes, RALAESGCM, RALHKDF, RALWhatsAppCrypto;
 
 const
   /// The Noise protocol WhatsApp speaks.
@@ -169,6 +169,7 @@ const
 
 function RALWhatsAppIntro: TBytes;
 begin
+  Result := nil;
   SetLength(Result, 4);
   Result[0] := Ord('W');
   Result[1] := Ord('A');
@@ -180,6 +181,7 @@ end;
 
 function TRALNoiseCipher.NextNonce: TBytes;
 begin
+  Result := nil;
   SetLength(Result, 12);
   FillChar(Result[0], 4, 0);
   Move(RALWABigEndian(FNonce, 8)[0], Result[4], 8);
@@ -286,7 +288,6 @@ function TRALNoiseHandshake.ReadMessage(const AMessage: TBytes): TBytes;
 var
   vPos, vStaticLen: IntegerRAL;
 begin
-  vPos := 0;
   if (FStep = 0) and not FInitiator then
   begin
     // -> e

@@ -13,7 +13,7 @@ unit RALObjectFormat;
 interface
 
 uses
-  Classes, SysUtils, TypInfo, DB,
+  Classes, SysUtils, TypInfo,
   RALTypes, RALConsts, RALTools, RALJson, RALYAML, RALParams, RALRequest, RALObjectJSON;
 
 type
@@ -473,12 +473,12 @@ begin
   begin
     vChar := AText[vInt];
     if vChar in ['A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~'] then
-      Result := Result + vChar
+      Result := Result + StringRAL(vChar)
     else if vChar = ' ' then
       Result := Result + '+'
     else
-      Result := Result + '%' + cHex[POSINISTR + (Ord(vChar) shr 4)] +
-        cHex[POSINISTR + (Ord(vChar) and 15)];
+      Result := Result + '%' + StringRAL(cHex[POSINISTR + (Ord(vChar) shr 4)]) +
+        StringRAL(cHex[POSINISTR + (Ord(vChar) and 15)]);
   end;
 end;
 

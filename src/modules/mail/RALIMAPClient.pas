@@ -841,7 +841,7 @@ begin
         RequestCapabilities;
       end
       else if FSecurity = msStartTLS then
-        raise ERALIMAPError.CreateStatus('', emMailNoStartTLS);
+        raise ERALIMAPError.CreateStatus('', StringRAL(emMailNoStartTLS));
     end;
     // a PREAUTH greeting is already logged in
     if System.Copy(vGreeting, 1, 9) <> '* PREAUTH' then
@@ -977,11 +977,11 @@ begin
         if System.Copy(vLine, 1, 1) <> '+' then
         begin
           if System.Copy(vLine, 1, Length(vTag) + 4) = vTag + ' OK ' then
-            raise ERALIMAPError.CreateStatus('NO', emMailServerProof);
+            raise ERALIMAPError.CreateStatus('NO', StringRAL(emMailServerProof));
           raise ERALIMAPError.CreateStatus('NO', StringRAL(vLine));
         end;
         if not vScram.CheckServerFinal(TRALBase64.Decode(StringRAL(Trim(string(System.Copy(vLine, 2, MaxInt)))))) then
-          raise ERALIMAPError.CreateStatus('NO', emMailServerProof);
+          raise ERALIMAPError.CreateStatus('NO', StringRAL(emMailServerProof));
         FLink.Write(#13#10);
         vLine := SkipUntagged(ReadResponse);
         if System.Copy(vLine, 1, Length(vTag) + 4) <> vTag + ' OK ' then
@@ -993,7 +993,7 @@ begin
     end;
   else
     if HasCapability('LOGINDISABLED') then
-      raise ERALIMAPError.CreateStatus('NO', emMailNoAuth);
+      raise ERALIMAPError.CreateStatus('NO', StringRAL(emMailNoAuth));
     Command('LOGIN ' + Quote(RawByteString(FUserName)) + ' ' + Quote(RawByteString(FPassword)), True);
   end;
   // the capabilities may change after login

@@ -319,7 +319,6 @@ var
   vProps, vRequired, vOwned: TStringList;
   vParent, vType, vOwn, vProp, vField: string;
   vInt: Integer;
-  vKind: string;
 begin
   if FDone.IndexOf(AName) >= 0 then
     Exit;

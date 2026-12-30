@@ -9,7 +9,7 @@ uses
   {$ENDIF}
   Classes, SysUtils, DB, DateUtils, TypInfo, FMTBcd,
   RALExceptions, RALErrorCodes, RALTypes, RALCustomObjects, RALStorageTypes, RALBase64,
-  RALConsts, RALStream;
+  RALStream;
 
 type
   /// How field names are cased when written.
@@ -303,9 +303,9 @@ function TRALStorage.CharCaseValue(AValue: StringRAL): StringRAL;
 begin
   case FieldCharCase of
     fcUpper:
-      AValue := UpperCase(AValue);
+      AValue := StringRAL(UpperCase(string(AValue)));
     fcLower:
-      AValue := LowerCase(AValue);
+      AValue := StringRAL(LowerCase(string(AValue)));
   end;
   Result := AValue;
 end;
@@ -313,7 +313,7 @@ end;
 procedure TRALStorage.ReadFieldString(AField: TField; AValue: StringRAL);
 begin
   if AField <> nil then
-    AField.AsString := AValue;
+    AField.AsString := string(AValue);
 end;
 
 procedure TRALStorage.ReadFieldShortint(AField: TField; AValue: Shortint);
@@ -491,7 +491,6 @@ class function TRALStorageLink.GetDeclaredStorageLink: TRALStorageLinkClass;
 var
   vLinks: TRALStorageFormat;
 begin
-  Result := nil;
   for vLinks := Low(TRALStorageFormat) to High(TRALStorageFormat) do
   begin
     Result := StorageLinkClassOf(vLinks);
@@ -572,7 +571,7 @@ procedure TRALStorageLink.SaveToFile(ADataset: TDataSet; AFileName: StringRAL);
 var
   vStream: TRALBufFileStream;
 begin
-  vStream := TRALBufFileStream.Create(AFileName, fmCreate);
+  vStream := TRALBufFileStream.Create(string(AFileName), fmCreate);
   try
     SaveToStream(ADataset, vStream);
   finally
@@ -584,7 +583,7 @@ procedure TRALStorageLink.LoadFromFile(ADataset: TDataSet; AFileName: StringRAL)
 var
   vStream: TFileStream;
 begin
-  vStream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
+  vStream := TFileStream.Create(string(AFileName), fmOpenRead or fmShareDenyWrite);
   try
     LoadFromStream(ADataset, vStream);
   finally
@@ -640,7 +639,6 @@ begin
     Exit;
   end;
 
-  Result := nil;
   for vInt := Low(cAuto) to High(cAuto) do
   begin
     Result := StorageLinkClassOf(cAuto[vInt]);

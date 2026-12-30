@@ -149,6 +149,7 @@ var
   vN, vTag: TEAXBlock;
   vCipher: TBytes;
 begin
+  Result := nil;
   CheckParams(AKey, ANonce, ATagSize);
   RALAESExpandKey(@AKey[0], Length(AKey), vKey);
   try

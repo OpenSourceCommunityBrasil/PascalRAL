@@ -12,7 +12,7 @@ interface
 uses
   Classes, SysUtils, SyncObjs,
   RALTypes, RALConsts, RALTools, RALBase64, RALExceptions, RALServer, RALRequest, RALResponse,
-  RALRoutes, RALCustomObjects, RALSocket, RALSocketLoop, RALTLS, RALTLSLayer, RALSCRAM,
+  RALCustomObjects, RALSocket, RALSocketLoop, RALTLS, RALTLSLayer, RALSCRAM,
   RALMailStore, RALMailMIME;
 
 const
@@ -460,6 +460,7 @@ function RALMailUpper(const AText: RawByteString): RawByteString;
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AText));
   for vInt := 1 to Length(AText) do
     if AText[vInt] in ['a'..'z'] then
@@ -484,6 +485,7 @@ function RALMailLower(const AText: RawByteString): RawByteString;
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AText));
   for vInt := 1 to Length(AText) do
     if AText[vInt] in ['A'..'Z'] then

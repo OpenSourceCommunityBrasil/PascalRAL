@@ -367,6 +367,7 @@ end;
 
 function TRALCriptoAES.WordToBytes(AInt: Cardinal): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 4);
   Move(AInt, Result[0], 4);
 end;
@@ -397,7 +398,6 @@ function TRALCriptoAES.CheckKey: boolean;
 begin
   if FKey.Rounds = 0 then
   begin
-    Result := False;
     raise ERALException.Create(ecCryptEmptyKey);
   end
   else
@@ -844,6 +844,7 @@ var
   vStr: StringRAL;
   vKey: TBytes;
 begin
+  Result := nil;
   if not CheckKey then
     Exit;
 
@@ -857,9 +858,9 @@ begin
     begin
       if vStr <> '' then
         vStr := vStr + ' ';
-      vStr := vStr + IntToHex(vKey[vInt2], 2);
+      vStr := vStr + StringRAL(IntToHex(vKey[vInt2], 2));
     end;
-    Result.Add(vStr);
+    Result.Add(string(vStr));
   end;
 end;
 

@@ -6,7 +6,7 @@ interface
 uses
   Classes, SysUtils, DB, DateUtils, Math,
   RALBSON, RALJson, RALExceptions, RALErrorCodes, RALTypes, RALStorage,
-  RALTools, RALMIMETypes, RALStorageTypes, RALBase64, RALConsts;
+  RALTools, RALMIMETypes, RALStorageTypes, RALBase64;
 
 type
 
@@ -99,7 +99,7 @@ begin
   for vInt := 0 to Pred(ADataset.FieldCount) do
   begin
     AWriter.BeginArray('');
-    AWriter.WriteString('', CharCaseValue(ADataset.Fields[vInt].FieldName));
+    AWriter.WriteString('', CharCaseValue(StringRAL(ADataset.Fields[vInt].FieldName)));
 
     vType := TRALDB.FieldTypeToRALFieldType(ADataset.Fields[vInt].DataType);
     AWriter.WriteInt32('', Ord(vType));
@@ -153,7 +153,7 @@ begin
             sftDouble   : WriteStorageDouble(AWriter, ADataset.Fields[vInt].AsFloat);
             sftBoolean  : AWriter.WriteBoolean('', ADataset.Fields[vInt].AsBoolean);
             sftString,
-            sftMemo     : AWriter.WriteString('', ADataset.Fields[vInt].AsString);
+            sftMemo     : AWriter.WriteString('', StringRAL(ADataset.Fields[vInt].AsString));
             sftBlob     : begin
               vMem := TMemoryStream.Create;
               try
@@ -240,7 +240,7 @@ begin
     vSize := vSizeValue;
 
     vField := ADataset.FieldDefs.AddFieldDef;
-    vField.Name := vName;
+    vField.Name := string(vName);
     vField.DataType := vType;
 
     if FFieldTypes[vInt] in [sftString, sftBCD] then
@@ -273,7 +273,7 @@ begin
   // the fields may be loaded already, and FieldDefs is not reliable then
   for vInt := 0 to Pred(ADataset.FieldCount) do
   begin
-    vName := ADataset.Fields[vInt].FieldName;
+    vName := StringRAL(ADataset.Fields[vInt].FieldName);
 
     for vSize := 0 to Pred(vFields.Count) do
     begin

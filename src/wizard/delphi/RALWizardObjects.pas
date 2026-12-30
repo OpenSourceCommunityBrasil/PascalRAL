@@ -12,6 +12,7 @@ FFormClass, FUnitName, FEngine
 }
 
 type
+  {$M+}
   /// Base of the sources the wizard writes (IOTAFile).
   TRALWizardBaseFile = class(TInterfacedObject, IOTAFile)
   private
@@ -48,8 +49,9 @@ type
     /// Optional modules chosen (bits).
     property Options: integer read FOptions write FOptions;
     /// Name of the unit.
-    property UnitName: string read FUnitName write FUnitName;
+    property SourceUnitName: string read FUnitName write FUnitName;
   end;
+  {$M-}
 
 implementation
 

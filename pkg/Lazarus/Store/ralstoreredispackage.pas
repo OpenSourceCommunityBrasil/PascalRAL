@@ -8,7 +8,8 @@ unit RALStoreRedisPackage;
 interface
 
 uses
-  RALRedisClient, RALRedisSentinel, RALRedisSubscriber, RALRedisStore, RALStoreRedisReg, LazarusPackageIntf;
+  RALRedisClient, RALRedisSubscriber, RALRedisStore, RALStoreRedisReg, 
+  RALRedisSentinel, LazarusPackageIntf;
 
 implementation
 

@@ -489,8 +489,6 @@ uses
   RALSHA2_32, RALNetwork, RALDynLibs, RALTools;
 
 const
-  /// OpenSSL SSL_ERROR_NONE.
-  SSL_ERROR_NONE = 0;
   /// OpenSSL SSL_ERROR_SSL.
   SSL_ERROR_SSL = 1;
   /// OpenSSL SSL_ERROR_WANT_READ.
@@ -1529,6 +1527,7 @@ var
 
   function Text(const ABytes: TBytes; AIndex, ALen: IntegerRAL): StringRAL;
   begin
+    Result := '';
     SetLength(Result, ALen);
     if ALen > 0 then
       Move(ABytes[AIndex], Pointer(Result)^, ALen);

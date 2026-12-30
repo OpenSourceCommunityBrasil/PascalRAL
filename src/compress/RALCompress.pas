@@ -8,7 +8,7 @@ uses
     bufstream,
   {$ENDIF}
   Classes, SysUtils, TypInfo,
-  RALExceptions, RALErrorCodes, RALTypes, RALStream, RALConsts;
+  RALExceptions, RALErrorCodes, RALTypes, RALStream;
 
 type
   /// Class of a compressor.
@@ -287,8 +287,8 @@ begin
     Exit;
   end;
   AName := TrimLowerASCII(Copy(AToken, 1, vPos - 1));
-  vParam := LowerCase(StringReplace(Copy(AToken, vPos + 1, MaxInt), ' ', '',
-    [rfReplaceAll]));
+  vParam := StringRAL(LowerCase(StringReplace(string(Copy(AToken, vPos + 1, MaxInt)), ' ', '',
+    [rfReplaceAll])));
   // q always uses the dot (RFC 9110 12.4.2), so Val and not the locale
   if Copy(vParam, 1, 2) = 'q=' then
   begin
@@ -344,10 +344,10 @@ begin
   CheckCompressDefs;
   vTypes := ACompress.CompressTypes;
   for vType := Low(TRALCompressType) to High(TRALCompressType) do begin
-    vStrType := GetEnumName(TypeInfo(TRALCompressType), Ord(vType));
-    if (vType in vTypes) and (CompressDefs.IndexOfName(vStrType) < 0) then
+    vStrType := StringRAL(GetEnumName(TypeInfo(TRALCompressType), Ord(vType)));
+    if (vType in vTypes) and (CompressDefs.IndexOfName(string(vStrType)) < 0) then
     begin
-      CompressDefs.Add(vStrType + '=' + ACompress.ClassName);
+      CompressDefs.Add(string(vStrType) + '=' + ACompress.ClassName);
       CompressClasses[vType] := ACompress;
       Inc(CompressGen);
     end;
@@ -368,8 +368,8 @@ begin
       to claim a type, and another one leaving must not take its entry away }
     if (vType in vTypes) and (CompressClasses[vType] = ACompress) then
     begin
-      vStrType := GetEnumName(TypeInfo(TRALCompressType), Ord(vType));
-      vPos := CompressDefs.IndexOfName(vStrType);
+      vStrType := StringRAL(GetEnumName(TypeInfo(TRALCompressType), Ord(vType)));
+      vPos := CompressDefs.IndexOfName(string(vStrType));
       if vPos >= 0 then
         CompressDefs.Delete(vPos);
       CompressClasses[vType] := nil;
@@ -422,8 +422,8 @@ begin
     FreeAndNil(vList);
   end;
 
-  vStrType := GetEnumName(TypeInfo(TRALCompressType), Ord(ctNone));
-  AList.Insert(0, vStrType);
+  vStrType := StringRAL(GetEnumName(TypeInfo(TRALCompressType), Ord(ctNone)));
+  AList.Insert(0, string(vStrType));
 end;
 
 function GetSuportedCompress: TRALCompressTypes;
@@ -532,8 +532,8 @@ var
   vInStream: TFileStream;
   vOutStream: TRALBufFileStream;
 begin
-  vInStream := TFileStream.Create(AInFile, fmOpenRead or fmShareDenyWrite);
-  vOutStream := TRALBufFileStream.Create(AOutFile, fmCreate);
+  vInStream := TFileStream.Create(string(AInFile), fmOpenRead or fmShareDenyWrite);
+  vOutStream := TRALBufFileStream.Create(string(AOutFile), fmCreate);
   try
     vInStream.Position := 0;
     InitCompress(vInStream, vOutStream);
@@ -581,8 +581,8 @@ var
   vInStream: TFileStream;
   vOutStream: TRALBufFileStream;
 begin
-  vInStream := TFileStream.Create(AInFile, fmOpenReadWrite);
-  vOutStream := TRALBufFileStream.Create(AOutFile, fmCreate);
+  vInStream := TFileStream.Create(string(AInFile), fmOpenReadWrite);
+  vOutStream := TRALBufFileStream.Create(string(AOutFile), fmCreate);
   try
     vInStream.Position := 0;
     InitDeCompress(vInStream, vOutStream);

@@ -73,6 +73,10 @@ function RALRotR64(AValue: UInt64RAL; ABits: IntegerRAL): UInt64RAL;
 
 implementation
 
+{ FPC reads a hex literal past High(Int64) as negative and warns, though the
+  value it stores is right }
+{$IFDEF FPC}{$WARN 4110 OFF}{$ENDIF}
+
 const
   /// The BLAKE2b initialization vector (RFC 7693).
   cIV: array[0..7] of UInt64RAL = (
@@ -257,6 +261,7 @@ var
   vOut: array[0..63] of Byte;
   vInt: IntegerRAL;
 begin
+  Result := nil;
   Count(FBufLen);
   if FBufLen < 128 then
     FillChar(FBuffer[FBufLen], 128 - FBufLen, 0);

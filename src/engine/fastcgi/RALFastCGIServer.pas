@@ -109,12 +109,12 @@ type
     procedure ConnectionDone(AConnection: TRALFastCGIConnection);
     procedure SetAllowedPeers(const AValue: TStrings);
   protected
-    function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
     procedure SetActive(const AValue: boolean); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
+    function CreateStreamWriter(ARequest: TRALRequest; AResponse: TRALResponse): TRALStreamWriter; override;
     /// The header block of a CGI response: Status line, headers, cookies, blank line.
     function ResponseHead(AResponse: TRALResponse; AStatusCode: IntegerRAL): RawByteString;
     class function SupportsLiveStream: boolean; override;
@@ -451,7 +451,7 @@ var
   vId, vActiveId: Word;
   vLen, vPad, vPos: IntegerRAL;
   vContent, vParams, vBody, vScratch: RawByteString;
-  vKeep, vKeepAfter, vInRequest, vParamsDone: boolean;
+  vKeep, vKeepAfter, vInRequest: boolean;
   vEnv: TRALCGIVariables;
   vRequest: TRALRequest;
   vResponse: TRALResponse;
@@ -538,7 +538,6 @@ begin
           vKeepAfter := (Ord(vContent[3]) and FCGI_KEEP_CONN) <> 0;
           vActiveId := vId;
           vInRequest := True;
-          vParamsDone := False;
           vParams := '';
           vBody := '';
           vBodySize := 0;
@@ -560,7 +559,6 @@ begin
           begin
             if vLen = 0 then
             begin
-              vParamsDone := True;
               ParseParams(vParams, vEnv);
             end
             else

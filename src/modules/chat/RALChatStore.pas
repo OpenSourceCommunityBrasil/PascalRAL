@@ -11,9 +11,10 @@ unit RALChatStore;
 interface
 
 uses
-  {$IFDEF RALWindows}
-  Windows,
-  {$ELSE}
+  {$IFNDEF FPC}
+    {$IFDEF RALWindows}
+    Windows,
+    {$ENDIF}
     {$IFDEF POSIX}
     Posix.Unistd,
     {$ENDIF}
@@ -131,6 +132,7 @@ function ToHex(const AValue: RawByteString): string;
 var
   vIdx: Integer;
 begin
+  Result := '';
   SetLength(Result, Length(AValue) * 2);
   for vIdx := 1 to Length(AValue) do
   begin

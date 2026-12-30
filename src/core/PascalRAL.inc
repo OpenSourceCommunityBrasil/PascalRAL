@@ -662,6 +662,16 @@
 // for Delphi/BCB trial versions remove the point from the line below
 {.$UNDEF SUPPORTS_WEAKPACKAGEUNIT}
 
+(* Up to Delphi 10.1 the compiler loses track of a value set inside try..finally
+   or before an Exit, and warns that it might be undefined; 10.2 and later check
+   the same code right, and keep the two warnings on *)
+{$IFNDEF FPC}
+  {$IFNDEF DELPHI10_2UP}
+    {$WARN NO_RETVAL OFF}
+    {$WARN USE_BEFORE_DEF OFF}
+  {$ENDIF}
+{$ENDIF}
+
 (* End of Compiler settings *)
 (******************************************************************************)
 

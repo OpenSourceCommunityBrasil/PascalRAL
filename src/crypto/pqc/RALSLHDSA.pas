@@ -126,6 +126,7 @@ end;
 
 function Cat(const A, B: TBytes): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(A) + Length(B));
   if Length(A) > 0 then
     Move(A[0], Result[0], Length(A));
@@ -146,6 +147,7 @@ end;
 
 function AdrsBytes(const A: TAdrs): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 32);
   Move(A[0], Result[0], 32);
 end;
@@ -290,6 +292,7 @@ var
   vBlock, vIn: TBytes;
   vPos: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, 0);
   vCnt := 0;
   SetLength(vIn, Length(ASeed) + 4);
@@ -311,6 +314,7 @@ end;
 
 function CompressAdrs(const A: TAdrs): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 22);
   Result[0] := A[3];
   Move(A[8], Result[1], 8);
@@ -320,6 +324,7 @@ end;
 
 function Zeros(ACount: IntegerRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, ACount);
   if ACount > 0 then
     FillChar(Result[0], ACount, 0);
@@ -450,6 +455,7 @@ var
   I, vLen: IntegerRAL;
   vSk: TBytes;
 begin
+  Result := nil;
   vLen := WLen(C.P);
   SetLength(vDig, vLen);
   WotsDigits(C, AMsg, vDig);
@@ -685,6 +691,7 @@ var
   I, J, S, vPos: IntegerRAL;
   vSk, vNode: TBytes;
 begin
+  Result := nil;
   SetLength(vIdx, C.P.K);
   Base2b(AMd, C.P.A, C.P.K, vIdx);
   SetLength(Result, C.P.K * (1 + C.P.A) * C.P.N);

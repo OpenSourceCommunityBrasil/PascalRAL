@@ -165,6 +165,7 @@ var
   vInt, vLen: IntegerRAL;
   vDest: PByte;
 begin
+  Result := '';
   vLen := 0;
   for vInt := POSINISTR to RALHighStr(AText) do
     Inc(vLen, Length(ATable[Ord(AText[vInt])]));
@@ -255,6 +256,7 @@ var
   end;
 
 begin
+  Result := '';
   { One pass into a result that can only shrink: the UTF-8 of a reference is
     never longer than the reference. An '&' that opens no known one is kept }
   SetLength(Result, Length(AHtml));

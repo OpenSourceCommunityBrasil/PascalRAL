@@ -504,7 +504,7 @@ end;
         vComp := TRALClient(Designer.Root.Components[vInt]);
         if vComp.EngineType <> '' then
         begin
-          vClass := GetEngineClass(vComp.EngineType);
+          vClass := GetEngineClass(StringRAL(vComp.EngineType));
           if vClass <> nil then
             Proc(vClass.UnitName);
         end;

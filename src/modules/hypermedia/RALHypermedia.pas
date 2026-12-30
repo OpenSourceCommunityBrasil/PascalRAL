@@ -11,8 +11,8 @@ unit RALHypermedia;
 interface
 
 uses
-  Classes, SysUtils, SyncObjs,
-  RALTypes, RALConsts, RALTools, RALMIMETypes, RALJson, RALUrlCoder, RALPlugin, RALRequest,
+  Classes, SysUtils,
+  RALTypes, RALTools, RALMIMETypes, RALJson, RALUrlCoder, RALPlugin, RALRequest,
   RALResponse, RALRoutes, RALTemplate, RALHtml;
 
 const

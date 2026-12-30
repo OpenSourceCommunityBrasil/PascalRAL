@@ -57,9 +57,6 @@ type
     FPoolCount: IntegerRAL;
     FThreadPerConnection: boolean;
 
-    /// libsagui callback: a client connected or disconnected.
-    class procedure DoClientConnectionCallback(Acls: Pcvoid; const Aclient: Pcvoid;
-      Aclosed: Pcbool); cdecl; static;
     /// libsagui callback: an error of the library.
     class procedure DoErrorCallback(Acls: Pcvoid; const Aerr: Pcchar); cdecl; static;
     /// libmicrohttpd is done with a stream (sent or the client left).
@@ -429,7 +426,7 @@ begin
   FLibPath := '';
 
   if SgLib.Handle <> 0 then
-    SetEngine('Sagui ' + sg_version_str)
+    SetEngine(StringRAL('Sagui ' + sg_version_str))
   else
     SetEngine('Sagui');
 
@@ -473,12 +470,6 @@ destructor TRALSaguiServer.Destroy;
 begin
   Active := False;
   inherited;
-end;
-
-class procedure TRALSaguiServer.DoClientConnectionCallback(Acls: Pcvoid;
-  const Aclient: Pcvoid; Aclosed: Pcbool);
-begin
-
 end;
 
 class procedure TRALSaguiServer.DoErrorCallback(Acls: Pcvoid; const Aerr: Pcchar);
@@ -555,7 +546,6 @@ var
   vPayLoad: Psg_str;
   vStr: StringRAL;
   vInt: IntegerRAL;
-  vParam: TRALParam;
   vRespStream: TStream;
   vPayloadLen: integer;
   vClient: Pcvoid;
@@ -699,7 +689,7 @@ begin
           else
             HttpVersion := 'HTTP';
           vStr := sg_httpreq_version(Areq);
-          vInt := Pos('/', vStr);
+          vInt := Pos(StringRAL('/'), vStr);
           if vInt > 0 then
             Protocol := Copy(vStr, vInt + 1, 3)
           else
@@ -1132,7 +1122,7 @@ begin
     try
       AResponse.GetParamsCookies(vCookies, IncMinute(Now, AServer.CookieLife));
       for vInt := 0 to Pred(vCookies.Count) do
-        vStrMap.Add('Set-Cookie', vCookies.Strings[vInt]);
+        vStrMap.Add('Set-Cookie', StringRAL(vCookies.Strings[vInt]));
     finally
       FreeAndNil(vCookies);
     end;
@@ -1203,7 +1193,7 @@ begin
   SetLength(Result, vLen);
   if vLen > 0 then
     Move(vIP[0], Result[PosIniStr], vLen);
-  Result := Trim(Result);
+  Result := StringRAL(Trim(string(Result)));
 end;
 
 function TRALSaguiServer.GetSSL: TRALSaguiSSL;
@@ -1262,7 +1252,7 @@ end;
 
 procedure TRALSaguiServer.OpenListener;
 var
-  vLimit: Int64RAL;
+  vLimit, vMaxLimit: Int64RAL;
 begin
   { Every worker thread of this engine is created inside libmicrohttpd, so
     BeginThread never runs and IsMultiThread stays False - and that flag is
@@ -1277,7 +1267,7 @@ begin
     threads already handed out keep running after a deactivation. }
   IsMultiThread := True;
 
-  SetEngine('Sagui ' + sg_version_str);
+  SetEngine(StringRAL('Sagui ' + sg_version_str));
   CreateServerHandle;
   { before listening: libmicrohttpd only reads the pool size and the connection
     limit while the server is set up }
@@ -1295,8 +1285,9 @@ begin
       read here, at activation), in place of its own 4 MB body and 64 MB
       uploads. 0 opens them to half the range }
     vLimit := RALRequestBodyLimit(Self);
-    if (vLimit <= 0) or (vLimit > Int64RAL(High(csize_t) div 2)) then
-      vLimit := Int64RAL(High(csize_t) div 2);
+    vMaxLimit := Int64RAL(High(csize_t) div 2);
+    if (vLimit <= 0) or (vLimit > vMaxLimit) then
+      vLimit := vMaxLimit;
     sg_httpsrv_set_payld_limit(FHandle, csize_t(vLimit));
     sg_httpsrv_set_uplds_limit(FHandle, cuint64_t(vLimit));
   end;
@@ -1597,7 +1588,7 @@ begin
   First;
   repeat
     GetPair(vName, vValue);
-    Result.Add(vName + '=' + vValue);
+    Result.Add(string(vName + '=' + vValue));
   until not Next;
 end;
 

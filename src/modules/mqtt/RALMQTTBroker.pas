@@ -20,7 +20,7 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs,
-  RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALRoutes, RALPlugin,
+  RALTypes, RALConsts, RALTools, RALServer, RALRequest, RALResponse, RALPlugin,
   RALBase64, RALMQTTTypes, RALMQTTPacket, RALMQTTTopic, RALSocket, RALSocketLoop,
   RALTLS, RALTLSLayer, RALWebSocket, RALMQTTAuth, RALMQTTSession, RALMQTTStore, RALMQTTBrokerStore;
 
@@ -2768,8 +2768,6 @@ begin
 end;
 
 function TRALMQTTBroker.ConnectionCount: IntegerRAL;
-var
-  vInt: IntegerRAL;
 begin
   Result := 0;
   if FLoop <> nil then
@@ -4156,7 +4154,7 @@ begin
       FUserSessions.AddObject(string(AUser), TObject(Pointer(NativeInt(ADelta))));
     Exit;
   end;
-  vCount := NativeInt(Pointer(FUserSessions.Objects[vIndex])) + ADelta;
+  vCount := NativeInt(NativeUInt(Pointer(FUserSessions.Objects[vIndex]))) + ADelta;
   if vCount <= 0 then
     FUserSessions.Delete(vIndex)
   else
@@ -4181,7 +4179,7 @@ begin
     Exit;
   vIndex := FUserSessions.IndexOf(string(AUser));
   Result := (vIndex >= 0) and
-    (NativeInt(Pointer(FUserSessions.Objects[vIndex])) >= FMaxSessionsPerUser);
+    (NativeInt(NativeUInt(Pointer(FUserSessions.Objects[vIndex]))) >= FMaxSessionsPerUser);
 end;
 
 function TRALMQTTBroker.NewSession(const AClientID, AUser: StringRAL;

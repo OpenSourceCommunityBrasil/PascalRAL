@@ -28,6 +28,7 @@ package RALStoragePackage;
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'PascalRAL | Dataset storage (BIN, JSON, CSV)'}
 {$IMPLICITBUILD ON}
+{$WARN UNIT_DEPRECATED OFF}
 {$LIBSUFFIX '220'}
 
 requires

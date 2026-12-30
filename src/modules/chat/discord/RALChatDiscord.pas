@@ -297,6 +297,7 @@ const
 /// The bytes of a text.
 function ToBytes(const AText: StringRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AText));
   if Length(AText) > 0 then
     Move(AText[1], Result[0], Length(AText));

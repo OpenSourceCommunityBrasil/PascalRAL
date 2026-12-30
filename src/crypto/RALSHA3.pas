@@ -82,6 +82,9 @@ implementation
 
 {$Q-}
 {$R-}
+{ FPC reads a hex literal past High(Int64) as negative and warns, though the
+  value it stores is right }
+{$IFDEF FPC}{$WARN 4110 OFF}{$ENDIF}
 
 const
   KeccakRC: array[0..23] of UInt64RAL = (
@@ -201,6 +204,7 @@ function TRALSHA3.Finalize: TBytes;
 var
   vIndex: IntegerRAL;
 begin
+  Result := nil;
   vIndex := GetIndex;
   FillChar(FBuffer[vIndex], FRate - vIndex, 0);
   FBuffer[vIndex] := FBuffer[vIndex] xor $06;
@@ -286,6 +290,7 @@ var
   vTmp: UInt64RAL;
   I: IntegerRAL;
 begin
+  Result := nil;
   vN := 1;
   vTmp := AValue shr 8;
   while vTmp <> 0 do
@@ -304,6 +309,7 @@ var
   vN, I: IntegerRAL;
   vTmp: UInt64RAL;
 begin
+  Result := nil;
   vN := 1;
   vTmp := AValue shr 8;
   while vTmp <> 0 do
@@ -319,6 +325,7 @@ end;
 
 function Cat(const A, B: TBytes): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(A) + Length(B));
   if Length(A) > 0 then
     Move(A[0], Result[0], Length(A));
@@ -418,6 +425,7 @@ end;
 
 function TRALSHAKE.Squeeze(ALength: IntegerRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, ALength);
   if ALength > 0 then
     Squeeze(@Result[0], ALength);

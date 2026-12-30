@@ -36,6 +36,7 @@ implementation
 
 function ToBytes(const AValue: RawByteString): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AValue));
   if Length(AValue) > 0 then
     Move(AValue[1], Result[0], Length(AValue));
@@ -43,6 +44,7 @@ end;
 
 function ToRaw(const AValue: TBytes): RawByteString;
 begin
+  Result := '';
   SetLength(Result, Length(AValue));
   if Length(AValue) > 0 then
     Move(AValue[0], Result[1], Length(AValue));
@@ -153,7 +155,7 @@ begin
         raise ERALException.Create('The certificate does not belong to the private key.');
       for vInt := 0 to Domains.Count - 1 do
       begin
-        vFound := SameText(vCert.CommonName, Domains[vInt]);
+        vFound := SameText(string(vCert.CommonName), string(Domains[vInt]));
         for vHost := 0 to vCert.HostNames.Count - 1 do
           if SameText(vCert.HostNames[vHost], Domains[vInt]) then
             vFound := True;

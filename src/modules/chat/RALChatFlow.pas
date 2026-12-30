@@ -454,13 +454,13 @@ begin
       if Result then
         AAnswer := StringRAL(IntToStr(vValue));
       if AError = '' then
-        AError := cmChatFlowBadNumber;
+        AError := StringRAL(cmChatFlowBadNumber);
     end;
     fvNumber:
     begin
       Result := (AMessage.Kind = ckText) and ParseNumber(vText, AAnswer);
       if AError = '' then
-        AError := cmChatFlowBadNumber;
+        AError := StringRAL(cmChatFlowBadNumber);
     end;
     fvEmail:
     begin
@@ -468,13 +468,13 @@ begin
       if Result then
         AAnswer := StringRAL(LowerCase(string(vText)));
       if AError = '' then
-        AError := cmChatFlowBadEmail;
+        AError := StringRAL(cmChatFlowBadEmail);
     end;
     fvDate:
     begin
       Result := (AMessage.Kind = ckText) and ParseDate(vText, AAnswer);
       if AError = '' then
-        AError := cmChatFlowBadDate;
+        AError := StringRAL(cmChatFlowBadDate);
     end;
     fvOptions:
     begin
@@ -508,7 +508,7 @@ begin
         Result := True;
       end;
       if AError = '' then
-        AError := cmChatFlowBadOption;
+        AError := StringRAL(cmChatFlowBadOption);
     end;
     fvRegex:
     begin
@@ -530,7 +530,7 @@ begin
       if Result then
         AAnswer := AMessage.Media.Id;
       if AError = '' then
-        AError := cmChatFlowBadMedia;
+        AError := StringRAL(cmChatFlowBadMedia);
     end;
     fvLocation:
     begin
@@ -540,7 +540,7 @@ begin
           RALInvariantFormat), ',', '.', []) + ',' + StringReplace(FloatToStr(
           AMessage.Location.Longitude, RALInvariantFormat), ',', '.', []));
       if AError = '' then
-        AError := cmChatFlowBadLocation;
+        AError := StringRAL(cmChatFlowBadLocation);
     end;
     fvContact:
     begin
@@ -548,7 +548,7 @@ begin
       if Result then
         AAnswer := AMessage.Contact.Phone;
       if AError = '' then
-        AError := cmChatFlowBadContact;
+        AError := StringRAL(cmChatFlowBadContact);
     end;
   end;
   if not Result then
@@ -556,7 +556,7 @@ begin
   else
     AError := '';
   if (not Result) and (AError = '') then
-    AError := cmChatFlowBadAnswer;
+    AError := StringRAL(cmChatFlowBadAnswer);
 end;
 
 constructor TRALChatFlowStep.Create(ACollection: TCollection);
@@ -922,7 +922,7 @@ begin
     else if vError <> '' then
       Answer(AContext, vError)
     else
-      Answer(AContext, cmChatFlowBadAnswer);
+      Answer(AContext, StringRAL(cmChatFlowBadAnswer));
     Exit;
   end;
   AContext.SetValue(StringRAL(vStep.VariableName), AContext.Answer);
@@ -1045,14 +1045,14 @@ begin
       if FCancelText <> '' then
         Answer(AContext, FCancelText)
       else
-        Answer(AContext, cmChatFlowCancelled);
+        Answer(AContext, StringRAL(cmChatFlowCancelled));
     fsTimeout:
       if FTimeoutText <> '' then
         Answer(AContext, FTimeoutText)
       else
-        Answer(AContext, cmChatFlowTimeout);
+        Answer(AContext, StringRAL(cmChatFlowTimeout));
     fsAttempts:
-      Answer(AContext, cmChatFlowTooManyTries);
+      Answer(AContext, StringRAL(cmChatFlowTooManyTries));
   end;
 end;
 

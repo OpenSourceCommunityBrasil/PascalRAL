@@ -27,7 +27,7 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALTools, RALBigInt, RALASN1, RALRSA,
+  RALExceptions, RALErrorCodes, RALTypes, RALTools, RALBigInt, RALASN1, RALRSA,
   RALHashBase, RALSHA2_32, RALAESCore;
 
 const
@@ -280,6 +280,7 @@ function RALReadFileBytes(const AFileName: string): TBytes;
 var
   vStream: TFileStream;
 begin
+  Result := nil;
   vStream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
   try
     SetLength(Result, vStream.Size);
@@ -305,6 +306,7 @@ end;
 
 function RALStringToBytes(const AValue: StringRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AValue));
   if Length(AValue) > 0 then
     Move(AValue[POSINISTR], Result[0], Length(AValue));
@@ -312,6 +314,7 @@ end;
 
 function RALBytesToString(const AValue: TBytes): StringRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AValue));
   if Length(AValue) > 0 then
     Move(AValue[0], Result[POSINISTR], Length(AValue));
@@ -323,6 +326,7 @@ const
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AValue) * 2);
   for vInt := 0 to High(AValue) do
   begin
@@ -1217,6 +1221,7 @@ var
   vChain: array[0..15] of Byte;
   vPad, vInt: IntegerRAL;
 begin
+  Result := nil;
   if Length(AIV) <> 16 then
     raise ERALX509.Create(ecX509AESKey);
   if (Length(AKey) <> 32) or not RALAESExpandKey(@AKey[0], 32, vKey) then
@@ -1252,6 +1257,7 @@ var
   vBlock, vIter, vInt, vPos, vLen: IntegerRAL;
   vU, vT, vFirst: TBytes;
 begin
+  Result := nil;
   SetLength(Result, AKeyLength);
   vHash := TRALSHA2_32.Create;
   try
@@ -1299,6 +1305,7 @@ var
   vInt, vIter, vPos, vLen, vJ, vK: IntegerRAL;
   vCarry: Cardinal;
 begin
+  Result := nil;
   vHash := TRALSHA2_32.Create;
   try
     SetLength(vD, cV);
@@ -1369,6 +1376,7 @@ var
   vWide: UnicodeString;
   vInt: IntegerRAL;
 begin
+  Result := nil;
   vWide := UnicodeString(APassword);
   SetLength(Result, Length(vWide) * 2 + 2);
   for vInt := 1 to Length(vWide) do

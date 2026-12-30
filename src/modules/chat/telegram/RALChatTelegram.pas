@@ -1945,6 +1945,7 @@ var
   end;
 
 begin
+  Result := '';
   SetLength(Result, Length(AText));
   vOut := 0;
   vIdx := 1;

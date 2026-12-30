@@ -542,6 +542,7 @@ var
   Minimum: Cardinal;
   NextByte: Cardinal;
 begin
+  Result := '';
   SetLength(Result, CountBytes);
   Last := Start + CountBytes - 1;
   I := Start;
@@ -802,6 +803,7 @@ end;
 
 class function TRALJSON.DecodeUTF8(const Bytes: RawByteString): StringRAL;
 begin
+  Result := '';
   ValidateUTF8Range(Bytes, 1, Length(Bytes));
   { the bytes copied, never assigned: a RawByteString may carry another code
     page, which the assignment would convert from }
@@ -895,7 +897,7 @@ end;
 /// Value trimmed, raising unless it is a JSON number.
 function ConversionNumberText(const Value: StringRAL): StringRAL;
 begin
-  Result := Trim(Value);
+  Result := StringRAL(Trim(string(Value)));
   try
     ValidateJSONNumber(Result);
   except
@@ -917,10 +919,10 @@ var
   Text: StringRAL;
   I: Integer;
 begin
-  Text := Trim(Value);
-  if SameText(Text, 'true') then
+  Text := StringRAL(Trim(string(Value)));
+  if SameText(string(Text), 'true') then
     Exit(True);
-  if SameText(Text, 'false') then
+  if SameText(string(Text), 'false') then
     Exit(False);
   Text := ConversionNumberText(Text);
   { Inspect the mantissa, without losing precision or overflowing Double. }
@@ -995,7 +997,7 @@ begin
     rjkString:
       begin
         Text := ConversionNumberText(AsString);
-        if not TryStrToInt64(Text, Result) then
+        if not TryStrToInt64(string(Text), Result) then
           raise ERALException.Create(ecJSONStringNotInt64);
       end;
     rjkBoolean:
@@ -1091,7 +1093,7 @@ begin
   {$ENDIF}
   Settings.DecimalSeparator := '.';
   Settings.ThousandSeparator := #0;
-  Result := FloatToStr(Value, Settings);
+  Result := StringRAL(FloatToStr(Value, Settings));
 end;
 
 function TRALJSONObject.Add(const Name: StringRAL; const Value: StringRAL): TRALJSONObject;
@@ -1111,7 +1113,7 @@ function TRALJSONObject.Add(const Name: StringRAL; Value: Int64): TRALJSONObject
 var
   Child: TRALJSON;
 begin
-  Child := TRALJSONNumber.Create(IntToStr(Value));
+  Child := TRALJSONNumber.Create(StringRAL(IntToStr(Value)));
   try
     Result := Add(Name, Child);
   except
@@ -1124,7 +1126,7 @@ function TRALJSONObject.Add(const Name: StringRAL; Value: Integer): TRALJSONObje
 var
   Child: TRALJSON;
 begin
-  Child := TRALJSONNumber.Create(IntToStr(Value));
+  Child := TRALJSONNumber.Create(StringRAL(IntToStr(Value)));
   try
     Result := Add(Name, Child);
   except
@@ -1189,7 +1191,7 @@ function TRALJSONArray.Add(Value: Int64): TRALJSONArray;
 var
   Child: TRALJSON;
 begin
-  Child := TRALJSONNumber.Create(IntToStr(Value));
+  Child := TRALJSONNumber.Create(StringRAL(IntToStr(Value)));
   try
     Result := Add(Child);
   except
@@ -1202,7 +1204,7 @@ function TRALJSONArray.Add(Value: Integer): TRALJSONArray;
 var
   Child: TRALJSON;
 begin
-  Child := TRALJSONNumber.Create(IntToStr(Value));
+  Child := TRALJSONNumber.Create(StringRAL(IntToStr(Value)));
   try
     Result := Add(Child);
   except
@@ -1749,7 +1751,7 @@ end;
 
 function TRALJSONNumber.GetAsInt64: Int64;
 begin
-  if not TryStrToInt64(FValue, Result) then
+  if not TryStrToInt64(string(FValue), Result) then
     raise ERALException.Create(ecJSONNumberNotInt64);
 end;
 
@@ -2085,6 +2087,7 @@ function TRALJSONParser.TokenText(
   Count: Integer
 ): StringRAL;
 begin
+  Result := '';
   SetLength(Result, Count);
   if Count > 0 then
     Move(FToken[Start], Result[1], Count);

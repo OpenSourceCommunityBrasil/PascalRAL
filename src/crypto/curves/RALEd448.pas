@@ -67,6 +67,7 @@ function WordsToBytes(const AValue: TRALWords; ALen: IntegerRAL): TBytes;
 var
   i: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, ALen);
   for i := 0 to ALen - 1 do
     Result[i] := Byte((AValue[i shr 2] shr (8 * (i and 3))) and $FF);
@@ -321,6 +322,7 @@ var
   vInv, vX, vY: TRALGF448;
   vXB: array[0..55] of Byte;
 begin
+  Result := nil;
   RALGF448Invert(vInv, P[2]);
   RALGF448Mul(vX, P[0], vInv);
   RALGF448Mul(vY, P[1], vInv);
@@ -413,6 +415,7 @@ function Concat(const A, B, C, D: TBytes): TBytes;
 var
   vPos: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, Length(A) + Length(B) + Length(C) + Length(D));
   vPos := 0;
   if Length(A) > 0 then
@@ -431,6 +434,7 @@ end;
 { dom4(0, context) of RFC 8032. }
 function Dom4(const AContext: TBytes): TBytes;
 begin
+  Result := nil;
   if Length(AContext) > 255 then
     raise ERALException.Create('Ed448 context is longer than 255 bytes');
   SetLength(Result, 10 + Length(AContext));
@@ -478,6 +482,7 @@ var
   vS, vPrefix, vDom, vR, vREnc, vK, vSig, vPub: TBytes;
   vB, vP: TRALEd448Point;
 begin
+  Result := nil;
   vDom := Dom4(AContext);
   ExpandSeed(ASeed, vS, vPrefix);
   PointBase(vB);

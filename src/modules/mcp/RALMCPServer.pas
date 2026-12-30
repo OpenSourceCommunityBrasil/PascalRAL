@@ -8,7 +8,7 @@ unit RALMCPServer;
 interface
 
 uses
-  Classes, SysUtils, SyncObjs, Contnrs, DateUtils,
+  Classes, SysUtils, SyncObjs, DateUtils,
   RALTypes, RALTools, RALBase64, RALJson, RALSHA2_32, RALCustomObjects, RALRequest,
   RALKeyValueStore, RALJSONRPC;
 
@@ -1025,6 +1025,7 @@ var
   vBytes: TBytes;
   vInt: IntegerRAL;
 begin
+  Result := '';
   vBytes := RandomBytes(16);
   SetLength(Result, 32);
   for vInt := 0 to 15 do
@@ -2981,7 +2982,6 @@ var
   vObject, vParams, vMeta, vAnswer, vResult: TRALJSONObject;
   vId, vMethod, vVersion, vCaps, vLevel, vInfo, vState: TRALJSON;
   vCall: TRALMCPCall;
-  vData: StringRAL;
   vCacheable: Boolean;
   vOwnedParams: Boolean;
   vRunning: TRALMCPSubscription;
@@ -3138,7 +3138,6 @@ begin
       end;
       on E: Exception do
       begin
-        vData := '';
         vAnswer := RALJSONRPCErrorResponse(vId, cRALJSONRPCInternalError, 'Internal error');
         try
           Result := vAnswer.ToJSON;
@@ -3202,6 +3201,7 @@ end;
 
 function TRALMCPServer.GetStateKey: TBytes;
 begin
+  Result := nil;
   if FStateKey <> '' then
   begin
     SetLength(Result, Length(FStateKey));

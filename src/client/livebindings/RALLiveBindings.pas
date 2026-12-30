@@ -6,6 +6,8 @@
   ToJSON gives back. Lazarus has no LiveBindings: there, the DBWare dataset. *)
 unit RALLiveBindings;
 
+{$I ..\..\core\PascalRAL.inc}
+
 interface
 
 uses

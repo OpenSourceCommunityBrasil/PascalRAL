@@ -5,7 +5,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALHashBase, RALTypes, RALTools, RALBase64;
+  RALHashBase, RALTypes, RALTools;
 
 type
   /// The SHA-2 variants of 32-bit words.
@@ -146,6 +146,7 @@ var
   vIndex: IntegerRAL;
   vLenBit: UInt64RAL;
 begin
+  Result := nil;
   vIndex := GetIndex;
   vLenBit := GetLenBit;
 
@@ -256,6 +257,7 @@ var
   end;
 
 begin
+  Result := nil;
   SetLength(Result, ALength);
   vSha := TRALSHA2_32.Create;
   try

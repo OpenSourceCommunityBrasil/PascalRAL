@@ -677,7 +677,7 @@ begin
       SignalFree; // the slot is open again: a waiter may create there
 
       if Assigned(FOnError) then
-        FOnError(Self, e.Message, ARequest);
+        FOnError(Self, StringRAL(e.Message), ARequest);
       raise;
     end;
   end;
@@ -977,7 +977,7 @@ begin
         on e: Exception do
         begin
           if vError = '' then
-            vError := e.Message;
+            vError := StringRAL(e.Message);
 
           Lock;
           try
@@ -995,7 +995,7 @@ begin
     begin
       if Assigned(FOnError) then
         FOnError(Self, vError, nil);
-      raise ERALException.Create(vError);
+      raise ERALException.Create(string(vError));
     end;
   finally
     FreeAndNil(vList);

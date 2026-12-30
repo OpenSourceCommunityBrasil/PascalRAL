@@ -17,7 +17,7 @@ interface
 
 uses
   SysUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALConsts, RALBase64, RALBigInt;
+  RALExceptions, RALErrorCodes, RALTypes, RALBase64, RALBigInt;
 
 const
   /// Tag of BOOLEAN.
@@ -172,6 +172,7 @@ implementation
 /// The bytes of a UTF-8 string.
 function Utf8Bytes(const AValue: StringRAL): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AValue));
   if Length(AValue) > 0 then
     Move(AValue[POSINISTR], Result[0], Length(AValue));
@@ -180,6 +181,7 @@ end;
 /// A UTF-8 string of the bytes.
 function BytesUtf8(const AValue: TBytes): StringRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AValue));
   if Length(AValue) > 0 then
     Move(AValue[0], Result[POSINISTR], Length(AValue));
@@ -191,6 +193,7 @@ var
   vCount, vInt: IntegerRAL;
   vValue: Cardinal;
 begin
+  Result := nil;
   if ALength < 128 then
   begin
     SetLength(Result, 1);
@@ -216,6 +219,7 @@ function DerElement(ATag: Byte; const AContent: TBytes): TBytes;
 var
   vLen: TBytes;
 begin
+  Result := nil;
   vLen := DerLength(Length(AContent));
   SetLength(Result, 1 + Length(vLen) + Length(AContent));
   Result[0] := ATag;
@@ -228,6 +232,7 @@ function DerConcat(const AParts: array of TBytes): TBytes;
 var
   vInt, vSize, vPos: IntegerRAL;
 begin
+  Result := nil;
   vSize := 0;
   for vInt := Low(AParts) to High(AParts) do
     Inc(vSize, Length(AParts[vInt]));
@@ -600,6 +605,7 @@ var
   vPos, vEnd, vCount: IntegerRAL;
   vElem: TRALASN1Element;
 begin
+  Result := nil;
   SetLength(Result, 0);
   vCount := 0;
   vPos := AParent.ContentStart;

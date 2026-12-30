@@ -91,10 +91,10 @@ begin
   begin
     vChar := AText[vInt];
     if vChar in ['A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~'] then
-      Result := Result + vChar
+      Result := Result + StringRAL(vChar)
     else
-      Result := Result + '%' + cHex[POSINISTR + (Ord(vChar) shr 4)] +
-        cHex[POSINISTR + (Ord(vChar) and 15)];
+      Result := Result + '%' + StringRAL(cHex[POSINISTR + (Ord(vChar) shr 4)]) +
+        StringRAL(cHex[POSINISTR + (Ord(vChar) and 15)]);
   end;
 end;
 
@@ -117,13 +117,13 @@ begin
     Inc(vBits, 8);
     while vBits >= 5 do
     begin
-      Result := Result + cBase32[POSINISTR + Integer((vBuffer shr (vBits - 5)) and 31)];
+      Result := Result + StringRAL(cBase32[POSINISTR + Integer((vBuffer shr (vBits - 5)) and 31)]);
       Dec(vBits, 5);
     end;
     vBuffer := vBuffer and ((Cardinal(1) shl vBits) - 1);
   end;
   if vBits > 0 then
-    Result := Result + cBase32[POSINISTR + Integer((vBuffer shl (5 - vBits)) and 31)];
+    Result := Result + StringRAL(cBase32[POSINISTR + Integer((vBuffer shl (5 - vBits)) and 31)]);
 end;
 
 function RALBase32Decode(const AText: StringRAL; out AData: TBytes): boolean;

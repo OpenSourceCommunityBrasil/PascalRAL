@@ -579,7 +579,7 @@ function RALPGPWritePacket(ATag: Byte; const ABody: TBytes): TBytes;
 implementation
 
 uses
-  DateUtils, RALErrorCodes, RALMLKEM, RALMLDSA, RALSLHDSA, RALSHA3, RALPGPAEAD, RALAESGCM,
+  DateUtils, RALErrorCodes, RALMLKEM, RALMLDSA, RALSLHDSA, RALSHA3, RALPGPAEAD,
   RALHKDF;
 
 const
@@ -608,8 +608,6 @@ const
   CTagCompressed = 8;
   /// Packet tag: symmetrically encrypted data (no integrity check).
   CTagSED = 9;
-  /// Packet tag: marker.
-  CTagMarker = 10;
   /// Packet tag: literal data.
   CTagLiteral = 11;
   /// Packet tag: user ID.
@@ -657,10 +655,6 @@ const
   CAlgMLKEM1024X448 = 36;
   /// The domain separator of the RFC 9980 key combiner.
   CCompositeDomSep = 'OpenPGPCompositeKDFv1';
-  /// Octets of an ML-KEM-768 encapsulation key.
-  CMLKEM768PublicSize = 1184;
-  /// Octets of an ML-KEM-768 ciphertext.
-  CMLKEM768CipherSize = 1088;
 
   /// Symmetric algorithm: AES-128.
   CSymAES128 = 7;
@@ -820,6 +814,7 @@ end;
 /// The bytes of A followed by the bytes of B.
 function Cat(const A, B: TBytes): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(A) + Length(B));
   if Length(A) > 0 then
     Move(A[0], Result[0], Length(A));
@@ -830,11 +825,24 @@ end;
 /// A zero-based slice of ALength bytes from AStart.
 function Slice(const A: TBytes; AStart, ALength: IntegerRAL): TBytes;
 begin
+  Result := nil;
   if ALength < 0 then
     ALength := 0;
   SetLength(Result, ALength);
   if ALength > 0 then
     Move(A[AStart], Result[0], ALength);
+end;
+
+/// Whether ASize is the size of an AES key: 16, 24 or 32 bytes.
+function IsAESKeySize(ASize: IntegerRAL): Boolean;
+begin
+  Result := (ASize = 16) or (ASize = 24) or (ASize = 32);
+end;
+
+/// Whether ASize is the size of a fingerprint: 20 bytes (version 4) or 32 (version 6).
+function IsFingerprintSize(ASize: IntegerRAL): Boolean;
+begin
+  Result := (ASize = 20) or (ASize = 32);
 end;
 
 /// Whether the two byte arrays hold the same bytes (constant time for equal lengths).
@@ -877,6 +885,7 @@ function ReadAll(AStream: TStream): TBytes;
 var
   vLen: Int64RAL;
 begin
+  Result := nil;
   vLen := AStream.Size - AStream.Position;
   SetLength(Result, vLen);
   if vLen > 0 then
@@ -886,6 +895,7 @@ end;
 /// The bytes written to a memory stream.
 function StreamBytes(AStream: TMemoryStream): TBytes;
 begin
+  Result := nil;
   SetLength(Result, AStream.Size);
   if AStream.Size > 0 then
     Move(AStream.Memory^, Result[0], AStream.Size);
@@ -894,6 +904,7 @@ end;
 /// The text written to a memory stream.
 function StreamText(AStream: TMemoryStream): StringRAL;
 begin
+  Result := '';
   SetLength(Result, AStream.Size);
   if AStream.Size > 0 then
     Move(AStream.Memory^, Pointer(Result)^, AStream.Size);
@@ -904,6 +915,7 @@ function LowerAscii(const AText: StringRAL): StringRAL;
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(AText));
   for vInt := 1 to Length(AText) do
     if (AText[vInt] >= 'A') and (AText[vInt] <= 'Z') then
@@ -942,6 +954,7 @@ end;
 /// A big-endian 16-bit value.
 function BE16(AValue: Cardinal): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 2);
   Result[0] := (AValue shr 8) and $FF;
   Result[1] := AValue and $FF;
@@ -950,6 +963,7 @@ end;
 /// A big-endian 32-bit value.
 function BE32(AValue: Cardinal): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 4);
   Result[0] := (AValue shr 24) and $FF;
   Result[1] := (AValue shr 16) and $FF;
@@ -977,6 +991,7 @@ end;
 /// One byte as a byte array.
 function OneByte(AValue: Byte): TBytes;
 begin
+  Result := nil;
   SetLength(Result, 1);
   Result[0] := AValue;
 end;
@@ -984,6 +999,7 @@ end;
 /// A constant array as bytes.
 function ConstBytes(const AData: array of Byte): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Length(AData));
   if Length(AData) > 0 then
     Move(AData[0], Result[0], Length(AData));
@@ -994,6 +1010,7 @@ function Reverse(const A: TBytes): TBytes;
 var
   vInt: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, Length(A));
   for vInt := 0 to High(A) do
     Result[High(A) - vInt] := A[vInt];
@@ -1004,6 +1021,7 @@ function PadLeft(const A: TBytes; ALength: IntegerRAL): TBytes;
 var
   vSkip: IntegerRAL;
 begin
+  Result := nil;
   vSkip := 0;
   while (Length(A) - vSkip > ALength) and (A[vSkip] = 0) do
     Inc(vSkip);
@@ -1023,6 +1041,7 @@ const
 var
   vInt: IntegerRAL;
 begin
+  Result := '';
   SetLength(Result, Length(A) * 2);
   for vInt := 0 to High(A) do
   begin
@@ -1282,6 +1301,7 @@ var
   end;
 
 begin
+  Result := nil;
   SetLength(Result, 0);
   vPos := 0;
   vCount := 0;
@@ -1491,6 +1511,7 @@ end;
 /// Sixteen zero bytes.
 function ZeroIV: TBytes;
 begin
+  Result := nil;
   SetLength(Result, 16);
   FillChar(Result[0], 16, 0);
 end;
@@ -1616,6 +1637,7 @@ var
   vTotal: Int64RAL;
   vZero: Byte;
 begin
+  Result := nil;
   SetLength(Result, 0);
   vZero := 0;
   vSets := 0;
@@ -2600,6 +2622,7 @@ begin
   if (SymKeySize(vSym) = 0) or (RALPGPAEADNonceSize(vAEAD) = 0) then
     FailUnsupported('secret key cipher ' + StringRAL(IntToStr(vSym)) + ' with AEAD ' + StringRAL(IntToStr(vAEAD)));
   vS2KLen := 0;
+  vS2KEnd := 0;
   if FVersion = 6 then
   begin
     vS2KLen := FSecretTail[vPos];
@@ -2632,7 +2655,7 @@ begin
   else
     FailUnsupported('S2K type ' + StringRAL(IntToStr(vMode)) + ' for AEAD protection');
   end;
-  if (FVersion = 6) and (vS2KEnd - (vPos - 0) <> vS2KLen) then
+  if (FVersion = 6) and (vS2KEnd - vPos <> vS2KLen) then
     FailKey('secret part');
   vIVLen := RALPGPAEADNonceSize(vAEAD);
   if vS2KEnd + vIVLen + 16 > Length(FSecretTail) then
@@ -2967,7 +2990,7 @@ var
   /// Whether the primary key made ASig, by its issuer subpackets.
   function IsSelf(const ASig: TPGPSig): Boolean;
   begin
-    Result := ((Length(ASig.IssuerFP) in [20, 32]) and SameBytes(ASig.IssuerFP, vPrimary.FFingerprint)) or
+    Result := (IsFingerprintSize(Length(ASig.IssuerFP)) and SameBytes(ASig.IssuerFP, vPrimary.FFingerprint)) or
       ((Length(ASig.IssuerID) = 8) and SameBytes(ASig.IssuerID, KeyIDOf(vPrimary.FFingerprint)));
   end;
 
@@ -3147,7 +3170,7 @@ begin
   SetLength(vHexText, vK);
   if (Copy(vHexText, 1, 2) = '0x') or (Copy(vHexText, 1, 2) = '0X') then
     Delete(vHexText, 1, 2);
-  if (Length(vHexText) in [8, 16, 40]) and ParseHex(vHexText, vBytes) then
+  if ((Length(vHexText) = 8) or (Length(vHexText) = 16) or (Length(vHexText) = 40)) and ParseHex(vHexText, vBytes) then
   begin
     for vInt := 1 to Length(vHexText) do
       if (vHexText[vInt] >= 'a') and (vHexText[vInt] <= 'f') then
@@ -3686,6 +3709,7 @@ function ToCRLF(const AData: TBytes): TBytes;
 var
   vInt, vOut: IntegerRAL;
 begin
+  Result := nil;
   SetLength(Result, Length(AData) * 2);
   vOut := 0;
   for vInt := 0 to High(AData) do
@@ -3724,6 +3748,7 @@ var
   vInt, vOut: IntegerRAL;
   vClean: TBytes;
 begin
+  Result := nil;
   SetLength(vClean, Length(AData));
   vOut := 0;
   for vInt := 0 to High(AData) do
@@ -4218,7 +4243,7 @@ begin
     ASessionKey) then
     Exit;
   if AV6 then
-    Result := Length(ASessionKey) in [16, 24, 32]
+    Result := IsAESKeySize(Length(ASessionKey))
   else
     Result := SymKeySize(ASym) = Length(ASessionKey);
 end;
@@ -4335,7 +4360,7 @@ begin
     if not RALPGPAEADOpen(vAEAD, vKey, vIV, ConstBytes([$C3, 6, ASym, vAEAD]), vData,
       ASessionKey) then
       Exit;
-    Result := Length(ASessionKey) in [16, 24, 32];
+    Result := IsAESKeySize(Length(ASessionKey));
   end;
 end;
 
@@ -4417,7 +4442,7 @@ begin
   if not AESKeyUnwrap(vKek, vWrapped, ASessionKey) then
     Exit;
   if AV6 then
-    Result := Length(ASessionKey) in [16, 24, 32]
+    Result := IsAESKeySize(Length(ASessionKey))
   else
     Result := SymKeySize(ASym) = Length(ASessionKey);
 end;
@@ -4498,7 +4523,7 @@ begin
     if Length(vM) < 18 then
       Exit;
     ASessionKey := Slice(vM, 0, Length(vM) - 2);
-    Result := (Length(ASessionKey) in [16, 24, 32]) and
+    Result := (IsAESKeySize(Length(ASessionKey))) and
       (Checksum16(ASessionKey) = RdBE16(vM, Length(vM) - 2));
     Exit;
   end;
@@ -4645,7 +4670,7 @@ begin
   AInfo.HashAlgorithm := HashName(S.HashAlgo);
   if S.Created > 0 then
     AInfo.SigningTime := FromUnix(S.Created);
-  if Length(S.IssuerFP) in [20, 32] then
+  if IsFingerprintSize(Length(S.IssuerFP)) then
     vKeyID := KeyIDOf(S.IssuerFP)
   else
     vKeyID := S.IssuerID;
@@ -5167,6 +5192,7 @@ var
   vInt, vCount: IntegerRAL;
   vOwn: TRALPGPCert;
 begin
+  Result := nil;
   SetLength(Result, 0);
   vCount := 0;
   for vInt := 0 to High(ARecipients) do
@@ -5229,6 +5255,7 @@ var
   vInt: IntegerRAL;
   vV2: Boolean;
 begin
+  Result := nil;
   vKeys := RecipientKeys(ARecipients);
   if FCipher = pgcAES128 then
     vSym := CSymAES128
@@ -5307,6 +5334,7 @@ var
   vInt: IntegerRAL;
   vCert: TRALPGPCert;
 begin
+  Result := nil;
   EnsureLoaded;
   SetLength(Result, 0);
   vList := TStringList.Create;

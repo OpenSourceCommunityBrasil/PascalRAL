@@ -420,7 +420,7 @@ begin
     vKey := StringRAL(AAlpn) + '|' + StringRAL(IntToStr(Ord(ACertMode))) + '|' +
             StringRAL(IntToStr(AHandshakeTimeout)) + '|' +
             StringRAL(IntToStr(AKeepAlive)) + '|' + StringRAL(vCaFile);
-    vIdx := vConfigs.IndexOf(vKey);
+    vIdx := vConfigs.IndexOf(string(vKey));
     if vIdx >= 0 then
     begin
       Result := HQUIC(vConfigs.Objects[vIdx]);
@@ -517,7 +517,7 @@ begin
         ['ConfigurationLoadCredential', QuicStatusToStr(vStatus)]);
     end;
 
-    vConfigs.AddObject(vKey, TObject(vCfg));
+    vConfigs.AddObject(string(vKey), TObject(vCfg));
     Result := vCfg;
   finally
     vGlobalLock.Leave;
@@ -1130,7 +1130,7 @@ begin
   { opened inside the lock: whoever arrives next finds the handshake done }
   vPoolLock.Enter;
   try
-    vIdx := vPool.IndexOf(vKey);
+    vIdx := vPool.IndexOf(string(vKey));
     if (vIdx >= 0) and TRALMsQuicConnection(vPool.Objects[vIdx]).Connected then
     begin
       vConn := TRALMsQuicConnection(vPool.Objects[vIdx]);
@@ -1154,7 +1154,7 @@ begin
         raise;
       end;
       vConn.AddRef;
-      vPool.AddObject(vKey, vConn);
+      vPool.AddObject(string(vKey), vConn);
     end;
   finally
     vPoolLock.Leave;
@@ -1208,13 +1208,13 @@ begin
     begin
       { a refused certificate is never resent elsewhere - CanSwitchURL
         declines rteCertificate - and it is told apart from a server down }
-      SetTransportError(AResponse, rteCertificate, -1, e.Message);
+      SetTransportError(AResponse, rteCertificate, -1, StringRAL(e.Message));
       Exit;
     end;
     on e: Exception do
     begin
       { nothing was delivered, so another BaseURL may be tried with any method }
-      SetTransportError(AResponse, rteConnect, -1, e.Message);
+      SetTransportError(AResponse, rteConnect, -1, StringRAL(e.Message));
       Exit;
     end;
   end;
@@ -1276,7 +1276,7 @@ begin
     { the request went out and the server may have run it, so only an
       idempotent method may be replayed elsewhere - which is what rteTimeout
       means to CanSwitchURL }
-    SetTransportError(AResponse, rteTimeout, -1, emQuicAnswerTimeout);
+    SetTransportError(AResponse, rteTimeout, -1, StringRAL(emQuicAnswerTimeout));
     Exit;
   end;
 
@@ -1289,7 +1289,7 @@ begin
   end;
   if vPending.Failed then
   begin
-    SetTransportError(AResponse, rteOther, -1, emQuicPeerAborted);
+    SetTransportError(AResponse, rteOther, -1, StringRAL(emQuicPeerAborted));
     Exit;
   end;
 
@@ -1298,7 +1298,7 @@ begin
   if not RALQuicParseFrame(PByte(vPending.Received.Memory),
                            vPending.Received.Position, AResponse,
                            Parent.CriptoOptions.Key) then
-    SetTransportError(AResponse, rteOther, -1, emQuicFrameMalformed);
+    SetTransportError(AResponse, rteOther, -1, StringRAL(emQuicFrameMalformed));
   {$IFDEF RALMSQUIC_PROFILE}
   ProfMark(qpParse, vMark);
   RALAtomicInc(gPhaseReqs, 1);

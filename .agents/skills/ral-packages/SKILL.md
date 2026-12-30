@@ -110,7 +110,8 @@ Say a new unit `RALFoo` in `src/plugins/auth`, for `RALPluginAuthPackage`:
    `<ItemN>` in `<Files>` with `Filename` and `UnitName`, and `Count` + 1. If the unit
    has a `Register` procedure, add `<HasRegisterProc Value="True"/>`. Then run
    `lazbuild` on the `.lpk`: it rewrites `ralpluginauthpackage.pas` (the generated
-   unit that lists the package's units), which is committed with it.
+   unit that lists the package's units), which is committed with it. A new `.lpk` takes
+   the `<CompilerMessages>` block of the others.
 4. **`pasdoc.pds`**: a new `Item_N=src\plugins\auth\RALFoo.pas` in `[Files]`, renumbering
    so the items stay 0..Count-1, and `Count` + 1. A new folder also goes into
    `[IncludeDirectories]` the same way. A unit missing here is invisible in the API

@@ -14,7 +14,7 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs, DateUtils,
-  RALTypes, RALConsts, RALTools, RALBase64, RALCustomObjects, RALSCRAM,
+  RALTypes, RALTools, RALBase64, RALCustomObjects, RALSCRAM,
   RALBlowfish, RALArgon2, RALScrypt, RALHashBase, RALSHA2_32;
 
 const
@@ -120,7 +120,7 @@ type
     FCacheSeconds: IntegerRAL;
     FCacheSize: IntegerRAL;
     /// Age of the file when it was last read, or -1.
-    FFileAge: Integer;
+    FFileAge: TDateTime;
     FFileName: string;
     /// Guards the list and its reload, the cache and FRunning.
     FLock: TCriticalSection;
@@ -619,7 +619,7 @@ begin
   FLock := TCriticalSection.Create;
   FOptions := TRALPasswordOptions.Create;
   FUsers := TStringList.Create;
-  FFileAge := -1;
+  FFileAge := 0;
   FCache := TStringList.Create;
   FCache.Sorted := True;
   FCache.CaseSensitive := True;
@@ -661,6 +661,7 @@ var
   vMac: TBytes;
   vInt: IntegerRAL;
 begin
+  Result := '';
   // the length first: user and password cannot slide into each other
   vText := StringRAL(IntToStr(Length(AUserName))) + ':' + AUserName + APassword;
   vHash := TRALSHA2_32.Create;
@@ -725,7 +726,7 @@ end;
 procedure TRALPasswordList.SetFileName(const AValue: string);
 begin
   FFileName := AValue;
-  FFileAge := -1;
+  FFileAge := 0;
 end;
 
 procedure TRALPasswordList.SetOptions(const AValue: TRALPasswordOptions);
@@ -746,15 +747,14 @@ end;
 procedure TRALPasswordList.CheckFile;
 var
   vFile: string;
-  vAge: Integer;
+  vAge: TDateTime;
 begin
   if FFileName = '' then
     Exit;
   vFile := FFileName;
   if ExtractFilePath(vFile) = '' then
     vFile := ExtractFilePath(ParamStr(0)) + vFile;
-  vAge := FileAge(vFile);
-  if (vAge = FFileAge) or (vAge = -1) then
+  if (not FileAge(vFile, vAge)) or (vAge = FFileAge) then
     Exit;
   FUsers.LoadFromFile(vFile);
   FFileAge := vAge;
@@ -825,7 +825,8 @@ begin
   FLock.Acquire;
   try
     FUsers.SaveToFile(vFile);
-    FFileAge := FileAge(vFile);
+    if not FileAge(vFile, FFileAge) then
+      FFileAge := 0;
   finally
     FLock.Release;
   end;
@@ -867,7 +868,7 @@ begin
     vKey := CacheKeyOf(AUserName, APassword);
     FLock.Acquire;
     try
-      if FCache.Find(vKey, vIndex) then
+      if FCache.Find(string(vKey), vIndex) then
       begin
         vCached := TRALPasswordCached(FCache.Objects[vIndex]);
         if (vCached.Expires > Now) and (vCached.Hash = vHash) then
@@ -914,13 +915,13 @@ begin
     try
       if (FCacheSize > 0) and (FCache.Count >= FCacheSize) then
         ClearCache;
-      if FCache.Find(vKey, vIndex) then
+      if FCache.Find(string(vKey), vIndex) then
       begin
         FCache.Objects[vIndex].Free;
         FCache.Objects[vIndex] := vCached;
       end
       else
-        FCache.AddObject(vKey, vCached);
+        FCache.AddObject(string(vKey), vCached);
     finally
       FLock.Release;
     end;

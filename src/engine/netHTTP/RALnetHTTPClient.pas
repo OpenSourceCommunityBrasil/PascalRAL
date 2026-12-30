@@ -63,10 +63,12 @@ type
       ShareConnection, and no say over the certificate - see the body for
       why the RTL rules that out. }
     function CanShare: boolean;
+    {$IFDEF RALNETHTTP_REDIRECTEVENT}
     { a redirect is about to be followed: keeps the cookies the 3xx set and
       rewrites ARequest's Cookie header for where it is going. }
     procedure FollowCookies(const ARequest: IHTTPRequest;
                             const AResponse: IHTTPResponse);
+    {$ENDIF}
     /// what the client's jar holds for AURL, as a Cookie value
     function JarCookiesFor(const AURL: TURI): StringRAL;
     /// keeps ACookies - an answer's - in the client's jar
@@ -220,10 +222,10 @@ threadvar
 
 function TRALnetHTTPSetup.Key: StringRAL;
 begin
-  Result := Authority + '|' + UserAgent + '|' +
+  Result := Authority + '|' + UserAgent + '|' + StringRAL(
             IntToStr(ConnectTimeout) + '|' + IntToStr(RequestTimeout) + '|' +
             IntToStr(MaxRedirects) + '|' + IntToStr(Ord(Version)) + '|' +
-            IntToStr(KeepAlive) + '|' + CertPolicy;
+            IntToStr(KeepAlive) + '|') + CertPolicy;
   if NoDowngrade then
     Result := Result + '|tls';
 end;
@@ -461,7 +463,7 @@ begin
 
   vPoolLock.Enter;
   try
-    vIdx := vPool.IndexOf(AKey);
+    vIdx := vPool.IndexOf(string(AKey));
     if vIdx >= 0 then
       TRALnetHTTPHolder(vPool.Objects[vIdx]).MatchConnectionCap(AVersion);
   finally
@@ -592,7 +594,7 @@ begin
   vKey := ASetup.Key;
   vPoolLock.Enter;
   try
-    vIdx := vPool.IndexOf(vKey);
+    vIdx := vPool.IndexOf(string(vKey));
     if vIdx >= 0 then
     begin
       vHolder := TRALnetHTTPHolder(vPool.Objects[vIdx]);
@@ -612,7 +614,7 @@ begin
       if ASetup.MaxRedirects <= 0 then
         vHolder.Http.HandleRedirects := False;
       {$ENDIF}
-      vHolder.Http.UserAgent := ASetup.UserAgent;
+      vHolder.Http.UserAgent := string(ASetup.UserAgent);
       { no certificate handler, ever: a client that needs one never shares -
         see CanShare }
       { the RTL's jar is per transport, so the sharers sent each other's
@@ -653,7 +655,7 @@ begin
         SetHttp2KeepAlive(vHolder.Http, ASetup.KeepAlive);
       {$ENDIF}
 
-      vPool.AddObject(vKey, vHolder);
+      vPool.AddObject(string(vKey), vHolder);
     end;
     Result := vHolder.Http;
   finally
@@ -671,7 +673,7 @@ begin
     Exit;
   vPoolLock.Enter;
   try
-    vIdx := vPool.IndexOf(AKey);
+    vIdx := vPool.IndexOf(string(AKey));
     if vIdx < 0 then
       Exit;
     vHolder := TRALnetHTTPHolder(vPool.Objects[vIdx]);
@@ -775,6 +777,7 @@ begin
   end;
 end;
 
+{$IFDEF RALNETHTTP_REDIRECTEVENT}
 { Writes the cookies for the next hop of a redirect (the RTL leaves Cookie alone),
   the target computed as the RTL does. }
 procedure TRALnetHTTPClientHTTP.FollowCookies(const ARequest: IHTTPRequest;
@@ -802,6 +805,7 @@ begin
   else
     ARequest.RemoveHeader('Cookie');
 end;
+{$ENDIF}
 
 { HTTP/2 where the RTL has ProtocolVersion, except Android, where the platform
   library ignores it. }
@@ -1097,22 +1101,22 @@ var
   begin
     vError := rteOther;
     vCode := -1;
-    if Pos('12002', AMessage) > 0 then
+    if Pos(StringRAL('12002'), AMessage) > 0 then
     begin
       vError := rteTimeout;
       vCode := 12002;
     end
-    else if Pos('12029', AMessage) > 0 then
+    else if Pos(StringRAL('12029'), AMessage) > 0 then
     begin
       vError := rteConnect;
       vCode := 12029;
     end
-    else if Pos('12007', AMessage) > 0 then
+    else if Pos(StringRAL('12007'), AMessage) > 0 then
     begin
       vError := rteConnect;
       vCode := 12007;
     end
-    else if Pos('10061', AMessage) > 0 then
+    else if Pos(StringRAL('10061'), AMessage) > 0 then
     begin
       vError := rteConnect;
       vCode := 10061;
@@ -1156,7 +1160,7 @@ begin
     // 0: the 3xx is the answer, never followed
     vHttp.HandleRedirects := Parent.MaxRedirects > 0;
     {$ENDIF}
-    vHttp.UserAgent := Parent.UserAgent;
+    vHttp.UserAgent := string(Parent.UserAgent);
 
     { per request: a pin is per host, so TLSRequired is too }
     {$IF Defined(RALNETHTTP_REDIRECTEVENT)}
@@ -1261,8 +1265,8 @@ begin
       if vParam.Kind = rpkHEADER then
       begin
         { WinHTTP reads a CRLF inside a header as the start of another one }
-        vHeaders[vIdx] := TNameValuePair.Create(RALSafeHeaderText(vParam.ParamName),
-                                                RALSafeHeaderText(vParam.AsString));
+        vHeaders[vIdx] := TNameValuePair.Create(string(RALSafeHeaderText(vParam.ParamName)),
+                                                string(RALSafeHeaderText(vParam.AsString)));
         vIdx := vIdx + 1;
       end;
     end;
@@ -1271,14 +1275,14 @@ begin
       application's, the application's winning for a name both have. A URL
       TURI cannot read is left for the call below to refuse, as before }
     try
-      vCookies := JarCookiesFor(TURI.Create(AURL));
+      vCookies := JarCookiesFor(TURI.Create(string(AURL)));
     except
       vCookies := '';
     end;
     vCookies := ARequest.Params.CookieHeaderText(vCookies);
     if vCookies <> '' then
     begin
-      vHeaders[vIdx] := TNameValuePair.Create('Cookie', vCookies);
+      vHeaders[vIdx] := TNameValuePair.Create('Cookie', string(vCookies));
       vIdx := vIdx + 1;
     end;
 
@@ -1289,21 +1293,21 @@ begin
     try
       case AMethod of
         amGET:
-          vResponse := vHttp.Get(AURL, vResult, vHeaders);
+          vResponse := vHttp.Get(string(AURL), vResult, vHeaders);
         amPOST:
-          vResponse := vHttp.Post(AURL, vSource, vResult, vHeaders);
+          vResponse := vHttp.Post(string(AURL), vSource, vResult, vHeaders);
         amPUT:
-          vResponse := vHttp.Put(AURL, vSource, vResult, vHeaders);
+          vResponse := vHttp.Put(string(AURL), vSource, vResult, vHeaders);
         amPATCH:
-          vResponse := vHttp.Patch(AURL, vSource, vResult, vHeaders);
+          vResponse := vHttp.Patch(string(AURL), vSource, vResult, vHeaders);
         amDELETE:
-          vResponse := vHttp.Delete(AURL, vResult, vHeaders);
+          vResponse := vHttp.Delete(string(AURL), vResult, vHeaders);
         amTRACE:
-          vResponse := vHttp.Trace(AURL, vResult, vHeaders);
+          vResponse := vHttp.Trace(string(AURL), vResult, vHeaders);
         amHEAD:
-          vResponse := vHttp.Head(AURL, vHeaders);
+          vResponse := vHttp.Head(string(AURL), vHeaders);
         amOPTIONS:
-          vResponse := vHttp.Options(AURL, vResult, vHeaders);
+          vResponse := vHttp.Options(string(AURL), vResult, vHeaders);
         amQUERY:
           // no Query of its own: Execute takes the method name
           vResponse := vHttp.Execute('QUERY', string(AURL), vSource, vResult, vHeaders);
@@ -1337,7 +1341,7 @@ begin
 
         { the headers first: compression and crypto are read from them }
         for vInt := 0 to Pred(Length(vResponse.Headers)) do
-          AResponse.AddHeader(vResponse.Headers[vInt].Name, vResponse.Headers[vInt].Value);
+          AResponse.AddHeader(StringRAL(vResponse.Headers[vInt].Name), StringRAL(vResponse.Headers[vInt].Value));
 
         { WinHTTP keeps Set-Cookie for its own cookie jar and does not list it
           among the headers: hand the cookies over as rpkCOOKIE params, the
@@ -1351,19 +1355,19 @@ begin
           this answer went in through FollowCookies. Each TCookie already
           carries the domain and path of the hop that set it }
         try
-          StoreCookies(vRespCookies, TURI.Create(AURL));
+          StoreCookies(vRespCookies, TURI.Create(string(AURL)));
         except
         end;
 
-        AResponse.ContentEncoding := vResponse.ContentEncoding;
+        AResponse.ContentEncoding := StringRAL(vResponse.ContentEncoding);
         AResponse.Params.CompressType := AResponse.ContentCompress;
 
         AResponse.ContentEncription := AResponse.ParamByName('Content-Encription').AsString;
         AResponse.Params.CriptoOptions.CriptType := AResponse.ContentCripto;
         AResponse.Params.CriptoOptions.Key := Parent.CriptoOptions.Key;
 
-        AResponse.ContentType := vResponse.MimeType;
-        AResponse.ContentDisposition := AResponse.ParamByName('Content-Disposition').AsString;
+        AResponse.ContentType := StringRAL(vResponse.MimeType);
+        AResponse.ContentDisposition := StringRAL(AResponse.ParamByName('Content-Disposition').AsString);
         AResponse.StatusCode := vResponse.GetStatusCode;
         AResponse.SetWireBody(vResult.Detach, boOwned);
       end;
@@ -1372,11 +1376,11 @@ begin
         it is classified by type instead of by digging a number out of the
         message like everything else here }
       on e: ENetHTTPCertificateException do
-        SetTransportError(AResponse, rteCertificate, -1, e.Message);
+        SetTransportError(AResponse, rteCertificate, -1, StringRAL(e.Message));
       on e: ENetHTTPClientException do
-        HandleException(e.Message);
+        HandleException(StringRAL(e.Message));
       on e: Exception do
-        HandleException(e.Message);
+        HandleException(StringRAL(e.Message));
     end;
   finally
     FCurrent := nil;

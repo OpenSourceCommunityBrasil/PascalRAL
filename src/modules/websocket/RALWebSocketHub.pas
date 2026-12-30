@@ -18,8 +18,8 @@ unit RALWebSocketHub;
 interface
 
 uses
-  Classes, SysUtils, SyncObjs,
-  RALTypes, RALConsts, RALTools, RALCustomObjects, RALErrorCodes, RALMIMETypes,
+  Classes, SysUtils,
+  RALTypes, RALConsts, RALTools, RALCustomObjects, RALMIMETypes,
   RALServer, RALRoutes, RALRequest, RALResponse, RALJson, RALWebSocket,
   RALWebSocketServer;
 

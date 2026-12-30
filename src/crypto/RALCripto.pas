@@ -5,7 +5,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALExceptions, RALErrorCodes, RALTypes, RALStream, RALBase64, RALConsts, RALHexadecimal;
+  RALExceptions, RALErrorCodes, RALTypes, RALStream, RALBase64, RALHexadecimal;
 
 type
 
@@ -44,6 +44,7 @@ type
   /// How the input or output of a cipher is written: raw, base64 or hexadecimal.
   TRALCriptoInOutType = (cotNone, cotBase64, cotHEX);
 
+  {$M+}
   /// Base class for all crypto functions
   TRALCripto = class
   private
@@ -97,6 +98,7 @@ type
     /// How the output is written.
     property OutputType: TRALCriptoInOutType read FOutputType write FOutputType;
   end;
+  {$M-}
 
 const
   /// Header that carries the nonce of an encrypted exchange (RALCriptoNonce).
