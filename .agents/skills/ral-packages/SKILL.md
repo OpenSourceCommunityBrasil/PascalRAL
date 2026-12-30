@@ -38,7 +38,9 @@ Pascal tool `.agents/tools/pkgversions` from the master and its version table:
 
 After any change in `D130`, run `pkgversions` (writes the other folders), then
 `pkgversions -check` (must be clean) and commit the master and the copies together. With
-a problem in the master it writes nothing. A
+a problem in the master it writes nothing. The Delphi 13 IDE rewrites a `.dproj` when it
+saves (ProjectVersion `20.5`, upper-case names, no iOS platforms, no group dependencies):
+keep only the change you meant and undo the rest before committing. A
 copy edited by hand, or left behind, fails the check. A new package that does not exist
 in some Delphi is a line in the tool's table. `D7` and `D2010` are in the table, off.
 
