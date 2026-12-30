@@ -3270,3 +3270,43 @@ msgstr "Revise qué decide el evento sin %s; si necesita el valor, envíelo desd
 #: ralmig.acoes.formulario.sprobchavecgi
 msgid "O servidor %s atende dentro de um módulo web. Num CGI o programa começa de novo a cada pedido, e a chave que o plugin %s cria sozinho se perde: escreva um segredo seu em SignSecretKey, senão o token dado num pedido é recusado no seguinte."
 msgstr "El servidor %s atiende dentro de un módulo web. En un CGI el programa empieza de nuevo en cada petición, y la clave que el plugin %s crea solo se pierde: escriba un secreto suyo en SignSecretKey, o el token dado en una petición se rechaza en la siguiente."
+
+#: ralinst.mensagens.cmguardajaexiste
+msgid "  já existe na IDE, a cópia guardada fica onde está: %s"
+msgstr "  ya existe en el IDE, la copia guardada se queda donde está: %s"
+
+#: ralinst.mensagens.cmguardarecuperando
+msgid "uma instalação anterior parou no meio; devolvendo os arquivos da IDE guardados em %s"
+msgstr "una instalación anterior se detuvo a la mitad; devolviendo los archivos del IDE guardados en %s"
+
+#: ralinst.mensagens.cmguardatirou
+msgid "%d arquivo(s) antigos saíram da pasta da IDE e estão guardados em %s"
+msgstr "%d archivo(s) antiguos salieron de la carpeta del IDE y están guardados en %s"
+
+#: ralinst.mensagens.cmguardavoltou
+msgid "%d arquivo(s) antigos voltaram para %s"
+msgstr "%d archivo(s) antiguos volvieron a %s"
+
+#: ralinst.mensagens.emguardacriar
+msgid "não consegui criar a pasta %s, onde ficam guardados os arquivos da IDE"
+msgstr "no pude crear la carpeta %s, donde quedan guardados los archivos del IDE"
+
+#: ralinst.mensagens.emguardalista
+msgid "ERRO: não li a lista dos arquivos guardados em %s"
+msgstr "ERROR: no pude leer la lista de los archivos guardados en %s"
+
+#: ralinst.mensagens.emguardatirar
+msgid "não consegui tirar da pasta da IDE o arquivo %s"
+msgstr "no pude sacar de la carpeta del IDE el archivo %s"
+
+#: ralinst.mensagens.emguardavoltar
+msgid "ERRO: não consegui devolver à IDE o arquivo %s"
+msgstr "ERROR: no pude devolver al IDE el archivo %s"
+
+#: ralinst.mensagens.cmregistrotrocado
+msgid "  %s %s -= %s"
+msgstr "  %s %s -= %s"
+
+#: ralinst.mensagens.emtrocapermissao
+msgid "a troca dos arquivos do %s precisa de administrador (sem permissão para gravar em %s): feche o instalador e abra-o com \"Executar como administrador\""
+msgstr "el cambio de los archivos de %s necesita administrador (sin permiso para escribir en %s): cierre el instalador y ábralo con \"Ejecutar como administrador\""

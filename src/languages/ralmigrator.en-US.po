@@ -3270,3 +3270,43 @@ msgstr "Check what the event decides without %s; if it needs the value, send it 
 #: ralmig.acoes.formulario.sprobchavecgi
 msgid "O servidor %s atende dentro de um módulo web. Num CGI o programa começa de novo a cada pedido, e a chave que o plugin %s cria sozinho se perde: escreva um segredo seu em SignSecretKey, senão o token dado num pedido é recusado no seguinte."
 msgstr "The server %s answers inside a web module. In a CGI the program starts again for each request, and the key the plugin %s makes by itself is lost: write a secret of yours in SignSecretKey, or the token given in one request is refused in the next."
+
+#: ralinst.mensagens.cmguardajaexiste
+msgid "  já existe na IDE, a cópia guardada fica onde está: %s"
+msgstr "  it already exists in the IDE, the kept copy stays where it is: %s"
+
+#: ralinst.mensagens.cmguardarecuperando
+msgid "uma instalação anterior parou no meio; devolvendo os arquivos da IDE guardados em %s"
+msgstr "a previous installation stopped halfway; putting back the IDE files kept in %s"
+
+#: ralinst.mensagens.cmguardatirou
+msgid "%d arquivo(s) antigos saíram da pasta da IDE e estão guardados em %s"
+msgstr "%d old file(s) left the IDE folder and are kept in %s"
+
+#: ralinst.mensagens.cmguardavoltou
+msgid "%d arquivo(s) antigos voltaram para %s"
+msgstr "%d old file(s) went back to %s"
+
+#: ralinst.mensagens.emguardacriar
+msgid "não consegui criar a pasta %s, onde ficam guardados os arquivos da IDE"
+msgstr "could not create the folder %s, where the IDE files are kept"
+
+#: ralinst.mensagens.emguardalista
+msgid "ERRO: não li a lista dos arquivos guardados em %s"
+msgstr "ERROR: could not read the list of the files kept in %s"
+
+#: ralinst.mensagens.emguardatirar
+msgid "não consegui tirar da pasta da IDE o arquivo %s"
+msgstr "could not take the file %s out of the IDE folder"
+
+#: ralinst.mensagens.emguardavoltar
+msgid "ERRO: não consegui devolver à IDE o arquivo %s"
+msgstr "ERROR: could not put the file %s back in the IDE"
+
+#: ralinst.mensagens.cmregistrotrocado
+msgid "  %s %s -= %s"
+msgstr "  %s %s -= %s"
+
+#: ralinst.mensagens.emtrocapermissao
+msgid "a troca dos arquivos do %s precisa de administrador (sem permissão para gravar em %s): feche o instalador e abra-o com \"Executar como administrador\""
+msgstr "replacing the files of %s needs administrator rights (no permission to write in %s): close the installer and open it with \"Run as administrator\""

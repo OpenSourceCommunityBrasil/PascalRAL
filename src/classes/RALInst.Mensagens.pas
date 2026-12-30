@@ -361,6 +361,16 @@ resourcestring
   // RALInst.Registro.Delphi
   cmRegistroApagado = '  apagado: %s';
   cmRegistroJaRegistrado = '  %s: %s já registrado';
+  cmGuardaJaExiste = '  já existe na IDE, a cópia guardada fica onde está: %s';
+  cmGuardaRecuperando = 'uma instalação anterior parou no meio; devolvendo os arquivos da IDE guardados em %s';
+  cmGuardaTirou = '%d arquivo(s) antigos saíram da pasta da IDE e estão guardados em %s';
+  cmGuardaVoltou = '%d arquivo(s) antigos voltaram para %s';
+  emGuardaCriar = 'não consegui criar a pasta %s, onde ficam guardados os arquivos da IDE';
+  emGuardaLista = 'ERRO: não li a lista dos arquivos guardados em %s';
+  emGuardaTirar = 'não consegui tirar da pasta da IDE o arquivo %s';
+  emGuardaVoltar = 'ERRO: não consegui devolver à IDE o arquivo %s';
+  cmRegistroTrocado = '  %s %s -= %s';
+  emTrocaPermissao = 'a troca dos arquivos do %s precisa de administrador (sem permissão para gravar em %s): feche o instalador e abra-o com "Executar como administrador"';
   cmRegistroNoInicio = '  %s %s: %s no início';
   cmRegistroOutraPasta = '  %s -= %s  (mesmo pacote em outra pasta)';
   cmRegistroRestaurado = '  restaurado: %s';

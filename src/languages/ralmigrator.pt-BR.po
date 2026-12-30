@@ -3270,3 +3270,43 @@ msgstr "Confira o que o evento decide sem %s; se ele precisa do valor, mande-o d
 #: ralmig.acoes.formulario.sprobchavecgi
 msgid "O servidor %s atende dentro de um módulo web. Num CGI o programa começa de novo a cada pedido, e a chave que o plugin %s cria sozinho se perde: escreva um segredo seu em SignSecretKey, senão o token dado num pedido é recusado no seguinte."
 msgstr "O servidor %s atende dentro de um módulo web. Num CGI o programa começa de novo a cada pedido, e a chave que o plugin %s cria sozinho se perde: escreva um segredo seu em SignSecretKey, senão o token dado num pedido é recusado no seguinte."
+
+#: ralinst.mensagens.cmguardajaexiste
+msgid "  já existe na IDE, a cópia guardada fica onde está: %s"
+msgstr ""
+
+#: ralinst.mensagens.cmguardarecuperando
+msgid "uma instalação anterior parou no meio; devolvendo os arquivos da IDE guardados em %s"
+msgstr ""
+
+#: ralinst.mensagens.cmguardatirou
+msgid "%d arquivo(s) antigos saíram da pasta da IDE e estão guardados em %s"
+msgstr ""
+
+#: ralinst.mensagens.cmguardavoltou
+msgid "%d arquivo(s) antigos voltaram para %s"
+msgstr ""
+
+#: ralinst.mensagens.emguardacriar
+msgid "não consegui criar a pasta %s, onde ficam guardados os arquivos da IDE"
+msgstr ""
+
+#: ralinst.mensagens.emguardalista
+msgid "ERRO: não li a lista dos arquivos guardados em %s"
+msgstr ""
+
+#: ralinst.mensagens.emguardatirar
+msgid "não consegui tirar da pasta da IDE o arquivo %s"
+msgstr ""
+
+#: ralinst.mensagens.emguardavoltar
+msgid "ERRO: não consegui devolver à IDE o arquivo %s"
+msgstr ""
+
+#: ralinst.mensagens.cmregistrotrocado
+msgid "  %s %s -= %s"
+msgstr ""
+
+#: ralinst.mensagens.emtrocapermissao
+msgid "a troca dos arquivos do %s precisa de administrador (sem permissão para gravar em %s): feche o instalador e abra-o com \"Executar como administrador\""
+msgstr ""
