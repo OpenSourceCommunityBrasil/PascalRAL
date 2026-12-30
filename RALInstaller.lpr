@@ -39,8 +39,8 @@ uses
 
 begin
   RequireDerivedFormResource := True;
-  Application.Title := 'RAL Installer';
-  Application.Scaled := True;
+  Application.Title:='RAL Installer';
+  Application.Scaled:=True;
   Application.Initialize;
   Application.CreateForm(TImagens, Imagens);
   Application.CreateForm(TTelaPrincipal, TelaPrincipal);
