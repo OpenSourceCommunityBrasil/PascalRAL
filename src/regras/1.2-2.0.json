@@ -1311,20 +1311,6 @@
       "wiki": "migrar-para-2.0.md#erros-comuns"
     },
     {
-      "id": "2.0/pagina-de-status",
-      "descricao": {
-        "pt-BR": "A página de status (o endereço / do servidor) mostra só 'Server OnLine': o RAL 2.0 deixou de contar a versão do RAL e a do motor a quem abre o endereço. Um texto próprio em ServerStatus continua como estava.",
-        "en-US": "The status page (the server's / address) shows only 'Server OnLine': RAL 2.0 no longer tells the RAL version and the engine version to whoever opens the address. A text of your own in ServerStatus stays as it was.",
-        "es-ES": "La página de estado (la dirección / del servidor) muestra solo 'Server OnLine': RAL 2.0 dejó de informar la versión de RAL y la del motor a quien abre la dirección. Un texto propio en ServerStatus queda como estaba."
-      },
-      "fazer": {
-        "pt-BR": "Para ver a versão e o motor de novo, ligue ShowServerVersion no servidor, ou escreva a sua página em ServerStatus com %ralversion% e %ralengine%.",
-        "en-US": "To see the version and the engine again, turn on ShowServerVersion in the server, or write your own page in ServerStatus with %ralversion% and %ralengine%.",
-        "es-ES": "Para ver la versión y el motor otra vez, active ShowServerVersion en el servidor, o escriba su página en ServerStatus con %ralversion% y %ralengine%."
-      },
-      "wiki": "migrar-para-2.0.md#limites-e-comportamentos-que-mudaram"
-    },
-    {
       "id": "2.0/f2613",
       "descricao": {
         "pt-BR": "Compilando com os fontes, F2613 'Unit RALServer not found' (ou outra unit) quer dizer que o caminho de units ainda é o da 1.x.",

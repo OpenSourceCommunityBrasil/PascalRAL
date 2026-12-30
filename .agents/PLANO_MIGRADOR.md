@@ -722,4 +722,4 @@ VersaoMigrador = '1.0.0' (RALMig.Tela.Principal; MajorVersionNr 1 nos .lpi). Res
 
 - `pacote-exigir-se-unit`, renomear e remover mexem também no `DCCReference Include="X.dcp"` do `.dproj` de um pacote; o `.dpk` recebe o pacote novo mesmo sem outro pacote do RAL no `requires`. Sem cláusula `requires`: item manual.
 - Detecção de framework: as pistas do `DCC_UsePackage` (a IDE grava ali tudo o que tem instalado) só valem quando o código usa o framework sem dizer a geração (`TDeteccaoFramework.DescartarDaIDE`). Antes, um projeto só do RAL salvo numa IDE com o RDW saía como "RDW 2.1".
-- `2.0/pagina-de-status`: comportamento novo no relatório, com `ShowServerVersion`.
+- `2.0/pagina-de-status` saiu em 30/12: a página da 2.0 voltou a mostrar motor e versão, como na 1.2, e não há o que avisar.
