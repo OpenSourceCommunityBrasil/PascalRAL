@@ -50,7 +50,7 @@ separado por vírgula na leitura.
 | ação | parâmetros |
 | --- | --- |
 | `pacote-renomear` | `de!` `para!` `ide!` (`delphi`/`lazarus`/`ambos`; `ambos` pede `de-lazarus` e `para-lazarus`, que valem para o Lazarus) `no-uses` (troca também a unit de mesmo nome no `uses` do `.lpr`) `instalar-na-ide` (pacote de design só da IDE, para o relatório) |
-| `pacote-exigir-se-unit` | `units!` (lista) `pacote!` `ide!` (`ambos` pede `pacote-lazarus`) |
+| `pacote-exigir-se-unit` | `units!` (lista) `pacote!` `ide!` (`ambos` pede `pacote-lazarus`); num projeto de pacote, entra no `requires` do `.dpk` e no `DCCReference` do `.dproj` |
 | `caminho-trocar` | `de!` (pasta do RAL, só o trecho depois da raiz) `modo!` (`trocar`: troca `de` por `para`; `acrescentar`: mantém `de` e acrescenta) `para!` (lista, sempre entram) `para-se-unit` (mapa pasta → units: a pasta só entra se o projeto usa alguma delas) |
 | `unit-renomear` | `mapa!` (unit antiga → nova) |
 | `uses-adicionar` | `unit!` `quando-identificador!` (lista: o `.pas` usa algum e não tem a unit no `uses`) |

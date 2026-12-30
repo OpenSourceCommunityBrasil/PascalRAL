@@ -261,7 +261,7 @@ var
   vXml: TProjetoXML;
   vLista: TList;
   vItens: TStringList;
-  vInt, vCl: integer;
+  vInt, vCl, vAntes: integer;
   vEd: TEditorUses;
 begin
   if AArq.Tipo = taDpk then
@@ -281,6 +281,7 @@ begin
   try
     if AArq.Tipo = taDproj then
     begin
+      vAntes := ADet.Count;
       vLista := vXml.Buscar('//DCC_UsePackage');
       try
         vItens.Delimiter := ';';
@@ -292,6 +293,8 @@ begin
             if Pos('$', vItens[vInt]) = 0 then
               Pacote(ADet, AArq.Relativo, vItens[vInt]);
         end;
+        for vInt := vAntes to ADet.Count - 1 do
+          ADet[vInt].DaIDE := True;
       finally
         vLista.Free;
       end;
@@ -368,6 +371,8 @@ begin
   finally
     vLista.Free;
   end;
+  // an RAL project saved by an IDE with REST DataWare installed is not of RDW
+  Result.DescartarDaIDE;
   vVers := TStringList.Create;
   try
     Result.Versoes(vVers);

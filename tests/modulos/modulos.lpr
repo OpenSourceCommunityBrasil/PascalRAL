@@ -144,6 +144,11 @@ begin
 end;
 
 procedure TestarSintetico(const ARaiz: string);
+const
+  ProjetoComPacotes = '<Project><ItemGroup><DelphiCompile Include="app.dpr">' +
+    '<MainSource>MainSource</MainSource></DelphiCompile></ItemGroup>' +
+    '<PropertyGroup><DCC_UsePackage>rtl;vcl;RESTDWCore;RESTDWSocketIndy;IndyRAL;' +
+    '$(DCC_UsePackage)</DCC_UsePackage></PropertyGroup></Project>';
 var
   vDet: TDeteccaoFramework;
   vVers: string;
@@ -213,6 +218,44 @@ begin
   vDet := Detectar(ARaiz + 'pk', vVers, vMisto);
   try
     Conferir(vDet.Versao = OrigemRDW21, 'pacote requires RESTDWCore: 2.1 (' + vDet.Versao + ')');
+  finally
+    vDet.Free;
+  end;
+
+  // o DCC_UsePackage traz os pacotes instalados na IDE, usados ou nao
+  Gravar(ARaiz + 'ide' + PathDelim + 'app.dproj', ProjetoComPacotes);
+  Gravar(ARaiz + 'ide' + PathDelim + 'app.dpr',
+    'program app; uses RALServer, U6 in ''U6.pas''; begin end.');
+  Gravar(ARaiz + 'ide' + PathDelim + 'U6.pas',
+    'unit U6; interface uses RALIndyServer; implementation end.');
+  vDet := Detectar(ARaiz + 'ide', vVers, vMisto);
+  try
+    Conferir((vDet.Count = 0) and (vDet.Versao = ''),
+      'RDW so instalado na IDE (DCC_UsePackage): projeto nao e do RDW (' + vDet.Versao + ')');
+  finally
+    vDet.Free;
+  end;
+
+  // com 1.4 no codigo, os pacotes 2.1 da IDE nao mudam a geracao
+  Gravar(ARaiz + 'ide14' + PathDelim + 'app.dproj', ProjetoComPacotes);
+  Gravar(ARaiz + 'ide14' + PathDelim + 'app.dpr',
+    'program app; uses uRESTDWBase; begin end.');
+  vDet := Detectar(ARaiz + 'ide14', vVers, vMisto);
+  try
+    Conferir((vDet.Versao = OrigemRDW14) and not vMisto,
+      'codigo 1.4 com pacotes 2.1 na IDE: 1.4 (' + vVers + ')');
+  finally
+    vDet.Free;
+  end;
+
+  // o codigo so tem unit das duas geracoes: ai os pacotes desempatam
+  Gravar(ARaiz + 'idegen' + PathDelim + 'app.dproj', ProjetoComPacotes);
+  Gravar(ARaiz + 'idegen' + PathDelim + 'app.dpr',
+    'program app; uses uRESTDWServerEvents; begin end.');
+  vDet := Detectar(ARaiz + 'idegen', vVers, vMisto);
+  try
+    Conferir(vDet.Versao = OrigemRDW21,
+      'unit das duas geracoes: os pacotes da IDE desempatam (' + vDet.Versao + ')');
   finally
     vDet.Free;
   end;

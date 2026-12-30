@@ -25,6 +25,9 @@ type
     /// 'unit', 'classe' or 'pacote'
     Tipo: string;
     Nome: string;
+    /// From DCC_UsePackage: the IDE lists there every package it has installed,
+    /// used by the project or not
+    DaIDE: boolean;
   end;
 
   { TDeteccaoFramework }
@@ -44,6 +47,9 @@ type
     constructor Create;
     destructor Destroy; override;
     function Adicionar(const AVersao, AArquivo, ATipo, ANome: string): TEvidenciaFramework;
+    /// Drops the clues of DCC_UsePackage when nothing else in the project is of
+    /// the framework, or when something else already tells the generation
+    procedure DescartarDaIDE;
     /// Number of clues of a generation
     function Contar(const AVersao: string): integer;
     /// Generations found, most clues first (not owned by the caller's list)
@@ -172,6 +178,29 @@ begin
   Result.Tipo := ATipo;
   Result.Nome := ANome;
   FEvidencias.Add(Result);
+end;
+
+procedure TDeteccaoFramework.DescartarDaIDE;
+var
+  vInt: integer;
+  vOutra, vComVersao: boolean;
+begin
+  vOutra := False;
+  vComVersao := False;
+  for vInt := 0 to Count - 1 do
+    if not Itens[vInt].DaIDE then
+    begin
+      vOutra := True;
+      vComVersao := vComVersao or (Itens[vInt].Versao <> '');
+    end;
+  if vOutra and not vComVersao then
+    Exit;
+  for vInt := Count - 1 downto 0 do
+    if Itens[vInt].DaIDE then
+    begin
+      Itens[vInt].Free;
+      FEvidencias.Delete(vInt);
+    end;
 end;
 
 function TDeteccaoFramework.Contar(const AVersao: string): integer;

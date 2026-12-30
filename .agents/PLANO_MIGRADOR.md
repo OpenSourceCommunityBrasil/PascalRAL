@@ -717,3 +717,9 @@ Removida a pagina Conferir do fluxo (a unit continua no projeto, sem uso na jane
 
 ## 09/12/2026 - versao 1.0, resumo em linhas, relatorio so em HTML
 VersaoMigrador = '1.0.0' (RALMig.Tela.Principal; MajorVersionNr 1 nos .lpi). Resumo do relatorio em 5 linhas (ResumoEmLinhas). GravarRelatorio grava so o .html; GerarMarkdown segue so para a saida do console. O desfazer so registra o .html.
+
+## 29/12/2026 - requires dos pacotes novos e RDW falso
+
+- `pacote-exigir-se-unit`, renomear e remover mexem também no `DCCReference Include="X.dcp"` do `.dproj` de um pacote; o `.dpk` recebe o pacote novo mesmo sem outro pacote do RAL no `requires`. Sem cláusula `requires`: item manual.
+- Detecção de framework: as pistas do `DCC_UsePackage` (a IDE grava ali tudo o que tem instalado) só valem quando o código usa o framework sem dizer a geração (`TDeteccaoFramework.DescartarDaIDE`). Antes, um projeto só do RAL salvo numa IDE com o RDW saía como "RDW 2.1".
+- `2.0/pagina-de-status`: comportamento novo no relatório, com `ShowServerVersion`.
