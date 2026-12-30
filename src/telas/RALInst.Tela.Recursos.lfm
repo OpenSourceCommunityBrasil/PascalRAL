@@ -227,10 +227,10 @@ inherited TelaRecursos: TTelaRecursos
     OnClick = lbSoRuntimeClick
   end
   object lbBloqueio: TLabel[25]
-    Left = 48
-    Height = 15
-    Top = 530
-    Width = 500
+    Left = 140
+    Height = 45
+    Top = 552
+    Width = 420
     AutoSize = False
     Caption = ''
     Font.Color = clRed
@@ -238,5 +238,6 @@ inherited TelaRecursos: TTelaRecursos
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
+    WordWrap = True
   end
 end

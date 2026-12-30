@@ -461,8 +461,10 @@ var
 begin
   lbBloqueio.Caption := '';
   lbBloqueio.Hint := '';
-  // sem catalogo, o Avancar explica
-  if Carregando or (FCatalogo.Count = 0) then
+  // sem catalogo, o Avancar explica. FCarga, e nao Carregando: no aviso de fim
+  // da carga a tarefa ainda nao terminou, e o Proximo ficava aceso com so o
+  // nucleo marcado
+  if (FCarga <> cgNada) or (FCatalogo.Count = 0) then
   begin
     PermitirAvancar(True);
     Exit;
@@ -813,11 +815,6 @@ begin
   lbSomentePaths.Visible := vDelphi;
   ckWin64.Visible := vDelphi;
   lbWin64.Visible := vDelphi;
-  // sem as opcoes do Delphi, o aviso sobe para logo abaixo da linha dos botoes
-  if vDelphi then
-    lbBloqueio.Top := ckWin64.Top + ckWin64.Height + 4
-  else
-    lbBloqueio.Top := lbSoRuntime.Top + lbSoRuntime.Height + 6;
 end;
 
 procedure TTelaRecursos.AtualizarTextos;

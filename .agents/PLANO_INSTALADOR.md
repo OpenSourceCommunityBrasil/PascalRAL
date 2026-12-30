@@ -2192,3 +2192,13 @@ Provado: `tests/cache_github` (24 casos novos na seção 10), `tests/compatibili
 
 O dono definiu o nome de saída `ralinstaller_$(TargetOS)-$(TargetCPU)` (e `ralmigrator_...`, em `bin/`). `AssetDestaPlataforma` (`RALInst.Versao`) passou a devolver o mesmo padrão (`ralinstaller_win64-x86_64.exe`, `_linux-x86_64`, `_darwin-x86_64`/`-aarch64`, `_win32-i386.exe`, `_linux-aarch64`/`-i386`) em vez de `_w64`/`_l64`/`_m64`; o workflow copia de `bin/` e publica com esses nomes (a `ralcli` e a `ralmigra` seguem o mesmo sufixo). `VersaoInstalador` = `1.1` nos dois branches (o 1.0 já foi lançado); a tag do release passa a ser `instalador-v1.1`. Release 1.0 tem assets com os nomes antigos: a auto-atualização da 1.0 não acha o asset novo (procura `_w64`) e some da oferta; quem está na 1.0 baixa a 1.1 à mão.
 Provado: `tests/atualizacao` (com 2 casos novos para o padrão do nome).
+
+## Lista de IDEs no Windows, ramo `dev` lento e o Próximo sem motor (29/12/2026)
+
+- **Lista ilegível no Delphi:** no Windows a linha (`TItemIDE`, painéis e scrollbox com janela própria) não é transparente: o texto branco ficava sobre o cinza do sistema. `TTelaModelo.PintarFundo` desenha em cada controle o pedaço do fundo da página que está atrás dele; a lista invalida as linhas ao rolar (`ScrollBy`) e ao trocar o tema. No Linux nada muda.
+- **`dev` que "não baixava":** não era a VM. `RALInst.Zip` relia o diretório central do zip a cada arquivo (28 s no Windows no `dev`); agora lê uma vez e vai direto à entrada (4,5 s com o download, 0,6 s com o zip no disco; a lista de pacotes é a mesma).
+- **Próximo aceso sem motor:** o aviso de fim da carga chega com a tarefa ainda viva, e `AtualizarBloqueio` testava `Carregando`; agora testa `FCarga`. O motivo passou para o espaço entre os botões, em três linhas (era cortado).
+- `migrator` entrou em `RamosSemCodigo`.
+- `tests/existente`: RAL 1.x a mão (`RALWizard` incluído) achado pelo nome antigo.
+
+Provado: imagens de antes e depois no Windows, nos dois temas; testes no Linux e `existente` na VM. Captura na VM sem ninguém no desktop: tarefa agendada com `LogonType Interactive` (pela sessão do ssh a imagem sai preta). Não provado: uma instalação completa pela janela depois da mudança.

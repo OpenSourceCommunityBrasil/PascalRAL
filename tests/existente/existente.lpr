@@ -192,6 +192,39 @@ begin
   end;
 end;
 
+// Um RAL 1.x instalado a mao: os pacotes que a 2.0 trocou de nome (o RALWizard
+// virou RALWizardDsgn) sao achados pelo nome antigo, sem ajuda da pasta dos
+// fontes. Os que ficassem carregariam a mesma unit (RALWizardProjCGI) duas vezes
+procedure TestarAMao1x(AIDE: TIDEInstance);
+const
+  Pacotes: array[0..3] of string = ('PascalRAL', 'PascalRALDsgn', 'IndyRAL', 'RALWizard');
+var
+  vReg: TRegistry;
+  vExistente: TInstalacaoExistente;
+  vNome: string;
+begin
+  WriteLn('== RAL 1.x a mao, em ', AIDE.Nome);
+  ApagarChave(ChaveTeste);
+  vReg := TRegistry.Create;
+  vExistente := nil;
+  try
+    vReg.RootKey := HKEY_CURRENT_USER;
+    vReg.OpenKey(ChaveTeste + '\Known Packages', True);
+    for vNome in Pacotes do
+      vReg.WriteString('C:\ral1x\' + vNome + '.bpl', vNome);
+    vReg.WriteString('C:\outros\MeuPacote.bpl', 'MeuPacote');
+    vReg.CloseKey;
+    vExistente := DetectarDelphi(AIDE, ChaveTeste, nil);
+    for vNome in Pacotes do
+      Conferir(vExistente.Pacotes.IndexOfName(vNome) >= 0, 'acha o ' + vNome);
+    Conferir(vExistente.Pacotes.IndexOfName('MeuPacote') < 0, 'nao toma o pacote alheio');
+  finally
+    vExistente.Free;
+    vReg.Free;
+    ApagarChave(ChaveTeste);
+  end;
+end;
+
 procedure TestarDelphi(AIDE: TIDEInstance);
 var
   vInst: TInstalacaoDelphi;
@@ -459,7 +492,10 @@ begin
         Mostrar(GIDE)
       {$IFDEF MSWINDOWS}
       else if GIDE.Tipo = tiDelphi then
-        TestarDelphi(GIDE)
+      begin
+        TestarAMao1x(GIDE);
+        TestarDelphi(GIDE);
+      end
       {$ENDIF}
       else
         TestarLazarus(GIDE);
