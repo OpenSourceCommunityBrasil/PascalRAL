@@ -19,15 +19,12 @@ type
     FArquivo: string;
     FCommit: string;
     FDescricao: string;
-    /// relative path (no top folder, with '/') = name inside the zip
+    /// Relative path (no top folder, with '/'), sorted; the object is its
+    /// TFullZipFileEntry of FZip
     FEntradas: TStringList;
-    FLido: TMemoryStream;
-    /// Unzipper callback: the entry is read into FLido
-    procedure CriarStream(Sender: TObject; var AStream: TStream;
-      AItem: TFullZipFileEntry);
-    /// Unzipper callback: keeps FLido alive
-    procedure FecharStream(Sender: TObject; var AStream: TStream;
-      AItem: TFullZipFileEntry);
+    /// The central directory, read once: every Ler goes straight to its entry
+    /// (a version with a folder per Delphi has thousands of them)
+    FZip: TUnZipper;
   public
     /// Raises an exception when the file is not a readable zip
     constructor Create(const AArquivo, ADescricao: string);
@@ -56,6 +53,7 @@ function ExtrairZip(const AArquivo, ADestino: string; out AErro: string;
 implementation
 
 uses
+  zstream,
   RALInst.Mensagens;
 
 function SemPastaDeTopo(const ANome: string): string;
@@ -186,11 +184,14 @@ begin
   end;
 end;
 
+type
+  // HdrPos (onde a entrada comeca no zip) e protected em TZipFileEntry
+  TEntradaZip = class(TFullZipFileEntry);
+
 { TOrigemZip }
 
 constructor TOrigemZip.Create(const AArquivo, ADescricao: string);
 var
-  vZip: TUnZipper;
   vInt: integer;
   vRel: string;
 begin
@@ -201,29 +202,24 @@ begin
   FEntradas.CaseSensitive := False;
   FEntradas.Sorted := True;
   FEntradas.Duplicates := dupIgnore;
-  FEntradas.NameValueSeparator := #1;
 
-  vZip := TUnZipper.Create;
-  try
-    vZip.FileName := AArquivo;
-    vZip.Examine;
-    for vInt := 0 to Pred(vZip.Entries.Count) do
-      if not vZip.Entries[vInt].IsDirectory then
-      begin
-        vRel := SemPastaDeTopo(vZip.Entries[vInt].ArchiveFileName);
-        if vRel <> '' then
-          FEntradas.Add(vRel + #1 + vZip.Entries[vInt].ArchiveFileName);
-      end;
-  finally
-    vZip.Free;
-  end;
+  FZip := TUnZipper.Create;
+  FZip.FileName := AArquivo;
+  FZip.Examine;
+  for vInt := 0 to Pred(FZip.Entries.Count) do
+    if not FZip.Entries[vInt].IsDirectory then
+    begin
+      vRel := SemPastaDeTopo(FZip.Entries[vInt].ArchiveFileName);
+      if vRel <> '' then
+        FEntradas.AddObject(vRel, FZip.Entries[vInt]);
+    end;
   FCommit := ComentarioZip(AArquivo);
 end;
 
 destructor TOrigemZip.Destroy;
 begin
-  FLido.Free;
   FEntradas.Free;
+  FZip.Free;
   inherited Destroy;
 end;
 
@@ -242,63 +238,71 @@ begin
     vPasta := vPasta + '/';
   for vInt := 0 to Pred(FEntradas.Count) do
     if (vPasta = '') or
-       SameText(Copy(FEntradas.Names[vInt], 1, Length(vPasta)), vPasta) then
-      ALista.Add(FEntradas.Names[vInt]);
+       SameText(Copy(FEntradas[vInt], 1, Length(vPasta)), vPasta) then
+      ALista.Add(FEntradas[vInt]);
 end;
 
 function TOrigemZip.Existe(const ACaminho: string): boolean;
 begin
-  Result := FEntradas.IndexOfName(StringReplace(ACaminho, '\', '/',
-                                                [rfReplaceAll])) >= 0;
-end;
-
-procedure TOrigemZip.CriarStream(Sender: TObject; var AStream: TStream;
-  AItem: TFullZipFileEntry);
-begin
-  FreeAndNil(FLido);
-  FLido := TMemoryStream.Create;
-  AStream := FLido;
-end;
-
-procedure TOrigemZip.FecharStream(Sender: TObject; var AStream: TStream;
-  AItem: TFullZipFileEntry);
-begin
-  // o stream continua em FLido; o unzipper nao o libera
-  AStream := nil;
+  Result := FEntradas.IndexOf(StringReplace(ACaminho, '\', '/', [rfReplaceAll])) >= 0;
 end;
 
 function TOrigemZip.Ler(const ACaminho: string): string;
+const
+  // cabecalho local de uma entrada: assinatura, ..., metodo (8), ..., tamanho
+  // do nome (26) e do campo extra (28); os dados vem depois dos dois
+  TAMANHO_CABECALHO = 30;
 var
   vIdx: integer;
-  vZip: TUnZipper;
-  vLista, vTexto: TStringList;
+  vEntrada: TFullZipFileEntry;
+  vArq: TFileStream;
+  vCabecalho: array[0..TAMANHO_CABECALHO - 1] of byte;
+  vInflar: TDecompressionStream;
+  vMetodo: word;
+  vDados: RawByteString;
+  vTexto: TStringList;
 begin
-  vIdx := FEntradas.IndexOfName(StringReplace(ACaminho, '\', '/', [rfReplaceAll]));
+  vIdx := FEntradas.IndexOf(StringReplace(ACaminho, '\', '/', [rfReplaceAll]));
   if vIdx < 0 then
     raise EFileNotFoundException.CreateFmt(emZipNaoExiste, [ACaminho, FDescricao]);
 
-  vZip := TUnZipper.Create;
-  vLista := TStringList.Create;
+  vEntrada := TFullZipFileEntry(FEntradas.Objects[vIdx]);
+  vDados := '';
+  SetLength(vDados, vEntrada.Size);
+  vArq := TFileStream.Create(FArquivo, fmOpenRead or fmShareDenyNone);
+  try
+    vArq.Position := TEntradaZip(vEntrada).HdrPos;
+    vArq.ReadBuffer(vCabecalho[0], TAMANHO_CABECALHO);
+    vMetodo := vCabecalho[8] or (vCabecalho[9] shl 8);
+    if (vCabecalho[0] <> $50) or (vCabecalho[1] <> $4B) or not (vMetodo in [0, 8]) then
+      raise EFileNotFoundException.CreateFmt(emZipNaoLido, [ACaminho, FDescricao]);
+    vArq.Seek((vCabecalho[26] or (vCabecalho[27] shl 8)) +
+              (vCabecalho[28] or (vCabecalho[29] shl 8)), soCurrent);
+    if vDados <> '' then
+      if vMetodo = 0 then
+        vArq.ReadBuffer(vDados[1], Length(vDados))
+      else
+      begin
+        vInflar := TDecompressionStream.Create(vArq, True);
+        try
+          vInflar.ReadBuffer(vDados[1], Length(vDados));
+        finally
+          vInflar.Free;
+        end;
+      end;
+  finally
+    vArq.Free;
+  end;
+
+  if Copy(vDados, 1, 3) = #$EF#$BB#$BF then
+    Delete(vDados, 1, 3);
+  // as quebras de linha do sistema, como as de um arquivo lido do disco
   vTexto := TStringList.Create;
   try
-    FreeAndNil(FLido);
-    vLista.Add(FEntradas.ValueFromIndex[vIdx]);
-    vZip.FileName := FArquivo;
-    vZip.OnCreateStream := @CriarStream;
-    vZip.OnDoneStream := @FecharStream;
-    vZip.UnZipFiles(vLista);
-    if FLido = nil then
-      raise EFileNotFoundException.CreateFmt(emZipNaoLido, [ACaminho, FDescricao]);
-    FLido.Position := 0;
-    vTexto.LoadFromStream(FLido);
+    vTexto.Text := vDados;
     Result := vTexto.Text;
-    if Copy(Result, 1, 3) = #$EF#$BB#$BF then
-      Delete(Result, 1, 3);
   finally
-    FreeAndNil(FLido);
     vTexto.Free;
-    vLista.Free;
-    vZip.Free;
   end;
 end;
 

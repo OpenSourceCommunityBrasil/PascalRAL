@@ -386,6 +386,76 @@ begin
   Result := AArq.Texto.LinhaDoOffset(AEl.InicioTag);
 end;
 
+{ O .dproj de um pacote repete o requires do .dpk em <DCCReference Include="X.dcp"/>:
+  as duas listas mudam juntas }
+
+/// The DCCReference of APacote in the .dproj; nil when it has none
+function ReferenciaDcp(AXml: TProjetoXML; const APacote: string): TElementoXML;
+var
+  vLista: TList;
+  vInt: integer;
+begin
+  Result := nil;
+  vLista := AXml.Buscar('//DCCReference');
+  try
+    for vInt := 0 to vLista.Count - 1 do
+      if SameText(AXml.ValorAtributo(TElementoXML(vLista[vInt]), 'Include'),
+                  APacote + '.dcp') then
+        Exit(TElementoXML(vLista[vInt]));
+  finally
+    vLista.Free;
+  end;
+end;
+
+{ Renames the DCCReference of ADe to APara, or removes it when APara is '' or is
+  already there. Returns the line it was at, 0 when there was none. }
+function TrocarReferenciaDcp(AArq: TArquivoMigrado; AXml: TProjetoXML;
+  const ADe, APara: string): integer;
+var
+  vEl: TElementoXML;
+begin
+  Result := 0;
+  vEl := ReferenciaDcp(AXml, ADe);
+  if (vEl = nil) or SameText(ADe, APara) then
+    Exit;
+  Result := LinhaDoElemento(AArq, vEl);
+  if (APara = '') or (ReferenciaDcp(AXml, APara) <> nil) then
+    AXml.RemoverElemento(vEl)
+  else
+    AXml.TrocarAtributo(vEl, 'Include', APara + '.dcp');
+end;
+
+{ Adds the DCCReference of APacote to the .dproj of a package, after the last
+  required package. Returns its line, 0 when nothing changed. }
+function AcrescentarReferenciaDcp(AArq: TArquivoMigrado; AXml: TProjetoXML;
+  const APacote: string): integer;
+var
+  vEl, vDepois: TElementoXML;
+  vLista: TList;
+  vInt: integer;
+begin
+  Result := 0;
+  vEl := AXml.Primeiro('//MainSource');
+  if (vEl = nil) or
+     not SameText(ExtractFileExt(Trim(AXml.ValorTexto(vEl))), '.dpk') or
+     (ReferenciaDcp(AXml, APacote) <> nil) then
+    Exit;
+  vDepois := AXml.Primeiro('//DelphiCompile');
+  vLista := AXml.Buscar('//DCCReference');
+  try
+    for vInt := 0 to vLista.Count - 1 do
+      if SameText(ExtractFileExt(AXml.ValorAtributo(TElementoXML(vLista[vInt]),
+                                                    'Include')), '.dcp') then
+        vDepois := TElementoXML(vLista[vInt]);
+  finally
+    vLista.Free;
+  end;
+  if vDepois = nil then
+    Exit;
+  AXml.InserirIrmaoDepois(vDepois, '<DCCReference Include="' + APacote + '.dcp"/>');
+  Result := LinhaDoElemento(AArq, vDepois);
+end;
+
 { TAcaoPacoteRenomear }
 
 function TAcaoPacoteRenomear.NomeDe(ADelphi: boolean): string;
@@ -406,7 +476,7 @@ procedure TAcaoPacoteRenomear.RenomearDproj(AArq: TArquivoMigrado);
 var
   vXml: TProjetoXML;
   vLista: TList;
-  vInt, vLinha: integer;
+  vInt, vLinha, vRef: integer;
   vNovo: string;
   vMudou: boolean;
 begin
@@ -428,6 +498,9 @@ begin
     finally
       vLista.Free;
     end;
+    vRef := TrocarReferenciaDcp(AArq, vXml, NomeDe(True), NomePara(True));
+    if vLinha = 0 then
+      vLinha := vRef;
   finally
     vXml.Free;
   end;
@@ -558,7 +631,7 @@ procedure TAcaoPacoteExigirSeUnit.ExigirDproj(AArq: TArquivoMigrado;
 var
   vXml: TProjetoXML;
   vLista: TList;
-  vInt, vLinha: integer;
+  vInt, vLinha, vRef: integer;
   vTexto: string;
 begin
   vLinha := 0;
@@ -578,6 +651,9 @@ begin
     finally
       vLista.Free;
     end;
+    vRef := AcrescentarReferenciaDcp(AArq, vXml, APacote);
+    if vLinha = 0 then
+      vLinha := vRef;
   finally
     vXml.Free;
   end;
@@ -590,19 +666,15 @@ procedure TAcaoPacoteExigirSeUnit.ExigirDpk(AArq: TArquivoMigrado;
 var
   vEd: TEditorUses;
   vCl: TClausulaUses;
-  vInt: integer;
-  vTemRAL: boolean;
 begin
   vEd := TEditorUses.Create(AArq.Texto);
   try
     vCl := vEd.Clausula(suRequires);
+    if vCl = nil then
+      Manual(AArq, 1, ['pacote', APacote, 'unit', AUnit]);
+    // mesmo sem outro pacote RAL na lista: o PascalRAL pode vir por um pacote do
+    // proprio usuario, e sem este a unit entraria no .bpl (importacao implicita)
     if (vCl = nil) or vEd.ContemEm(APacote, suRequires) then
-      Exit;
-    vTemRAL := False;
-    for vInt := 0 to vCl.Count - 1 do
-      if TemPacoteRAL(vCl.Item(vInt).Nome) then
-        vTemRAL := True;
-    if not vTemRAL then
       Exit;
     vEd.Acrescentar(APacote, suRequires);
     Feito(AArq, vCl.Item(0).Linha, Format(cmAcaoPacoteAcrescentado, [APacote, AUnit]));
@@ -1081,6 +1153,25 @@ begin
     finally
       vLista.Free;
     end;
+    vLista := vXml.Buscar('//DCCReference');
+    try
+      for vInt := 0 to vLista.Count - 1 do
+      begin
+        vTexto := vXml.ValorAtributo(TElementoXML(vLista[vInt]), 'Include');
+        if not SameText(ExtractFileExt(vTexto), '.dcp') then
+          Continue;
+        vTexto := ChangeFileExt(vTexto, '');
+        if not NomeCasaComLista(vTexto, FRegra.Lista('pacotes'), FRegra.Lista('prefixos')) then
+          Continue;
+        if vTirados.IndexOf(vTexto) < 0 then
+          vTirados.Add(vTexto);
+        if vLinha = 0 then
+          vLinha := LinhaDoElemento(AArq, TElementoXML(vLista[vInt]));
+        vXml.RemoverElemento(TElementoXML(vLista[vInt]));
+      end;
+    finally
+      vLista.Free;
+    end;
   finally
     vItens.Free;
     vNovos.Free;
@@ -1536,7 +1627,8 @@ procedure TAcaoPacoteDesignParaRuntime.TrocarDproj(AArq: TArquivoMigrado);
 var
   vXml: TProjetoXML;
   vLista: TList;
-  vInt, vLinha: integer;
+  vInt, vLinha, vRef: integer;
+  vDpk: TArquivoMigrado;
   vNovo: string;
   vMudou: boolean;
 begin
@@ -1557,6 +1649,14 @@ begin
       end;
     finally
       vLista.Free;
+    end;
+    // com o .dpk so de design o requires fica como esta (ver TrocarDpk)
+    vDpk := FCtx.Conjunto.Buscar(ChangeFileExt(AArq.Caminho, '.dpk'));
+    if (vDpk <> nil) and not SoParaDesign(vDpk) then
+    begin
+      vRef := TrocarReferenciaDcp(AArq, vXml, FRegra.Param('de'), FRegra.Param('para'));
+      if vLinha = 0 then
+        vLinha := vRef;
     end;
   finally
     vXml.Free;

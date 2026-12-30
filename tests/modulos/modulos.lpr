@@ -10,7 +10,7 @@ program modulos;
 //   fpc -B -MObjFPC -Sh -Fusrc/classes -FUlib/testes -FElib/testes tests/modulos/modulos.lpr
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, StrUtils,
   RALMig.Tipos, RALMig.Projeto, RALMig.Modulos, RALMig.Modulo.RDW,
   RALMig.Regras, RALMig.Inventario, RALMig.Motor, RALMig.Acoes.Projeto, RALMig.Acoes.Formulario, RALMig.Acoes.Codigo, RALMig.Modelos;
 
@@ -1433,6 +1433,130 @@ end;
 var
   vRaiz: string;
   vInt: integer;
+{ RAL 1.2 -> 2.0: the packages the units moved to enter the requires of the .dpk
+  and the DCCReference of its .dproj, the two lists the IDE keeps }
+procedure TestarRequires(const ARaiz: string);
+const
+  E = LineEnding;
+var
+  vPasta: string;
+
+  procedure Pacote(const ANome, ARequires, AUnit, AUses: string);
+  var
+    vItens: TStringList;
+    vInt: integer;
+    vRefs: string;
+  begin
+    Gravar(vPasta + ANome + '.dpk', 'package ' + ANome + ';' + E + E + 'requires' + E + '  ' +
+      StringReplace(ARequires, ',', ',' + E + '  ', [rfReplaceAll]) + ';' + E + E +
+      'contains' + E + '  ' + AUnit + ' in ''' + AUnit + '.pas'';' + E + E + 'end.');
+    Gravar(vPasta + AUnit + '.pas', 'unit ' + AUnit + ';' + E + 'interface' + E + 'uses' + E +
+      '  Classes, ' + AUses + ';' + E + 'implementation' + E + 'end.');
+    vRefs := '';
+    vItens := TStringList.Create;
+    try
+      vItens.CommaText := ARequires;
+      for vInt := 0 to vItens.Count - 1 do
+        vRefs := vRefs + '    <DCCReference Include="' + vItens[vInt] + '.dcp"/>' + E;
+    finally
+      vItens.Free;
+    end;
+    Gravar(vPasta + ANome + '.dproj', '<Project>' + E + '  <PropertyGroup>' + E +
+      '    <MainSource>' + ANome + '.dpk</MainSource>' + E +
+      '    <DCC_UsePackage>rtl;$(DCC_UsePackage)</DCC_UsePackage>' + E +
+      '  </PropertyGroup>' + E + '  <ItemGroup>' + E +
+      '    <DelphiCompile Include="$(MainSource)">' + E +
+      '      <MainSource>MainSource</MainSource>' + E + '    </DelphiCompile>' + E + vRefs +
+      '    <DCCReference Include="' + AUnit + '.pas"/>' + E + '  </ItemGroup>' + E + '</Project>');
+  end;
+
+  procedure ConferirPacote(const ANome, ATem, ANaoTem: string);
+  var
+    vItens: TStringList;
+    vInt: integer;
+    vDpk, vDproj: string;
+  begin
+    vDpk := LerTudo(vPasta + ANome + '.dpk');
+    vDproj := LerTudo(vPasta + ANome + '.dproj');
+    vItens := TStringList.Create;
+    try
+      vItens.CommaText := ATem;
+      for vInt := 0 to vItens.Count - 1 do
+      begin
+        Conferir(Pos(vItens[vInt], vDpk) > 0, ANome + '.dpk exige ' + vItens[vInt]);
+        Conferir((Pos('"' + vItens[vInt] + '.dcp"', vDproj) > 0) and
+          (Pos('"' + vItens[vInt] + '.dcp"', vDproj) = RPos('"' + vItens[vInt] + '.dcp"', vDproj)),
+          ANome + '.dproj referencia ' + vItens[vInt] + ' uma vez');
+      end;
+      vItens.CommaText := ANaoTem;
+      for vInt := 0 to vItens.Count - 1 do
+        Conferir((Pos(vItens[vInt], vDpk) = 0) and (Pos(vItens[vInt], vDproj) = 0),
+          ANome + ': ' + vItens[vInt] + ' nao aparece');
+    finally
+      vItens.Free;
+    end;
+  end;
+
+  function Migrar: integer;
+  var
+    vMotor: TMotorMigracao;
+    vLista: TList;
+    vInt: integer;
+  begin
+    vMotor := TMotorMigracao.Create;
+    vLista := TList.Create;
+    try
+      vMotor.Pasta := vPasta;
+      vMotor.De := '1.2';
+      vMotor.Para := '2.0';
+      vMotor.Idioma := 'pt-BR';
+      vMotor.Simular;
+      for vInt := 0 to vMotor.Resultado.Erros.Count - 1 do
+        WriteLn('        erro: ', vMotor.Resultado.Erros[vInt]);
+      Conferir(vMotor.Resultado.Erros.Count = 0, 'migra sem erro');
+      vMotor.Conjunto.ListarAlterados(vLista);
+      Result := vLista.Count;
+      if Result > 0 then
+        Conferir(vMotor.Gravar(False), 'grava');
+    finally
+      vLista.Free;
+      vMotor.Free;
+    end;
+  end;
+
+begin
+  WriteLn('RAL 1.2 -> 2.0: pacotes novos no requires');
+  // o PascalRAL direto na lista, e um pacote que mudou de nome
+  vPasta := ARaiz + 'rq1' + PathDelim;
+  Pacote('MeuServidor', 'rtl,PascalRAL,RALDBFireDACLink', 'USrv',
+    'RALServer, RALAuthentication, RALSwaggerModule, RALDBFireDAC');
+  Conferir(Migrar > 0, 'o pacote muda');
+  ConferirPacote('MeuServidor', 'PascalRAL,RALPluginAuthPackage,RALModuleSwaggerPackage,' +
+    'RALDBFireDACPackage', 'RALDBFireDACLink,RALStoragePackage');
+  Conferir(Migrar = 0, 'a segunda rodada nao muda nada');
+  // o PascalRAL vem por outro pacote do usuario
+  vPasta := ARaiz + 'rq2' + PathDelim;
+  Pacote('MeusStorages', 'rtl,MinhaBase', 'USto', 'RALStorageJSON, RALWebModule');
+  Conferir(Migrar > 0, 'o pacote sem RAL no requires tambem muda');
+  ConferirPacote('MeusStorages', 'MinhaBase,RALStoragePackage,RALModuleWebPackage',
+    'RALPluginAuthPackage');
+  // a pagina de status do usuario passa como estava
+  vPasta := ARaiz + 'rq3' + PathDelim;
+  Gravar(vPasta + 'app.dpr', 'program app;' + E + 'uses' + E + '  UForm in ''UForm.pas'' {Form1};' +
+    E + 'begin end.');
+  Gravar(vPasta + 'UForm.pas', 'unit UForm;' + E + 'interface' + E + 'uses' + E +
+    '  Classes, RALServer, RALIndyServer;' + E + 'type' + E + '  TForm1 = class(TForm)' + E +
+    '    Srv: TRALIndyServer;' + E + '  end;' + E + 'implementation' + E + '{$R *.dfm}' + E + 'end.');
+  Gravar(vPasta + 'UForm.dfm', 'object Form1: TForm1' + E + '  object Srv: TRALIndyServer' + E +
+    '    CompressType = ctGZip' + E + '    ServerStatus.Strings = (' + E +
+    '      ''<h4>Engine: %ralengine%</h4>'')' + E + '    ShowServerStatus = True' + E + '  end' + E + 'end' + E);
+  Conferir(Migrar > 0, 'o formulario muda');
+  Conferir((Pos('ServerStatus.Strings = (', LerTudo(vPasta + 'UForm.dfm')) > 0) and
+    (Pos('%ralengine%', LerTudo(vPasta + 'UForm.dfm')) > 0) and
+    (Pos('ShowServerStatus = True', LerTudo(vPasta + 'UForm.dfm')) > 0),
+    'o ServerStatus do usuario fica');
+end;
+
 begin
   if (ParamCount >= 2) and (ParamStr(1) = '--corpus') then
   begin
@@ -1448,6 +1572,7 @@ begin
   try
     TestarSintetico(vRaiz);
     TestarRemocao(vRaiz);
+    TestarRequires(vRaiz);
     TestarPlugins21(vRaiz);
     TestarHandlers(vRaiz);
     TestarBanco(vRaiz);
