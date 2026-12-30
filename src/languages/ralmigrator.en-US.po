@@ -919,6 +919,10 @@ msgstr "registry"
 msgid "Delphi não reconhecido"
 msgstr "Unrecognized Delphi"
 
+#: ralinst.mensagens.cmregistronoinicio
+msgid "  %s %s: %s no início"
+msgstr "  %s %s: %s at the start"
+
 #: ralinst.mensagens.wmdelphidesconhecido
 msgid "Versão do Delphi que este instalador não conhece: atualize o instalador."
 msgstr "Delphi version this installer does not know: update the installer."

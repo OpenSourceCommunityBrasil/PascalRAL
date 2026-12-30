@@ -57,6 +57,10 @@ type
       ACaminhos: TStrings): integer;
     /// The noted writes, as the receipt stores them
     function AlteracoesJSON: TJSONArray;
+    /// F23: the folders go to the front of the list (they come before the
+    /// IDE's own), leaving the place they had; how many, or -1 on error
+    function CaminhosNoInicio(const APlataforma, AValor: string;
+      ACaminhos: TStrings): integer;
     /// Folders of the list holding a unit named like one of ours that are not
     /// ours: another RAL copy, which will fight this one
     procedure CaminhosConflitantes(const APlataforma: string; ANossos,
@@ -578,6 +582,46 @@ begin
       Logar(Format(cmRegistroVariavel, [ANome, AValor]))
     else
       Logar(Format(cmRegistroVariavelEra, [ANome, AValor, vAntes]));
+  end;
+end;
+
+function TRegistroDelphi.CaminhosNoInicio(const APlataforma, AValor: string;
+  ACaminhos: TStrings): integer;
+var
+  vAtual, vNovo, vItem: string;
+  vItens, vNossos: TStringList;
+begin
+  Result := 0;
+  vAtual := LerValor(ChaveLibrary(APlataforma), AValor);
+  vNovo := '';
+  vItens := TStringList.Create;
+  vNossos := TStringList.Create;
+  try
+    vNossos.CaseSensitive := False;
+    for vItem in ACaminhos do
+    begin
+      vNossos.Add(ExcludeTrailingPathDelimiter(Expandir(vItem, APlataforma)));
+      vNovo := vNovo + IfThen(vNovo <> '', ';', '') + vItem;
+    end;
+    vItens.StrictDelimiter := True;
+    vItens.Delimiter := ';';
+    vItens.DelimitedText := vAtual;
+    // a que ja estava mais atras sai de la: quem manda e a primeira
+    for vItem in vItens do
+      if (Trim(vItem) <> '') and
+         (vNossos.IndexOf(ExcludeTrailingPathDelimiter(
+                            Expandir(Trim(vItem), APlataforma))) < 0) then
+        vNovo := vNovo + IfThen(vNovo <> '', ';', '') + vItem;
+    if vNovo = vAtual then
+      Exit;
+    if not Escrever(ChaveLibrary(APlataforma), AValor, vNovo) then
+      Exit(-1);
+    Result := ACaminhos.Count;
+    for vItem in ACaminhos do
+      Logar(Format(cmRegistroNoInicio, [PlataformaRegistro(APlataforma), AValor, vItem]));
+  finally
+    vNossos.Free;
+    vItens.Free;
   end;
 end;
 

@@ -361,6 +361,7 @@ resourcestring
   // RALInst.Registro.Delphi
   cmRegistroApagado = '  apagado: %s';
   cmRegistroJaRegistrado = '  %s: %s já registrado';
+  cmRegistroNoInicio = '  %s %s: %s no início';
   cmRegistroOutraPasta = '  %s -= %s  (mesmo pacote em outra pasta)';
   cmRegistroRestaurado = '  restaurado: %s';
   cmRegistroRevertido = '  registro devolvido ao que era (%d valor(es))';
