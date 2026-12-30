@@ -215,7 +215,8 @@ by several machines: `TRALJobDBStore` (`RALHostingJobQueueDBPackage`) in `Store`
 ## Server properties worth knowing
 
 `Port` (8000; 0 = a free port, read it in `BoundPort`), `IPConfig` (bind addresses,
-IPv6), `ShowServerStatus` (answers `/`), `Shutdown(30000)` (stops after the running
+IPv6), `ShowServerStatus` (answers `/` with the engine, its
+version and RAL's, or with `ServerStatus` when filled), `Shutdown(30000)` (stops after the running
 requests end; new ones get 503), `OnShutdown`,
 `HideErrorDetails` (a 500 says only "Internal Server Error" - turn on in production),
 `OnServerError` (log exceptions), `OnRequest`/`OnResponse`, `CookieLife` (minutes).

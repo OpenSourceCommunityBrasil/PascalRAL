@@ -3513,6 +3513,7 @@ begin
   FMaxConnections := RALBalancerDefaultMaxConnections;
   FMaxHeaderSize := 16384;
   FTunnelTimeout := 600000;
+  SetEngine('Balancer ' + StringRAL(RALVERSION));
 end;
 
 destructor TRALBalancer.Destroy;

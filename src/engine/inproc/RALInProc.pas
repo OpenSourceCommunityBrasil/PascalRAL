@@ -83,7 +83,7 @@ begin
   FServerName := 'default';
   { no socket: a port is never asked of the system }
   Port := 80;
-  SetEngine(ENGINEINPROC);
+  SetEngine(ENGINEINPROC + ' ' + StringRAL(RALVERSION));
 end;
 
 destructor TRALInProcServer.Destroy;

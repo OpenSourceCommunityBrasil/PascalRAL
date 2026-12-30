@@ -60,13 +60,15 @@ const
   /// Name of the Kwik engine.
   ENGINEKWIK               = 'Kwik';
 
-  { Server status page. No version of RAL nor of the engine: anyone may read it,
-    and a version tells which exploits to try. A ServerStatus of one's own may
-    still name the engine with %ralengine%. }
+  { Server status page, when TRALServer.ServerStatus is empty: %ralengine% becomes
+    the engine and its version. Anyone may open it: a ServerStatus of one's own
+    hides both versions. }
   RALDefaultPage = '<!DOCTYPE html>'
                  + '<html lang="en-us">'
-                 + '<head><title>RALServer</title>'
-                 + '</head><body><h1>Server OnLine</h1>'
+                 + '<head><title>RALServer - ' + RALVERSION + '</title>'
+                 + '</head><body><h1>Server Online</h1>'
+                 + '<h4>Engine: %ralengine%</h4>'
+                 + '<h4>Version: ' + RALVERSION + '</h4>'
                  + '</body></html>';
   /// Error page for Format: language, status code, title and message.
   RALPage = '<!DOCTYPE html>'

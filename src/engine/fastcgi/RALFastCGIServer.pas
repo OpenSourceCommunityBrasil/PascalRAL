@@ -683,7 +683,7 @@ begin
     only this machine reaches the port unless the bind says otherwise }
   IPConfig.IPv4Bind := '127.0.0.1';
   Port := 9000;
-  SetEngine('FastCGI');
+  SetEngine('FastCGI ' + StringRAL(RALVERSION));
 end;
 
 destructor TRALFastCGIServer.Destroy;

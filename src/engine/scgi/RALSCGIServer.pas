@@ -8,7 +8,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALRequest, RALGatewayServer;
+  RALTypes, RALConsts, RALRequest, RALGatewayServer;
 
 type
   { The SCGI engine: nginx (scgi_pass) sends each request on its own connection and
@@ -30,7 +30,7 @@ constructor TRALSCGIServer.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   Port := 4000;
-  SetEngine('SCGI');
+  SetEngine('SCGI ' + StringRAL(RALVERSION));
 end;
 
 function TRALSCGIServer.ReadEnvironment(AConnection: TRALGatewayConnection;

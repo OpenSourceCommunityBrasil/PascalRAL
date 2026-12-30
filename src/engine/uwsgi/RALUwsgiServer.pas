@@ -8,7 +8,7 @@ interface
 
 uses
   Classes, SysUtils,
-  RALTypes, RALRequest, RALGatewayServer;
+  RALTypes, RALConsts, RALRequest, RALGatewayServer;
 
 type
   { The uwsgi engine: nginx (uwsgi_pass) sends each request on its own connection and
@@ -30,7 +30,7 @@ constructor TRALUwsgiServer.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   Port := 3031;
-  SetEngine('uwsgi');
+  SetEngine('uwsgi ' + StringRAL(RALVERSION));
 end;
 
 function TRALUwsgiServer.ReadEnvironment(AConnection: TRALGatewayConnection;

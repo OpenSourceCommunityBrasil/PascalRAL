@@ -82,7 +82,7 @@ end;
 constructor TRALWebBrokerServer.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  SetEngine('Apache - Lazarus');
+  SetEngine('Apache - Lazarus (FPC ' + {$I %FPCVERSION%} + ')');
 end;
 
 { every header of the request, from Apache's own table }

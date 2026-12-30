@@ -276,7 +276,7 @@ end;
 constructor TRALCGIServer.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  SetEngine('CGI - Lazarus');
+  SetEngine('CGI - Lazarus (FPC ' + {$I %FPCVERSION%} + ')');
   FCGIApp := nil;
 end;
 

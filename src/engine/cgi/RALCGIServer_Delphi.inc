@@ -155,7 +155,8 @@ constructor TRALCGIServer.Create(AOwner: TComponent);
 begin
   inherited;
   FCGIApp := nil;
-  SetEngine('CGI - Delphi');
+  SetEngine(StringRAL(Format('CGI - Delphi (RTL %d.%d)', [Trunc(RTLVersion),
+    Round(Frac(RTLVersion) * 10)])));
 end;
 
 destructor TRALCGIServer.Destroy;

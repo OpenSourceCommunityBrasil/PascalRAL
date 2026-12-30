@@ -330,7 +330,7 @@ begin
   FMaxBodySize := 33554432;
   FTcpNoDelay := True;
   Port := 8000;
-  SetEngine('AdvancedHTTP');
+  SetEngine('AdvancedHTTP ' + {$I %FPCVERSION%});
 end;
 
 destructor TRALAdvancedHTTPServer.Destroy;

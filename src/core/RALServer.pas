@@ -565,7 +565,9 @@ type
     property RouteGroups: TRALRouteGroups read GetRouteGroups write SetRouteGroups;
     /// Routes of the server.
     property Routes: TRALRoutes read FRoutes write SetRoutes;
-    /// Text answered at '/' by ShowServerStatus; the default page when empty.
+    { Text answered at '/' by ShowServerStatus; when empty, a page with the engine,
+      its version and RAL's version.
+      %ralversion% becomes RAL's version, %ralengine% the engine and its version. }
     property ServerStatus: TStringList read FServerStatus write SetServerStatus;
     { Milliseconds a connection may stay silent - before its request, in the
       middle of one, or kept alive between two - before the engine closes it
@@ -875,6 +877,7 @@ begin
   vString := Trim(FServer.ServerStatus.Text);
   if vString = EmptyStr then
     vString := RALDefaultPage;
+  vString := StringReplace(vString, '%ralversion%', RALVERSION, [rfReplaceAll]);
   vString := StringReplace(vString, '%ralengine%', FServer.Engine, [rfReplaceAll]);
   AResponse.Answer(HTTP_OK, vString, rctTEXTHTML);
 end;

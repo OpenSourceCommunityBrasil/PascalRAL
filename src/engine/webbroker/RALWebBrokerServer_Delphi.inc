@@ -205,7 +205,8 @@ constructor TRALWebBrokerServer.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FExtraHeaders := TStringList.Create;
-  SetEngine('WebBroker - Delphi');
+  SetEngine(StringRAL(Format('WebBroker - Delphi (RTL %d.%d)', [Trunc(RTLVersion),
+    Round(Frac(RTLVersion) * 10)])));
 end;
 
 destructor TRALWebBrokerServer.Destroy;

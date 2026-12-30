@@ -982,6 +982,7 @@ begin
   FMigration := True;
   FPacing := False;
   FPoolCount := 1;
+  SetEngine(ENGINEMSQUIC);
 end;
 
 destructor TRALMsQuicServer.Destroy;
@@ -1489,6 +1490,7 @@ begin
     vStatus := MsQuicLoad(FLibPath);
     if QUIC_FAILED(vStatus) then
       raise ERALException.CreateFmt(ecQuicLibrary, [MsQuicLoadError]);
+    SetEngine(StringRAL(ENGINEMSQUIC + ' ' + MsQuicVersionStr));
 
     { Every worker thread of MsQuic is created inside the C library, so
       BeginThread never runs and the flag the memory manager reads to decide

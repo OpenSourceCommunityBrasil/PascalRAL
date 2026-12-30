@@ -1674,6 +1674,7 @@ begin
   begin
     if not NGHTTP2Load(string(FLibraryName)) then
       raise ERALSocketError.Create(NGHTTP2LoadError);
+    SetEngine('NgHttp2 ' + StringRAL(NGHTTP2VersionStr));
     inherited SetActive(True);
     try
       { TLS is the TLS plugin's alone: the SSL properties of the engine are

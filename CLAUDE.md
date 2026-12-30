@@ -952,8 +952,10 @@ without copies and transforms happen at the edge, writing into the stream that g
   sessions only where a handler asks (`OpenSession`), `SameSite=Lax`, at most
   `MaxSessions` in memory (past it a new browser gets 503; nobody's is dropped).
 - `HideErrorDetails` (default True) hides exception text in 500s; `TRALServer.ErrorText`
-  is the one rule, also for modules. The status page and the error pages name no
-  version of RAL or of the engine.
+  is the one rule, also for modules. The error pages name no version of
+  RAL or of the engine. The status page (`ShowServerStatus`, `ServerStatus` empty) names
+  both on purpose; a `ServerStatus` of one's own hides them, or takes
+  `%ralversion%` and `%ralengine%`.
 - The AES body cipher is AES-CBC with an IV and an HMAC checked in constant time. The
   key is PBKDF2 of the text by default (`RALCriptoKeyDerivation`, `RALCriptoKeySalt`,
   both process-wide and the same at both ends; `rkdNone` refuses a key shorter than

@@ -54,7 +54,7 @@ constructor TRALWebModuleServer.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FExtraHeaders := TStringList.Create;
-  SetEngine('WebModule - Lazarus');
+  SetEngine('WebModule - Lazarus (FPC ' + {$I %FPCVERSION%} + ')');
 end;
 
 destructor TRALWebModuleServer.Destroy;
