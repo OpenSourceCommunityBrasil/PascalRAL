@@ -170,12 +170,27 @@ type
     /// copiar-arquivo: the platform the files are for ('win32', 'win64')
     Plataforma: string;
     /// libpath: the Delphi platforms it holds for (F20); empty = every one
-    /// that gets RAL's library path
+    /// that gets RAL's library path. substituir-pacotes: the platforms that
+    /// change; the others keep the IDE's copy
     Plataformas: TStringList;
     Tipo: TTipoAcao;
-    /// variavel: value ({raiz} = the dependency folder); substituir-pacotes:
-    /// what the .bpl name gets after the IDE suffix ('_1063'), so that it is
-    /// never mistaken for the IDE's
+    /// substituir-pacotes (F23): masks of the IDE's own files that leave its
+    /// folder, relative to it; {bin}, {lib} and {redist} are the folders of
+    /// each platform
+    TirarDaIDE: TStringList;
+    /// substituir-pacotes: file names, without extension, the masks must not take
+    TirarMenos: TStringList;
+    /// substituir-pacotes: units of the IDE that use the replaced packages and
+    /// whose source it brings ('source/internet=SockApp,SockAppNotify'): the
+    /// compiled ones leave and a copy of the source enters the library path
+    Recompilar: TStringList;
+    /// substituir-pacotes: packages of the IDE that use the replaced ones,
+    /// rebuilt from the source it brings; one that does not compile only stops
+    /// loading
+    PacotesIDE: TStringList;
+    /// substituir-pacotes: the IDE range of PacotesIDE
+    CondicaoIDE: TCondicaoIDE;
+    /// variavel: value ({raiz} = the dependency folder)
     Valor: string;
     constructor Create;
     destructor Destroy; override;
@@ -646,10 +661,20 @@ begin
   Arquivos := NovaLista;
   Plataformas := NovaLista;
   Condicao := TCondicaoIDE.Create;
+  TirarDaIDE := NovaLista;
+  TirarMenos := NovaLista;
+  Recompilar := NovaLista;
+  PacotesIDE := NovaLista;
+  CondicaoIDE := TCondicaoIDE.Create;
 end;
 
 destructor TAcaoReceita.Destroy;
 begin
+  CondicaoIDE.Free;
+  PacotesIDE.Free;
+  Recompilar.Free;
+  TirarMenos.Free;
+  TirarDaIDE.Free;
   Condicao.Free;
   Plataformas.Free;
   Arquivos.Free;
@@ -830,8 +855,11 @@ var
   end;
 
   procedure LerBloco(ANo: TJSONData; ABloco: TBlocoIDE; const AIDE: string);
+  type
+    TListasAcao = array of TStringList;
   var
-    vObj, vFornece, vItem: TJSONObject;
+    vObj, vFornece, vItem, vRecompilar: TJSONObject;
+    vLista2: TStringList;
     vLista: TJSONArray;
     vInt, vCampo: integer;
     vAcao: TAcaoReceita;
@@ -1012,20 +1040,37 @@ var
         end
         else if (vNomeAcao = 'substituir-pacotes') and (AIDE = 'delphi') then
         begin
-          // F23: os pacotes que a IDE ja traz, numa versao mais nova, ao lado
-          // dos dela; o sufixo do .bpl e o que os separa
+          // F23: os pacotes que a IDE ja traz, numa versao mais nova, no lugar
+          // dos dela
           vAcao.Tipo := taSubstituir;
-          ConferirCampos(vItem, ['acao', 'pacotes', 'sufixo', 'comentario'],
-                         AIDE + '.acoes[substituir-pacotes]');
+          ConferirCampos(vItem, ['acao', 'pacotes', 'plataformas', 'tirar-da-ide',
+            'menos', 'recompilar-da-ide', 'comentario'], AIDE + '.acoes[substituir-pacotes]');
           LerLista(vItem.Find('pacotes'), vAcao.Arquivos, 'substituir-pacotes.pacotes');
-          vAcao.Valor := vItem.Get('sufixo', '');
-          if (vAcao.Arquivos.Count = 0) or not CasaExpressao(vAcao.Valor, '^_\w+$') then
+          LerLista(vItem.Find('tirar-da-ide'), vAcao.TirarDaIDE,
+                   'substituir-pacotes.tirar-da-ide');
+          LerLista(vItem.Find('plataformas'), vAcao.Plataformas,
+                   'substituir-pacotes.plataformas');
+          LerLista(vItem.Find('menos'), vAcao.TirarMenos, 'substituir-pacotes.menos');
+          if (vAcao.Arquivos.Count = 0) or (vAcao.TirarDaIDE.Count = 0) then
             Falhar(emAcaoSubstituir);
-          for vCampo := 0 to Pred(vAcao.Arquivos.Count) do
-            if (Pos('..', vAcao.Arquivos[vCampo]) > 0) or
-               (Pos(':', vAcao.Arquivos[vCampo]) > 0) or
-               (Copy(vAcao.Arquivos[vCampo], 1, 1) = '/') then
-              Falhar(Format(emVerificacaoArquivo, [vAcao.Arquivos[vCampo]]));
+          vRecompilar := vItem.Get('recompilar-da-ide', TJSONObject(nil));
+          if vRecompilar <> nil then
+          begin
+            ConferirCampos(vRecompilar, ['delphi-min', 'delphi-max', 'pacotes',
+              'unidades'], 'substituir-pacotes.recompilar-da-ide');
+            if not vAcao.CondicaoIDE.Ler(vRecompilar, vErroCond) then
+              Falhar('substituir-pacotes.recompilar-da-ide: ' + vErroCond);
+            LerLista(vRecompilar.Find('pacotes'), vAcao.PacotesIDE,
+                     'recompilar-da-ide.pacotes');
+            LerLista(vRecompilar.Find('unidades'), vAcao.Recompilar,
+                     'recompilar-da-ide.unidades');
+          end;
+          for vLista2 in TListasAcao.Create(vAcao.Arquivos, vAcao.TirarDaIDE,
+                                            vAcao.PacotesIDE, vAcao.Recompilar) do
+            for vCampo := 0 to Pred(vLista2.Count) do
+              if (Pos('..', vLista2[vCampo]) > 0) or (Pos(':', vLista2[vCampo]) > 0) or
+                 (Copy(vLista2[vCampo], 1, 1) = '/') then
+                Falhar(Format(emVerificacaoArquivo, [vLista2[vCampo]]));
         end
         else if (vNomeAcao = 'dpk') and (AIDE = 'delphi') then
         begin

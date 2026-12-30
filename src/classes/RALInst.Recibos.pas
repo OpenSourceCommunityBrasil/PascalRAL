@@ -5,7 +5,8 @@
 /// receipt becomes <name>.desfeito.json and no longer counts.
 /// - Delphi: the registry writes go back (RALInst.Registro.Delphi) and the
 ///   written .bpl/.dcp are deleted, only those still with the receipt's size
-///   and date: one recompiled later by the user stays.
+///   and date: one recompiled later by the user stays. The IDE's own files a
+///   run moved away (the old Indy) come back (RALInst.GuardaIDE).
 /// - Lazarus: the two configuration lists (links and installed) lose what the
 ///   run added and get back what it changed; the rest the user changed later
 ///   stays (RALInst.Config.Lazarus). With packages installed in the IDE, it is
@@ -36,6 +37,9 @@ type
     Data: string;
     Desfeito: boolean;
     Fontes: string;
+    /// F23, Delphi: the folder with what the run took out of the IDE (the old
+    /// Indy), which undoing puts back; '' = nothing
+    Guardado: string;
     IDENome: string;
     IDERaiz: string;
     /// F18: 'design' (in the IDE), 'runtime' (only the packages) or
@@ -112,7 +116,7 @@ implementation
 uses
   jsonparser,
   {$IFDEF MSWINDOWS} RALInst.Registro.Delphi, {$ENDIF}
-  RALInst.Config.Lazarus, RALInst.Mensagens;
+  RALInst.Config.Lazarus, RALInst.GuardaIDE, RALInst.Mensagens;
 
 function MesmaRaiz(const A, B: string): boolean;
 begin
@@ -232,6 +236,7 @@ begin
   FDados := TJSONObject(vJSON);
   Data := FDados.Get('data', '');
   Fontes := FDados.Get('fontes', '');
+  Guardado := FDados.Get('guardado', '');
   vIDE := FDados.Get('ide', TJSONObject(nil));
   if vIDE <> nil then
   begin
@@ -490,6 +495,17 @@ begin
   end;
 end;
 
+// F23: o que saiu da IDE so volta com permissao de escrita na pasta dela;
+// conferido antes de desfazer qualquer coisa
+function PodeVoltar(ARecibo: TRecibo; ALog: TLogLinha): boolean;
+var
+  vPasta: string;
+begin
+  Result := (ARecibo.Guardado = '') or PodeRestaurar(ARecibo.Guardado, vPasta);
+  if not Result then
+    Logar(ALog, cmPrefixoErro + Format(emTrocaPermissao, [ARecibo.IDENome, vPasta]));
+end;
+
 // o trabalho de DesfazerInstalacao; APrecisaReconstruir diz se ficou uma
 // reconstrucao do Lazarus por fazer (DesinstalarIDE junta todas numa so)
 function Desfazer(ARecibo: TRecibo; ARecibos: TRecibos; ALog: TLogLinha;
@@ -545,8 +561,12 @@ begin
       Logar(ALog, Format(emIDEAbertaDesinstalar, [ARecibo.IDENome]));
       Exit;
     end;
+    if not PodeVoltar(ARecibo, ALog) then
+      Exit;
     Result := RALInst.Registro.Delphi.DesfazerRecibo(ARecibo.Arquivo, ALog);
     if not ApagarArquivos(ARecibo.Dados, ALog) then
+      Result := False;
+    if (ARecibo.Guardado <> '') and not RestaurarGuarda(ARecibo.Guardado, ALog) then
       Result := False;
     {$ELSE}
     Logar(ALog, emReciboDelphiWindows);
@@ -637,6 +657,10 @@ begin
     // reconstruir a cada recibo e perda de tempo: uma vez no fim, se algum
     // deles tirou pacote da IDE
     vReconstruir := False;
+    // um recibo antigo que nao pudesse voltar deixaria a IDE pela metade
+    for vInt := 0 to Pred(vLista.Count) do
+      if not PodeVoltar(TRecibo(vLista[vInt]), ALog) then
+        Exit(False);
     for vInt := 0 to Pred(vLista.Count) do
     begin
       if not Desfazer(TRecibo(vLista[vInt]), vRecibos, ALog, AExigirIDEFechada,

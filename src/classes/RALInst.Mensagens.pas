@@ -626,15 +626,42 @@ resourcestring
   cmDepIDESemDcp = '  o %s de %s não tem os pacotes compilados (.dcp) neste Delphi';
   cmDepIDEUsa = 'o %s do %s é usado pela própria IDE (%s) e não pode ser trocado';
   cmRegistroNoInicio = '  %s %s: %s no início';
-  cmTrocaDaIDE = 'pacotes da IDE que usam o %s antigo e deixam de carregar (continuam ' +
-    'em Component > Install Packages, desmarcados): %s';
+  cmTrocaDaIDE = 'pacotes da IDE que usam o %s antigo e deixam de carregar (não ' +
+    'há como recompilá-los contra o novo): %s';
+  cmTrocaDaIDESai = 'pacotes da IDE que usam o %s antigo e não compilaram com o novo; ' +
+    'saem da lista da IDE: %s';
+  cmTrocaDataSnap = 'no %s, o DataSnap deixa de funcionar com a troca do %s: ele foi ' +
+    'compilado contra o antigo';
+  cmTrocaOutraCopia = 'há outra cópia do %s que o Windows pode carregar no lugar da ' +
+    'nova; confira e apague se não a usa: %s';
   cmTrocaOutros = 'componentes seus que usam o %s antigo e deixam de carregar; ' +
     'recompile-os contra o novo e marque-os de novo em Component > Install Packages: %s';
+  cmTrocaDataSnapHTTP = 'no %s, deixam de compilar os projetos com DataSnap por HTTP ' +
+    '(IndyPeerImpl), Web App Debugger (SockApp) e a API antiga do Azure (DSAzure): os ' +
+    'fontes da IDE não servem para o %s novo. O DataSnap por TCP continua funcionando';
+  cmTrocaPlataformas = 'o %s continua o antigo em %s: o novo não compila nelas neste ' +
+    'Delphi';
   cmTrocaSemAntiga = 'o %s está sem o %s: entra o novo';
-  cmTrocaVersao = '%s %s do %s é anterior ao %s que o RAL exige: a IDE passa a usar o ' +
-    'novo; o antigo fica na pasta dela, e desinstalar o RAL o traz de volta';
-  emAcaoSubstituir = 'substituir-pacotes precisa de "pacotes" e de "sufixo" (_ e letras ' +
-    'ou números)';
+  cmTrocaVersao = '%s %s do %s é anterior ao %s que o RAL exige: o novo entra no lugar ' +
+    'dele. Os arquivos antigos saem da pasta da IDE e ficam guardados nela; desinstalar ' +
+    'o RAL os traz de volta';
+  cmDepIDEVoltou = '  há arquivos antigos do %s na pasta do %s de novo: a troca é refeita';
+  cmFalhaPermissao = 'o instalador não pode gravar na pasta da IDE';
+  cmFalhaAcaoPermissao = 'feche o instalador e abra-o de novo com "Executar como administrador"';
+  cmGuardaJaExiste = '  já existe na IDE, a cópia guardada fica onde está: %s';
+  cmGuardaRecuperando = 'uma instalação anterior parou no meio; devolvendo os arquivos da ' +
+    'IDE guardados em %s';
+  cmGuardaTirou = '%d arquivo(s) antigos saíram da pasta da IDE e estão guardados em %s';
+  cmGuardaVaiVoltar = '  volta para a pasta da IDE o que o instalador tinha tirado dela: %s';
+  cmGuardaVoltou = '%d arquivo(s) antigos voltaram para %s';
+  cmRegistroTrocado = '  %s %s -= %s';
+  emAcaoSubstituir = 'substituir-pacotes precisa de "pacotes" e de "tirar-da-ide"';
+  emGuardaCriar = 'não consegui criar a pasta %s, onde ficam guardados os arquivos da IDE';
+  emGuardaLista = 'ERRO: não li a lista dos arquivos guardados em %s';
+  emGuardaTirar = 'não consegui tirar da pasta da IDE o arquivo %s';
+  emGuardaVoltar = 'ERRO: não consegui devolver à IDE o arquivo %s';
+  emTrocaPermissao = 'a troca dos arquivos do %s precisa de administrador (sem permissão ' +
+    'para gravar em %s): feche o instalador e abra-o com "Executar como administrador"';
   emMinimoIncompleto = '"minimo" é só do delphi e precisa de "versao", "unidade", ' +
     '"arquivo", "expressao" e "pasta-ide"';
 

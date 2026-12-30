@@ -16,7 +16,7 @@ interface
 uses
   Classes, SysUtils,
   RALInst.Build.Delphi, RALInst.Catalogo, RALInst.Compatibilidade, RALInst.Existente,
-  RALInst.Falhas, RALInst.IDE,
+  RALInst.Falhas, RALInst.GuardaIDE, RALInst.IDE,
   RALInst.Processo, RALInst.Promocao, RALInst.Receitas, RALInst.Registro.Delphi,
   RALInst.Situacao;
 
@@ -35,6 +35,14 @@ type
     /// F23: what the replacement of a dependency the IDE brings changes there,
     /// for the plan and the report
     FAvisosTroca: TStringList;
+    /// F23: the IDE's files that give way to the newer copy (nil = no swap)
+    FGuarda: TGuardaIDE;
+    /// F23: those files, relative to the IDE folder
+    FTirarDaIDE: TStringList;
+    FTrocaFeita: boolean;
+    /// F23: the design packages of the swap (bpl|description|x64): they enter
+    /// the IDE whatever the mode of the run, in the place of the ones it had
+    FRegistrarTroca: TStringList;
     /// F23: which modules of the IDE reach the old dependency (name=0|1)
     FModulosIDE: TStringList;
     /// The recipe FModulosIDE speaks of
@@ -156,10 +164,38 @@ type
     /// F14: nothing of the run reaches the IDE: the registry goes back, the
     /// promoted files go back, the staging folder goes away
     procedure DesfazerRodada(const AMotivo: string);
-    /// F23: compiles the newer copy of what the IDE brings under the names the
-    /// IDE gives to its own (IndyCore.dcp), with another .bpl name
+    /// F23: compiles the newer copy of what the IDE brings, with the names the
+    /// IDE gives to its own, and lists what leaves the IDE folder; the files
+    /// only move after everything compiled
     function CompilarSubstituicao(AReceita: TReceita; AAcao: TAcaoReceita;
       const ARaiz: string): boolean;
+    /// F23: writes in AOnde the .dpk files of the copy (named as the IDE's), or
+    /// of the IDE's own packages that use it (ADaIDE)
+    function GerarDpkTroca(AReceita: TReceita; ALista: TStrings; const ARaiz,
+      AOnde: string; ADaIDE: boolean): boolean;
+    /// F23: the IDE's files the recipe takes out, relative to its folder, on
+    /// the platforms that get the new copy
+    procedure ArquivosDaTroca(AAcao: TAcaoReceita; ALista: TStrings);
+    /// F23: every platform of the action with a library path: the whole IDE
+    /// changes, not only what RAL uses. The others keep the IDE's copy
+    procedure PlataformasDaTroca(AAcao: TAcaoReceita; ALista: TStrings);
+    /// F23: copies to the dependency folder the source of the IDE units that use
+    /// the replaced packages; returns that folder, '' when there is none. The
+    /// IDE's own source folders stay out of the library path: a full build would
+    /// recompile everything in them
+    function CopiarUnidadesDaIDE(AAcao: TAcaoReceita; const ARaiz: string): string;
+    /// F23: the action of a recipe that replaces packages (nil = none)
+    function AcaoTroca(AReceita: TReceita): TAcaoReceita;
+    /// F23: does a run of these packages change files of the IDE, and may it?
+    /// APasta: the folder that refused ('' = it may, or there is no swap)
+    function PastaSemPermissao(ALista: TList): string;
+    /// F23: the IDE was repaired and has the replaced files again
+    function TrocaVoltou(ALista: TList): boolean;
+    /// F23: the browsing path follows the new sources, not the IDE's old ones
+    function TrocarNavegacao(AReceita: TReceita; const ARaiz: string): boolean;
+    /// F23: other copies of the replaced .bpl files that Windows could load
+    /// first (PATH and system folders)
+    procedure OutrasCopias(AReceita: TReceita; AResultado: TStrings);
     /// F23: where the .dcp files of that copy go: one folder per Delphi and
     /// platform, in the dependency folder
     function PastaDcpTroca(const ARaiz, APlataforma: string): string;
@@ -442,6 +478,9 @@ begin
   FCaminhosExtras := TStringList.Create;
   FCaminhosPrimeiro := TStringList.Create;
   FAvisosTroca := TStringList.Create;
+  FRegistrarTroca := TStringList.Create;
+  FTirarDaIDE := TStringList.Create;
+  FTirarDaIDE.CaseSensitive := False;
   FModulosIDE := TStringList.Create;
   FRelatorio := TStringList.Create;
   FFalhas := TFalhas.Create;
@@ -662,17 +701,251 @@ begin
   end;
 end;
 
-function TInstalacaoDelphi.Substitui(AReceita: TReceita): boolean;
+function TInstalacaoDelphi.AcaoTroca(AReceita: TReceita): TAcaoReceita;
 var
   vInt: integer;
 begin
-  Result := False;
+  Result := nil;
   if (AReceita.Delphi.Minimo = nil) or
      not AReceita.Delphi.Minimo.Condicao.Satisfaz(FIDE, False) then
     Exit;
   for vInt := 0 to Pred(AReceita.Delphi.Acoes.Count) do
     if AReceita.Delphi.Acao(vInt).Tipo = taSubstituir then
-      Exit(True);
+      Exit(AReceita.Delphi.Acao(vInt));
+end;
+
+function TInstalacaoDelphi.Substitui(AReceita: TReceita): boolean;
+begin
+  Result := AcaoTroca(AReceita) <> nil;
+end;
+
+procedure TInstalacaoDelphi.PlataformasDaTroca(AAcao: TAcaoReceita;
+  ALista: TStrings);
+var
+  vPlat: string;
+begin
+  ALista.Clear;
+  GarantirRegistro;
+  // antes do XE2 ha um library path so
+  if FRegistro.ChaveLibrary('win64') = 'Library' then
+  begin
+    ALista.Add('win32');
+    Exit;
+  end;
+  // a plataforma sem chave fica como esta, com o antigo inteiro: sem o path do
+  // novo ela ficaria sem nenhum
+  for vPlat in FIDE.Plataformas do
+    if ((AAcao.Plataformas.Count = 0) or (AAcao.Plataformas.IndexOf(LowerCase(vPlat)) >= 0)) and
+       FRegistro.ExisteSubchave(FRegistro.ChaveLibrary(vPlat)) then
+      ALista.Add(LowerCase(vPlat));
+end;
+
+function TInstalacaoDelphi.CopiarUnidadesDaIDE(AAcao: TAcaoReceita;
+  const ARaiz: string): string;
+var
+  vInt: integer;
+  vPasta, vUnidade: string;
+  vBusca: TSearchRec;
+begin
+  Result := '';
+  for vInt := 0 to Pred(AAcao.Recompilar.Count) do
+  begin
+    vPasta := FIDE.RootDir + SetDirSeparators(AAcao.Recompilar.Names[vInt]) + PathDelim;
+    for vUnidade in AAcao.Recompilar.ValueFromIndex[vInt].Split([',']) do
+    begin
+      if not FileExists(vPasta + vUnidade + '.pas') then
+        Continue;
+      Result := IncludeTrailingPathDelimiter(ARaiz) + PastaDpkTroca + PathDelim +
+                FIDE.SufixoPacote + '-unidades';
+      ForceDirectories(Result);
+      // o .dfm e o .res vao junto do .pas
+      if FindFirst(vPasta + vUnidade + '.*', faAnyFile, vBusca) = 0 then
+      try
+        repeat
+          if (vBusca.Attr and faDirectory) = 0 then
+            if not CopiarArquivo(vPasta + vBusca.Name, Result + PathDelim + vBusca.Name) then
+              Logar(Format(emPromoverGravar, [Result + PathDelim + vBusca.Name]));
+        until FindNext(vBusca) <> 0;
+      finally
+        SysUtils.FindClose(vBusca);
+      end;
+    end;
+  end;
+end;
+
+procedure TInstalacaoDelphi.ArquivosDaTroca(AAcao: TAcaoReceita; ALista: TStrings);
+var
+  vPlataformas: TStringList;
+  vPlat, vPasta, vMascara, vUnidade, vConfig: string;
+  vInt: integer;
+
+  procedure Listar(const AMascara: string);
+  begin
+    ListarArquivosDaIDE(FIDE.RootDir, AMascara, AAcao.TirarMenos, ALista);
+  end;
+
+  function PastaBin: string;
+  begin
+    // bin, bin64, binosx32, binlinux64...
+    if vPlat = 'win32' then
+      Result := 'bin'
+    else if vPlat = 'win64' then
+      Result := 'bin64'
+    else
+      Result := 'bin' + vPlat;
+  end;
+
+begin
+  ALista.Clear;
+  vPlataformas := TStringList.Create;
+  try
+    PlataformasDaTroca(AAcao, vPlataformas);
+    for vMascara in AAcao.TirarDaIDE do
+      if Pos('{', vMascara) = 0 then
+        Listar(vMascara)
+      else
+        for vPlat in vPlataformas do
+          if Pos('{lib}', vMascara) > 0 then
+          begin
+            for vConfig in TStringArray.Create('release', 'debug') do
+              Listar(StringReplace(vMascara, '{lib}', 'lib/' + vPlat + '/' + vConfig, []));
+          end
+          else
+            Listar(StringReplace(StringReplace(vMascara, '{bin}', PastaBin, []),
+                                 '{redist}', 'Redist/' + vPlat, []));
+
+    // a unidade da IDE que usa o antigo so sai se o fonte dela esta la
+    for vInt := 0 to Pred(AAcao.Recompilar.Count) do
+    begin
+      vPasta := FIDE.RootDir + SetDirSeparators(AAcao.Recompilar.Names[vInt]) + PathDelim;
+      for vUnidade in AAcao.Recompilar.ValueFromIndex[vInt].Split([',']) do
+        if FileExists(vPasta + vUnidade + '.pas') then
+          for vPlat in vPlataformas do
+            for vConfig in TStringArray.Create('release', 'debug') do
+            begin
+              Listar('lib/' + vPlat + '/' + vConfig + '/' + vUnidade + '.dcu');
+              Listar('lib/' + vPlat + '/' + vConfig + '/' + vUnidade + '.o*');
+            end;
+    end;
+  finally
+    vPlataformas.Free;
+  end;
+end;
+
+procedure TInstalacaoDelphi.OutrasCopias(AReceita: TReceita; AResultado: TStrings);
+var
+  vPastas: TStringList;
+  vPasta, vNome, vArquivo, vWindows: string;
+begin
+  AResultado.Clear;
+  vPastas := TStringList.Create;
+  try
+    vPastas.CaseSensitive := False;
+    vPastas.StrictDelimiter := True;
+    vPastas.Delimiter := ';';
+    vPastas.DelimitedText := StringReplace(SysUtils.GetEnvironmentVariable('PATH'), '"', '',
+                                           [rfReplaceAll]);
+    vWindows := SysUtils.GetEnvironmentVariable('SystemRoot');
+    if vWindows <> '' then
+    begin
+      vPastas.Add(IncludeTrailingPathDelimiter(vWindows) + 'SysWOW64');
+      vPastas.Add(IncludeTrailingPathDelimiter(vWindows) + 'System32');
+    end;
+    for vPasta in vPastas do
+    begin
+      // as da IDE saem, e a pasta do novo e a certa
+      if (Trim(vPasta) = '') or
+         SameText(Copy(IncludeTrailingPathDelimiter(vPasta), 1, Length(FIDE.RootDir)),
+                  FIDE.RootDir) or MesmaPasta(vPasta, PastaBplDe('win32')) or
+         MesmaPasta(vPasta, PastaBplDe('win64')) then
+        Continue;
+      for vNome in AReceita.Delphi.FornecePacotes do
+      begin
+        vArquivo := IncludeTrailingPathDelimiter(Trim(vPasta)) + vNome +
+                    FIDE.SufixoPacote + '.bpl';
+        if FileExists(vArquivo) and (AResultado.IndexOf(vArquivo) < 0) then
+          AResultado.Add(vArquivo);
+      end;
+    end;
+  finally
+    vPastas.Free;
+  end;
+end;
+
+function TInstalacaoDelphi.PastaSemPermissao(ALista: TList): string;
+var
+  vNomes, vExigidas, vArquivos: TStringList;
+  vReceita: TReceita;
+  vInt: integer;
+  vVersao, vMotivo: string;
+  vLog: TLogLinha;
+begin
+  Result := '';
+  if FReceitas = nil then
+    Exit;
+  vNomes := NomesDaLista(ALista);
+  vExigidas := TStringList.Create;
+  vArquivos := TStringList.Create;
+  // o que a rodada vai dizer de novo quando chegar na dependencia
+  vLog := FLog;
+  FLog := nil;
+  try
+    FReceitas.Exigidas(FCatalogo, tpDelphi, vNomes, vExigidas);
+    for vInt := 0 to Pred(vExigidas.Count) do
+    begin
+      vReceita := TReceita(vExigidas.Objects[vInt]);
+      if not Substitui(vReceita) then
+        Continue;
+      vVersao := VersaoDependencia(vReceita, vMotivo);
+      if (vMotivo <> '') or
+         (FPastasDependencias.Values[ChaveDependencia(vReceita.Nome, vVersao)] = '') or
+         (not FIgnorarExistentes and (DependenciaInstalada(vReceita) <> '')) or
+         (IDEUsaAntigo(vReceita) <> '') then
+        Continue;
+      ArquivosDaTroca(AcaoTroca(vReceita), vArquivos);
+      if (vArquivos.Count > 0) and not PodeMexer(FIDE.RootDir, vArquivos, Result) then
+        Exit;
+    end;
+  finally
+    FLog := vLog;
+    vArquivos.Free;
+    vExigidas.Free;
+    vNomes.Free;
+  end;
+end;
+
+function TInstalacaoDelphi.TrocaVoltou(ALista: TList): boolean;
+var
+  vNomes, vExigidas, vArquivos: TStringList;
+  vReceita: TReceita;
+  vInt: integer;
+  vLog: TLogLinha;
+begin
+  Result := False;
+  if FReceitas = nil then
+    Exit;
+  vNomes := NomesDaLista(ALista);
+  vExigidas := TStringList.Create;
+  vArquivos := TStringList.Create;
+  vLog := FLog;
+  FLog := nil;
+  try
+    FReceitas.Exigidas(FCatalogo, tpDelphi, vNomes, vExigidas);
+    for vInt := 0 to Pred(vExigidas.Count) do
+    begin
+      vReceita := TReceita(vExigidas.Objects[vInt]);
+      if not Substitui(vReceita) or (IDEUsaAntigo(vReceita) <> '') then
+        Continue;
+      ArquivosDaTroca(AcaoTroca(vReceita), vArquivos);
+      if (vArquivos.Count > 0) and (DependenciaInstalada(vReceita) = '') then
+        Exit(True);
+    end;
+  finally
+    FLog := vLog;
+    vArquivos.Free;
+    vExigidas.Free;
+    vNomes.Free;
+  end;
 end;
 
 procedure TInstalacaoDelphi.CopiaEmUso(AReceita: TReceita; const APlataforma: string;
@@ -802,8 +1075,7 @@ begin
   end;
 
   // a copia que o instalador pos: falta terminar quando uma plataforma desta
-  // rodada nao a tem, ou quando a IDE ainda carrega quem usa a antiga (a rodada
-  // anterior foi so runtime)
+  // rodada nao a tem
   vRaiz := ExpandFileName(vDcp + '..' + PathDelim + '..' + PathDelim + '..');
   LerMarca(vRaiz, vRepo, vRef, vCommit);
   if vRepo = '' then
@@ -815,13 +1087,15 @@ begin
       if vDcp = '' then
         Exit('');
     end;
-  if FSoRuntime or FSomenteLibraryPath then
-    Exit;
+  // a IDE reparada pelo instalador dela traz os antigos de volta: saem de novo
   vAntigos := TStringList.Create;
   try
-    PacotesComAntigo(AReceita, 'Known Packages', vAntigos);
+    ArquivosDaTroca(AcaoTroca(AReceita), vAntigos);
     if vAntigos.Count > 0 then
+    begin
+      Logar(Format(cmDepIDEVoltou, [AReceita.Nome, FIDE.Nome]));
       Result := '';
+    end;
   finally
     vAntigos.Free;
   end;
@@ -830,8 +1104,10 @@ end;
 procedure TInstalacaoDelphi.PacotesComAntigo(AReceita: TReceita; const ALista: string;
   AResultado: TStrings);
 var
-  vValores, vDesligados, vAlvos, vPastas, vVisitados, vLidos: TStringList;
+  vValores, vDesligados, vAlvos, vPastas, vVisitados, vLidos, vNovos: TStringList;
   vValor, vArquivo, vNome: string;
+  vAcao: TAcaoReceita;
+  vExistente: TInstalacaoExistente;
   vInt: integer;
 begin
   AResultado.Clear;
@@ -841,10 +1117,32 @@ begin
   vAlvos := TStringList.Create;
   vPastas := TStringList.Create;
   vVisitados := TStringList.Create;
+  vNovos := TStringList.Create;
   try
+    // os que a troca poe de novo nao deixam de carregar
+    vNovos.CaseSensitive := False;
+    vAcao := AcaoTroca(AReceita);
+    if vAcao <> nil then
+    begin
+      for vNome in vAcao.Arquivos do
+        vNovos.Add(ExtractFileName(SetDirSeparators(vNome)) + FIDE.SufixoPacote + '.bpl');
+      if vAcao.CondicaoIDE.Satisfaz(FIDE, True) then
+        for vNome in vAcao.PacotesIDE do
+          if FileExists(FIDE.RootDir + SetDirSeparators(vNome) + '.dpk') then
+            vNovos.Add(ExtractFileName(SetDirSeparators(vNome)) + FIDE.SufixoPacote +
+                       '.bpl');
+    end;
     if FModulosDe <> AReceita.Nome then
       FModulosIDE.Clear;
     FModulosDe := AReceita.Nome;
+    // nem os do RAL: a rodada os recompila, ou os tira por conta propria
+    vExistente := Existente;
+    try
+      for vInt := 0 to Pred(vExistente.Pacotes.Count) do
+        vNovos.Add(ExtractFileName(FRegistro.Expandir(vExistente.Pacotes.ValueFromIndex[vInt])));
+    finally
+      vExistente.Free;
+    end;
     vAlvos.CaseSensitive := False;
     for vNome in AReceita.Delphi.FornecePacotes do
       vAlvos.Add(vNome + FIDE.SufixoPacote + '.bpl');
@@ -860,17 +1158,23 @@ begin
     for vValor in vValores do
     begin
       vArquivo := FRegistro.Expandir(vValor);
-      if vDesligados.IndexOf(LowerCase(ExtractFileName(vArquivo))) >= 0 then
+      if (vDesligados.IndexOf(LowerCase(ExtractFileName(vArquivo))) >= 0) or
+         (vNovos.IndexOf(ExtractFileName(vArquivo)) >= 0) then
         Continue;
       // os da IDE nao mudam numa rodada: o que se leu deles vale para a proxima
       if SameText(Copy(vArquivo, 1, Length(FIDE.RootDir)), FIDE.RootDir) then
         vLidos := FModulosIDE
+      // com o novo ja em uso, os do usuario foram compilados contra ele: o nome
+      // do .bpl e o mesmo
+      else if FTrocaFeita then
+        Continue
       else
         vLidos := vVisitados;
       if DependeDe(vArquivo, vAlvos, vPastas, vLidos) then
         AResultado.Add(vValor);
     end;
   finally
+    vNovos.Free;
     vVisitados.Free;
     vPastas.Free;
     vAlvos.Free;
@@ -884,8 +1188,6 @@ var
   vPacotes: TStringList;
 begin
   Result := '';
-  if FSoRuntime or FSomenteLibraryPath then
-    Exit;
   vPacotes := TStringList.Create;
   try
     PacotesComAntigo(AReceita, 'Known IDE Packages', vPacotes);
@@ -909,7 +1211,15 @@ begin
     // Disabled Packages e o que a IDE escreve quando se desmarca o pacote em
     // Component > Install Packages: ele continua na lista
     for vValor in vPacotes do
-      if FRegistro.Escrever('Disabled Packages', vValor,
+      if FTirarDaIDE.IndexOf(Copy(FRegistro.Expandir(vValor), Length(FIDE.RootDir) + 1,
+                                  MaxInt)) >= 0 then
+      begin
+        // o arquivo dele sai da IDE junto com o antigo
+        Logar('  Known Packages -= ' + vValor);
+        if not FRegistro.Remover('Known Packages', vValor) then
+          Result := False;
+      end
+      else if FRegistro.Escrever('Disabled Packages', vValor,
                             FRegistro.LerValor('Known Packages', vValor)) then
         Logar('  Disabled Packages += ' + vValor)
       else
@@ -935,13 +1245,31 @@ begin
   if not Substitui(AReceita) then
     Exit;
   CopiaEmUso(AReceita, 'win32', vVersao, vUnidade, vDcp);
+  FTrocaFeita := (vUnidade <> '') and
+                 (CompararVersoes(vVersao, AReceita.Delphi.Minimo.Versao) >= 0);
   if vUnidade = '' then
     AResultado.Add(Format(cmTrocaSemAntiga, [FIDE.Nome, AReceita.Nome]))
+  // o novo ja esta em uso e a IDE foi reparada
+  else if FTrocaFeita then
+    AResultado.Add(Trim(Format(cmDepIDEVoltou, [AReceita.Nome, FIDE.Nome])))
   else
     AResultado.Add(Format(cmTrocaVersao, [AReceita.Nome, vVersao, FIDE.Nome,
                                           AReceita.Delphi.Minimo.Versao]));
-  if FSoRuntime or FSomenteLibraryPath then
-    Exit;
+  // cada plataforma tem as pastas dela: onde o novo nao compila fica o da IDE
+  vIDE := '';
+  for vValor in FIDE.Plataformas do
+    if (AcaoTroca(AReceita).Plataformas.Count > 0) and
+       (AcaoTroca(AReceita).Plataformas.IndexOf(LowerCase(vValor)) < 0) then
+      vIDE := vIDE + IfThen(vIDE <> '', ', ', '') + PlataformaRegistro(vValor);
+  if vIDE <> '' then
+    AResultado.Add(Format(cmTrocaPlataformas, [AReceita.Nome, vIDE]));
+  // o DataSnap do XE foi compilado contra o Indy dele e nao tem conserto; do XE2
+  // em diante ele passa por uma camada a parte
+  if CompararVersoes(FIDE.Versao, DelphiProdutos[ProdutoPorNome('XE2')].VersaoNum) < 0 then
+    AResultado.Add(Format(cmTrocaDataSnap, [FIDE.Nome, AReceita.Nome]))
+  // e no XE2 os fontes dessa camada nao compilam com o novo
+  else if not AcaoTroca(AReceita).CondicaoIDE.Satisfaz(FIDE, True) then
+    AResultado.Add(Format(cmTrocaDataSnapHTTP, [FIDE.Nome, AReceita.Nome]));
   vIDE := '';
   vOutros := '';
   vPacotes := TStringList.Create;
@@ -960,6 +1288,15 @@ begin
     AResultado.Add(Format(cmTrocaDaIDE, [AReceita.Nome, vIDE]));
   if vOutros <> '' then
     AResultado.Add(Format(cmTrocaOutros, [AReceita.Nome, vOutros]));
+  // mais de uma copia com o mesmo nome: o Windows pode carregar a errada
+  vPacotes := TStringList.Create;
+  try
+    OutrasCopias(AReceita, vPacotes);
+    for vValor in vPacotes do
+      AResultado.Add(Format(cmTrocaOutraCopia, [AReceita.Nome, vValor]));
+  finally
+    vPacotes.Free;
+  end;
 end;
 
 function TInstalacaoDelphi.DependenciaNaIDE(AReceita: TReceita): string;
@@ -1082,49 +1419,76 @@ begin
             FIDE.SufixoPacote + PathDelim + LowerCase(APlataforma);
 end;
 
-function TInstalacaoDelphi.CompilarSubstituicao(AReceita: TReceita;
-  AAcao: TAcaoReceita; const ARaiz: string): boolean;
+function TInstalacaoDelphi.GerarDpkTroca(AReceita: TReceita; ALista: TStrings;
+  const ARaiz, AOnde: string; ADaIDE: boolean): boolean;
 var
-  vTexto, vCaminhos: TStringList;
+  vTexto: TStringList;
   vRegex: TRegExpr;
-  vItem, vNomes, vOrigem, vDestino, vConteudo, vPasta, vPlat, vCaminho: string;
-  vInt: integer;
+  vItem, vNomes, vOrigem, vDestino, vConteudo, vFontes: string;
 begin
   Result := False;
-  vPasta := PastaDpkTroca + '/' + FIDE.SufixoPacote;
   vNomes := '';
-  for vItem in AAcao.Arquivos do
+  for vItem in ALista do
     vNomes := vNomes + IfThen(vNomes <> '', '|', '') + ExtractFileName(SetDirSeparators(vItem));
 
   // os .dpk com o nome dos da IDE (IndyCore, e nao IndyCore190): e por ele que
-  // "requires IndyCore" acha o .dcp. O .bpl ganha outro nome: o Windows procura
-  // primeiro na pasta do bds.exe, onde esta o antigo
+  // "requires IndyCore" acha o .dcp, e o sufixo da ao .bpl o nome do antigo
   vTexto := TStringList.Create;
   vRegex := TRegExpr.Create;
   try
     vRegex.ModifierI := True;
-    for vItem in AAcao.Arquivos do
+    for vItem in ALista do
     begin
-      vOrigem := IncludeTrailingPathDelimiter(ARaiz) + SetDirSeparators(vItem) +
-                 FIDE.SufixoPacote;
+      if ADaIDE then
+        vOrigem := FIDE.RootDir + SetDirSeparators(vItem)
+      else
+        vOrigem := IncludeTrailingPathDelimiter(ARaiz) + SetDirSeparators(vItem) +
+                   FIDE.SufixoPacote;
       if not FileExists(vOrigem + '.dpk') then
       begin
+        // cada Delphi traz os seus
+        if ADaIDE then
+          Continue;
         Logar(Format(emDepSemDpk, [AReceita.Nome, vOrigem + '.dpk']));
         Exit;
       end;
       vTexto.LoadFromFile(vOrigem + '.dpk');
-      vRegex.Expression := '\b(' + vNomes + ')' + FIDE.SufixoPacote + '\b';
-      vConteudo := vRegex.Replace(vTexto.Text, '$1', True);
+      vConteudo := vTexto.Text;
+      if not ADaIDE then
+      begin
+        vRegex.Expression := '\b(' + vNomes + ')' + FIDE.SufixoPacote + '\b';
+        vConteudo := vRegex.Replace(vConteudo, '$1', True);
+      end;
+      vRegex.Expression := '\{\$LIBSUFFIX[^}]*\}';
+      vConteudo := vRegex.Replace(vConteudo, '', False);
       vRegex.Expression := '(\bpackage\s+\w+\s*;)';
       vConteudo := vRegex.Replace(vConteudo, '$1' + LineEnding + '{\$LIBSUFFIX ''' +
-                                  FIDE.SufixoPacote + AAcao.Valor + '''}', True);
+                                  FIDE.SufixoPacote + '''}', True);
       vRegex.Expression := '(\bin\s+'')([^'']+'')';
-      vConteudo := vRegex.Replace(vConteudo, '$1..\\..\\' +
-        StringReplace(ExtractFilePath(StringReplace(vItem, '/', '\', [rfReplaceAll])),
-                      '\', '\\', [rfReplaceAll]) + '$2', True);
+      if not ADaIDE then
+        vConteudo := vRegex.Replace(vConteudo, '$1..\\..\\' +
+          StringReplace(ExtractFilePath(StringReplace(vItem, '/', '\', [rfReplaceAll])),
+                        '\', '\\', [rfReplaceAll]) + '$2', True);
+      Result := True;
       if FSimular then
         Continue;
-      vDestino := IncludeTrailingPathDelimiter(ARaiz) + SetDirSeparators(vPasta) +
+      // os da IDE compilam de uma copia dos fontes dela, ao lado do .dpk: nada
+      // e escrito na pasta dela
+      if ADaIDE then
+      begin
+        vFontes := vConteudo;
+        ForceDirectories(IncludeTrailingPathDelimiter(ARaiz) + SetDirSeparators(AOnde));
+        if vRegex.Exec(vFontes) then
+          repeat
+            vDestino := Copy(vRegex.Match[2], 1, Length(vRegex.Match[2]) - 1);
+            if (ExtractFileName(vDestino) = vDestino) and
+               not CopiarArquivo(ExtractFilePath(vOrigem) + vDestino,
+                                 IncludeTrailingPathDelimiter(ARaiz) +
+                                 SetDirSeparators(AOnde) + PathDelim + vDestino) then
+              Logar(Format(emPromoverGravar, [vDestino]));
+          until not vRegex.ExecNext;
+      end;
+      vDestino := IncludeTrailingPathDelimiter(ARaiz) + SetDirSeparators(AOnde) +
                   PathDelim + ExtractFileName(SetDirSeparators(vItem));
       ForceDirectories(ExtractFilePath(vDestino));
       vTexto.Text := vConteudo;
@@ -1136,10 +1500,56 @@ begin
     vRegex.Free;
     vTexto.Free;
   end;
+end;
+
+function TInstalacaoDelphi.TrocarNavegacao(AReceita: TReceita; const ARaiz: string): boolean;
+var
+  vPlataformas, vCaminhos: TStringList;
+  vPlat, vItem, vPasta: string;
+begin
+  Result := True;
+  vPlataformas := TStringList.Create;
+  vCaminhos := TStringList.Create;
+  try
+    for vItem in AcaoTroca(AReceita).Arquivos do
+    begin
+      vPasta := ExcludeTrailingPathDelimiter(IncludeTrailingPathDelimiter(ARaiz) +
+                  ExtractFilePath(SetDirSeparators(vItem)));
+      if vCaminhos.IndexOf(vPasta) < 0 then
+        vCaminhos.Add(vPasta);
+    end;
+    // source\Indy10\System -> source\Indy10
+    vPasta := ExtractFileDir(FIDE.RootDir + SetDirSeparators(AReceita.Delphi.Minimo.PastaIDE));
+    PlataformasDaTroca(AcaoTroca(AReceita), vPlataformas);
+    for vPlat in vPlataformas do
+      if FRegistro.TrocarCaminhos(vPlat, 'Browsing Path', vPasta, vCaminhos) < 0 then
+        Result := False;
+    vCaminhos.Clear;
+    for vPlat in vPlataformas do
+      if FRegistro.TrocarCaminhos(vPlat, 'Search Path', vPasta, vCaminhos) < 0 then
+        Result := False;
+  finally
+    vCaminhos.Free;
+    vPlataformas.Free;
+  end;
+end;
+
+function TInstalacaoDelphi.CompilarSubstituicao(AReceita: TReceita;
+  AAcao: TAcaoReceita; const ARaiz: string): boolean;
+var
+  vCaminhos, vPlataformas: TStringList;
+  vItem, vPasta, vPlat, vCaminho, vNomes, vUnidades: string;
+begin
+  Result := False;
+  vPasta := PastaDpkTroca + '/' + FIDE.SufixoPacote;
+  if not GerarDpkTroca(AReceita, AAcao.Arquivos, ARaiz, vPasta, False) then
+    Exit;
+  ArquivosDaTroca(AAcao, FTirarDaIDE);
   if FSimular then
     Exit(True);
 
-  // o RAL compila contra estes, e nao contra os da IDE
+  // o RAL compila contra estes, e nao contra os da IDE, que so saem dela depois
+  // de tudo compilado
   for vPlat in FPlataformas do
   begin
     FCaminhosPrimeiro.Add(vPlat + '=' + FPastaPreparo + vPlat + PathDelim + 'dcp');
@@ -1155,24 +1565,64 @@ begin
   if not Result then
     Exit;
 
-  // os .dcp na frente do path: quem recompilar um pacote com "requires
-  // IndyCore" acha o novo
-  vCaminhos := TStringList.Create;
-  try
-    for vInt := 0 to Pred(FPlataformas.Count) do
+  // os pacotes da IDE que usam o antigo e cujo fonte ela traz; o que nao
+  // compila contra o novo so deixa de carregar
+  if AAcao.CondicaoIDE.Satisfaz(FIDE, True) and
+     GerarDpkTroca(AReceita, AAcao.PacotesIDE, ARaiz, vPasta + '-ide', True) then
+    if not CompilarPasta(AReceita, ARaiz, vPasta + '-ide', True, True) then
     begin
-      vPlat := FPlataformas[vInt];
-      if FIDE.Plataformas.IndexOf(LowerCase(vPlat)) < 0 then
-        Continue;
+      vNomes := '';
+      vPlataformas := TStringList.Create;
+      try
+        FRegistro.ListarValores('Known Packages', vPlataformas);
+        for vItem in AAcao.PacotesIDE do
+          for vCaminho in vPlataformas do
+            if SameText(ExtractFileName(FRegistro.Expandir(vCaminho)),
+                        ExtractFileName(SetDirSeparators(vItem)) + FIDE.SufixoPacote +
+                        '.bpl') then
+            begin
+              vNomes := vNomes + IfThen(vNomes <> '', ', ', '') +
+                        ExtractFileName(SetDirSeparators(vItem));
+              Logar('  Known Packages -= ' + vCaminho);
+              if not FRegistro.Remover('Known Packages', vCaminho) then
+                Result := False;
+            end;
+      finally
+        vPlataformas.Free;
+      end;
+      if vNomes <> '' then
+        FAvisosTroca.Add(Format(cmTrocaDaIDESai, [AReceita.Nome, vNomes]));
+    end;
+
+  // os .dcp na frente do path: quem recompilar um pacote com "requires
+  // IndyCore" acha o novo; e as unidades da IDE que usavam o antigo, no fim
+  vUnidades := CopiarUnidadesDaIDE(AAcao, ARaiz);
+  vCaminhos := TStringList.Create;
+  vPlataformas := TStringList.Create;
+  try
+    PlataformasDaTroca(AAcao, vPlataformas);
+    for vPlat in vPlataformas do
+    begin
       vCaminhos.Clear;
-      vCaminhos.Add(PastaDcpTroca(ARaiz, vPlat));
-      if FRegistro.CaminhosNoInicio(vPlat, 'Search Path', vCaminhos) < 0 then
+      if FPlataformas.IndexOf(vPlat) >= 0 then
+      begin
+        vCaminhos.Add(PastaDcpTroca(ARaiz, vPlat));
+        if FRegistro.CaminhosNoInicio(vPlat, 'Search Path', vCaminhos) < 0 then
+          Result := False;
+      end;
+      vCaminhos.Clear;
+      if vUnidades <> '' then
+        vCaminhos.Add(vUnidades);
+      if FRegistro.AdicionarCaminhos(vPlat, 'Search Path', vCaminhos) < 0 then
         Result := False;
     end;
   finally
+    vPlataformas.Free;
     vCaminhos.Free;
   end;
-  if Result and not FSoRuntime then
+  if Result then
+    Result := TrocarNavegacao(AReceita, ARaiz);
+  if Result then
     Result := DesligarPacotesComAntigo(AReceita);
 end;
 
@@ -1198,7 +1648,7 @@ var
   vBuild: TBuildDelphi;
   vInt: integer;
   vResultado: TResultadoPacote;
-  vBpls, vBpls64: TStringList;
+  vBpls, vBpls64, vRegistrar: TStringList;
   vPacote: TPacote;
 begin
   Result := False;
@@ -1263,17 +1713,23 @@ begin
     end;
 
     // os de design vao para a IDE, como os do RAL — depois da promocao (F14)
-    if AInstalar and not FSoRuntime and (Result or not ASubstitui) then
+    if AInstalar and (Result or not ASubstitui) and (ASubstitui or not FSoRuntime) then
+    begin
+      // o que troca um pacote da IDE entra nela em qualquer modo da rodada
+      vRegistrar := FRegistrarDeps;
+      if ASubstitui then
+        vRegistrar := FRegistrarTroca;
       for vInt := 0 to Pred(vLista.Count) do
       begin
         vPacote := TPacote(vLista[vInt]);
         if vPacote.Instalavel and (vBpls.Values[vPacote.Nome] <> '') then
-          FRegistrarDeps.Add(vBpls.Values[vPacote.Nome] + '|' +
+          vRegistrar.Add(vBpls.Values[vPacote.Nome] + '|' +
             IfThen(vPacote.Descricao <> '', vPacote.Descricao, vPacote.Nome) + '|0');
         if vPacote.Instalavel and (vBpls64.Values[vPacote.Nome] <> '') then
-          FRegistrarDeps.Add(vBpls64.Values[vPacote.Nome] + '|' +
+          vRegistrar.Add(vBpls64.Values[vPacote.Nome] + '|' +
             IfThen(vPacote.Descricao <> '', vPacote.Descricao, vPacote.Nome) + '|1');
       end;
+    end;
   finally
     vBpls64.Free;
     vBpls.Free;
@@ -1296,7 +1752,11 @@ begin
   try
     // F17: o path da dependencia vai para toda plataforma que recebe o do RAL,
     // ou so para as que a acao da receita lista (F20)
-    PlataformasDoPath(vPlataformas);
+    // e o que substitui o da IDE, para todas as dela (F23)
+    if Substitui(AReceita) then
+      PlataformasDaTroca(AcaoTroca(AReceita), vPlataformas)
+    else
+      PlataformasDoPath(vPlataformas);
     for vInt := 0 to Pred(AReceita.Delphi.Acoes.Count) do
     begin
       vAcao := AReceita.Delphi.Acao(vInt);
@@ -1340,11 +1800,11 @@ begin
             end;
           end;
         taSubstituir:
-          if not FSomenteLibraryPath then
-            // e a primeira acao da receita: o que nao compilou nao deixa a IDE
-            // apontando para ele
-            if not CompilarSubstituicao(AReceita, vAcao, ARaiz) then
-              Exit(False);
+          // e a primeira acao da receita: o que nao compilou nao deixa a IDE
+          // apontando para ele. Vale tambem para a rodada que so escreve o
+          // library path: a IDE nao fica com duas copias
+          if not CompilarSubstituicao(AReceita, vAcao, ARaiz) then
+            Exit(False);
         taDpk:
           if not FSomenteLibraryPath then
             if not CompilarDpk(AReceita, vAcao, ARaiz) then
@@ -1376,6 +1836,8 @@ var
 begin
   FCaminhosPrimeiro.Clear;
   FAvisosTroca.Clear;
+  FTirarDaIDE.Clear;
+  FRegistrarTroca.Clear;
   if FReceitas = nil then
     Exit;
   vExigidas := TStringList.Create;
@@ -1459,7 +1921,12 @@ begin
           if vInstalou then
             FAvisosTroca.AddStrings(vTroca)
           else
+          begin
             FCaminhosPrimeiro.Clear;
+            FTirarDaIDE.Clear;
+            FRegistrarTroca.Clear;
+            FAvisosTroca.Clear;
+          end;
         finally
           vTroca.Free;
         end;
@@ -1538,6 +2005,9 @@ begin
   FCaminhosExtras.Free;
   FModulosIDE.Free;
   FAvisosTroca.Free;
+  FGuarda.Free;
+  FRegistrarTroca.Free;
+  FTirarDaIDE.Free;
   FCaminhosPrimeiro.Free;
   FPlataformas.Free;
   FPacotes.Free;
@@ -1794,6 +2264,9 @@ begin
     FFontesNovas := FontesDaPasta(FRaizFontes, FVersaoNova, FCommitNovo);
     FMudanca := MudancaDeFontes(FFontesAtuais, FFontesNovas);
     if FReinstalar and (FMudanca <> mrInstalar) then
+      FMudanca := mrReinstalar;
+    // F23: a IDE reparada voltou a ter os arquivos trocados: refaz tudo
+    if (FMudanca = mrNada) and TrocaVoltou(ALista) then
       FMudanca := mrReinstalar;
 
     // o RAL registrado que a rodada nao mantem sai: o nucleo que ele exige
@@ -2085,7 +2558,11 @@ begin
   vPlataformas := TStringList.Create;
   vNomes := TStringList.Create;
   try
-    PlataformasDoPath(vPlataformas);
+    // e o que substitui o da IDE, para todas as dela (F23)
+    if Substitui(AReceita) then
+      PlataformasDaTroca(AcaoTroca(AReceita), vPlataformas)
+    else
+      PlataformasDoPath(vPlataformas);
     for vInt := 0 to Pred(AReceita.Delphi.Acoes.Count) do
     begin
       vAcao := AReceita.Delphi.Acao(vInt);
@@ -2449,6 +2926,10 @@ begin
                 DescreverTroca(vReceita, vTroca);
               for vAtual in vTroca do
                 vPlano.Add('      ' + vAtual);
+              // o Delphi em Arquivos de Programas pede administrador
+              vAtual := PastaSemPermissao(vLista);
+              if vAtual <> '' then
+                vPlano.Add('      ' + Format(emTrocaPermissao, [FIDE.Nome, vAtual]));
             finally
               vTroca.Free;
             end;
@@ -2590,6 +3071,9 @@ begin
       vLista.Add(vObj);
     end;
     vRaiz.Add('arquivos', vLista);
+    // F23: a pasta do que saiu da IDE, que a desinstalacao poe de volta
+    if (FGuarda <> nil) and (FGuarda.Pasta <> '') then
+      vRaiz.Add('guardado', FGuarda.Pasta);
 
     vLista := TJSONArray.Create;
     for vInt := 0 to Pred(AResultados.Count) do
@@ -2643,6 +3127,7 @@ begin
   FreeAndNil(FPromocao);
   FPromocao := TPromocao.Create;
   FPromocao.Log := FLog;
+  FreeAndNil(FGuarda);
   FRegistrarDeps.Clear;
   FRedist.Clear;
 
@@ -2724,6 +3209,27 @@ begin
     begin
       Logar(Format(emDelphiAberto, [FIDE.Nome]));
       Exit(False);
+    end;
+    // F23: a rodada que caiu com os arquivos da IDE fora dela
+    if not FSimular then
+    begin
+      ListarGuardas(FIDE.RootDir, True, vPartes);
+      // o que se leu dos pacotes da IDE foi com os arquivos fora
+      if vPartes.Count > 0 then
+        FModulosIDE.Clear;
+      if not RecuperarGuardas(FIDE.RootDir, FLog) then
+        Exit(False);
+    end;
+    // e a que vai mexer na pasta da IDE precisa poder: o Delphi em Arquivos de
+    // Programas pede administrador
+    vMotivo := PastaSemPermissao(vLista);
+    if vMotivo <> '' then
+    begin
+      vMotivo := Format(emTrocaPermissao, [FIDE.Nome, vMotivo]);
+      Logar(cmPrefixoErro + vMotivo);
+      FFalhas.Adicionar(FIDE.Nome, cmFalhaPermissao, cmFalhaAcaoPermissao, '');
+      if not FSimular then
+        Exit(False);
     end;
     vParcial := FMudanca = mrModificar;
 
@@ -2898,6 +3404,17 @@ begin
 
     // F14: os arquivos compilados trocam os da IDE (o de antes vira
     // .anterior); falhou a troca, tudo volta
+    // F23: antes, os arquivos do antigo saem da IDE para a pasta guardada
+    if not FSimular and (FTirarDaIDE.Count > 0) then
+    begin
+      FGuarda := TGuardaIDE.Create(FIDE.RootDir, 'Indy');
+      FGuarda.Log := FLog;
+      if not FGuarda.Guardar(FTirarDaIDE) then
+      begin
+        DesfazerRodada(FGuarda.Erro);
+        Exit(False);
+      end;
+    end;
     if not FPromocao.Promover then
     begin
       DesfazerRodada(FPromocao.Erro);
@@ -2929,8 +3446,18 @@ begin
       vRegistroOk := False;
     FAvisos.AddStrings(vConflitos);
 
-    // 4. pacotes na IDE: os de design das dependencias, depois os do RAL —
-    // so design-time (ou runtime+design) que compilou. So runtime nao registra
+    // 4. pacotes na IDE: os que trocam os dela (F23), os de design das
+    // dependencias, depois os do RAL — so design-time (ou runtime+design) que
+    // compilou. So runtime nao registra
+    for vValor in FRegistrarTroca do
+    begin
+      vPartes.StrictDelimiter := True;
+      vPartes.Delimiter := '|';
+      vPartes.DelimitedText := vValor;
+      if vPartes.Count >= 3 then
+        if not FRegistro.RegistrarPacote(vPartes[0], vPartes[1], vPartes[2] = '1') then
+          vRegistroOk := False;
+    end;
     if not FSomenteLibraryPath and not FSoRuntime then
     begin
       for vInt := 0 to Pred(FRegistrarDeps.Count) do
@@ -3006,6 +3533,8 @@ begin
         on E: Exception do
           FAvisos.Add(Format(emGravarRecibo, [E.Message]));
       end;
+      if FGuarda <> nil then
+        FGuarda.Confirmar;
     end;
 
     FRelatorio.Add(Format(cmRegistroAlteracoes,
@@ -3037,6 +3566,8 @@ begin
   // nada do que a rodada fez fica: arquivos, registro e o preparo
   if FPromocao <> nil then
     FPromocao.Desfazer;
+  if FGuarda <> nil then
+    FGuarda.Restaurar;
   if FRegistro <> nil then
     FRegistro.Reverter;
   if (FPastaPreparo <> '') and DirectoryExists(FPastaPreparo) then
@@ -3160,6 +3691,7 @@ var
   vPlano, vOutros: TStringList;
   vRecibos: TRecibos;
   vLista: TList;
+  vPasta, vRecusou: string;
 begin
   GarantirRegistro;
   vPlano := TStringList.Create;
@@ -3181,6 +3713,15 @@ begin
     vPlano.Add(cmPlanoDesinstalar);
     if vLista.Count > 0 then
       vPlano.Add(Format(cmDesfazerRecibos, [vLista.Count]));
+    // F23: o que o instalador tirou da pasta da IDE
+    ListarGuardas(FIDE.RootDir, False, vOutros);
+    for vPasta in vOutros do
+    begin
+      vPlano.Add(Format(cmGuardaVaiVoltar, [ExtractFileName(vPasta)]));
+      if not PodeRestaurar(vPasta, vRecusou) then
+        vPlano.Add('  ' + Format(emTrocaPermissao, [FIDE.Nome, vRecusou]));
+    end;
+    vOutros.Clear;
     if vExistente.Pacotes.Count > 0 then
       vPlano.Add(Format(cmTirarDaIDE, [Juntar(vExistente.Pacotes, True)]));
     if vExistente.Pacotes64.Count > 0 then
@@ -3265,6 +3806,9 @@ begin
     Exit(False);
   end;
 
+  if not FSimular and not RecuperarGuardas(FIDE.RootDir, FLog) then
+    Exit(False);
+
   // 1. o que o instalador fez: os recibos, do mais novo ao mais velho
   vRecibos := TRecibos.Create(True);
   vLista := TList.Create;
@@ -3275,6 +3819,19 @@ begin
       if not DesinstalarIDE(FPastaRecibos, FIDE.RootDir, FLog, False,
                             FExigirIDEFechada) then
         Result := False;
+    // F23: guardado sem recibo que fale dele (nao deu para grava-lo)
+    if Result and not FSimular then
+    begin
+      vItens := TStringList.Create;
+      try
+        ListarGuardas(FIDE.RootDir, False, vItens);
+        for vValor in vItens do
+          if not RestaurarGuarda(vValor, FLog) then
+            Result := False;
+      finally
+        vItens.Free;
+      end;
+    end;
   finally
     vLista.Free;
     vRecibos.Free;

@@ -8,6 +8,10 @@ program instalar_delphi;
 //   instalar_delphi <raiz do RAL> [opcoes] [pacote ...]
 //
 //   --bds=23.0        qual Delphi (padrao: o mais novo achado)
+//   --raiz-ide=<pasta> o Delphi desta pasta, achado ou nao pelo registro (uma
+//                     copia: a troca do Indy, F23, mexe na pasta da IDE)
+//   --ide-fechada     recusa com a IDE aberta, como o instalador
+//   --so-runtime      sem registrar na IDE
 //   --win64           tambem compila o runtime e poe o library path de Win64
 //   --somente-paths   so library path e variavel, sem compilar nem instalar
 //   --bpl=<pasta>     saida dos .bpl (padrao: a que a IDE usa)
@@ -160,9 +164,9 @@ var
   GExigidas: TStringList;
   GBaixa: TBaixaDependencia;
   GManifesto: TManifesto;
-  GArqManifesto, GVersaoDep, GMotivoDep, GRecibos: string;
+  GArqManifesto, GRaizIDE, GVersaoDep, GMotivoDep, GRecibos: string;
   GPastaReceitas, GPastaDeps: string;
-  GIgnorar, GReinstalar, GManter: boolean;
+  GIgnorar, GReinstalar, GManter, GFechada, GSoRuntime: boolean;
   vInt: integer;
 
 begin
@@ -201,6 +205,12 @@ begin
     GParam := ParamStr(vInt);
     if Copy(GParam, 1, 6) = '--bds=' then
       GBDS := Copy(GParam, 7, MaxInt)
+    else if Copy(GParam, 1, 11) = '--raiz-ide=' then
+      GRaizIDE := Copy(GParam, 12, MaxInt)
+    else if GParam = '--ide-fechada' then
+      GFechada := True
+    else if GParam = '--so-runtime' then
+      GSoRuntime := True
     else if GParam = '--win64' then
       GWin64 := True
     else if GParam = '--somente-paths' then
@@ -268,6 +278,12 @@ begin
         GIDE := GIDEs[vInt];
         Break;
       end;
+    if GRaizIDE <> '' then
+    begin
+      GIDE := GBusca.InspecionarPasta(GRaizIDE);
+      if GIDE <> nil then
+        GIDEs.Add(GIDE);
+    end;
     if GIDE = nil then
     begin
       WriteLn('Delphi registrado não encontrado', IfThen(GBDS <> '', ' para BDS ' + GBDS, ''));
@@ -289,6 +305,7 @@ begin
       if GWin64 then
         GInst.Plataformas.Add('win64');
       GInst.SomenteLibraryPath := GSomentePaths;
+      GInst.SoRuntime := GSoRuntime;
       GInst.CaminhosExtras.AddStrings(GExtras);
       GInst.PastaBpl := GBpl;
       GInst.PastaDcp := GDcp;
@@ -330,7 +347,7 @@ begin
         end;
         WriteLn('registro: cópia em HKCU', GChaveTeste, ' (a IDE não é tocada)');
         GInst.ChaveRegistro := GChaveTeste;
-        GInst.ExigirIDEFechada := False;
+        GInst.ExigirIDEFechada := GFechada;
         GInst.PastaRecibos := GetTempDir + 'ralinstaller-teste-recibos';
       end;
       if GRecibos <> '' then

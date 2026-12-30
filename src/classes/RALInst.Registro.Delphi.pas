@@ -61,6 +61,11 @@ type
     /// IDE's own), leaving the place they had; how many, or -1 on error
     function CaminhosNoInicio(const APlataforma, AValor: string;
       ACaminhos: TStrings): integer;
+    /// F23: the entries inside APasta (expanded) leave the list and ACaminhos
+    /// take their place; without such an entry nothing changes. How many left,
+    /// or -1 on error
+    function TrocarCaminhos(const APlataforma, AValor, APasta: string;
+      ACaminhos: TStrings): integer;
     /// Folders of the list holding a unit named like one of ours that are not
     /// ours: another RAL copy, which will fight this one
     procedure CaminhosConflitantes(const APlataforma: string; ANossos,
@@ -621,6 +626,52 @@ begin
       Logar(Format(cmRegistroNoInicio, [PlataformaRegistro(APlataforma), AValor, vItem]));
   finally
     vNossos.Free;
+    vItens.Free;
+  end;
+end;
+
+function TRegistroDelphi.TrocarCaminhos(const APlataforma, AValor, APasta: string;
+  ACaminhos: TStrings): integer;
+var
+  vItens: TStringList;
+  vNovo, vItem, vExpandido, vPasta: string;
+
+  procedure Juntar(const ACaminho: string);
+  begin
+    vNovo := vNovo + IfThen(vNovo <> '', ';', '') + ACaminho;
+  end;
+
+begin
+  Result := 0;
+  vNovo := '';
+  vPasta := IncludeTrailingPathDelimiter(ExpandFileName(APasta));
+  vItens := TStringList.Create;
+  try
+    vItens.StrictDelimiter := True;
+    vItens.Delimiter := ';';
+    vItens.DelimitedText := LerValor(ChaveLibrary(APlataforma), AValor);
+    for vItem in vItens do
+    begin
+      vExpandido := Expandir(Trim(vItem), APlataforma);
+      if (vExpandido = '') or (Pos('$(', vExpandido) > 0) or
+         not SameText(Copy(IncludeTrailingPathDelimiter(vExpandido), 1, Length(vPasta)),
+                      vPasta) then
+      begin
+        if Trim(vItem) <> '' then
+          Juntar(vItem);
+        Continue;
+      end;
+      Inc(Result);
+      Logar(Format(cmRegistroTrocado, [PlataformaRegistro(APlataforma), AValor,
+                                       Trim(vItem)]));
+      if Result = 1 then
+        for vExpandido in ACaminhos do
+          Juntar(vExpandido);
+    end;
+    if Result > 0 then
+      if not Escrever(ChaveLibrary(APlataforma), AValor, vNovo) then
+        Result := -1;
+  finally
     vItens.Free;
   end;
 end;

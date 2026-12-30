@@ -47,8 +47,8 @@ msgid "  %s %s: %s no início"
 msgstr "  %s %s: %s al principio"
 
 #: ralinst.mensagens.cmtrocadaide
-msgid "pacotes da IDE que usam o %s antigo e deixam de carregar (continuam em Component > Install Packages, desmarcados): %s"
-msgstr "paquetes del IDE que usan el %s antiguo y dejan de cargarse (siguen en Component > Install Packages, desmarcados): %s"
+msgid "pacotes da IDE que usam o %s antigo e deixam de carregar (não há como recompilá-los contra o novo): %s"
+msgstr "paquetes del IDE que usan el %s antiguo y dejan de cargar (no se pueden recompilar contra el nuevo): %s"
 
 #: ralinst.mensagens.cmtrocaoutros
 msgid "componentes seus que usam o %s antigo e deixam de carregar; recompile-os contra o novo e marque-os de novo em Component > Install Packages: %s"
@@ -59,12 +59,12 @@ msgid "o %s está sem o %s: entra o novo"
 msgstr "%s no tiene %s: entra el nuevo"
 
 #: ralinst.mensagens.cmtrocaversao
-msgid "%s %s do %s é anterior ao %s que o RAL exige: a IDE passa a usar o novo; o antigo fica na pasta dela, e desinstalar o RAL o traz de volta"
-msgstr "%s %s de %s es anterior a %s, que RAL exige: el IDE pasa a usar el nuevo; el antiguo queda en su carpeta, y desinstalar RAL lo trae de vuelta"
+msgid "%s %s do %s é anterior ao %s que o RAL exige: o novo entra no lugar dele. Os arquivos antigos saem da pasta da IDE e ficam guardados nela; desinstalar o RAL os traz de volta"
+msgstr "%s %s de %s es anterior al %s que RAL exige: el nuevo entra en su lugar. Los archivos antiguos salen de la carpeta del IDE y quedan guardados en ella; desinstalar RAL los trae de vuelta"
 
 #: ralinst.mensagens.emacaosubstituir
-msgid "substituir-pacotes precisa de \"pacotes\" e de \"sufixo\" (_ e letras ou números)"
-msgstr "substituir-pacotes necesita \"pacotes\" y \"sufixo\" (_ y letras o números)"
+msgid "substituir-pacotes precisa de \"pacotes\" e de \"tirar-da-ide\""
+msgstr "substituir-pacotes necesita \"pacotes\" y \"tirar-da-ide\""
 
 #: ralinst.mensagens.emminimoincompleto
 msgid "\"minimo\" é só do delphi e precisa de \"versao\", \"unidade\", \"arquivo\", \"expressao\" e \"pasta-ide\""
@@ -2653,3 +2653,79 @@ msgstr "%s: no encontré un release estable para el extra %s (%s)"
 #: ralinst.mensagens.cmsaificadefora
 msgid "fica de fora desta rodada (veja o motivo no aviso)"
 msgstr "queda fuera de esta ronda (vea el motivo en el aviso)"
+
+#: ralinst.mensagens.cmtrocadaidesai
+msgid "pacotes da IDE que usam o %s antigo e não compilaram com o novo; saem da lista da IDE: %s"
+msgstr "paquetes del IDE que usan el %s antiguo y no compilaron con el nuevo; salen de la lista del IDE: %s"
+
+#: ralinst.mensagens.cmtrocadatasnap
+msgid "no %s, o DataSnap deixa de funcionar com a troca do %s: ele foi compilado contra o antigo"
+msgstr "en %s, DataSnap deja de funcionar al cambiar el %s: fue compilado contra el antiguo"
+
+#: ralinst.mensagens.cmtrocaoutracopia
+msgid "há outra cópia do %s que o Windows pode carregar no lugar da nova; confira e apague se não a usa: %s"
+msgstr "hay otra copia de %s que Windows puede cargar en lugar de la nueva; revísela y bórrela si no la usa: %s"
+
+#: ralinst.mensagens.cmdepidevoltou
+msgid "  há arquivos antigos do %s na pasta do %s de novo: a troca é refeita"
+msgstr "  hay archivos antiguos del %s en la carpeta de %s otra vez: el cambio se rehace"
+
+#: ralinst.mensagens.cmfalhapermissao
+msgid "o instalador não pode gravar na pasta da IDE"
+msgstr "el instalador no puede escribir en la carpeta del IDE"
+
+#: ralinst.mensagens.cmfalhaacaopermissao
+msgid "feche o instalador e abra-o de novo com \"Executar como administrador\""
+msgstr "cierre el instalador y ábralo de nuevo con \"Ejecutar como administrador\""
+
+#: ralinst.mensagens.cmguardajaexiste
+msgid "  já existe na IDE, a cópia guardada fica onde está: %s"
+msgstr "  ya existe en el IDE, la copia guardada se queda donde está: %s"
+
+#: ralinst.mensagens.cmguardarecuperando
+msgid "uma instalação anterior parou no meio; devolvendo os arquivos da IDE guardados em %s"
+msgstr "una instalación anterior se detuvo a la mitad; devolviendo los archivos del IDE guardados en %s"
+
+#: ralinst.mensagens.cmguardatirou
+msgid "%d arquivo(s) antigos saíram da pasta da IDE e estão guardados em %s"
+msgstr "%d archivo(s) antiguos salieron de la carpeta del IDE y están guardados en %s"
+
+#: ralinst.mensagens.cmguardavaivoltar
+msgid "  volta para a pasta da IDE o que o instalador tinha tirado dela: %s"
+msgstr "  vuelve a la carpeta del IDE lo que el instalador había sacado de ella: %s"
+
+#: ralinst.mensagens.cmguardavoltou
+msgid "%d arquivo(s) antigos voltaram para %s"
+msgstr "%d archivo(s) antiguos volvieron a %s"
+
+#: ralinst.mensagens.cmregistrotrocado
+msgid "  %s %s -= %s"
+msgstr "  %s %s -= %s"
+
+#: ralinst.mensagens.emguardacriar
+msgid "não consegui criar a pasta %s, onde ficam guardados os arquivos da IDE"
+msgstr "no pude crear la carpeta %s, donde quedan guardados los archivos del IDE"
+
+#: ralinst.mensagens.emguardalista
+msgid "ERRO: não li a lista dos arquivos guardados em %s"
+msgstr "ERROR: no pude leer la lista de los archivos guardados en %s"
+
+#: ralinst.mensagens.emguardatirar
+msgid "não consegui tirar da pasta da IDE o arquivo %s"
+msgstr "no pude sacar de la carpeta del IDE el archivo %s"
+
+#: ralinst.mensagens.emguardavoltar
+msgid "ERRO: não consegui devolver à IDE o arquivo %s"
+msgstr "ERROR: no pude devolver al IDE el archivo %s"
+
+#: ralinst.mensagens.emtrocapermissao
+msgid "a troca dos arquivos do %s precisa de administrador (sem permissão para gravar em %s): feche o instalador e abra-o com \"Executar como administrador\""
+msgstr "el cambio de los archivos de %s necesita administrador (sin permiso para escribir en %s): cierre el instalador y ábralo con \"Ejecutar como administrador\""
+
+#: ralinst.mensagens.cmtrocaplataformas
+msgid "o %s continua o antigo em %s: o novo não compila nelas neste Delphi"
+msgstr "el %s sigue siendo el antiguo en %s: el nuevo no compila en ellas en este Delphi"
+
+#: ralinst.mensagens.cmtrocadatasnaphttp
+msgid "no %s, deixam de compilar os projetos com DataSnap por HTTP (IndyPeerImpl), Web App Debugger (SockApp) e a API antiga do Azure (DSAzure): os fontes da IDE não servem para o %s novo. O DataSnap por TCP continua funcionando"
+msgstr "en %s, dejan de compilar los proyectos con DataSnap por HTTP (IndyPeerImpl), Web App Debugger (SockApp) y la API antigua de Azure (DSAzure): las fuentes del IDE no sirven para el %s nuevo. DataSnap por TCP sigue funcionando"

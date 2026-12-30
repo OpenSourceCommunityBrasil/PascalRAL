@@ -20,7 +20,7 @@ uses
   Classes, SysUtils, StrUtils, Math, fpjson, jsonparser, RALInst.IDE, RALInst.IDE.Lazarus,
   RALInst.Catalogo, RALInst.Receitas, RALInst.Compatibilidade, RALInst.Instalar.Lazarus,
   RALInst.Verificadas, RALInst.Zip, RALInst.ImportsPE, RALInst.Fontes
-  {$IFDEF MSWINDOWS}, Windows, RALInst.IDE.Delphi, RALInst.Instalar.Delphi{$ENDIF};
+  {$IFDEF MSWINDOWS}, Windows, RALInst.IDE.Delphi, RALInst.Instalar.Delphi{$ENDIF}, RALInst.GuardaIDE;
 
 type
   TDetector = class
@@ -514,6 +514,93 @@ begin
   end;
 end;
 
+// F23: os arquivos que saem da pasta da IDE e voltam
+procedure TestesGuarda;
+var
+  vRaiz, vRecusou: string;
+  vMenos, vLista, vGuardas: TStringList;
+  vGuarda: TGuardaIDE;
+
+  procedure Gravar(const AArquivo, ATexto: string);
+  begin
+    ForceDirectories(ExtractFilePath(vRaiz + SetDirSeparators(AArquivo)));
+    with TStringList.Create do
+    try
+      Text := ATexto;
+      SaveToFile(vRaiz + SetDirSeparators(AArquivo));
+    finally
+      Free;
+    end;
+  end;
+
+  function Ler(const AArquivo: string): string;
+  begin
+    Result := '';
+    if FileExists(vRaiz + SetDirSeparators(AArquivo)) then
+      with TStringList.Create do
+      try
+        LoadFromFile(vRaiz + SetDirSeparators(AArquivo));
+        Result := Trim(Text);
+      finally
+        Free;
+      end;
+  end;
+
+begin
+  WriteLn('F23: o que sai da pasta da IDE:');
+  vRaiz := IncludeTrailingPathDelimiter(GetTempDir) + 'ralinst-guarda-' +
+           IntToStr(GetProcessID) + PathDelim;
+  vMenos := TStringList.Create;
+  vLista := TStringList.Create;
+  vGuardas := TStringList.Create;
+  vGuarda := TGuardaIDE.Create(vRaiz, 'Indy');
+  try
+    vMenos.CaseSensitive := False;
+    vMenos.Add('idoc');
+    Gravar('lib/win32/release/IdGlobal.dcu', 'velho');
+    Gravar('lib/win32/release/idoc.dcu', 'ide');
+    Gravar('lib/win32/release/System.dcu', 'ide');
+    Gravar('bin/IndyCore190.bpl', 'velho');
+    ListarArquivosDaIDE(vRaiz, 'lib/win32/release/Id*', vMenos, vLista);
+    ListarArquivosDaIDE(vRaiz, 'bin/Indy*', vMenos, vLista);
+    ListarArquivosDaIDE(vRaiz, 'bin/Indy*', vMenos, vLista);
+    ListarArquivosDaIDE(vRaiz, 'lib/naoha/Id*', vMenos, vLista);
+    Conferir(vLista.Count = 2, 'so os do Indy, sem repetir');
+    Conferir(PodeMexer(vRaiz, vLista, vRecusou), 'pasta com permissao');
+
+    Conferir(vGuarda.Guardar(vLista) and (Ler('bin/IndyCore190.bpl') = '') and
+             (Ler('lib/win32/release/IdGlobal.dcu') = '') and
+             (Ler('lib/win32/release/idoc.dcu') = 'ide'), 'saem da IDE');
+    ListarGuardas(vRaiz, True, vGuardas);
+    Conferir(vGuardas.Count = 1, 'em andamento ate a rodada terminar');
+    Conferir(RecuperarGuardas(vRaiz, nil) and (Ler('bin/IndyCore190.bpl') = 'velho') and
+             (Ler('lib/win32/release/IdGlobal.dcu') = 'velho') and
+             not DirectoryExists(vRaiz + PastaGuardados), 'a rodada que caiu devolve tudo');
+
+    Conferir(vGuarda.Guardar(vLista) and vGuarda.Confirmar and
+             RecuperarGuardas(vRaiz, nil) and (Ler('bin/IndyCore190.bpl') = ''),
+             'a confirmada fica fora');
+    Gravar('bin/IndyCore190.bpl', 'reparado');
+    Conferir(RestaurarGuarda(vGuarda.Pasta, nil) and
+             (Ler('bin/IndyCore190.bpl') = 'reparado') and
+             (Ler('lib/win32/release/IdGlobal.dcu') = 'velho'),
+             'nao passa por cima do que a IDE tem de novo');
+    ListarGuardas(vRaiz, False, vGuardas);
+    Conferir(vGuardas.Count = 1, 'e a copia guardada desse continua la');
+
+    vLista.Add('bin' + PathDelim + 'NaoExiste.bpl');
+    Conferir(not vGuarda.Guardar(vLista) and (vGuarda.Erro <> '') and
+             (Ler('bin/IndyCore190.bpl') = 'reparado') and
+             (Ler('lib/win32/release/IdGlobal.dcu') = 'velho'), 'falha no meio devolve tudo');
+  finally
+    ApagarPasta(vRaiz);
+    vGuarda.Free;
+    vGuardas.Free;
+    vLista.Free;
+    vMenos.Free;
+  end;
+end;
+
 // F23: o Indy da IDE anterior ao que o RAL exige da lugar a um mais novo
 procedure TestesF23(const APastaReceitas: string);
 const
@@ -549,7 +636,8 @@ var
 const
   MinimoBom = '{ "versao": "1.2", "unidade": "u", "arquivo": "v.inc", ' +
               '"expressao": "v=([0-9.]+)", "pasta-ide": "source" }';
-  AcaoBoa = '{ "acao": "substituir-pacotes", "sufixo": "_12", "pacotes": ["Lib/A"] }';
+  AcaoBoa = '{ "acao": "substituir-pacotes", "pacotes": ["Lib/A"], ' +
+            '"tirar-da-ide": ["{bin}/A*"] }';
 begin
   WriteLn('F23: o Indy que veio com a IDE:');
   vXE2 := IDEDe(tiDelphi, DelphiProdutos[ProdutoPorNome('XE2')].VersaoNum, '');
@@ -581,13 +669,16 @@ begin
     Conferir(vIndy.PacotesRAL.IndexOf('IndyRAL') >= 0,
              'o IndyRAL pede o Indy mesmo sem requires (1.x)');
     Conferir((vIndy.Delphi.Acao(0).Tipo = taSubstituir) and
-             (vIndy.Delphi.Acao(0).Valor = '_1063') and
+             (vIndy.Delphi.Acao(0).TirarDaIDE.Count > 0) and
+             (vIndy.Delphi.Acao(0).TirarMenos.IndexOf('idoc') >= 0) and
              (vIndy.Delphi.Acao(0).Arquivos.Count = 5),
              'compila antes de mudar o library path');
-    Conferir((vIndy.Delphi.Acao(1).Tipo = taLibPath) and vIndy.Delphi.Acao(1).Inicio and
-             vIndy.Delphi.Acao(1).Condicao.Satisfaz(vXE5, False) and
-             not vIndy.Delphi.Acao(1).Condicao.Satisfaz(vXE2, False),
-             'os fontes do IPPeerClient so do XE3 em diante');
+    Conferir((vIndy.Delphi.Acao(1).Tipo = taLibPath) and vIndy.Delphi.Acao(1).Inicio,
+             'os fontes do novo na frente do library path');
+    Conferir((vIndy.Delphi.Acao(0).PacotesIDE.Count > 0) and
+             vIndy.Delphi.Acao(0).CondicaoIDE.Satisfaz(vXE5, False) and
+             not vIndy.Delphi.Acao(0).CondicaoIDE.Satisfaz(vXE2, False),
+             'o dclIPIndyImpl da IDE recompilado so do XE3 em diante');
     Conferir(vCompat.VersaoDependencia(vIndy, vXE5, vMotivo) = 'Indy-10.6.3.15',
              'a versao testada no XE5');
 
@@ -601,10 +692,12 @@ begin
 
     Conferir(Troca(MinimoBom, AcaoBoa), 'receita de troca aceita');
     Conferir(not Troca('{ "versao": "1.2" }', AcaoBoa), 'minimo incompleto recusado');
-    Conferir(not Troca(MinimoBom, '{ "acao": "substituir-pacotes", "sufixo": "_12" }'),
-             'substituir-pacotes sem pacotes recusado');
-    Conferir(not Troca(MinimoBom, '{ "acao": "substituir-pacotes", "sufixo": "x''}", ' +
-                       '"pacotes": ["Lib/A"] }'), 'sufixo invalido recusado');
+    Conferir(not Troca(MinimoBom, '{ "acao": "substituir-pacotes", "tirar-da-ide": ' +
+                       '["{bin}/A*"] }'), 'substituir-pacotes sem pacotes recusado');
+    Conferir(not Troca(MinimoBom, '{ "acao": "substituir-pacotes", "pacotes": ["Lib/A"] }'),
+             'sem dizer o que sai da IDE recusado');
+    Conferir(not Troca(MinimoBom, '{ "acao": "substituir-pacotes", "pacotes": ["Lib/A"], ' +
+                       '"tirar-da-ide": ["../A*"] }'), 'fora da pasta da IDE recusado');
 
     // quem exige e quem so cita: o RALDBFireDACObjects da 1.x
     Gravar('pkg/Delphi/Exige.dpk', Format(Pacote, ['Exige', ', IndyCore']));
@@ -870,6 +963,7 @@ begin
     TestesZeos(GPastaReceitas);
     TestesF15(GPastaReceitas);
     TestesF23(GPastaReceitas);
+    TestesGuarda;
     WriteLn;
     if GFalhas = 0 then
       WriteLn('todos os testes passaram')

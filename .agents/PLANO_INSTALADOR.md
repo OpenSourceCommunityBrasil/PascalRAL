@@ -1525,7 +1525,7 @@ antes, e comparar número a número, nunca como texto (`v1.10` > `v1.9`).
   pacotes do Indy com o sufixo da IDE) entra no escopo ou fica como
   pré-requisito documentado? **Respondido pelo dono em 30/12/2026:** atualiza,
   nas versões em que o Indy não é compatível, quando o usuário escolhe o
-  `IndyRAL`. Feito na F23, sem tocar na pasta da IDE.
+  `IndyRAL`. Feito na F23, trocando o da IDE por inteiro.
 - As receitas de dependência ficam no repositório do RAL, junto do manifesto, ou
   num repositório próprio com ciclo de vida separado? Elas mudam quando a
   *dependência* muda, não quando o RAL muda.
@@ -1819,8 +1819,8 @@ intacta; a lista de uma pasta sem a marca vem vazia.
   instalador não sabe onde ele fica.
 - Dependências nas outras plataformas do Delphi (F17): `plataformas` por ação
   `libpath` na receita.
-- O Indy: resolvido na F23 (o da IDE fica onde está; o novo entra ao lado, onde o
-  dela é anterior ao 10.6.2 ou não existe).
+- O Indy: resolvido na F23 (o da IDE é trocado, onde é anterior ao 10.6.2 ou não
+  existe).
 
 **Pronto quando:** marcar `SaguiRAL` num Delphi 13 sem a libsagui (cópia do
 registro) baixa a libsagui, põe as DLLs em `redist\win32` e `redist\win64`, e o
@@ -2056,45 +2056,58 @@ migrador (PLANO_MIGRADOR). (O Indy no Delphi, que faltava aqui, é a F23.)
 **Pedido do dono:** "o Instalador deve atualizar o Indy nas versões em que ele não
 esteja na versão compatível se o usuário optar por instalar o IndyRAL".
 
+**Troca total (mesmo dia).** A primeira versão punha o novo ao lado do antigo. O dono
+recusou: a equipe do Indy não recomenda, e duas versões na mesma IDE dão ambiguidade e erro
+em runtime. O Indy da IDE passou a ser trocado por inteiro.
+
 **Quais Delphi** (`IdVers.inc` de cada um): XE2 10.5.8.0 e XE5 10.6.0.5040 trocam; 10
 Seattle 10.6.2.5311, Berlin 10.6.2.5341, Tokyo/Rio 10.6.2.5366, 10.4 a 12 10.6.2 e 13
 10.6.3.11 ficam com o deles. A decisão é pela versão lida no disco, não por uma lista. Vale
 do XE em diante: a IDE do 2010 não aceita a troca, e o 7 fica para depois.
 
-**Desenho.** O Indy da IDE não é apagado nem sobrescrito (não precisa de administrador, e
-voltar é só registro):
-- receita `indy.json`: `minimo` (a versão exigida e como ler a que está em uso), a ação
-  `substituir-pacotes` e `libpath` com `inicio`; tag testada `Indy-10.6.3.15`;
-- os `.dpk` são gerados com o nome dos da IDE (`IndyCore.dcp`, o do `requires` do RAL) e o
-  `.bpl` com sufixo próprio (`IndyCore190_1063.bpl`): o Windows procura primeiro na pasta
-  do `bds.exe`, onde está o `IndyCore190.bpl` antigo;
-- os fontes, os `.dcp` e, do XE3 em diante, `$(BDS)\source\indy\implementation` vão para o
-  começo do library path (sem esta última, REST e DataSnap param com F2051);
-- os pacotes da IDE que carregam o Indy antigo (`dclIndyCore`, `dclIndyProtocols`,
-  `dclIPIndyImpl`, `dclWindowsAzureManagement`, `dclMetropolisUILiveTile`), achados pela
-  tabela de imports (`RALInst.ImportsPE`), vão para `Disabled Packages`: continuam em
-  Component > Install Packages, desmarcados. Componente do usuário na mesma situação
-  também, com aviso próprio para recompilar;
+**Desenho.**
+- receita `indy.json`: `minimo`, a ação `substituir-pacotes` (`plataformas`,
+  `tirar-da-ide`, `menos`, `recompilar-da-ide`) e `libpath` com `inicio`; tag testada
+  `Indy-10.6.3.15`. Os `.dpk` são gerados com os nomes da IDE, no `.dcp` e no `.bpl`;
+- tudo compila no preparo com a IDE intacta. Só então os arquivos antigos são **movidos**
+  para `<IDE>\RALInstaller-guardado\Indy` (`RALInst.GuardaIDE`), com a lista gravada antes
+  do primeiro (`em-andamento.json`, que vira `guardados.json` no fim). Falhou: voltam. Caiu
+  no meio: a rodada seguinte os devolve antes de começar. O recibo (`guardado`) os devolve
+  na desinstalação, sem sobrescrever o que reapareceu;
+- antes de tocar em qualquer coisa: IDE fechada e escrita na pasta dela
+  (`PastaSemPermissao`); sem isso, recusa e diz para executar como administrador;
+- `idoc` e `idispids` não são do Indy e ficam;
+- só win32, win64 e osx32: no iOS e no Android do XE5 o Indy novo não compila (`IdNTLM`) e
+  cada um segue com o da IDE;
+- units da IDE que usam o Indy e têm fonte (`IPPeer*`, `IndyPeerImpl`, `IndySockTransport`,
+  `SockApp*`, `DSAzure`, `MetropolisUI.Tile`): o `.dcu` sai e uma **cópia** do fonte vai para
+  o fim do library path. A pasta `source` da IDE não entra: um build recompilaria tudo dela;
+- do XE3 em diante, `IndyIP*` e `dclIPIndyImpl` são recompilados do fonte da IDE. Os
+  pacotes sem conserto (`dclWindowsAzureManagement`, `dclMetropolisUILiveTile`; no XE2,
+  `dclIPIndyImpl`), achados pela tabela de imports (`RALInst.ImportsPE`), vão para
+  `Disabled Packages`. Componente do usuário também, com aviso próprio;
 - pacote de `Known IDE Packages` que dependa do antigo: não troca, com o motivo;
-- compila antes de tocar no registro. O plano mostra a troca antes, e o recibo desfaz.
-- Indy já trocado à mão (`IndyCore190.dcp`) é usado como está: o RAL compila de uma cópia do
-  `.dpk` com o `requires` sufixado (`ArquivoACompilar`).
+- outra cópia dos `.bpl` do Indy no PATH ou no System32 é avisada;
+- IDE reparada (arquivos antigos de volta): a rodada seguinte refaz a troca
+  (`TrocaVoltou`), sem desligar os componentes já recompilados;
 - Só o `requires` ou o próprio `IndyRAL` (`pacotes-ral`) disparam a troca. Na 1.2.1 o
   `IndyRAL.dpk` não declara o Indy, e o `.dproj` do `RALDBFireDACObjects` o cita sem usar.
 
-**Estado (30/12/2026): feito.** Provado na VM, sobre cópias do registro: XE5 e XE2 (este
-sem Indy nenhum na pasta), Win32 e Win64, instalam o Indy 10.6.3.15 e o RAL 2.0; os
-pacotes registrados carregam juntos num programa que imita a IDE, e os desligados são
-exatamente os que falham se ficarem ligados; segunda rodada não muda nada; desinstalar
-devolve o registro igual ao de antes; falha no Indy ou no RAL também; Seattle e 13 usam o
-Indy deles; sem `IndyRAL` nada muda. `tests/compatibilidade --testes` (seção F23, 24
-casos).
+**Estado (30/12/2026): feito.** Provado na VM sobre cópias completas das pastas do XE2 e do
+XE5 e do registro, com o RAL 2.0 e o 1.2.1, Win32 e Win64: a troca tira 1962 e 2037
+arquivos; desinstalar os devolve idênticos (nome, tamanho e data); arquivo preso no
+meio da troca, queda no meio, pasta sem permissão e IDE aberta deixam a IDE como estava; só
+runtime, só library path, IDE sem Indy nenhum e IDE reparada também passam. Um programa que
+imita a IDE carrega os mesmos pacotes registrados antes e depois, com um `IndySystem` só.
+No XE5, REST, DataSnap, SOAP, Azure e SockApp compilam com o novo. `tests/compatibilidade
+--testes` cobre a receita e a guarda.
 
-**Limites e falta:** Delphi XE não testado (não há nesta máquina; XE3, XE4 e XE6 a XE8
-também não). Não aberto numa IDE de verdade com a tela. No XE2, projeto que usa DataSnap
-HTTP (`IndyPeerImpl`) não compila com o Indy novo: a unit da IDE não acompanha (documentado
-na wiki). O IndyRAL tirado sozinho, com o RAL ficando, deixa o Indy novo; ele volta quando o
-RAL é desinstalado.
+**Limites e falta:** XE, XE3, XE4 e XE6 a XE8 não testados (não há nesta máquina), nem a IDE
+de verdade aberta com a tela. No XE2 não compilam `IndyPeerImpl`, `SockAppNotify` e `DSAzure`
+(o fonte da IDE não acompanha; documentado na wiki). Os outros usuários do Windows ficam com
+o registro apontando para o antigo. C++Builder (`.hpp`, `.lib`) não é coberto. O `IndyRAL`
+tirado sozinho, com o RAL ficando, deixa o Indy novo; o antigo volta quando o RAL é
+desinstalado.
 
 ## Ajustes de usabilidade (08/12)
 
