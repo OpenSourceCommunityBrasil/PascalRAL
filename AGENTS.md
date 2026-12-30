@@ -90,15 +90,15 @@ skills load them by their description; others open the file when the task matche
 ## Tools for agents: `.agents/tools/`
 
 Console programs in Pascal, RTL only, that turn fragile checks into exact ones. Not part
-of the RAL packages. Build into `.agents/local/bin/`:
+of the RAL packages. Build into `../.agents/local/bin/`:
 
 ```bat
 cd .agents\tools\<tool>
-dcc32 -Q -B -NSSystem -E..\..\local\bin -N0..\..\local\bin\dcu <tool>.dpr
+dcc32 -Q -B -NSSystem -E..\..\..\..\.agents\local\bin -N0..\..\..\..\.agents\local\bin\dcu <tool>.dpr
 ```
 
-or with Lazarus, `lazbuild <tool>.lpi` (output in `.agents\local\bin\fpc`). Create
-`.agents\local\bin\dcu` first for `dcc32`.
+or with Lazarus, `lazbuild <tool>.lpi` (output in this checkout's `.agents\local\bin\fpc`). Create
+`..\.agents\local\bin\dcu` first for `dcc32`.
 
 | tool | does |
 |---|---|
@@ -120,8 +120,11 @@ or with Lazarus, `lazbuild <tool>.lpi` (output in `.agents\local\bin\fpc`). Crea
 
 ## Local material: `.agents/local/`
 
-`.agents/local/` is never committed (it is in `.gitignore`). New plans, notes, drafts,
+`.agents/local/` is never committed (it is in `.gitignore`). On the
+maintainer's workspace the folder is shared by every checkout and sits one level above
+this one, at `../.agents/local/` (the docs use that form; in a lone clone it is
+`.agents/local/`). New plans, notes, drafts,
 caches and compiled tools go there, and nothing moves out of it without the
 maintainer's say. Machine paths (the Delphi root, mORMot2, Lazarus, pasdoc) are in
-`.agents/local/ENVIRONMENT.md`; its template is `.agents/ENVIRONMENT.example.md`. If
-`.agents/local/LOCAL.md` exists, read it after this file.
+`../.agents/local/ENVIRONMENT.md`; its template is `.agents/ENVIRONMENT.example.md`. If
+`../.agents/local/LOCAL.md` exists, read it after this file.

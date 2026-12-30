@@ -26,7 +26,7 @@ at the repository root.
 - Run `checkskills` before committing:
 
 ```bat
-.agents\local\bin\checkskills.exe --repo=.
+..\.agents\local\bin\checkskills.exe --repo=.
 ```
 
 It checks the frontmatter, the names, the `AGENTS.md` table, every `src/` and `pkg/`

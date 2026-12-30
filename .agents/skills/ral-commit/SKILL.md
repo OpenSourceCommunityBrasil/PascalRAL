@@ -49,9 +49,9 @@ The traps that follow from it:
 ## Check before committing
 
 ```bat
-.agents\local\bin\commitsection.exe "Add PBKDF2 key derivation for the AES body cipher"
+..\.agents\local\bin\commitsection.exe "Add PBKDF2 key derivation for the AES body cipher"
 git log -1 --format=%B > msg.txt
-.agents\local\bin\commitsection.exe --file=msg.txt
+..\.agents\local\bin\commitsection.exe --file=msg.txt
 ```
 
 It prints the section, the keyword that decided it and the word it was found in. Build

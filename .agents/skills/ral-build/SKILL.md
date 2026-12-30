@@ -88,7 +88,7 @@ The seven traps behind this recipe, and `dcc32` called directly, are in
 Size is a hint; the proof is the list of units inside each `.bpl`:
 
 ```bat
-.agents\local\bin\bplunits.exe --repo=. --allow=mormot. <dir with the .bpl>
+..\.agents\local\bin\bplunits.exe --repo=. --allow=mormot. <dir with the .bpl>
 ```
 
 The version suffix of the file name (`IndyRAL370.bpl`) is ignored when it looks for the

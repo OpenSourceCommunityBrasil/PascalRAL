@@ -488,7 +488,7 @@ connection); the Sentinel's credentials are not the nodes' (`Password` of each);
 of three still elects, two do not. `AddMetrics` gives Prometheus lines for a `TRALMetricsPlugin.OnCollect`
 (the Metrics plugin itself was not touched). Tests: orchestrator suite `redissentinel`/`redissentinelfpc`
 (fake servers, and real ones with `RAL_SENTINEL`, killing the master with `RAL_SENTINEL_DESTRUTIVO=1`); a
-Redis and a Valkey (see `.agents/local/ENVIRONMENT.md`).
+Redis and a Valkey (see `../.agents/local/ENVIRONMENT.md`).
 
 
 ### `TRALSynopseServer.Mode`
@@ -861,7 +861,7 @@ without copies and transforms happen at the edge, writing into the stream that g
   (`RedirectCookies`: files the 3xx's `Set-Cookie`, gives the `Cookie` text of the next
   hop, moves `FJarURL`): fpHTTP does all of it; mORMot2 fixes the header of its hops, so
   it only files and moves. Jar text goes through `TStrings` of `name=value`, so a value
-  that is not UTF-8 does not survive. Test: `.agents/local/testes/cookies`.
+  that is not UTF-8 does not survive. Test: `../.agents/local/testes/cookies`.
 
 ### Authentication
 
@@ -1386,8 +1386,8 @@ plain text after STARTTLS is dropped (CVE-2011-0411); a close after refused inpu
 its own `CloseLingering`, as in the other two; `TRALSocketChannel` owns its
 socket - free the channel stack only). Delphi has no `Trim`/`UniqueString` for
 `RawByteString`: the units carry their own; positions in UTF-8 text go by bytes
-(`RALMailPos`), never `Pos` on a `string` conversion. Tests: `.agents/local/testes/mail`
-(local); guide: wiki `email*.md`.
+(`RALMailPos`), never `Pos` on a `string` conversion. Tests: orchestrator suite
+`mail`; guide: wiki `email*.md`.
 
 What reads and judges a message works on attacker input: the MIME reader walks parts
 with a stack of open boundaries (sorted, binary search), never recursion; each header
