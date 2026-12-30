@@ -37,7 +37,8 @@ Pascal tool `.agents/tools/pkgversions` from the master and its version table:
   from the group file.
 
 After any change in `D130`, run `pkgversions` (writes the other folders), then
-`pkgversions -check` (must be clean) and commit the master and the copies together. A
+`pkgversions -check` (must be clean) and commit the master and the copies together. With
+a problem in the master it writes nothing. A
 copy edited by hand, or left behind, fails the check. A new package that does not exist
 in some Delphi is a line in the tool's table. `D7` and `D2010` are in the table, off.
 
@@ -141,7 +142,10 @@ Copy the closest existing package (`RALPluginTLSPackage` for a small run+design 
 - **Group files**: `pkg/Delphi/D130/PascalRALComponents.groupproj` gets a `<Projects
   Include=...>` item, the three `<Target>` blocks (build, `:Clean`, `:Make`) depending
   on the packages it requires, and its name in the three `CallTarget` lists, after its
-  dependencies. `pkg/Lazarus/PascalRALGroup.lpg` gets a `<Target FileName=...>`.
+  dependencies: a manual install opens the group, and a package missing from `Build` is not
+  built with the others. `pkg/Lazarus/PascalRALGroup.lpg` gets a `<Target FileName=...>`
+  (only `advancedhttpral` stays out: FPC 3.3). `pkgversions -check` fails when a package
+  is in no group.
 - `pasdoc.pds` and `PROJECT_MAP.md` as above; then `pkgversions`.
 
 ## Icons

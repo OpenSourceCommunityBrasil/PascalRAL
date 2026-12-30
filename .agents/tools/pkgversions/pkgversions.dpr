@@ -4,7 +4,9 @@
   the LIBSUFFIX directive of each .dpk, the DllSuffix (the same suffix, the one the IDE reads:
   it ignores and erases a LIBSUFFIX the project lacks), ProjectVersion, output folder and
   platforms of each .dproj, and the packages that do not exist in that version (left out, also from the
-  .groupproj). }
+  .groupproj). It also fails when a package is left out of the group files a manual install
+  opens: the master's .groupproj (its Projects, its targets and the Build, Clean and Make
+  lists - the IDE only shows what Build lists) and pkg/Lazarus/PascalRALGroup.lpg. }
 program pkgversions;
 
 {$IFDEF FPC}
@@ -42,6 +44,8 @@ const
   cNoFireDAC = 'RALDBFireDACPackage,RALDBFireDACDAOPackage,RALDBFireDACDsgn';
   /// Android-only packages (no Android compiler before XE5).
   cAndroidOnly = 'KwikRAL,OkHttpRAL';
+  /// Lazarus packages left out of PascalRALGroup.lpg on purpose: AdvancedHTTP needs FPC 3.3.
+  cNoLazarusGroup = 'advancedhttpral';
   /// Every Delphi the RAL 2.0 knows, oldest first. Absent packages come from the
   /// installer's manifesto/ral.json (XSocketRAL 11+, RALClientLiveBindingsPackage XE3+),
   /// what the installer deduces (FireDAC, NetHttpRAL's System.Net.HttpClient from XE8),
@@ -498,6 +502,87 @@ begin
   end;
 end;
 
+/// The Targets="..." list of the group target AName, between ';'.
+function GroupList(const AText, AName: string): string;
+var
+  vPos, vEnd: Integer;
+begin
+  Result := '';
+  vPos := Pos('<Target Name="' + AName + '">', AText);
+  if vPos = 0 then
+    Exit;
+  vPos := PosEx('<CallTarget Targets="', AText, vPos);
+  if vPos = 0 then
+    Exit;
+  Inc(vPos, Length('<CallTarget Targets="'));
+  vEnd := PosEx('"', AText, vPos);
+  Result := ';' + LowerCase(Copy(AText, vPos, vEnd - vPos)) + ';';
+end;
+
+/// Checks that every package is in the master's .groupproj and in the Lazarus .lpg.
+procedure CheckGroups(const AMasterDir, ALazarusDir: string; AFiles: TStrings);
+const
+  cGroup = 'PascalRALComponents.groupproj';
+  cLazarusGroup = 'PascalRALGroup.lpg';
+var
+  vText, vLower, vName, vBuild, vClean, vMake: string;
+  vIndex: Integer;
+  vRec: TSearchRec;
+  vFolders, vLazarus: TStringList;
+begin
+  vText := ReadRaw(AMasterDir + cGroup);
+  vLower := LowerCase(vText);
+  vBuild := GroupList(vText, 'Build');
+  vClean := GroupList(vText, 'Clean');
+  vMake := GroupList(vText, 'Make');
+  for vIndex := 0 to AFiles.Count - 1 do
+    if LowerCase(ExtractFileExt(AFiles[vIndex])) = '.dproj' then
+    begin
+      vName := LowerCase(ProjectName(AFiles[vIndex]));
+      if Pos('<projects include="' + LowerCase(StringReplace(AFiles[vIndex], '/', '\',
+        [rfReplaceAll])) + '"', vLower) = 0 then
+        Problem(cGroup + ': no <Projects> of ' + AFiles[vIndex]);
+      if (Pos('<target name="' + vName + '"', vLower) = 0) or
+        (Pos('<target name="' + vName + ':clean"', vLower) = 0) or
+        (Pos('<target name="' + vName + ':make"', vLower) = 0) then
+        Problem(cGroup + ': a <Target> of ' + AFiles[vIndex] + ' is missing');
+      if (Pos(';' + vName + ';', vBuild) = 0) or (Pos(';' + vName + ':clean;', vClean) = 0) or
+        (Pos(';' + vName + ':make;', vMake) = 0) then
+        Problem(cGroup + ': ' + AFiles[vIndex] + ' is not in the Build, Clean and Make lists');
+    end;
+  vLower := LowerCase(ReadRaw(ALazarusDir + cLazarusGroup));
+  vFolders := TStringList.Create;
+  vLazarus := TStringList.Create;
+  try
+    vFolders.Add('');
+    if FindFirst(ALazarusDir + '*', faAnyFile, vRec) = 0 then
+    try
+      repeat
+        if (vRec.Attr and faDirectory <> 0) and (vRec.Name <> '.') and (vRec.Name <> '..') then
+          vFolders.Add(vRec.Name + PathDelim);
+      until FindNext(vRec) <> 0;
+    finally
+      FindClose(vRec);
+    end;
+    for vIndex := 0 to vFolders.Count - 1 do
+      if FindFirst(ALazarusDir + vFolders[vIndex] + '*.lpk', faAnyFile, vRec) = 0 then
+      try
+        repeat
+          vLazarus.Add(StringReplace(vFolders[vIndex] + vRec.Name, '/', '\', [rfReplaceAll]));
+        until FindNext(vRec) <> 0;
+      finally
+        FindClose(vRec);
+      end;
+    for vIndex := 0 to vLazarus.Count - 1 do
+      if not InList(ProjectName(vLazarus[vIndex]), cNoLazarusGroup) and
+        (Pos('filename="' + LowerCase(vLazarus[vIndex]) + '"', vLower) = 0) then
+        Problem(cLazarusGroup + ': no <Target> of ' + vLazarus[vIndex]);
+  finally
+    vLazarus.Free;
+    vFolders.Free;
+  end;
+end;
+
 /// Generates or checks the folder of one version; answers the files written or differing.
 function DoVersion(const ABase, AMasterDir: string; AFiles: TStrings;
   const AVersion, AMaster: TDelphiVersion): Integer;
@@ -618,10 +703,17 @@ begin
       ListFiles(vMasterDir, '', vFiles);
       vFiles.Sort;
       CheckMaster(vMasterDir, vFiles, cVersions[vMaster]);
+      CheckGroups(vMasterDir, vRepo + 'pkg' + PathDelim + 'Lazarus' + PathDelim, vFiles);
       if vInstaller = '' then
         vInstaller := ExpandFileName(vRepo + '..' + PathDelim + 'PascalRAL-Instalador' + PathDelim +
           'src' + PathDelim + 'classes' + PathDelim + 'RALInst.IDE.pas');
       CheckInstaller(vInstaller);
+      if (vProblems > 0) and not vCheck then
+      begin
+        WriteLn(Format('%d problem(s) in the master: nothing written', [vProblems]));
+        ExitCode := 1;
+        Exit;
+      end;
       for vIndex := Low(cVersions) to High(cVersions) do
         if vIndex <> vMaster then
           DoVersion(vBase, vMasterDir, vFiles, cVersions[vIndex], cVersions[vMaster]);
