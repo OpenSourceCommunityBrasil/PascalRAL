@@ -13,7 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Add levels to the log plugin: Log writes messages of the application, Level filters them and the requests; lfText format** (2026-12-29 – mobius1qwe)
 
 
+### Changed
+- **Docs: agent files point to the shared local folder** (2026-12-30 – mobius1qwe)
+
+- **Internal: pkgversions checks that every package is in the project groups and writes nothing over a broken master** (2026-12-30 – mobius1qwe)
+
+
 ### Fixed
+- **Fix the Delphi project groups: RALNetPackage, RALStoreRedisPackage and three modules are built with the others in every version** (2026-12-30 – mobius1qwe)
+
+- **Fix: Correção de pacotes para instalação manual Delphi 13** (2026-12-30 – mobius1qwe)
+
+- **Fix the server status page showing only Server OnLine: with ServerStatus empty it names the engine, its version and the RAL version again, as in 1.2, on every engine - MsQuic and the balancer now have a name in Engine - %ralversion% in a ServerStatus of your own becomes the RAL version** (2026-12-30 – mobius1qwe)
+
+- **Fix the Delphi packages losing the version suffix in the IDE (Can't load package PascalRAL.bpl / SaguiRAL.bpl, requires asking for changes on a manual install): the .dproj now carries DllSuffix, the only place the IDE reads it from** (2026-12-29 – mobius1qwe)
+
 - **Fix Windows services hosted by TRALServiceHost never stopping: the server and its events run on the main thread** (2026-12-29 – mobius1qwe)
 
 - **Fix the mORMot2 server ignoring IPConfig.IPv4Bind, and hanging when another thread stops it or its port is taken** (2026-12-29 – mobius1qwe)
