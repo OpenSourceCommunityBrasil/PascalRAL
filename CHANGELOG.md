@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Fixed
+- **Fix the compiler warnings and hints of the sources, and three Delphi bugs behind them** (2026-12-30 – mobius1qwe)
+  The packages build with no message of ours on Delphi 13 and on Lazarus; what is left
+  comes from third-party sources. The bugs were on Delphi only:
+  - accents doubled in the roles claim of a token and in the Digest user name
+  - the query cut at the wrong place after an accented path
+  - a TRALDBConnection placed on a form starting without ModuleRoute and ProcRoute
+
 - **Fix the Delphi 13 packages rewritten by the IDE: iOS platforms, project version and group dependencies are back** (2026-12-30 – mobius1qwe)
 
 - **Fix the Delphi project groups: RALNetPackage, RALStoreRedisPackage and three modules are built with the others in every version** (2026-12-30 – mobius1qwe)
