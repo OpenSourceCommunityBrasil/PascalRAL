@@ -21,8 +21,11 @@
         <Projects Include="Engine\SaguiRAL.dproj">
             <Dependencies>PascalRAL.dproj</Dependencies>
         </Projects>
+        <Projects Include="Net\RALNetPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
         <Projects Include="Engine\FastCGIRAL.dproj">
-            <Dependencies>Net\RALNetPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Engine\SCGIRAL.dproj">
             <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
@@ -87,17 +90,17 @@
         <Projects Include="Database\RALDBZeosDsgn.dproj">
             <Dependencies>Database\RALDBZeosPackage.dproj</Dependencies>
         </Projects>
-        <Projects Include="Plugins\RALPluginAuthPackage.dproj">
-            <Dependencies>Crypto\RALCryptoPasswordPackage.dproj</Dependencies>
-        </Projects>
-        <Projects Include="Plugins\RALPluginTLSPackage.dproj">
+        <Projects Include="Crypto\RALCryptoPasswordPackage.dproj">
             <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Plugins\RALPluginAuthPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Crypto\RALCryptoPasswordPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Plugins\RALPluginSSLPackage.dproj">
             <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
         </Projects>
-        <Projects Include="Crypto\RALCryptoPasswordPackage.dproj">
-            <Dependencies>PascalRAL.dproj</Dependencies>
+        <Projects Include="Plugins\RALPluginTLSPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Plugins\RALPluginSSLPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Crypto\RALCryptoCurvesPackage.dproj">
             <Dependencies>PascalRAL.dproj</Dependencies>
@@ -109,7 +112,7 @@
             <Dependencies>PascalRAL.dproj</Dependencies>
         </Projects>
         <Projects Include="Hosting\RALHostingPackage.dproj">
-            <Dependencies>Plugins\RALPluginObservabilityPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Plugins\RALPluginObservabilityPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Hosting\RALHostingJobQueuePackage.dproj">
             <Dependencies>PascalRAL.dproj</Dependencies>
@@ -135,8 +138,11 @@
         <Projects Include="Plugins\RALPluginFeatureFlagsPackage.dproj">
             <Dependencies>PascalRAL.dproj;Hosting\RALHostingPackage.dproj</Dependencies>
         </Projects>
+        <Projects Include="Store\RALStoreRedisPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
+        </Projects>
         <Projects Include="Modules\RALModuleProxyPackage.dproj">
-            <Dependencies>Net\RALNetPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleProxyDsgn.dproj">
             <Dependencies>Modules\RALModuleProxyPackage.dproj</Dependencies>
@@ -156,11 +162,14 @@
         <Projects Include="Modules\RALModuleWebSocketPackage.dproj">
             <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
         </Projects>
+        <Projects Include="Modules\RALModuleMQTTPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Plugins\RALPluginAuthPackage.dproj</Dependencies>
+        </Projects>
         <Projects Include="Modules\RALModuleWebSocketMQTTPackage.dproj">
             <Dependencies>Modules\RALModuleMQTTPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleWebSocketRedisPackage.dproj">
-            <Dependencies>Modules\RALModuleWebSocketPackage.dproj;Store\RALStoreRedisPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj;Store\RALStoreRedisPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleSignalRPackage.dproj">
             <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
@@ -190,7 +199,7 @@
             <Dependencies>PascalRAL.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleControllersPackage.dproj">
-            <Dependencies>Modules\RALModuleObjectsPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleObjectsPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleXMLPackage.dproj">
             <Dependencies>Storage\RALStoragePackage.dproj</Dependencies>
@@ -200,15 +209,6 @@
         </Projects>
         <Projects Include="Modules\RALModuleSOAPDsgn.dproj">
             <Dependencies>Modules\RALModuleSOAPPackage.dproj</Dependencies>
-        </Projects>
-        <Projects Include="Net\RALNetPackage.dproj">
-            <Dependencies>PascalRAL.dproj</Dependencies>
-        </Projects>
-        <Projects Include="Store\RALStoreRedisPackage.dproj">
-            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj</Dependencies>
-        </Projects>
-        <Projects Include="Modules\RALModuleMQTTPackage.dproj">
-            <Dependencies>Net\RALNetPackage.dproj;Plugins\RALPluginAuthPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleMQTTDsgn.dproj">
             <Dependencies>Modules\RALModuleMQTTPackage.dproj</Dependencies>
@@ -220,7 +220,7 @@
             <Dependencies>Modules\RALModuleMQTTDBPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleMailPackage.dproj">
-            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Crypto\RALCryptoPQCPackage.dproj;Hosting\RALHostingJobQueuePackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Net\RALNetPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Crypto\RALCryptoPQCPackage.dproj;Crypto\RALCryptoPasswordPackage.dproj;Hosting\RALHostingJobQueuePackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleMailDsgn.dproj">
             <Dependencies>Modules\RALModuleMailPackage.dproj</Dependencies>
@@ -232,37 +232,37 @@
             <Dependencies>Modules\RALModuleChatPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatTelegramPackage.dproj">
-            <Dependencies>Modules\RALModuleChatPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleChatPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatTelegramDsgn.dproj">
             <Dependencies>Modules\RALModuleChatTelegramPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatDiscordPackage.dproj">
-            <Dependencies>Modules\RALModuleChatPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleChatPackage.dproj;Net\RALNetPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatDiscordDsgn.dproj">
             <Dependencies>Modules\RALModuleChatDiscordPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatSlackPackage.dproj">
-            <Dependencies>Modules\RALModuleChatPackage.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleChatPackage.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatSlackDsgn.dproj">
             <Dependencies>Modules\RALModuleChatSlackPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatTeamsPackage.dproj">
-            <Dependencies>Modules\RALModuleChatPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleChatPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatTeamsDsgn.dproj">
             <Dependencies>Modules\RALModuleChatTeamsPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatMetaPackage.dproj">
-            <Dependencies>Modules\RALModuleChatPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleChatPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatMetaDsgn.dproj">
             <Dependencies>Modules\RALModuleChatMetaPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatWhatsAppWebPackage.dproj">
-            <Dependencies>Modules\RALModuleChatPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj;Modules\RALModuleProtobufPackage.dproj</Dependencies>
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleChatPackage.dproj;Net\RALNetPackage.dproj;Modules\RALModuleWebSocketPackage.dproj;Crypto\RALCryptoCurvesPackage.dproj;Modules\RALModuleProtobufPackage.dproj</Dependencies>
         </Projects>
         <Projects Include="Modules\RALModuleChatWhatsAppWebDsgn.dproj">
             <Dependencies>Modules\RALModuleChatWhatsAppWebPackage.dproj</Dependencies>
@@ -273,19 +273,19 @@
         <Projects Include="Modules\RALModuleEventBusPackage.dproj">
             <Dependencies>PascalRAL.dproj</Dependencies>
         </Projects>
-        <Projects Include="Modules\RALModuleEventBusMQTTPackage.dproj">
-            <Dependencies>PascalRAL.dproj;Modules\RALModuleEventBusPackage.dproj;Modules\RALModuleMQTTPackage.dproj</Dependencies>
-        </Projects>
-        <Projects Include="Modules\RALModuleStatefulPackage.dproj">
-            <Dependencies>PascalRAL.dproj</Dependencies>
-        </Projects>
-        <Projects Include="Modules\RALModuleHypermediaPackage.dproj">
-            <Dependencies>PascalRAL.dproj;Modules\RALModuleWebPackage.dproj</Dependencies>
-        </Projects>
         <Projects Include="Compression\RALCompressZStdPackage.dproj">
             <Dependencies>PascalRAL.dproj</Dependencies>
         </Projects>
         <Projects Include="Compression\RALCompressBrotliPackage.dproj">
+            <Dependencies>PascalRAL.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleEventBusMQTTPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleEventBusPackage.dproj;Modules\RALModuleMQTTPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleHypermediaPackage.dproj">
+            <Dependencies>PascalRAL.dproj;Modules\RALModuleWebPackage.dproj</Dependencies>
+        </Projects>
+        <Projects Include="Modules\RALModuleStatefulPackage.dproj">
             <Dependencies>PascalRAL.dproj</Dependencies>
         </Projects>
     </ItemGroup>
@@ -350,13 +350,22 @@
     <Target Name="SaguiRAL:Make" DependsOnTargets="PascalRAL:Make">
         <MSBuild Projects="Engine\SaguiRAL.dproj" Targets="Make"/>
     </Target>
-    <Target Name="FastCGIRAL" DependsOnTargets="RALNetPackage">
+    <Target Name="RALNetPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Net\RALNetPackage.dproj"/>
+    </Target>
+    <Target Name="RALNetPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Net\RALNetPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALNetPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Net\RALNetPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="FastCGIRAL" DependsOnTargets="PascalRAL;RALNetPackage">
         <MSBuild Projects="Engine\FastCGIRAL.dproj"/>
     </Target>
-    <Target Name="FastCGIRAL:Clean" DependsOnTargets="RALNetPackage:Clean">
+    <Target Name="FastCGIRAL:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean">
         <MSBuild Projects="Engine\FastCGIRAL.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="FastCGIRAL:Make" DependsOnTargets="RALNetPackage:Make">
+    <Target Name="FastCGIRAL:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
         <MSBuild Projects="Engine\FastCGIRAL.dproj" Targets="Make"/>
     </Target>
     <Target Name="SCGIRAL" DependsOnTargets="PascalRAL;RALNetPackage">
@@ -368,13 +377,13 @@
     <Target Name="SCGIRAL:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
         <MSBuild Projects="Engine\SCGIRAL.dproj" Targets="Make"/>
     </Target>
-    <Target Name="UwsgiRAL" DependsOnTargets="PascalRAL;RALNetPackage;RALStoreRedisPackage;SCGIRAL">
+    <Target Name="UwsgiRAL" DependsOnTargets="PascalRAL;RALNetPackage;SCGIRAL">
         <MSBuild Projects="Engine\UwsgiRAL.dproj"/>
     </Target>
-    <Target Name="UwsgiRAL:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALStoreRedisPackage:Clean;SCGIRAL:Clean">
+    <Target Name="UwsgiRAL:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;SCGIRAL:Clean">
         <MSBuild Projects="Engine\UwsgiRAL.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="UwsgiRAL:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALStoreRedisPackage:Make;SCGIRAL:Make">
+    <Target Name="UwsgiRAL:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;SCGIRAL:Make">
         <MSBuild Projects="Engine\UwsgiRAL.dproj" Targets="Make"/>
     </Target>
     <Target Name="XSocketRAL" DependsOnTargets="PascalRAL">
@@ -548,23 +557,23 @@
     <Target Name="RALDBZeosDsgn:Make" DependsOnTargets="RALDBZeosPackage:Make">
         <MSBuild Projects="Database\RALDBZeosDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALPluginAuthPackage" DependsOnTargets="RALCryptoPasswordPackage">
+    <Target Name="RALCryptoPasswordPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Crypto\RALCryptoPasswordPackage.dproj"/>
+    </Target>
+    <Target Name="RALCryptoPasswordPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Crypto\RALCryptoPasswordPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALCryptoPasswordPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Crypto\RALCryptoPasswordPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALPluginAuthPackage" DependsOnTargets="PascalRAL;RALCryptoPasswordPackage">
         <MSBuild Projects="Plugins\RALPluginAuthPackage.dproj"/>
     </Target>
-    <Target Name="RALPluginAuthPackage:Clean" DependsOnTargets="RALCryptoPasswordPackage:Clean">
+    <Target Name="RALPluginAuthPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALCryptoPasswordPackage:Clean">
         <MSBuild Projects="Plugins\RALPluginAuthPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALPluginAuthPackage:Make" DependsOnTargets="RALCryptoPasswordPackage:Make">
+    <Target Name="RALPluginAuthPackage:Make" DependsOnTargets="PascalRAL:Make;RALCryptoPasswordPackage:Make">
         <MSBuild Projects="Plugins\RALPluginAuthPackage.dproj" Targets="Make"/>
-    </Target>
-    <Target Name="RALPluginTLSPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALPluginSSLPackage">
-        <MSBuild Projects="Plugins\RALPluginTLSPackage.dproj"/>
-    </Target>
-    <Target Name="RALPluginTLSPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALPluginSSLPackage:Clean">
-        <MSBuild Projects="Plugins\RALPluginTLSPackage.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="RALPluginTLSPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALPluginSSLPackage:Make">
-        <MSBuild Projects="Plugins\RALPluginTLSPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALPluginSSLPackage" DependsOnTargets="PascalRAL;RALNetPackage">
         <MSBuild Projects="Plugins\RALPluginSSLPackage.dproj"/>
@@ -575,14 +584,14 @@
     <Target Name="RALPluginSSLPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
         <MSBuild Projects="Plugins\RALPluginSSLPackage.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALCryptoPasswordPackage" DependsOnTargets="PascalRAL">
-        <MSBuild Projects="Crypto\RALCryptoPasswordPackage.dproj"/>
+    <Target Name="RALPluginTLSPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALPluginSSLPackage">
+        <MSBuild Projects="Plugins\RALPluginTLSPackage.dproj"/>
     </Target>
-    <Target Name="RALCryptoPasswordPackage:Clean" DependsOnTargets="PascalRAL:Clean">
-        <MSBuild Projects="Crypto\RALCryptoPasswordPackage.dproj" Targets="Clean"/>
+    <Target Name="RALPluginTLSPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALPluginSSLPackage:Clean">
+        <MSBuild Projects="Plugins\RALPluginTLSPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALCryptoPasswordPackage:Make" DependsOnTargets="PascalRAL:Make">
-        <MSBuild Projects="Crypto\RALCryptoPasswordPackage.dproj" Targets="Make"/>
+    <Target Name="RALPluginTLSPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALPluginSSLPackage:Make">
+        <MSBuild Projects="Plugins\RALPluginTLSPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALCryptoCurvesPackage" DependsOnTargets="PascalRAL">
         <MSBuild Projects="Crypto\RALCryptoCurvesPackage.dproj"/>
@@ -611,13 +620,13 @@
     <Target Name="RALPluginObservabilityPackage:Make" DependsOnTargets="PascalRAL:Make">
         <MSBuild Projects="Plugins\RALPluginObservabilityPackage.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALHostingPackage" DependsOnTargets="RALPluginObservabilityPackage">
+    <Target Name="RALHostingPackage" DependsOnTargets="PascalRAL;RALPluginObservabilityPackage">
         <MSBuild Projects="Hosting\RALHostingPackage.dproj"/>
     </Target>
-    <Target Name="RALHostingPackage:Clean" DependsOnTargets="RALPluginObservabilityPackage:Clean">
+    <Target Name="RALHostingPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALPluginObservabilityPackage:Clean">
         <MSBuild Projects="Hosting\RALHostingPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALHostingPackage:Make" DependsOnTargets="RALPluginObservabilityPackage:Make">
+    <Target Name="RALHostingPackage:Make" DependsOnTargets="PascalRAL:Make;RALPluginObservabilityPackage:Make">
         <MSBuild Projects="Hosting\RALHostingPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALHostingJobQueuePackage" DependsOnTargets="PascalRAL">
@@ -692,13 +701,22 @@
     <Target Name="RALPluginFeatureFlagsPackage:Make" DependsOnTargets="PascalRAL:Make;RALHostingPackage:Make">
         <MSBuild Projects="Plugins\RALPluginFeatureFlagsPackage.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleProxyPackage" DependsOnTargets="RALNetPackage">
+    <Target Name="RALStoreRedisPackage" DependsOnTargets="PascalRAL;RALNetPackage">
+        <MSBuild Projects="Store\RALStoreRedisPackage.dproj"/>
+    </Target>
+    <Target Name="RALStoreRedisPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean">
+        <MSBuild Projects="Store\RALStoreRedisPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALStoreRedisPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
+        <MSBuild Projects="Store\RALStoreRedisPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleProxyPackage" DependsOnTargets="PascalRAL;RALNetPackage">
         <MSBuild Projects="Modules\RALModuleProxyPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleProxyPackage:Clean" DependsOnTargets="RALNetPackage:Clean">
+    <Target Name="RALModuleProxyPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean">
         <MSBuild Projects="Modules\RALModuleProxyPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleProxyPackage:Make" DependsOnTargets="RALNetPackage:Make">
+    <Target Name="RALModuleProxyPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
         <MSBuild Projects="Modules\RALModuleProxyPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleProxyDsgn" DependsOnTargets="RALModuleProxyPackage">
@@ -755,6 +773,15 @@
     <Target Name="RALModuleWebSocketPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
         <MSBuild Projects="Modules\RALModuleWebSocketPackage.dproj" Targets="Make"/>
     </Target>
+    <Target Name="RALModuleMQTTPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALPluginAuthPackage">
+        <MSBuild Projects="Modules\RALModuleMQTTPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleMQTTPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALPluginAuthPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleMQTTPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleMQTTPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALPluginAuthPackage:Make">
+        <MSBuild Projects="Modules\RALModuleMQTTPackage.dproj" Targets="Make"/>
+    </Target>
     <Target Name="RALModuleWebSocketMQTTPackage" DependsOnTargets="RALModuleMQTTPackage;RALModuleWebSocketPackage">
         <MSBuild Projects="Modules\RALModuleWebSocketMQTTPackage.dproj"/>
     </Target>
@@ -764,13 +791,13 @@
     <Target Name="RALModuleWebSocketMQTTPackage:Make" DependsOnTargets="RALModuleMQTTPackage:Make;RALModuleWebSocketPackage:Make">
         <MSBuild Projects="Modules\RALModuleWebSocketMQTTPackage.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleWebSocketRedisPackage" DependsOnTargets="RALModuleWebSocketPackage;RALStoreRedisPackage">
+    <Target Name="RALModuleWebSocketRedisPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALModuleWebSocketPackage;RALStoreRedisPackage">
         <MSBuild Projects="Modules\RALModuleWebSocketRedisPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleWebSocketRedisPackage:Clean" DependsOnTargets="RALModuleWebSocketPackage:Clean;RALStoreRedisPackage:Clean">
+    <Target Name="RALModuleWebSocketRedisPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean;RALStoreRedisPackage:Clean">
         <MSBuild Projects="Modules\RALModuleWebSocketRedisPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleWebSocketRedisPackage:Make" DependsOnTargets="RALModuleWebSocketPackage:Make;RALStoreRedisPackage:Make">
+    <Target Name="RALModuleWebSocketRedisPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make;RALStoreRedisPackage:Make">
         <MSBuild Projects="Modules\RALModuleWebSocketRedisPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleSignalRPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALModuleWebSocketPackage">
@@ -854,13 +881,13 @@
     <Target Name="RALModuleObjectsPackage:Make" DependsOnTargets="PascalRAL:Make">
         <MSBuild Projects="Modules\RALModuleObjectsPackage.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleControllersPackage" DependsOnTargets="RALModuleObjectsPackage">
+    <Target Name="RALModuleControllersPackage" DependsOnTargets="PascalRAL;RALModuleObjectsPackage">
         <MSBuild Projects="Modules\RALModuleControllersPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleControllersPackage:Clean" DependsOnTargets="RALModuleObjectsPackage:Clean">
+    <Target Name="RALModuleControllersPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleObjectsPackage:Clean">
         <MSBuild Projects="Modules\RALModuleControllersPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleControllersPackage:Make" DependsOnTargets="RALModuleObjectsPackage:Make">
+    <Target Name="RALModuleControllersPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleObjectsPackage:Make">
         <MSBuild Projects="Modules\RALModuleControllersPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleXMLPackage" DependsOnTargets="RALStoragePackage">
@@ -890,33 +917,6 @@
     <Target Name="RALModuleSOAPDsgn:Make" DependsOnTargets="RALModuleSOAPPackage:Make">
         <MSBuild Projects="Modules\RALModuleSOAPDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALNetPackage" DependsOnTargets="PascalRAL">
-        <MSBuild Projects="Net\RALNetPackage.dproj"/>
-    </Target>
-    <Target Name="RALNetPackage:Clean" DependsOnTargets="PascalRAL:Clean">
-        <MSBuild Projects="Net\RALNetPackage.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="RALNetPackage:Make" DependsOnTargets="PascalRAL:Make">
-        <MSBuild Projects="Net\RALNetPackage.dproj" Targets="Make"/>
-    </Target>
-    <Target Name="RALStoreRedisPackage" DependsOnTargets="PascalRAL;RALNetPackage">
-        <MSBuild Projects="Store\RALStoreRedisPackage.dproj"/>
-    </Target>
-    <Target Name="RALStoreRedisPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean">
-        <MSBuild Projects="Store\RALStoreRedisPackage.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="RALStoreRedisPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make">
-        <MSBuild Projects="Store\RALStoreRedisPackage.dproj" Targets="Make"/>
-    </Target>
-    <Target Name="RALModuleMQTTPackage" DependsOnTargets="RALNetPackage;RALPluginAuthPackage">
-        <MSBuild Projects="Modules\RALModuleMQTTPackage.dproj"/>
-    </Target>
-    <Target Name="RALModuleMQTTPackage:Clean" DependsOnTargets="RALNetPackage:Clean;RALPluginAuthPackage:Clean">
-        <MSBuild Projects="Modules\RALModuleMQTTPackage.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="RALModuleMQTTPackage:Make" DependsOnTargets="RALNetPackage:Make;RALPluginAuthPackage:Make">
-        <MSBuild Projects="Modules\RALModuleMQTTPackage.dproj" Targets="Make"/>
-    </Target>
     <Target Name="RALModuleMQTTDsgn" DependsOnTargets="RALModuleMQTTPackage">
         <MSBuild Projects="Modules\RALModuleMQTTDsgn.dproj"/>
     </Target>
@@ -926,13 +926,13 @@
     <Target Name="RALModuleMQTTDsgn:Make" DependsOnTargets="RALModuleMQTTPackage:Make">
         <MSBuild Projects="Modules\RALModuleMQTTDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleMQTTDBPackage" DependsOnTargets="RALNetPackage;RALModuleMQTTPackage;RALDBPackage">
+    <Target Name="RALModuleMQTTDBPackage" DependsOnTargets="RALModuleMQTTPackage;RALDBPackage">
         <MSBuild Projects="Modules\RALModuleMQTTDBPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleMQTTDBPackage:Clean" DependsOnTargets="RALNetPackage:Clean;RALModuleMQTTPackage:Clean;RALDBPackage:Clean">
+    <Target Name="RALModuleMQTTDBPackage:Clean" DependsOnTargets="RALModuleMQTTPackage:Clean;RALDBPackage:Clean">
         <MSBuild Projects="Modules\RALModuleMQTTDBPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleMQTTDBPackage:Make" DependsOnTargets="RALNetPackage:Make;RALModuleMQTTPackage:Make;RALDBPackage:Make">
+    <Target Name="RALModuleMQTTDBPackage:Make" DependsOnTargets="RALModuleMQTTPackage:Make;RALDBPackage:Make">
         <MSBuild Projects="Modules\RALModuleMQTTDBPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleMQTTDBDsgn" DependsOnTargets="RALModuleMQTTDBPackage">
@@ -944,13 +944,13 @@
     <Target Name="RALModuleMQTTDBDsgn:Make" DependsOnTargets="RALModuleMQTTDBPackage:Make">
         <MSBuild Projects="Modules\RALModuleMQTTDBDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleMailPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALCryptoCurvesPackage;RALCryptoPQCPackage;RALHostingJobQueuePackage">
+    <Target Name="RALModuleMailPackage" DependsOnTargets="PascalRAL;RALNetPackage;RALCryptoCurvesPackage;RALCryptoPQCPackage;RALCryptoPasswordPackage;RALHostingJobQueuePackage">
         <MSBuild Projects="Modules\RALModuleMailPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleMailPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALCryptoCurvesPackage:Clean;RALCryptoPQCPackage:Clean;RALHostingJobQueuePackage:Clean">
+    <Target Name="RALModuleMailPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALNetPackage:Clean;RALCryptoCurvesPackage:Clean;RALCryptoPQCPackage:Clean;RALCryptoPasswordPackage:Clean;RALHostingJobQueuePackage:Clean">
         <MSBuild Projects="Modules\RALModuleMailPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleMailPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALCryptoCurvesPackage:Make;RALCryptoPQCPackage:Make;RALHostingJobQueuePackage:Make">
+    <Target Name="RALModuleMailPackage:Make" DependsOnTargets="PascalRAL:Make;RALNetPackage:Make;RALCryptoCurvesPackage:Make;RALCryptoPQCPackage:Make;RALCryptoPasswordPackage:Make;RALHostingJobQueuePackage:Make">
         <MSBuild Projects="Modules\RALModuleMailPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleMailDsgn" DependsOnTargets="RALModuleMailPackage">
@@ -980,13 +980,13 @@
     <Target Name="RALModuleChatDsgn:Make" DependsOnTargets="RALModuleChatPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleChatTelegramPackage" DependsOnTargets="RALModuleChatPackage">
+    <Target Name="RALModuleChatTelegramPackage" DependsOnTargets="PascalRAL;RALModuleChatPackage">
         <MSBuild Projects="Modules\RALModuleChatTelegramPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleChatTelegramPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean">
+    <Target Name="RALModuleChatTelegramPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleChatPackage:Clean">
         <MSBuild Projects="Modules\RALModuleChatTelegramPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleChatTelegramPackage:Make" DependsOnTargets="RALModuleChatPackage:Make">
+    <Target Name="RALModuleChatTelegramPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleChatPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatTelegramPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleChatTelegramDsgn" DependsOnTargets="RALModuleChatTelegramPackage">
@@ -998,13 +998,13 @@
     <Target Name="RALModuleChatTelegramDsgn:Make" DependsOnTargets="RALModuleChatTelegramPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatTelegramDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleChatDiscordPackage" DependsOnTargets="RALModuleChatPackage;RALCryptoCurvesPackage;RALNetPackage;RALModuleWebSocketPackage">
+    <Target Name="RALModuleChatDiscordPackage" DependsOnTargets="PascalRAL;RALModuleChatPackage;RALNetPackage;RALCryptoCurvesPackage;RALModuleWebSocketPackage">
         <MSBuild Projects="Modules\RALModuleChatDiscordPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleChatDiscordPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean;RALCryptoCurvesPackage:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean">
+    <Target Name="RALModuleChatDiscordPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleChatPackage:Clean;RALNetPackage:Clean;RALCryptoCurvesPackage:Clean;RALModuleWebSocketPackage:Clean">
         <MSBuild Projects="Modules\RALModuleChatDiscordPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleChatDiscordPackage:Make" DependsOnTargets="RALModuleChatPackage:Make;RALCryptoCurvesPackage:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make">
+    <Target Name="RALModuleChatDiscordPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleChatPackage:Make;RALNetPackage:Make;RALCryptoCurvesPackage:Make;RALModuleWebSocketPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatDiscordPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleChatDiscordDsgn" DependsOnTargets="RALModuleChatDiscordPackage">
@@ -1016,13 +1016,13 @@
     <Target Name="RALModuleChatDiscordDsgn:Make" DependsOnTargets="RALModuleChatDiscordPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatDiscordDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleChatSlackPackage" DependsOnTargets="RALModuleChatPackage;RALNetPackage;RALModuleWebSocketPackage">
+    <Target Name="RALModuleChatSlackPackage" DependsOnTargets="PascalRAL;RALModuleChatPackage;RALNetPackage;RALModuleWebSocketPackage">
         <MSBuild Projects="Modules\RALModuleChatSlackPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleChatSlackPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean">
+    <Target Name="RALModuleChatSlackPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleChatPackage:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean">
         <MSBuild Projects="Modules\RALModuleChatSlackPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleChatSlackPackage:Make" DependsOnTargets="RALModuleChatPackage:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make">
+    <Target Name="RALModuleChatSlackPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleChatPackage:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatSlackPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleChatSlackDsgn" DependsOnTargets="RALModuleChatSlackPackage">
@@ -1034,13 +1034,13 @@
     <Target Name="RALModuleChatSlackDsgn:Make" DependsOnTargets="RALModuleChatSlackPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatSlackDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleChatTeamsPackage" DependsOnTargets="RALModuleChatPackage">
+    <Target Name="RALModuleChatTeamsPackage" DependsOnTargets="PascalRAL;RALModuleChatPackage">
         <MSBuild Projects="Modules\RALModuleChatTeamsPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleChatTeamsPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean">
+    <Target Name="RALModuleChatTeamsPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleChatPackage:Clean">
         <MSBuild Projects="Modules\RALModuleChatTeamsPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleChatTeamsPackage:Make" DependsOnTargets="RALModuleChatPackage:Make">
+    <Target Name="RALModuleChatTeamsPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleChatPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatTeamsPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleChatTeamsDsgn" DependsOnTargets="RALModuleChatTeamsPackage">
@@ -1052,13 +1052,13 @@
     <Target Name="RALModuleChatTeamsDsgn:Make" DependsOnTargets="RALModuleChatTeamsPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatTeamsDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleChatMetaPackage" DependsOnTargets="RALModuleChatPackage">
+    <Target Name="RALModuleChatMetaPackage" DependsOnTargets="PascalRAL;RALModuleChatPackage">
         <MSBuild Projects="Modules\RALModuleChatMetaPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleChatMetaPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean">
+    <Target Name="RALModuleChatMetaPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleChatPackage:Clean">
         <MSBuild Projects="Modules\RALModuleChatMetaPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleChatMetaPackage:Make" DependsOnTargets="RALModuleChatPackage:Make">
+    <Target Name="RALModuleChatMetaPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleChatPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatMetaPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleChatMetaDsgn" DependsOnTargets="RALModuleChatMetaPackage">
@@ -1070,13 +1070,13 @@
     <Target Name="RALModuleChatMetaDsgn:Make" DependsOnTargets="RALModuleChatMetaPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatMetaDsgn.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleChatWhatsAppWebPackage" DependsOnTargets="RALModuleChatPackage;RALCryptoCurvesPackage;RALNetPackage;RALModuleWebSocketPackage;RALModuleProtobufPackage">
+    <Target Name="RALModuleChatWhatsAppWebPackage" DependsOnTargets="PascalRAL;RALModuleChatPackage;RALNetPackage;RALModuleWebSocketPackage;RALCryptoCurvesPackage;RALModuleProtobufPackage">
         <MSBuild Projects="Modules\RALModuleChatWhatsAppWebPackage.dproj"/>
     </Target>
-    <Target Name="RALModuleChatWhatsAppWebPackage:Clean" DependsOnTargets="RALModuleChatPackage:Clean;RALCryptoCurvesPackage:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean;RALModuleProtobufPackage:Clean">
+    <Target Name="RALModuleChatWhatsAppWebPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleChatPackage:Clean;RALNetPackage:Clean;RALModuleWebSocketPackage:Clean;RALCryptoCurvesPackage:Clean;RALModuleProtobufPackage:Clean">
         <MSBuild Projects="Modules\RALModuleChatWhatsAppWebPackage.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="RALModuleChatWhatsAppWebPackage:Make" DependsOnTargets="RALModuleChatPackage:Make;RALCryptoCurvesPackage:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make;RALModuleProtobufPackage:Make">
+    <Target Name="RALModuleChatWhatsAppWebPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleChatPackage:Make;RALNetPackage:Make;RALModuleWebSocketPackage:Make;RALCryptoCurvesPackage:Make;RALModuleProtobufPackage:Make">
         <MSBuild Projects="Modules\RALModuleChatWhatsAppWebPackage.dproj" Targets="Make"/>
     </Target>
     <Target Name="RALModuleChatWhatsAppWebDsgn" DependsOnTargets="RALModuleChatWhatsAppWebPackage">
@@ -1106,33 +1106,6 @@
     <Target Name="RALModuleEventBusPackage:Make" DependsOnTargets="PascalRAL:Make">
         <MSBuild Projects="Modules\RALModuleEventBusPackage.dproj" Targets="Make"/>
     </Target>
-    <Target Name="RALModuleEventBusMQTTPackage" DependsOnTargets="PascalRAL;RALModuleEventBusPackage;RALModuleEventBusMQTTPackage;RALModuleStatefulPackage;RALModuleHypermediaPackage;RALModuleMQTTPackage">
-        <MSBuild Projects="Modules\RALModuleEventBusMQTTPackage.dproj"/>
-    </Target>
-    <Target Name="RALModuleEventBusMQTTPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleEventBusPackage:Clean;RALModuleEventBusMQTTPackage:Clean;RALModuleStatefulPackage:Clean;RALModuleHypermediaPackage:Clean;RALModuleMQTTPackage:Clean">
-        <MSBuild Projects="Modules\RALModuleEventBusMQTTPackage.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="RALModuleEventBusMQTTPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleEventBusPackage:Make;RALModuleEventBusMQTTPackage:Make;RALModuleStatefulPackage:Make;RALModuleHypermediaPackage:Make;RALModuleMQTTPackage:Make">
-        <MSBuild Projects="Modules\RALModuleEventBusMQTTPackage.dproj" Targets="Make"/>
-    </Target>
-    <Target Name="RALModuleStatefulPackage" DependsOnTargets="PascalRAL">
-        <MSBuild Projects="Modules\RALModuleStatefulPackage.dproj"/>
-    </Target>
-    <Target Name="RALModuleStatefulPackage:Clean" DependsOnTargets="PascalRAL:Clean">
-        <MSBuild Projects="Modules\RALModuleStatefulPackage.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="RALModuleStatefulPackage:Make" DependsOnTargets="PascalRAL:Make">
-        <MSBuild Projects="Modules\RALModuleStatefulPackage.dproj" Targets="Make"/>
-    </Target>
-    <Target Name="RALModuleHypermediaPackage" DependsOnTargets="PascalRAL;RALModuleWebPackage">
-        <MSBuild Projects="Modules\RALModuleHypermediaPackage.dproj"/>
-    </Target>
-    <Target Name="RALModuleHypermediaPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleWebPackage:Clean">
-        <MSBuild Projects="Modules\RALModuleHypermediaPackage.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="RALModuleHypermediaPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleWebPackage:Make">
-        <MSBuild Projects="Modules\RALModuleHypermediaPackage.dproj" Targets="Make"/>
-    </Target>
     <Target Name="RALCompressZStdPackage" DependsOnTargets="PascalRAL">
         <MSBuild Projects="Compression\RALCompressZStdPackage.dproj"/>
     </Target>
@@ -1151,14 +1124,41 @@
     <Target Name="RALCompressBrotliPackage:Make" DependsOnTargets="PascalRAL:Make">
         <MSBuild Projects="Compression\RALCompressBrotliPackage.dproj" Targets="Make"/>
     </Target>
+    <Target Name="RALModuleEventBusMQTTPackage" DependsOnTargets="PascalRAL;RALModuleEventBusPackage;RALModuleMQTTPackage">
+        <MSBuild Projects="Modules\RALModuleEventBusMQTTPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleEventBusMQTTPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleEventBusPackage:Clean;RALModuleMQTTPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleEventBusMQTTPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleEventBusMQTTPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleEventBusPackage:Make;RALModuleMQTTPackage:Make">
+        <MSBuild Projects="Modules\RALModuleEventBusMQTTPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleHypermediaPackage" DependsOnTargets="PascalRAL;RALModuleWebPackage">
+        <MSBuild Projects="Modules\RALModuleHypermediaPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleHypermediaPackage:Clean" DependsOnTargets="PascalRAL:Clean;RALModuleWebPackage:Clean">
+        <MSBuild Projects="Modules\RALModuleHypermediaPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleHypermediaPackage:Make" DependsOnTargets="PascalRAL:Make;RALModuleWebPackage:Make">
+        <MSBuild Projects="Modules\RALModuleHypermediaPackage.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="RALModuleStatefulPackage" DependsOnTargets="PascalRAL">
+        <MSBuild Projects="Modules\RALModuleStatefulPackage.dproj"/>
+    </Target>
+    <Target Name="RALModuleStatefulPackage:Clean" DependsOnTargets="PascalRAL:Clean">
+        <MSBuild Projects="Modules\RALModuleStatefulPackage.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="RALModuleStatefulPackage:Make" DependsOnTargets="PascalRAL:Make">
+        <MSBuild Projects="Modules\RALModuleStatefulPackage.dproj" Targets="Make"/>
+    </Target>
     <Target Name="Build">
-        <CallTarget Targets="PascalRAL;PascalRALDsgn;RALWizardDsgn;IndyRAL;SynopseRAL;SaguiRAL;FastCGIRAL;SCGIRAL;UwsgiRAL;XSocketRAL;NgHttp2RAL;InProcRAL;WebBrokerRAL;MsQuicRAL;NetHttpRAL;OkHttpRAL;KwikRAL;UniGUIRAL;UniGUIRALDsgn;RALStoragePackage;RALStorageBSONPackage;RALDBPackage;RALDBFireDACPackage;RALDBZeosPackage;RALDBDsgn;RALDBFireDACDsgn;RALDBFireDACDAOPackage;RALDBZeosDsgn;RALPluginAuthPackage;RALPluginSSLPackage;RALPluginTLSPackage;RALCryptoPasswordPackage;RALCryptoCurvesPackage;RALCryptoPQCPackage;RALPluginObservabilityPackage;RALHostingPackage;RALHostingJobQueuePackage;RALHostingJobQueueDBPackage;RALHostingContainerPackage;RALHostingTaskPackage;RALPluginTrafficPackage;RALPluginCachePackage;RALPluginForwardedPackage;RALPluginFeatureFlagsPackage;RALModuleProxyPackage;RALModuleProxyDsgn;RALModuleWebPackage;RALModuleJSONRPCPackage;RALModuleProtobufPackage;RALModuleGrpcPackage;RALModuleWebSocketPackage;RALModuleWebSocketMQTTPackage;RALModuleWebSocketRedisPackage;RALModuleSignalRPackage;RALModuleGraphQLPackage;RALModuleGraphQLDBPackage;RALClientLiveBindingsPackage;RALModuleMCPPackage;RALModuleMCPDBPackage;RALModuleSwaggerPackage;RALModuleACMEPackage;RALModuleObjectsPackage;RALModuleControllersPackage;RALModuleXMLPackage;RALModuleSOAPPackage;RALModuleSOAPDsgn;RALModuleMQTTPackage;RALModuleMQTTDsgn;RALModuleMQTTDBPackage;RALModuleMQTTDBDsgn;RALModuleMailPackage;RALModuleMailDsgn;RALModuleChatPackage;RALModuleChatDsgn;RALModuleChatTelegramPackage;RALModuleChatTelegramDsgn;RALModuleChatDiscordPackage;RALModuleChatDiscordDsgn;RALModuleChatSlackPackage;RALModuleChatSlackDsgn;RALModuleChatTeamsPackage;RALModuleChatTeamsDsgn;RALModuleChatMetaPackage;RALModuleChatMetaDsgn;RALModuleChatWhatsAppWebPackage;RALModuleChatWhatsAppWebDsgn;RALModuleChatDBPackage;RALModuleEventBusPackage;RALCompressZStdPackage;RALCompressBrotliPackage"/>
+        <CallTarget Targets="PascalRAL;PascalRALDsgn;RALWizardDsgn;IndyRAL;SynopseRAL;SaguiRAL;RALNetPackage;FastCGIRAL;SCGIRAL;UwsgiRAL;XSocketRAL;NgHttp2RAL;InProcRAL;WebBrokerRAL;MsQuicRAL;NetHttpRAL;OkHttpRAL;KwikRAL;UniGUIRAL;UniGUIRALDsgn;RALStoragePackage;RALStorageBSONPackage;RALDBPackage;RALDBFireDACPackage;RALDBZeosPackage;RALDBDsgn;RALDBFireDACDsgn;RALDBFireDACDAOPackage;RALDBZeosDsgn;RALCryptoPasswordPackage;RALPluginAuthPackage;RALPluginSSLPackage;RALPluginTLSPackage;RALCryptoCurvesPackage;RALCryptoPQCPackage;RALPluginObservabilityPackage;RALHostingPackage;RALHostingJobQueuePackage;RALHostingJobQueueDBPackage;RALHostingContainerPackage;RALHostingTaskPackage;RALPluginTrafficPackage;RALPluginCachePackage;RALPluginForwardedPackage;RALPluginFeatureFlagsPackage;RALStoreRedisPackage;RALModuleProxyPackage;RALModuleProxyDsgn;RALModuleWebPackage;RALModuleJSONRPCPackage;RALModuleProtobufPackage;RALModuleGrpcPackage;RALModuleWebSocketPackage;RALModuleMQTTPackage;RALModuleWebSocketMQTTPackage;RALModuleWebSocketRedisPackage;RALModuleSignalRPackage;RALModuleGraphQLPackage;RALModuleGraphQLDBPackage;RALClientLiveBindingsPackage;RALModuleMCPPackage;RALModuleMCPDBPackage;RALModuleSwaggerPackage;RALModuleACMEPackage;RALModuleObjectsPackage;RALModuleControllersPackage;RALModuleXMLPackage;RALModuleSOAPPackage;RALModuleSOAPDsgn;RALModuleMQTTDsgn;RALModuleMQTTDBPackage;RALModuleMQTTDBDsgn;RALModuleMailPackage;RALModuleMailDsgn;RALModuleChatPackage;RALModuleChatDsgn;RALModuleChatTelegramPackage;RALModuleChatTelegramDsgn;RALModuleChatDiscordPackage;RALModuleChatDiscordDsgn;RALModuleChatSlackPackage;RALModuleChatSlackDsgn;RALModuleChatTeamsPackage;RALModuleChatTeamsDsgn;RALModuleChatMetaPackage;RALModuleChatMetaDsgn;RALModuleChatWhatsAppWebPackage;RALModuleChatWhatsAppWebDsgn;RALModuleChatDBPackage;RALModuleEventBusPackage;RALCompressZStdPackage;RALCompressBrotliPackage;RALModuleEventBusMQTTPackage;RALModuleHypermediaPackage;RALModuleStatefulPackage"/>
     </Target>
     <Target Name="Clean">
-        <CallTarget Targets="PascalRAL:Clean;PascalRALDsgn:Clean;RALWizardDsgn:Clean;IndyRAL:Clean;SynopseRAL:Clean;SaguiRAL:Clean;FastCGIRAL:Clean;SCGIRAL:Clean;UwsgiRAL:Clean;XSocketRAL:Clean;NgHttp2RAL:Clean;InProcRAL:Clean;WebBrokerRAL:Clean;MsQuicRAL:Clean;NetHttpRAL:Clean;OkHttpRAL:Clean;KwikRAL:Clean;UniGUIRAL:Clean;UniGUIRALDsgn:Clean;RALStoragePackage:Clean;RALStorageBSONPackage:Clean;RALDBPackage:Clean;RALDBFireDACPackage:Clean;RALDBZeosPackage:Clean;RALDBDsgn:Clean;RALDBFireDACDsgn:Clean;RALDBFireDACDAOPackage:Clean;RALDBZeosDsgn:Clean;RALPluginAuthPackage:Clean;RALPluginSSLPackage:Clean;RALPluginTLSPackage:Clean;RALCryptoPasswordPackage:Clean;RALCryptoCurvesPackage:Clean;RALCryptoPQCPackage:Clean;RALPluginObservabilityPackage:Clean;RALHostingPackage:Clean;RALHostingJobQueuePackage:Clean;RALHostingJobQueueDBPackage:Clean;RALHostingContainerPackage:Clean;RALHostingTaskPackage:Clean;RALPluginTrafficPackage:Clean;RALPluginCachePackage:Clean;RALPluginForwardedPackage:Clean;RALPluginFeatureFlagsPackage:Clean;RALModuleProxyPackage:Clean;RALModuleProxyDsgn:Clean;RALModuleWebPackage:Clean;RALModuleJSONRPCPackage:Clean;RALModuleProtobufPackage:Clean;RALModuleGrpcPackage:Clean;RALModuleWebSocketPackage:Clean;RALModuleWebSocketMQTTPackage:Clean;RALModuleWebSocketRedisPackage:Clean;RALModuleSignalRPackage:Clean;RALModuleGraphQLPackage:Clean;RALModuleGraphQLDBPackage:Clean;RALClientLiveBindingsPackage:Clean;RALModuleMCPPackage:Clean;RALModuleMCPDBPackage:Clean;RALModuleSwaggerPackage:Clean;RALModuleACMEPackage:Clean;RALModuleObjectsPackage:Clean;RALModuleControllersPackage:Clean;RALModuleXMLPackage:Clean;RALModuleSOAPPackage:Clean;RALModuleSOAPDsgn:Clean;RALModuleMQTTPackage:Clean;RALModuleMQTTDsgn:Clean;RALModuleMQTTDBPackage:Clean;RALModuleMQTTDBDsgn:Clean;RALModuleMailPackage:Clean;RALModuleMailDsgn:Clean;RALModuleChatPackage:Clean;RALModuleChatDsgn:Clean;RALModuleChatTelegramPackage:Clean;RALModuleChatTelegramDsgn:Clean;RALModuleChatDiscordPackage:Clean;RALModuleChatDiscordDsgn:Clean;RALModuleChatSlackPackage:Clean;RALModuleChatSlackDsgn:Clean;RALModuleChatTeamsPackage:Clean;RALModuleChatTeamsDsgn:Clean;RALModuleChatMetaPackage:Clean;RALModuleChatMetaDsgn:Clean;RALModuleChatWhatsAppWebPackage:Clean;RALModuleChatWhatsAppWebDsgn:Clean;RALModuleChatDBPackage:Clean;RALModuleEventBusPackage:Clean;RALCompressZStdPackage:Clean;RALCompressBrotliPackage:Clean"/>
+        <CallTarget Targets="PascalRAL:Clean;PascalRALDsgn:Clean;RALWizardDsgn:Clean;IndyRAL:Clean;SynopseRAL:Clean;SaguiRAL:Clean;RALNetPackage:Clean;FastCGIRAL:Clean;SCGIRAL:Clean;UwsgiRAL:Clean;XSocketRAL:Clean;NgHttp2RAL:Clean;InProcRAL:Clean;WebBrokerRAL:Clean;MsQuicRAL:Clean;NetHttpRAL:Clean;OkHttpRAL:Clean;KwikRAL:Clean;UniGUIRAL:Clean;UniGUIRALDsgn:Clean;RALStoragePackage:Clean;RALStorageBSONPackage:Clean;RALDBPackage:Clean;RALDBFireDACPackage:Clean;RALDBZeosPackage:Clean;RALDBDsgn:Clean;RALDBFireDACDsgn:Clean;RALDBFireDACDAOPackage:Clean;RALDBZeosDsgn:Clean;RALCryptoPasswordPackage:Clean;RALPluginAuthPackage:Clean;RALPluginSSLPackage:Clean;RALPluginTLSPackage:Clean;RALCryptoCurvesPackage:Clean;RALCryptoPQCPackage:Clean;RALPluginObservabilityPackage:Clean;RALHostingPackage:Clean;RALHostingJobQueuePackage:Clean;RALHostingJobQueueDBPackage:Clean;RALHostingContainerPackage:Clean;RALHostingTaskPackage:Clean;RALPluginTrafficPackage:Clean;RALPluginCachePackage:Clean;RALPluginForwardedPackage:Clean;RALPluginFeatureFlagsPackage:Clean;RALStoreRedisPackage:Clean;RALModuleProxyPackage:Clean;RALModuleProxyDsgn:Clean;RALModuleWebPackage:Clean;RALModuleJSONRPCPackage:Clean;RALModuleProtobufPackage:Clean;RALModuleGrpcPackage:Clean;RALModuleWebSocketPackage:Clean;RALModuleMQTTPackage:Clean;RALModuleWebSocketMQTTPackage:Clean;RALModuleWebSocketRedisPackage:Clean;RALModuleSignalRPackage:Clean;RALModuleGraphQLPackage:Clean;RALModuleGraphQLDBPackage:Clean;RALClientLiveBindingsPackage:Clean;RALModuleMCPPackage:Clean;RALModuleMCPDBPackage:Clean;RALModuleSwaggerPackage:Clean;RALModuleACMEPackage:Clean;RALModuleObjectsPackage:Clean;RALModuleControllersPackage:Clean;RALModuleXMLPackage:Clean;RALModuleSOAPPackage:Clean;RALModuleSOAPDsgn:Clean;RALModuleMQTTDsgn:Clean;RALModuleMQTTDBPackage:Clean;RALModuleMQTTDBDsgn:Clean;RALModuleMailPackage:Clean;RALModuleMailDsgn:Clean;RALModuleChatPackage:Clean;RALModuleChatDsgn:Clean;RALModuleChatTelegramPackage:Clean;RALModuleChatTelegramDsgn:Clean;RALModuleChatDiscordPackage:Clean;RALModuleChatDiscordDsgn:Clean;RALModuleChatSlackPackage:Clean;RALModuleChatSlackDsgn:Clean;RALModuleChatTeamsPackage:Clean;RALModuleChatTeamsDsgn:Clean;RALModuleChatMetaPackage:Clean;RALModuleChatMetaDsgn:Clean;RALModuleChatWhatsAppWebPackage:Clean;RALModuleChatWhatsAppWebDsgn:Clean;RALModuleChatDBPackage:Clean;RALModuleEventBusPackage:Clean;RALCompressZStdPackage:Clean;RALCompressBrotliPackage:Clean;RALModuleEventBusMQTTPackage:Clean;RALModuleHypermediaPackage:Clean;RALModuleStatefulPackage:Clean"/>
     </Target>
     <Target Name="Make">
-        <CallTarget Targets="PascalRAL:Make;PascalRALDsgn:Make;RALWizardDsgn:Make;IndyRAL:Make;SynopseRAL:Make;SaguiRAL:Make;FastCGIRAL:Make;SCGIRAL:Make;UwsgiRAL:Make;XSocketRAL:Make;NgHttp2RAL:Make;InProcRAL:Make;WebBrokerRAL:Make;MsQuicRAL:Make;NetHttpRAL:Make;OkHttpRAL:Make;KwikRAL:Make;UniGUIRAL:Make;UniGUIRALDsgn:Make;RALStoragePackage:Make;RALStorageBSONPackage:Make;RALDBPackage:Make;RALDBFireDACPackage:Make;RALDBZeosPackage:Make;RALDBDsgn:Make;RALDBFireDACDsgn:Make;RALDBFireDACDAOPackage:Make;RALDBZeosDsgn:Make;RALPluginAuthPackage:Make;RALPluginSSLPackage:Make;RALPluginTLSPackage:Make;RALCryptoPasswordPackage:Make;RALCryptoCurvesPackage:Make;RALCryptoPQCPackage:Make;RALPluginObservabilityPackage:Make;RALHostingPackage:Make;RALHostingJobQueuePackage:Make;RALHostingJobQueueDBPackage:Make;RALHostingContainerPackage:Make;RALHostingTaskPackage:Make;RALPluginTrafficPackage:Make;RALPluginCachePackage:Make;RALPluginForwardedPackage:Make;RALPluginFeatureFlagsPackage:Make;RALModuleProxyPackage:Make;RALModuleProxyDsgn:Make;RALModuleWebPackage:Make;RALModuleJSONRPCPackage:Make;RALModuleProtobufPackage:Make;RALModuleGrpcPackage:Make;RALModuleWebSocketPackage:Make;RALModuleWebSocketMQTTPackage:Make;RALModuleWebSocketRedisPackage:Make;RALModuleSignalRPackage:Make;RALModuleGraphQLPackage:Make;RALModuleGraphQLDBPackage:Make;RALClientLiveBindingsPackage:Make;RALModuleMCPPackage:Make;RALModuleMCPDBPackage:Make;RALModuleSwaggerPackage:Make;RALModuleACMEPackage:Make;RALModuleObjectsPackage:Make;RALModuleControllersPackage:Make;RALModuleXMLPackage:Make;RALModuleSOAPPackage:Make;RALModuleSOAPDsgn:Make;RALModuleMQTTPackage:Make;RALModuleMQTTDsgn:Make;RALModuleMQTTDBPackage:Make;RALModuleMQTTDBDsgn:Make;RALModuleMailPackage:Make;RALModuleMailDsgn:Make;RALModuleChatPackage:Make;RALModuleChatDsgn:Make;RALModuleChatTelegramPackage:Make;RALModuleChatTelegramDsgn:Make;RALModuleChatDiscordPackage:Make;RALModuleChatDiscordDsgn:Make;RALModuleChatSlackPackage:Make;RALModuleChatSlackDsgn:Make;RALModuleChatTeamsPackage:Make;RALModuleChatTeamsDsgn:Make;RALModuleChatMetaPackage:Make;RALModuleChatMetaDsgn:Make;RALModuleChatWhatsAppWebPackage:Make;RALModuleChatWhatsAppWebDsgn:Make;RALModuleChatDBPackage:Make;RALModuleEventBusPackage:Make;RALCompressZStdPackage:Make;RALCompressBrotliPackage:Make"/>
+        <CallTarget Targets="PascalRAL:Make;PascalRALDsgn:Make;RALWizardDsgn:Make;IndyRAL:Make;SynopseRAL:Make;SaguiRAL:Make;RALNetPackage:Make;FastCGIRAL:Make;SCGIRAL:Make;UwsgiRAL:Make;XSocketRAL:Make;NgHttp2RAL:Make;InProcRAL:Make;WebBrokerRAL:Make;MsQuicRAL:Make;NetHttpRAL:Make;OkHttpRAL:Make;KwikRAL:Make;UniGUIRAL:Make;UniGUIRALDsgn:Make;RALStoragePackage:Make;RALStorageBSONPackage:Make;RALDBPackage:Make;RALDBFireDACPackage:Make;RALDBZeosPackage:Make;RALDBDsgn:Make;RALDBFireDACDsgn:Make;RALDBFireDACDAOPackage:Make;RALDBZeosDsgn:Make;RALCryptoPasswordPackage:Make;RALPluginAuthPackage:Make;RALPluginSSLPackage:Make;RALPluginTLSPackage:Make;RALCryptoCurvesPackage:Make;RALCryptoPQCPackage:Make;RALPluginObservabilityPackage:Make;RALHostingPackage:Make;RALHostingJobQueuePackage:Make;RALHostingJobQueueDBPackage:Make;RALHostingContainerPackage:Make;RALHostingTaskPackage:Make;RALPluginTrafficPackage:Make;RALPluginCachePackage:Make;RALPluginForwardedPackage:Make;RALPluginFeatureFlagsPackage:Make;RALStoreRedisPackage:Make;RALModuleProxyPackage:Make;RALModuleProxyDsgn:Make;RALModuleWebPackage:Make;RALModuleJSONRPCPackage:Make;RALModuleProtobufPackage:Make;RALModuleGrpcPackage:Make;RALModuleWebSocketPackage:Make;RALModuleMQTTPackage:Make;RALModuleWebSocketMQTTPackage:Make;RALModuleWebSocketRedisPackage:Make;RALModuleSignalRPackage:Make;RALModuleGraphQLPackage:Make;RALModuleGraphQLDBPackage:Make;RALClientLiveBindingsPackage:Make;RALModuleMCPPackage:Make;RALModuleMCPDBPackage:Make;RALModuleSwaggerPackage:Make;RALModuleACMEPackage:Make;RALModuleObjectsPackage:Make;RALModuleControllersPackage:Make;RALModuleXMLPackage:Make;RALModuleSOAPPackage:Make;RALModuleSOAPDsgn:Make;RALModuleMQTTDsgn:Make;RALModuleMQTTDBPackage:Make;RALModuleMQTTDBDsgn:Make;RALModuleMailPackage:Make;RALModuleMailDsgn:Make;RALModuleChatPackage:Make;RALModuleChatDsgn:Make;RALModuleChatTelegramPackage:Make;RALModuleChatTelegramDsgn:Make;RALModuleChatDiscordPackage:Make;RALModuleChatDiscordDsgn:Make;RALModuleChatSlackPackage:Make;RALModuleChatSlackDsgn:Make;RALModuleChatTeamsPackage:Make;RALModuleChatTeamsDsgn:Make;RALModuleChatMetaPackage:Make;RALModuleChatMetaDsgn:Make;RALModuleChatWhatsAppWebPackage:Make;RALModuleChatWhatsAppWebDsgn:Make;RALModuleChatDBPackage:Make;RALModuleEventBusPackage:Make;RALCompressZStdPackage:Make;RALCompressBrotliPackage:Make;RALModuleEventBusMQTTPackage:Make;RALModuleHypermediaPackage:Make;RALModuleStatefulPackage:Make"/>
     </Target>
     <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
 </Project>
