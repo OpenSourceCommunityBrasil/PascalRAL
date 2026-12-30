@@ -14,12 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Changed
+- **Merge 'origin/dev' into dev** (2026-12-30 – mobius1qwe)
+
 - **Docs: agent files point to the shared local folder** (2026-12-30 – mobius1qwe)
 
 - **Internal: pkgversions checks that every package is in the project groups and writes nothing over a broken master** (2026-12-30 – mobius1qwe)
 
 
 ### Fixed
+- **Fix the Delphi 13 packages rewritten by the IDE: iOS platforms, project version and group dependencies are back** (2026-12-30 – mobius1qwe)
+
 - **Fix the Delphi project groups: RALNetPackage, RALStoreRedisPackage and three modules are built with the others in every version** (2026-12-30 – mobius1qwe)
 
 - **Fix: Correção de pacotes para instalação manual Delphi 13** (2026-12-30 – mobius1qwe)
