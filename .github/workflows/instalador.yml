@@ -84,7 +84,7 @@ jobs:
           versao=$(sed -n "s/.*VersaoInstalador = '\(.*\)';.*/\1/p" src/classes/RALInst.Versao.pas)
           IFS=. read -r maior menor revisao <<< "$versao"
           for lpi in RALInstaller.lpi cli/ralcli.lpi; do
-            perl -0pi -e 's/\s*<(Major|Minor|Revision)VersionNr Value="\d+"\/>//g' "$lpi"
+            perl -0pi -e 's/\s*<(MajorVersion|MinorVersion|Revision)Nr Value="\d+"\/>//g' "$lpi"
             perl -0pi -e "s/(<UseVersionInfo Value=\"True\"\/>)/\$1\n      <MajorVersionNr Value=\"$maior\"\/>\n      <MinorVersionNr Value=\"$menor\"\/>\n      <RevisionNr Value=\"${revisao:-0}\"\/>/" "$lpi"
           done
 
