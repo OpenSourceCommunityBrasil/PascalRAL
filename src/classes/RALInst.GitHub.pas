@@ -119,8 +119,8 @@ type
 const
   DonoRAL = 'OpenSourceCommunityBrasil';
   /// Branches of the RAL repository that are not the components' code
-  RamosSemCodigo: array[0..4] of string = (
-    'documentation', 'external', 'installer', 'tests', 'gh-pages');
+  RamosSemCodigo: array[0..5] of string = (
+    'documentation', 'external', 'installer', 'migrator', 'tests', 'gh-pages');
   RepoRAL = 'PascalRAL';
   /// Minutes an API query stays valid without asking again
   ValidadeCache = 10;

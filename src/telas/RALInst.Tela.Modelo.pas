@@ -61,6 +61,9 @@ type
     /// coordinates (the X/Y of the event move with the window)
     FArrastando: boolean;
     FCursorInicial: TPoint;
+    /// The page background as the screen shows it, for PintarFundo; nil until
+    /// it is needed and after the theme changes
+    FFundoPronto: TBitmap;
     FJanelaInicial: TPoint;
     FTheme: TThemes;
   protected
@@ -73,6 +76,11 @@ type
     /// Makes an image draw its picture scaled to its own size (AWidth x
     /// AHeight at 96 DPI), so it follows the screen scale
     procedure DimensionarImagem(AImagem: TImage; AWidth, AHeight: integer);
+    /// OnPaint of a panel or scroll box over the page: draws the piece of the
+    /// page background behind it, so it looks transparent. GTK already leaves
+    /// them transparent; Windows fills them with the button color, where the
+    /// white texts of the dark theme cannot be read
+    procedure PintarFundo(Sender: TObject);
     /// F15: the next button lights up or not (a choice that would install a
     /// broken RAL leaves it off; the page says why)
     procedure PermitirAvancar(APermitido: boolean);
@@ -91,6 +99,7 @@ type
     function ValidatePagePrior: boolean; virtual;
   public
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
     /// The page has just appeared: time to load what depends on the previous
     /// pages (versions, plan)
     procedure AoMostrar; virtual;
@@ -164,6 +173,12 @@ begin
   imBack.Stretch := True;
   SobreporRotulo(lbNext, imNext);
   SobreporRotulo(lbBack, imBack);
+end;
+
+destructor TTelaModelo.Destroy;
+begin
+  FreeAndNil(FFundoPronto);
+  inherited Destroy;
 end;
 
 procedure TTelaModelo.imCloseClick(Sender: TObject);
@@ -283,6 +298,31 @@ begin
     Janela.NextPage;
 end;
 
+procedure TTelaModelo.PintarFundo(Sender: TObject);
+var
+  vControle: TCustomControl;
+  vOrigem, vFundo: TPoint;
+begin
+  if (FFundoPronto <> nil) and ((FFundoPronto.Width <> imFundo.Width) or
+     (FFundoPronto.Height <> imFundo.Height)) then
+    FreeAndNil(FFundoPronto);
+  if FFundoPronto = nil then
+  begin
+    FFundoPronto := TBitmap.Create;
+    FFundoPronto.SetSize(imFundo.Width, imFundo.Height);
+    // a figura do tema claro e translucida: por baixo vai a cor da pagina
+    FFundoPronto.Canvas.Brush.Color := GetRGBColorResolvingParent;
+    FFundoPronto.Canvas.FillRect(0, 0, imFundo.Width, imFundo.Height);
+    if imFundo.Picture.Graphic <> nil then
+      FFundoPronto.Canvas.StretchDraw(Rect(0, 0, imFundo.Width, imFundo.Height),
+                                      imFundo.Picture.Graphic);
+  end;
+  vControle := TCustomControl(Sender);
+  vOrigem := vControle.ClientToScreen(Point(0, 0));
+  vFundo := imFundo.ClientToScreen(Point(0, 0));
+  vControle.Canvas.Draw(vFundo.X - vOrigem.X, vFundo.Y - vOrigem.Y, FFundoPronto);
+end;
+
 procedure TTelaModelo.PermitirAvancar(APermitido: boolean);
 begin
   lbNext.Enabled := APermitido;
@@ -397,6 +437,7 @@ var
   vInt: integer;
 begin
   FTheme := AValue;
+  FreeAndNil(FFundoPronto);
 
   GetResourceImage(Themes[AValue].Background, imFundo);
   GetResourceImage(Themes[AValue].Button, imNext);

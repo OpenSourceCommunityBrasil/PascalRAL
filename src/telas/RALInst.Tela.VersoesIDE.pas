@@ -23,6 +23,13 @@ type
     mbCompleta
   );
 
+  /// The list: on Windows the rows draw the page background themselves, and the
+  /// scroll moves their old pixels along
+  TScrollBox = class(Forms.TScrollBox)
+  public
+    procedure ScrollBy(DeltaX, DeltaY: Integer); override;
+  end;
+
   /// IDE list page.
   TTelaVersoesIDE = class(TTelaModelo)
     bAddVersion: TSpeedButton;
@@ -179,6 +186,23 @@ begin
   Result := '...' + Copy(Result, vPos, MaxInt);
 end;
 
+{ TScrollBox }
+
+procedure TScrollBox.ScrollBy(DeltaX, DeltaY: Integer);
+{$IFDEF MSWINDOWS}
+var
+  vInt: integer;
+{$ENDIF}
+begin
+  inherited ScrollBy(DeltaX, DeltaY);
+  {$IFDEF MSWINDOWS}
+  Invalidate;
+  for vInt := 0 to Pred(ControlCount) do
+    if Controls[vInt] is TItemIDE then
+      TItemIDE(Controls[vInt]).RedesenharFundo;
+  {$ENDIF}
+end;
+
 { TTelaVersoesIDE }
 
 constructor TTelaVersoesIDE.Create(AOwner: TComponent);
@@ -187,6 +211,10 @@ begin
   InitCriticalSection(FSecao);
   FLista := TIDEList.Create(True);
   lbFind.Caption := '';
+  {$IFDEF MSWINDOWS}
+  sbIDEVersions.OnPaint := @PintarFundo;
+  sbIDEVersions.DoubleBuffered := True;
+  {$ENDIF}
 end;
 
 destructor TTelaVersoesIDE.Destroy;
@@ -228,6 +256,7 @@ begin
   inherited SetTheme(AValue);
   if sbIDEVersions = nil then
     Exit;
+  sbIDEVersions.Invalidate;
   for vInt := 0 to Pred(sbIDEVersions.ControlCount) do
     if sbIDEVersions.Controls[vInt] is TItemIDE then
       TItemIDE(sbIDEVersions.Controls[vInt]).AplicarTema(AValue);
@@ -482,6 +511,9 @@ begin
         vItem := TItemIDE.Create(Self, vObj);
         vItem.Name := 'ItemIDE' + IntToStr(vInt);
         vItem.Parent := sbIDEVersions;
+        {$IFDEF MSWINDOWS}
+        vItem.PintarCom(@PintarFundo);
+        {$ENDIF}
         vItem.AplicarTema(Theme);
         vItem.Top := FTop;
         vItem.Align := alTop;

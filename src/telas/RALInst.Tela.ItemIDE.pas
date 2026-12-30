@@ -34,6 +34,10 @@ type
     /// The row does not belong to the page, so the page's theme loop never
     /// reaches it: name and folder follow the theme here
     procedure AplicarTema(ATema: TThemes);
+    /// AFundo draws what is behind the row (TTelaModelo.PintarFundo)
+    procedure PintarCom(AFundo: TNotifyEvent);
+    /// The row moved over the page background, or the background changed
+    procedure RedesenharFundo;
     /// False when the IDE is checked and the installation failed
     function InstallRAL(ALog: TMemo; AEscolha: TEscolhaInstalacao): boolean;
 
@@ -68,6 +72,24 @@ const
 begin
   lbIDEName.Font.Color := Themes[ATema].FontColor;
   lbPath.Font.Color := CAMINHO[ATema];
+  RedesenharFundo;
+end;
+
+procedure TItemIDE.PintarCom(AFundo: TNotifyEvent);
+begin
+  Panel1.OnPaint := AFundo;
+  Panel2.OnPaint := AFundo;
+  Panel1.DoubleBuffered := True;
+  Panel2.DoubleBuffered := True;
+end;
+
+procedure TItemIDE.RedesenharFundo;
+begin
+  if not Assigned(Panel1.OnPaint) then
+    Exit;
+  Panel1.Invalidate;
+  Panel2.Invalidate;
+  ckSelecionado.Invalidate;
 end;
 
 procedure TItemIDE.Atualizar;
