@@ -17,9 +17,9 @@ program compatibilidade;
 
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
-  Classes, SysUtils, StrUtils, fpjson, jsonparser, RALInst.IDE, RALInst.IDE.Lazarus,
+  Classes, SysUtils, StrUtils, Math, fpjson, jsonparser, RALInst.IDE, RALInst.IDE.Lazarus,
   RALInst.Catalogo, RALInst.Receitas, RALInst.Compatibilidade, RALInst.Instalar.Lazarus,
-  RALInst.Verificadas, RALInst.Zip
+  RALInst.Verificadas, RALInst.Zip, RALInst.ImportsPE, RALInst.Fontes
   {$IFDEF MSWINDOWS}, Windows, RALInst.IDE.Delphi, RALInst.Instalar.Delphi{$ENDIF};
 
 type
@@ -457,6 +457,208 @@ begin
   end;
 end;
 
+// um PE minimo com uma secao e a tabela de imports, como a de um .bpl
+procedure GravarPE(const AArquivo: string; const AImports: array of string;
+  A64: boolean);
+var
+  vBytes: TBytes;
+  vPos, vOpcional, vDir, vInt, vChr: integer;
+
+  procedure Por(APosicao: integer; AValor: longword; ATamanho: integer);
+  var
+    vIdx: integer;
+  begin
+    for vIdx := 0 to Pred(ATamanho) do
+      vBytes[APosicao + vIdx] := (AValor shr (8 * vIdx)) and $FF;
+  end;
+
+begin
+  vBytes := nil;
+  SetLength(vBytes, 4096);
+  Por(0, $5A4D, 2);
+  Por($3C, $80, 4);
+  Por($80, $4550, 4);
+  Por($86, 1, 2);
+  vOpcional := $98;
+  if A64 then
+  begin
+    Por($94, 240, 2);
+    Por(vOpcional, $20B, 2);
+    vDir := vOpcional + 112;
+  end
+  else
+  begin
+    Por($94, 224, 2);
+    Por(vOpcional, $10B, 2);
+    vDir := vOpcional + 96;
+  end;
+  // a secao vive em $1000 na memoria e em $400 no arquivo
+  Por(vDir + 8, $1000, 4);
+  vPos := vOpcional + IfThen(A64, 240, 224);
+  Por(vPos + 12, $1000, 4);
+  Por(vPos + 16, $C00, 4);
+  Por(vPos + 20, $400, 4);
+  vPos := $400 + 20 * (Length(AImports) + 1);
+  for vInt := 0 to High(AImports) do
+  begin
+    Por($400 + 20 * vInt + 12, longword(vPos - $400 + $1000), 4);
+    for vChr := 1 to Length(AImports[vInt]) do
+      vBytes[vPos + vChr - 1] := Ord(AImports[vInt][vChr]);
+    Inc(vPos, Length(AImports[vInt]) + 1);
+  end;
+  with TFileStream.Create(AArquivo, fmCreate) do
+  try
+    WriteBuffer(vBytes[0], Length(vBytes));
+  finally
+    Free;
+  end;
+end;
+
+// F23: o Indy da IDE anterior ao que o RAL exige da lugar a um mais novo
+procedure TestesF23(const APastaReceitas: string);
+const
+  Pacote = 'package %s; requires rtl%s; contains uX in ''uX.pas''; end.';
+var
+  vReceitas: TReceitas;
+  vIndy: TReceita;
+  vCompat: TCompatibilidade;
+  vXE2, vXE5, vD100, vD2010: TIDEInstance;
+  vMotivo, vPasta, vJSON: string;
+  vLista, vPastas, vVistos: TStringList;
+  vCatalogo: TCatalogo;
+
+  function Troca(const AMinimo, AAcao: string): boolean;
+  begin
+    vJSON := '{ "nome": "z", "fonte": { "github": "a/b" }, "delphi": { "minimo": ' +
+             AMinimo + ', "acoes": [ ' + AAcao + ' ] } }';
+    Result := vReceitas.CarregarTexto(vJSON, 'teste');
+  end;
+
+  procedure Gravar(const AArquivo, ATexto: string);
+  begin
+    ForceDirectories(ExtractFilePath(vPasta + AArquivo));
+    with TStringList.Create do
+    try
+      Text := ATexto;
+      SaveToFile(vPasta + AArquivo);
+    finally
+      Free;
+    end;
+  end;
+
+const
+  MinimoBom = '{ "versao": "1.2", "unidade": "u", "arquivo": "v.inc", ' +
+              '"expressao": "v=([0-9.]+)", "pasta-ide": "source" }';
+  AcaoBoa = '{ "acao": "substituir-pacotes", "sufixo": "_12", "pacotes": ["Lib/A"] }';
+begin
+  WriteLn('F23: o Indy que veio com a IDE:');
+  vXE2 := IDEDe(tiDelphi, DelphiProdutos[ProdutoPorNome('XE2')].VersaoNum, '');
+  vXE5 := IDEDe(tiDelphi, DelphiProdutos[ProdutoPorNome('XE5')].VersaoNum, '');
+  vD100 := IDEDe(tiDelphi, DelphiProdutos[ProdutoPorNome('10')].VersaoNum, '');
+  vD2010 := IDEDe(tiDelphi, DelphiProdutos[ProdutoPorNome('2010')].VersaoNum, '');
+  vReceitas := TReceitas.Create;
+  vCompat := TCompatibilidade.Create(nil, nil, nil);
+  vLista := TStringList.Create;
+  vPastas := TStringList.Create;
+  vVistos := TStringList.Create;
+  vCatalogo := TCatalogo.Create;
+  vPasta := IncludeTrailingPathDelimiter(GetTempDir) + 'ralinst-f23-' +
+            IntToStr(GetProcessID) + PathDelim;
+  ForceDirectories(vPasta);
+  try
+    vReceitas.CarregarPasta(APastaReceitas);
+    vIndy := vReceitas.Buscar('Indy');
+    Conferir((vIndy <> nil) and (vIndy.Delphi.Minimo <> nil) and
+             (vIndy.Delphi.Minimo.Versao = '10.6.2'), 'receita do Indy com o minimo');
+    if (vIndy = nil) or (vIndy.Delphi.Minimo = nil) then
+      Exit;
+    Conferir(vIndy.Delphi.Minimo.Condicao.Satisfaz(vXE2, False) and
+             vIndy.Delphi.Minimo.Condicao.Satisfaz(vXE5, False) and
+             vIndy.Delphi.Minimo.Condicao.Satisfaz(vD100, False),
+             'a regra vale do XE em diante');
+    Conferir(not vIndy.Delphi.Minimo.Condicao.Satisfaz(vD2010, False),
+             'e nao no 2010, onde a IDE nao aceita a troca');
+    Conferir(vIndy.PacotesRAL.IndexOf('IndyRAL') >= 0,
+             'o IndyRAL pede o Indy mesmo sem requires (1.x)');
+    Conferir((vIndy.Delphi.Acao(0).Tipo = taSubstituir) and
+             (vIndy.Delphi.Acao(0).Valor = '_1063') and
+             (vIndy.Delphi.Acao(0).Arquivos.Count = 5),
+             'compila antes de mudar o library path');
+    Conferir((vIndy.Delphi.Acao(1).Tipo = taLibPath) and vIndy.Delphi.Acao(1).Inicio and
+             vIndy.Delphi.Acao(1).Condicao.Satisfaz(vXE5, False) and
+             not vIndy.Delphi.Acao(1).Condicao.Satisfaz(vXE2, False),
+             'os fontes do IPPeerClient so do XE3 em diante');
+    Conferir(vCompat.VersaoDependencia(vIndy, vXE5, vMotivo) = 'Indy-10.6.3.15',
+             'a versao testada no XE5');
+
+    Gravar('IdVers.inc', '  gsIdVersion = ''10.5.8.0'';');
+    Conferir(vIndy.Delphi.Minimo.LerVersao(vPasta + 'IdVers.inc') = '10.5.8.0',
+             'versao lida do IdVers.inc');
+    Conferir(CompararVersoes('10.6.0.5040', '10.6.2') < 0, 'o do XE5 e anterior');
+    Conferir(CompararVersoes('10.6.2.5311', '10.6.2') >= 0, 'o do 10 Seattle serve');
+    Conferir(vIndy.Delphi.Minimo.LerVersao(vPasta + 'nada.inc') = '',
+             'sem o arquivo, versao desconhecida');
+
+    Conferir(Troca(MinimoBom, AcaoBoa), 'receita de troca aceita');
+    Conferir(not Troca('{ "versao": "1.2" }', AcaoBoa), 'minimo incompleto recusado');
+    Conferir(not Troca(MinimoBom, '{ "acao": "substituir-pacotes", "sufixo": "_12" }'),
+             'substituir-pacotes sem pacotes recusado');
+    Conferir(not Troca(MinimoBom, '{ "acao": "substituir-pacotes", "sufixo": "x''}", ' +
+                       '"pacotes": ["Lib/A"] }'), 'sufixo invalido recusado');
+
+    // quem exige e quem so cita: o RALDBFireDACObjects da 1.x
+    Gravar('pkg/Delphi/Exige.dpk', Format(Pacote, ['Exige', ', IndyCore']));
+    Gravar('pkg/Delphi/Cita.dpk', Format(Pacote, ['Cita', '']));
+    Gravar('pkg/Delphi/Cita.dproj', '<Project><PropertyGroup><DCC_UsePackage>rtl;IndyCore' +
+           '</DCC_UsePackage></PropertyGroup></Project>');
+    if vCatalogo.Carregar(vPasta) and (vCatalogo.Buscar(tpDelphi, 'Cita') <> nil) and
+       (vCatalogo.Buscar(tpDelphi, 'Exige') <> nil) then
+    begin
+      Conferir(vIndy.Atende(vCatalogo.Buscar(tpDelphi, 'Exige')),
+               'requires IndyCore pede o Indy');
+      Conferir(vCatalogo.Buscar(tpDelphi, 'Cita').Implicitos.IndexOf('IndyCore') >= 0,
+               'o .dproj que so cita e reconhecido');
+      Conferir(not vIndy.Atende(vCatalogo.Buscar(tpDelphi, 'Cita')),
+               'e nao dispara a troca');
+    end
+    else
+      Conferir(False, 'arvore de teste lida');
+
+    // os pacotes que carregam o Indy antigo, por si ou por outro
+    GravarPE(vPasta + 'dclIndyCore190.bpl', ['rtl190.bpl', 'IndyCore190.bpl',
+             'IndyCore190.bpl', 'rtl190.bpl'], False);
+    GravarPE(vPasta + 'meio190.bpl', ['kernel32.dll', 'dclIndyCore190.bpl'], True);
+    GravarPE(vPasta + 'dclUsa190.bpl', ['meio190.bpl', 'rtl190.bpl'], False);
+    GravarPE(vPasta + 'dclLivre190.bpl', ['rtl190.bpl'], False);
+    GravarPE(vPasta + 'rtl190.bpl', ['kernel32.dll'], False);
+    Conferir(ImportsDoModulo(vPasta + 'dclIndyCore190.bpl', vLista) and
+             (vLista.CommaText = 'IndyCore190.bpl,rtl190.bpl'),
+             'imports de 32 bits, sem repetir');
+    Conferir(ImportsDoModulo(vPasta + 'meio190.bpl', vLista) and (vLista.Count = 2),
+             'imports de 64 bits');
+    Conferir(not ImportsDoModulo(vPasta + 'IdVers.inc', vLista), 'um texto nao e modulo');
+    vLista.CommaText := 'IndyCore190.bpl';
+    Conferir(DependeDe(vPasta + 'dclIndyCore190.bpl', vLista, vPastas, vVistos),
+             'dclIndyCore usa o Indy');
+    Conferir(DependeDe(vPasta + 'dclUsa190.bpl', vLista, vPastas, vVistos),
+             'e quem chega a ele por outro pacote tambem');
+    Conferir(not DependeDe(vPasta + 'dclLivre190.bpl', vLista, vPastas, vVistos),
+             'quem nao usa fica marcado');
+  finally
+    ApagarPasta(vPasta);
+    vCatalogo.Free;
+    vVistos.Free;
+    vPastas.Free;
+    vLista.Free;
+    vCompat.Free;
+    vReceitas.Free;
+    vD2010.Free;
+    vD100.Free;
+    vXE5.Free;
+    vXE2.Free;
+  end;
+end;
+
 procedure Testes;
 var
   vXE2, vD12, vLaz322, vLaz323, vLaz331, vLazSemFPC: TIDEInstance;
@@ -667,6 +869,7 @@ begin
       GPastaReceitas := Copy(ParamStr(2), 12, MaxInt);
     TestesZeos(GPastaReceitas);
     TestesF15(GPastaReceitas);
+    TestesF23(GPastaReceitas);
     WriteLn;
     if GFalhas = 0 then
       WriteLn('todos os testes passaram')

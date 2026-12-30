@@ -135,8 +135,8 @@ type
     /// The first version rule (manifest, then recipe) that holds for the IDE;
     /// nil when none does
     function RegraDependencia(AReceita: TReceita; AIDE: TIDEInstance): TRegraVersao;
-    /// Does a recipe provide this package name?
-    function FornecidoPorReceita(ATipo: TTipoPacote; const ANome: string): boolean;
+    /// Does a recipe provide this package name to this Delphi?
+    function FornecidoPorReceita(AIDE: TIDEInstance; const ANome: string): boolean;
     /// Missing .dcp or RTL .dcu in a Delphi (APlataforma: the lib\<plat> the
     /// units are checked against; the .dcp only for Win32)
     function MotivoDelphi(APacote: TPacote; AIDE: TIDEInstance;
@@ -965,17 +965,24 @@ begin
   end;
 end;
 
-function TCompatibilidade.FornecidoPorReceita(ATipo: TTipoPacote;
+function TCompatibilidade.FornecidoPorReceita(AIDE: TIDEInstance;
   const ANome: string): boolean;
 var
   vInt: integer;
+  vBloco: TBlocoIDE;
 begin
   Result := False;
   if FReceitas = nil then
     Exit;
   for vInt := 0 to Pred(FReceitas.Count) do
-    if FReceitas[vInt].Bloco(ATipo).FornecePacotes.IndexOf(ANome) >= 0 then
+  begin
+    vBloco := FReceitas[vInt].Bloco(tpDelphi);
+    if vBloco.FornecePacotes.IndexOf(ANome) < 0 then
+      Continue;
+    // F23: fora da faixa da regra (o Indy antes do XE), vale o que a IDE tem
+    if (vBloco.Minimo = nil) or vBloco.Minimo.Condicao.Satisfaz(AIDE, False) then
       Exit(True);
+  end;
 end;
 
 function TCompatibilidade.MotivoDelphi(APacote: TPacote; AIDE: TIDEInstance;
@@ -1020,11 +1027,11 @@ begin
   if SameText(APlataforma, 'win32') then
   begin
     for vNome in APacote.Externos do
-      if not FornecidoPorReceita(tpDelphi, vNome) and not TemDcp(vNome) then
+      if not FornecidoPorReceita(AIDE, vNome) and not TemDcp(vNome) then
         Exit(Format(cmMotivoSemPacote, [AIDE.Nome, vNome]));
     for vNome in APacote.Implicitos do
       if (AnsiStartsText('Indy', vNome) or AnsiStartsText('FireDAC', vNome)) and
-         not FornecidoPorReceita(tpDelphi, vNome) and not TemDcp(vNome) then
+         not FornecidoPorReceita(AIDE, vNome) and not TemDcp(vNome) then
         Exit(Format(cmMotivoSemPacote, [AIDE.Nome, vNome]));
   end;
 

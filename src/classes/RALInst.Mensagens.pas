@@ -619,6 +619,25 @@ resourcestring
   cmFaixaVariante = 'FPC %s';
   emVarianteDesconhecida = 'fpc-variante desconhecida: %s (use oficial ou unleashed)';
 
+  // F23: a dependencia que vem com a IDE e e antiga (o Indy ate o XE8)
+  cmDepDaIDE = '%s que veio com o %s';
+  cmDepIDEAntiga = '  o %s %s do %s é anterior ao %s, o mínimo do RAL';
+  cmDepIDESem = '  não achei o %s no %s';
+  cmDepIDESemDcp = '  o %s de %s não tem os pacotes compilados (.dcp) neste Delphi';
+  cmDepIDEUsa = 'o %s do %s é usado pela própria IDE (%s) e não pode ser trocado';
+  cmRegistroNoInicio = '  %s %s: %s no início';
+  cmTrocaDaIDE = 'pacotes da IDE que usam o %s antigo e deixam de carregar (continuam ' +
+    'em Component > Install Packages, desmarcados): %s';
+  cmTrocaOutros = 'componentes seus que usam o %s antigo e deixam de carregar; ' +
+    'recompile-os contra o novo e marque-os de novo em Component > Install Packages: %s';
+  cmTrocaSemAntiga = 'o %s está sem o %s: entra o novo';
+  cmTrocaVersao = '%s %s do %s é anterior ao %s que o RAL exige: a IDE passa a usar o ' +
+    'novo; o antigo fica na pasta dela, e desinstalar o RAL o traz de volta';
+  emAcaoSubstituir = 'substituir-pacotes precisa de "pacotes" e de "sufixo" (_ e letras ' +
+    'ou números)';
+  emMinimoIncompleto = '"minimo" é só do delphi e precisa de "versao", "unidade", ' +
+    '"arquivo", "expressao" e "pasta-ide"';
+
 implementation
 
 end.

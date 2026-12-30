@@ -42,6 +42,7 @@ type
   TBuildDelphi = class
   private
     FCaminhosExtras: TStringList;
+    FCaminhosPrimeiro: TStringList;
     FCatalogo: TCatalogo;
     FDesign64: boolean;
     FIDE: TIDEInstance;
@@ -59,6 +60,10 @@ type
     function BuscarDcp(const ANome: string; out ANomeReal: string): boolean;
     /// dcc32.exe or dcc64.exe
     function Compilador: string;
+    /// The .dpk to compile: the package's own, or a copy whose requires says
+    /// the names the .dcp files have on this machine (IndyCore190, of an Indy
+    /// updated by hand: "requires IndyCore" would not find it)
+    function ArquivoACompilar(APacote: TPacote): string;
     /// Compiles one package
     function CompilarPacote(APacote: TPacote; var AResultado: TResultadoPacote): boolean;
     /// Does the package use a third-party package (so a big .bpl is suspect)?
@@ -97,6 +102,9 @@ type
 
     /// Library paths of the external dependencies (mORMot2, Zeos...)
     property CaminhosExtras: TStringList read FCaminhosExtras;
+    /// F23: folders searched before the IDE's own: a newer copy of something
+    /// the IDE brings (the Indy)
+    property CaminhosPrimeiro: TStringList read FCaminhosPrimeiro;
     /// Win64 also compiles the design packages, for the 64-bit IDE
     /// (bin64\bds.exe); without it design-time is Win32 only
     property Design64: boolean read FDesign64 write FDesign64;
@@ -146,7 +154,7 @@ implementation
 
 uses
   StrUtils, RegExpr,
-  RALInst.Mensagens;
+  RALInst.Mensagens, RALInst.Promocao;
 
 function LerArquivoTexto(const AArquivo: string): string;
 var
@@ -238,6 +246,7 @@ begin
   FCatalogo := ACatalogo;
   FPlataforma := 'win32';
   FCaminhosExtras := TStringList.Create;
+  FCaminhosPrimeiro := TStringList.Create;
   FPacotesExtras := TStringList.Create;
 
   if (FCatalogo <> nil) and (FCatalogo.Origem is TOrigemLocal) then
@@ -248,6 +257,7 @@ end;
 destructor TBuildDelphi.Destroy;
 begin
   FPacotesExtras.Free;
+  FCaminhosPrimeiro.Free;
   FCaminhosExtras.Free;
   inherited Destroy;
 end;
@@ -320,6 +330,7 @@ begin
   ANomeReal := '';
   vPastas := TStringList.Create;
   try
+    vPastas.AddStrings(FCaminhosPrimeiro);
     if FPastaDcp <> '' then
       vPastas.Add(FPastaDcp);
     // a pasta padrao da IDE entra mesmo quando a saida foi desviada: e onde
@@ -463,6 +474,7 @@ var
   vUnidade, vPasta, vSub, vCandidata: string;
   vInt: integer;
 begin
+  ALista.AddStrings(FCaminhosPrimeiro);
   ALista.Add(LibRelease);
   if FPastaDcp <> '' then
     ALista.Add(FPastaDcp);
@@ -591,6 +603,58 @@ begin
       Exit(True);
 end;
 
+function TBuildDelphi.ArquivoACompilar(APacote: TPacote): string;
+var
+  vTexto: TStringList;
+  vRegex: TRegExpr;
+  vNome, vReal, vTrocado, vPasta, vExt: string;
+  vPos: integer;
+begin
+  Result := APacote.Arquivo;
+  vTexto := TStringList.Create;
+  vRegex := TRegExpr.Create;
+  try
+    vTexto.LoadFromFile(APacote.Arquivo);
+    vTrocado := vTexto.Text;
+    vRegex.ModifierI := True;
+    for vNome in APacote.Externos do
+      if BuscarDcp(vNome, vReal) and not SameText(vNome, vReal) then
+      begin
+        vRegex.Expression := '(\brequires\b[^;]*?\b)' + vNome + '\b';
+        vTrocado := vRegex.Replace(vTrocado, '$1' + vReal, True);
+      end;
+    if vTrocado = vTexto.Text then
+      Exit;
+
+    // o original e dos fontes (que podem ser do usuario): a copia fica junto
+    // das .dcu, com os caminhos por extenso e os recursos ao lado
+    vPasta := ExtractFilePath(APacote.Arquivo);
+    vRegex.Expression := '(\bin\s+'')([^''\r\n]+)('')';
+    vRegex.InputString := vTrocado;
+    vPos := 1;
+    while vRegex.ExecPos(vPos) do
+    begin
+      vNome := ExpandFileName(vPasta + vRegex.Match[2]);
+      vPos := vRegex.MatchPos[2];
+      Delete(vTrocado, vPos, vRegex.MatchLen[2]);
+      Insert(vNome, vTrocado, vPos);
+      Inc(vPos, Length(vNome));
+      vRegex.InputString := vTrocado;
+    end;
+    vTexto.Text := vTrocado;
+    Result := IncludeTrailingPathDelimiter(FPastaDcu) + 'requires' + PathDelim +
+              ExtractFileName(APacote.Arquivo);
+    ForceDirectories(ExtractFilePath(Result));
+    vTexto.SaveToFile(Result);
+    for vExt in TStringArray.Create('.res', '.dcr') do
+      if FileExists(ChangeFileExt(APacote.Arquivo, vExt)) then
+        CopiarArquivo(ChangeFileExt(APacote.Arquivo, vExt), ChangeFileExt(Result, vExt));
+  finally
+    vRegex.Free;
+    vTexto.Free;
+  end;
+end;
+
 function TBuildDelphi.CompilarPacote(APacote: TPacote;
   var AResultado: TResultadoPacote): boolean;
 var
@@ -672,6 +736,8 @@ begin
   vNamespaces := TStringList.Create;
   vExec := TExecucao.Create;
   try
+    if not FSimular then
+      vArquivoDpk := ArquivoACompilar(APacote);
     MontarLU(APacote, vLU);
     MontarBusca(APacote, vBusca);
     MontarObjetos(APacote, vBusca, vObjetos);

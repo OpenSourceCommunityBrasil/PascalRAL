@@ -1,9 +1,31 @@
 {
   "nome": "Indy",
-  "descricao": "Indy 10 para Lazarus: o motor HTTP do IndyRAL (no Delphi o Indy ja vem com a IDE)",
+  "descricao": "Indy 10: o motor HTTP do IndyRAL (no Delphi, o que vem com a IDE serve do 10 Seattle em diante; nos anteriores entra um mais novo)",
   "site": "https://github.com/IndySockets/Indy",
   "fonte": { "github": "IndySockets/Indy", "versao": "master",
-             "comentario": "o Indy nao publica release; as tags sao por versao do RAD Studio" },
+             "comentario": "o Indy nao publica release; no Delphi vale a tag testada com o RAL (o sufixo do .bpl acompanha a versao)",
+             "versoes": [ { "delphi-min": "XE", "versao": "Indy-10.6.3.15" } ] },
+  "pacotes-ral": ["IndyRAL"],
+  "delphi": {
+    "comentario": "o XE2 traz o 10.5.8, o XE5 o 10.6.0 e o 10 Seattle o 10.6.2; no 2010 a IDE nao aceita a troca",
+    "fornece": { "pacotes": ["IndySystem", "IndyCore", "IndyProtocols"] },
+    "minimo": { "versao": "10.6.2", "unidade": "IdGlobal", "arquivo": "IdVers.inc",
+                "expressao": "gsIdVersion\\s*=\\s*'([0-9.]+)'",
+                "pasta-ide": "source/Indy10/System", "ide-traz": "10",
+                "delphi-min": "XE" },
+    "acoes": [
+      { "acao": "substituir-pacotes", "sufixo": "_1063",
+        "comentario": "vem antes dos caminhos: se o Indy novo nao compilar, a IDE continua com o antigo",
+        "pacotes": ["Lib/System/IndySystem", "Lib/Core/IndyCore",
+                    "Lib/Protocols/IndyProtocols", "Lib/Core/dclIndyCore",
+                    "Lib/Protocols/dclIndyProtocols"] },
+      { "acao": "libpath", "inicio": true, "delphi-min": "XE3",
+        "caminhos": ["$(BDS)/source/indy/implementation"],
+        "comentario": "o IPPeerClient do REST e do DataSnap, recompilado contra o Indy novo" },
+      { "acao": "libpath", "inicio": true,
+        "caminhos": ["{raiz}/Lib/System", "{raiz}/Lib/Core", "{raiz}/Lib/Protocols"] }
+    ]
+  },
   "lazarus": {
     "fornece": { "pacotes": ["indylaz"] },
     "deteccao": [ { "pacote": "indylaz" } ],

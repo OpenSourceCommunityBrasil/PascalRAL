@@ -6,6 +6,26 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Generator: RAL Installer\n"
 
+#: ralinst.mensagens.cmdepdaide
+msgid "%s que veio com o %s"
+msgstr "%s that came with %s"
+
+#: ralinst.mensagens.cmdepideantiga
+msgid "  o %s %s do %s é anterior ao %s, o mínimo do RAL"
+msgstr "  %s %s of %s is older than %s, the minimum for RAL"
+
+#: ralinst.mensagens.cmdepidesem
+msgid "  não achei o %s no %s"
+msgstr "  %s not found in %s"
+
+#: ralinst.mensagens.cmdepidesemdcp
+msgid "  o %s de %s não tem os pacotes compilados (.dcp) neste Delphi"
+msgstr "  %s in %s has no compiled packages (.dcp) for this Delphi"
+
+#: ralinst.mensagens.cmdepideusa
+msgid "o %s do %s é usado pela própria IDE (%s) e não pode ser trocado"
+msgstr "%s of %s is used by the IDE itself (%s) and cannot be replaced"
+
 #: ralinst.mensagens.cmorigemdisco
 msgid "disco"
 msgstr "disk"
@@ -21,6 +41,34 @@ msgstr "registry"
 #: ralinst.mensagens.cmdelphinaoreconhecido
 msgid "Delphi não reconhecido"
 msgstr "Unrecognized Delphi"
+
+#: ralinst.mensagens.cmregistronoinicio
+msgid "  %s %s: %s no início"
+msgstr "  %s %s: %s at the start"
+
+#: ralinst.mensagens.cmtrocadaide
+msgid "pacotes da IDE que usam o %s antigo e deixam de carregar (continuam em Component > Install Packages, desmarcados): %s"
+msgstr "IDE packages that use the old %s and no longer load (they stay in Component > Install Packages, unchecked): %s"
+
+#: ralinst.mensagens.cmtrocaoutros
+msgid "componentes seus que usam o %s antigo e deixam de carregar; recompile-os contra o novo e marque-os de novo em Component > Install Packages: %s"
+msgstr "your components that use the old %s and no longer load; recompile them against the new one and check them again in Component > Install Packages: %s"
+
+#: ralinst.mensagens.cmtrocasemantiga
+msgid "o %s está sem o %s: entra o novo"
+msgstr "%s has no %s: the new one goes in"
+
+#: ralinst.mensagens.cmtrocaversao
+msgid "%s %s do %s é anterior ao %s que o RAL exige: a IDE passa a usar o novo; o antigo fica na pasta dela, e desinstalar o RAL o traz de volta"
+msgstr "%s %s of %s is older than %s, which RAL requires: the IDE will use the new one; the old one stays in its folder, and uninstalling RAL brings it back"
+
+#: ralinst.mensagens.emacaosubstituir
+msgid "substituir-pacotes precisa de \"pacotes\" e de \"sufixo\" (_ e letras ou números)"
+msgstr "substituir-pacotes needs \"pacotes\" and \"sufixo\" (_ and letters or digits)"
+
+#: ralinst.mensagens.emminimoincompleto
+msgid "\"minimo\" é só do delphi e precisa de \"versao\", \"unidade\", \"arquivo\", \"expressao\" e \"pasta-ide\""
+msgstr "\"minimo\" is only for delphi and needs \"versao\", \"unidade\", \"arquivo\", \"expressao\" and \"pasta-ide\""
 
 #: ralinst.mensagens.wmdelphidesconhecido
 msgid "Versão do Delphi que este instalador não conhece: atualize o instalador."

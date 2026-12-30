@@ -1523,8 +1523,9 @@ antes, e comparar número a número, nunca como texto (`v1.10` > `v1.9`).
   arquivo.
 - Atualização do Indy pelo próprio instalador (baixar, compilar e instalar os
   pacotes do Indy com o sufixo da IDE) entra no escopo ou fica como
-  pré-requisito documentado? Pela F7 ela é uma receita como as outras — o que
-  falta decidir é se o instalador mexe no Indy que veio com a IDE.
+  pré-requisito documentado? **Respondido pelo dono em 30/12/2026:** atualiza,
+  nas versões em que o Indy não é compatível, quando o usuário escolhe o
+  `IndyRAL`. Feito na F23, sem tocar na pasta da IDE.
 - As receitas de dependência ficam no repositório do RAL, junto do manifesto, ou
   num repositório próprio com ciclo de vida separado? Elas mudam quando a
   *dependência* muda, não quando o RAL muda.
@@ -1818,9 +1819,8 @@ intacta; a lista de uma pasta sem a marca vem vazia.
   instalador não sabe onde ele fica.
 - Dependências nas outras plataformas do Delphi (F17): `plataformas` por ação
   `libpath` na receita.
-- O Indy (em aberto na §8) — recomendação: não mexer no Indy da IDE; baixar e
-  compilar só onde a IDE não tem nenhum (Lazarus, por receita; Delphi, só se o
-  `.dcp` não existir).
+- O Indy: resolvido na F23 (o da IDE fica onde está; o novo entra ao lado, onde o
+  dela é anterior ao 10.6.2 ou não existe).
 
 **Pronto quando:** marcar `SaguiRAL` num Delphi 13 sem a libsagui (cópia do
 registro) baixa a libsagui, põe as DLLs em `redist\win32` e `redist\win64`, e o
@@ -1975,8 +1975,7 @@ entra; se a IDE tinha o RAL de outra pasta, trocar de fontes tira esses pacotes
 de `tests/fechamento` depois das correções: 99 conferências, nenhuma falha.
 Falta: rodar a `tests/varredura` (amostra e `--todas` no ambiente do dono) para
 encher `verificadas.json`; instalação real numa máquina limpa pela tela; o
-migrador (PLANO_MIGRADOR); Indy no Delphi continua sendo o da IDE (a ação `dpk`
-só aceita uma pasta por BDS, e o Indy reparte os pacotes em três).
+migrador (PLANO_MIGRADOR). (O Indy no Delphi, que faltava aqui, é a F23.)
 **24/10/2026 (sem commit):** conferido no Linux (FPC 3.2.3 / Lazarus 4.6).
 `RALInstaller` (Linux64) e `ralcli` compilam com `lazbuild -B`. `catalogo`, `compatibilidade`,
 `recibos`, `traducao`, `situacao` (40/40) e `atualizacao` passam.
@@ -2051,6 +2050,51 @@ só aceita uma pasta por BDS, e o Indy reparte os pacotes em três).
   o Zeos intacto, aviso do DPM só no 13; desfazer devolve a chave ao que era.
 - Falta: com o dono, as duas IDEs abertas ao mesmo tempo com a paleta do RAL (carga real das bpl
   pela IDE) e a desinstalação pela tela; o `tests/fechamento` completo contra a 2.0 final.
+
+### F23 — Indy antigo do Delphi *(pedido de 30/12/2026)*
+
+**Pedido do dono:** "o Instalador deve atualizar o Indy nas versões em que ele não
+esteja na versão compatível se o usuário optar por instalar o IndyRAL".
+
+**Quais Delphi** (`IdVers.inc` de cada um): XE2 10.5.8.0 e XE5 10.6.0.5040 trocam; 10
+Seattle 10.6.2.5311, Berlin 10.6.2.5341, Tokyo/Rio 10.6.2.5366, 10.4 a 12 10.6.2 e 13
+10.6.3.11 ficam com o deles. A decisão é pela versão lida no disco, não por uma lista. Vale
+do XE em diante: a IDE do 2010 não aceita a troca, e o 7 fica para depois.
+
+**Desenho.** O Indy da IDE não é apagado nem sobrescrito (não precisa de administrador, e
+voltar é só registro):
+- receita `indy.json`: `minimo` (a versão exigida e como ler a que está em uso), a ação
+  `substituir-pacotes` e `libpath` com `inicio`; tag testada `Indy-10.6.3.15`;
+- os `.dpk` são gerados com o nome dos da IDE (`IndyCore.dcp`, o do `requires` do RAL) e o
+  `.bpl` com sufixo próprio (`IndyCore190_1063.bpl`): o Windows procura primeiro na pasta
+  do `bds.exe`, onde está o `IndyCore190.bpl` antigo;
+- os fontes, os `.dcp` e, do XE3 em diante, `$(BDS)\source\indy\implementation` vão para o
+  começo do library path (sem esta última, REST e DataSnap param com F2051);
+- os pacotes da IDE que carregam o Indy antigo (`dclIndyCore`, `dclIndyProtocols`,
+  `dclIPIndyImpl`, `dclWindowsAzureManagement`, `dclMetropolisUILiveTile`), achados pela
+  tabela de imports (`RALInst.ImportsPE`), vão para `Disabled Packages`: continuam em
+  Component > Install Packages, desmarcados. Componente do usuário na mesma situação
+  também, com aviso próprio para recompilar;
+- pacote de `Known IDE Packages` que dependa do antigo: não troca, com o motivo;
+- compila antes de tocar no registro. O plano mostra a troca antes, e o recibo desfaz.
+- Indy já trocado à mão (`IndyCore190.dcp`) é usado como está: o RAL compila de uma cópia do
+  `.dpk` com o `requires` sufixado (`ArquivoACompilar`).
+- Só o `requires` ou o próprio `IndyRAL` (`pacotes-ral`) disparam a troca. Na 1.2.1 o
+  `IndyRAL.dpk` não declara o Indy, e o `.dproj` do `RALDBFireDACObjects` o cita sem usar.
+
+**Estado (30/12/2026): feito.** Provado na VM, sobre cópias do registro: XE5 e XE2 (este
+sem Indy nenhum na pasta), Win32 e Win64, instalam o Indy 10.6.3.15 e o RAL 2.0; os
+pacotes registrados carregam juntos num programa que imita a IDE, e os desligados são
+exatamente os que falham se ficarem ligados; segunda rodada não muda nada; desinstalar
+devolve o registro igual ao de antes; falha no Indy ou no RAL também; Seattle e 13 usam o
+Indy deles; sem `IndyRAL` nada muda. `tests/compatibilidade --testes` (seção F23, 24
+casos).
+
+**Limites e falta:** Delphi XE não testado (não há nesta máquina; XE3, XE4 e XE6 a XE8
+também não). Não aberto numa IDE de verdade com a tela. No XE2, projeto que usa DataSnap
+HTTP (`IndyPeerImpl`) não compila com o Indy novo: a unit da IDE não acompanha (documentado
+na wiki). O IndyRAL tirado sozinho, com o RAL ficando, deixa o Indy novo; ele volta quando o
+RAL é desinstalado.
 
 ## Ajustes de usabilidade (08/12)
 

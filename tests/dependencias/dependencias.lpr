@@ -40,7 +40,7 @@ end;
 function NomesAcoes(ABloco: TBlocoIDE): string;
 const
   Nomes: array[TTipoAcao] of string = ('variavel', 'libpath', 'dpk', 'lpk',
-    'copiar-arquivo');
+    'copiar-arquivo', 'substituir-pacotes');
 var
   vInt: integer;
 begin

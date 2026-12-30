@@ -277,7 +277,9 @@ var
   vDelphi: TInstalacaoDelphi;
   {$ENDIF}
 begin
-  vChave := AIDE.RootDir + '|' + AReceita.Nome;
+  // o que a rodada pede tambem decide (F23: Win64 e so runtime)
+  vChave := AIDE.RootDir + '|' + AReceita.Nome + '|' + BoolToStr(FWin64, '1', '0') +
+            BoolToStr(FSoRuntime, '1', '0') + BoolToStr(FSomenteLibraryPath, '1', '0');
   vIdx := FDeteccoes.IndexOfName(vChave);
   if vIdx >= 0 then
     Exit(FDeteccoes.ValueFromIndex[vIdx]);
@@ -300,6 +302,10 @@ begin
     try
       DesviosDeTeste(vDelphi);
       vDelphi.Manifesto := FManifesto;
+      if FWin64 and (AIDE.Plataformas.IndexOf('win64') >= 0) then
+        vDelphi.Plataformas.Add('win64');
+      vDelphi.SoRuntime := FSoRuntime;
+      vDelphi.SomenteLibraryPath := FSomenteLibraryPath;
       Result := vDelphi.DependenciaInstalada(AReceita);
     finally
       vDelphi.Free;

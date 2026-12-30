@@ -2,12 +2,13 @@
 /// recipe per dependency says where to download it from, what it provides (the
 /// variables and packages RAL packages declare to require), how to detect it is
 /// already installed, and what to do in each IDE. The action vocabulary is
-/// CLOSED: variavel, libpath, dpk, lpk. There is no "run this command": the
-/// recipe comes from the network, and a recipe able to run anything would make
-/// the installer an attack vector (copiar-arquivo only copies a file of the
-/// dependency into the installation's redist folder). An action or field the
-/// installer does not
-/// know refuses the whole recipe, by name. Who needs which recipe comes from the
+/// CLOSED: variavel, libpath, dpk, lpk, copiar-arquivo, substituir-pacotes.
+/// There is no "run this command": the recipe comes from the network, and a
+/// recipe able to run anything would make the installer an attack vector
+/// (copiar-arquivo only copies a file of the dependency into the installation's
+/// redist folder). An action or field the installer does not know refuses the
+/// whole recipe, by name. "minimo" (F23) is for what the Delphi IDE itself
+/// brings, as Indy: an IDE whose copy is older gets the recipe's one, beside it. Who needs which recipe comes from the
 /// RAL packages themselves: requires ('ZComponent', 'indylaz', 'mormot2'), the
 /// search path variables ($(mormot2) in SynopseRAL.dproj) and, for what is
 /// declared nowhere (uniGUI), the recipe's explicit "pacotes-ral" list. The
@@ -114,21 +115,51 @@ type
     destructor Destroy; override;
   end;
 
+  /// F23, Delphi: the dependency comes with the IDE, and only a copy from
+  /// Versao on serves RAL (the Indy: 10.6.2). The copy in use is the one of the
+  /// first library path folder holding Arquivo (or the unit Unidade).
+  TVersaoMinima = class
+  public
+    /// File that tells the version ('IdVers.inc')
+    Arquivo: string;
+    /// IDE range the rule speaks of; outside it the IDE's copy is not judged
+    Condicao: TCondicaoIDE;
+    /// The version is its first group
+    Expressao: string;
+    /// First Delphi known to bring a copy that serves ('10'), for an IDE
+    /// installed without the sources
+    IDETraz: string;
+    /// Where the IDE keeps Arquivo, relative to its root
+    PastaIDE: string;
+    /// A unit of the dependency, without extension ('IdGlobal')
+    Unidade: string;
+    Versao: string;
+    constructor Create;
+    destructor Destroy; override;
+    /// The version Arquivo (full name) tells; '' when it does not
+    function LerVersao(const AArquivo: string): string;
+  end;
+
   /// Kind of recipe action (the closed vocabulary).
-  TTipoAcao = (taVariavel, taLibPath, taDpk, taLpk, taCopiarArquivo);
+  TTipoAcao = (taVariavel, taLibPath, taDpk, taLpk, taCopiarArquivo, taSubstituir);
 
   /// One action of a recipe.
   TAcaoReceita = class
   public
     /// lpk: file relative to the root
     Arquivo: string;
-    /// copiar-arquivo: files relative to the root ('*' in a part of the path)
+    /// copiar-arquivo: files relative to the root ('*' in a part of the path);
+    /// substituir-pacotes: the .dpk files, without the IDE suffix and the
+    /// extension ('Lib/Core/IndyCore')
     Arquivos: TStringList;
     /// libpath: paths, with {raiz} or $(variable)
     Caminhos: TStringList;
     /// copiar-arquivo: the IDE range it holds for (brotli's DLL in Win32 only
-    /// before Delphi 10.1, which links the .obj)
+    /// before Delphi 10.1, which links the .obj); libpath: the same
     Condicao: TCondicaoIDE;
+    /// libpath: the folders go before the IDE's own (a newer copy of what the
+    /// IDE brings)
+    Inicio: boolean;
     /// lpk: mode 'instalar' (True) or 'link' (only registers); dpk: install
     /// the design packages in the IDE
     Instalar: boolean;
@@ -142,7 +173,9 @@ type
     /// that gets RAL's library path
     Plataformas: TStringList;
     Tipo: TTipoAcao;
-    /// variavel: value ({raiz} = the dependency folder)
+    /// variavel: value ({raiz} = the dependency folder); substituir-pacotes:
+    /// what the .bpl name gets after the IDE suffix ('_1063'), so that it is
+    /// never mistaken for the IDE's
     Valor: string;
     constructor Create;
     destructor Destroy; override;
@@ -163,6 +196,9 @@ type
     /// Names RAL packages require that this dependency provides
     FornecePacotes: TStringList;
     ForneceVariaveis: TStringList;
+    /// Delphi: the IDE brings the dependency, which serves from a version on
+    /// (nil = no such rule)
+    Minimo: TVersaoMinima;
     /// Delphi: .dcp files of the dependency (with wildcard: AnyDAC_Comp_D*) the
     /// RAL package compiles against (-LU); without it dcc32 embeds its units in
     /// the .bpl, and the IDE refuses the package beside its own
@@ -308,6 +344,40 @@ begin
     Result := vRegex.Exec(ATexto);
   finally
     vRegex.Free;
+  end;
+end;
+
+{ TVersaoMinima }
+
+constructor TVersaoMinima.Create;
+begin
+  inherited Create;
+  Condicao := TCondicaoIDE.Create;
+end;
+
+destructor TVersaoMinima.Destroy;
+begin
+  Condicao.Free;
+  inherited Destroy;
+end;
+
+function TVersaoMinima.LerVersao(const AArquivo: string): string;
+var
+  vTexto: TStringList;
+  vRegex: TRegExpr;
+begin
+  Result := '';
+  if not FileExists(AArquivo) then
+    Exit;
+  vTexto := TStringList.Create;
+  vRegex := TRegExpr.Create(Expressao);
+  try
+    vTexto.LoadFromFile(AArquivo);
+    if vRegex.Exec(vTexto.Text) then
+      Result := vRegex.Match[1];
+  finally
+    vRegex.Free;
+    vTexto.Free;
   end;
 end;
 
@@ -604,6 +674,7 @@ end;
 
 destructor TBlocoIDE.Destroy;
 begin
+  Minimo.Free;
   Busca.Free;
   Verificacoes.Free;
   PacotesLigados.Free;
@@ -664,9 +735,13 @@ begin
   for vNome in APacote.Externos do
     if vBloco.FornecePacotes.IndexOf(vNome) >= 0 then
       Exit(True);
-  for vNome in APacote.Implicitos do
-    if vBloco.FornecePacotes.IndexOf(vNome) >= 0 then
-      Exit(True);
+  // o que a IDE ja traz so e trocado por quem o exige: na 1.x o .dproj do
+  // RALDBFireDACObjects cita o Indy sem usar, e o do IndyRAL usa (e por isso
+  // que ele esta em "pacotes-ral")
+  if vBloco.Minimo = nil then
+    for vNome in APacote.Implicitos do
+      if vBloco.FornecePacotes.IndexOf(vNome) >= 0 then
+        Exit(True);
   for vNome in APacote.Variaveis do
     if vBloco.ForneceVariaveis.IndexOf(vNome) >= 0 then
       Exit(True);
@@ -764,6 +839,35 @@ var
     vPastas: TJSONObject;
     vVerif: TVerificacao;
     vErroCond: string;
+
+    procedure LerMinimo(AObj: TJSONObject);
+    begin
+      ConferirCampos(AObj, ['versao', 'unidade', 'arquivo', 'expressao', 'pasta-ide',
+        'ide-traz', 'comentario', 'delphi-min', 'delphi-max'], AIDE + '.minimo');
+      ABloco.Minimo := TVersaoMinima.Create;
+      ABloco.Minimo.Versao := AObj.Get('versao', '');
+      ABloco.Minimo.Unidade := AObj.Get('unidade', '');
+      ABloco.Minimo.Arquivo := AObj.Get('arquivo', '');
+      ABloco.Minimo.Expressao := AObj.Get('expressao', '');
+      ABloco.Minimo.PastaIDE := AObj.Get('pasta-ide', '');
+      ABloco.Minimo.IDETraz := AObj.Get('ide-traz', '');
+      if (AIDE <> 'delphi') or (ABloco.Minimo.Versao = '') or
+         (ABloco.Minimo.Unidade = '') or (ABloco.Minimo.Arquivo = '') or
+         (ABloco.Minimo.Expressao = '') or (ABloco.Minimo.PastaIDE = '') then
+        Falhar(emMinimoIncompleto)
+      else if not NomeDelphiValido(ABloco.Minimo.IDETraz) then
+        Falhar(Format(emDelphiDesconhecido, [ABloco.Minimo.IDETraz]))
+      else if not ABloco.Minimo.Condicao.Ler(AObj, vErroCond) then
+        Falhar(AIDE + '.minimo: ' + vErroCond)
+      else
+        try
+          CasaExpressao('', ABloco.Minimo.Expressao);
+        except
+          on E: Exception do
+            Falhar(Format(emVerificacaoExpressao, [E.Message]));
+        end;
+    end;
+
   begin
     if ANo = nil then
       Exit;
@@ -774,7 +878,9 @@ var
     end;
     vObj := TJSONObject(ANo);
     ConferirCampos(vObj, ['fornece', 'deteccao', 'acoes', 'pacotes-ligados',
-                          'verificacoes', 'busca', 'comentario'], AIDE);
+                          'verificacoes', 'busca', 'minimo', 'comentario'], AIDE);
+    if vObj.Get('minimo', TJSONObject(nil)) <> nil then
+      LerMinimo(vObj.Get('minimo', TJSONObject(nil)));
     LerLista(vObj.Find('busca'), ABloco.Busca, AIDE + '.busca');
     if (ABloco.Busca.Count > 0) and (AIDE <> 'delphi') then
       Falhar(emReceitaBusca);
@@ -873,8 +979,11 @@ var
         else if vNomeAcao = 'libpath' then
         begin
           vAcao.Tipo := taLibPath;
-          ConferirCampos(vItem, ['acao', 'caminhos', 'plataformas', 'comentario'],
-                         AIDE + '.acoes[libpath]');
+          ConferirCampos(vItem, ['acao', 'caminhos', 'plataformas', 'inicio',
+            'delphi-min', 'delphi-max', 'comentario'], AIDE + '.acoes[libpath]');
+          vAcao.Inicio := vItem.Get('inicio', False);
+          if not vAcao.Condicao.Ler(vItem, vErroCond) then
+            Falhar(AIDE + '.acoes[libpath]: ' + vErroCond);
           LerLista(vItem.Find('caminhos'), vAcao.Caminhos, 'libpath.caminhos');
           LerLista(vItem.Find('plataformas'), vAcao.Plataformas,
                    'libpath.plataformas');
@@ -895,6 +1004,23 @@ var
             Falhar(emAcaoCopiar)
           else if not vAcao.Condicao.Ler(vItem, vErroCond) then
             Falhar(AIDE + '.acoes[copiar-arquivo]: ' + vErroCond);
+          for vCampo := 0 to Pred(vAcao.Arquivos.Count) do
+            if (Pos('..', vAcao.Arquivos[vCampo]) > 0) or
+               (Pos(':', vAcao.Arquivos[vCampo]) > 0) or
+               (Copy(vAcao.Arquivos[vCampo], 1, 1) = '/') then
+              Falhar(Format(emVerificacaoArquivo, [vAcao.Arquivos[vCampo]]));
+        end
+        else if (vNomeAcao = 'substituir-pacotes') and (AIDE = 'delphi') then
+        begin
+          // F23: os pacotes que a IDE ja traz, numa versao mais nova, ao lado
+          // dos dela; o sufixo do .bpl e o que os separa
+          vAcao.Tipo := taSubstituir;
+          ConferirCampos(vItem, ['acao', 'pacotes', 'sufixo', 'comentario'],
+                         AIDE + '.acoes[substituir-pacotes]');
+          LerLista(vItem.Find('pacotes'), vAcao.Arquivos, 'substituir-pacotes.pacotes');
+          vAcao.Valor := vItem.Get('sufixo', '');
+          if (vAcao.Arquivos.Count = 0) or not CasaExpressao(vAcao.Valor, '^_\w+$') then
+            Falhar(emAcaoSubstituir);
           for vCampo := 0 to Pred(vAcao.Arquivos.Count) do
             if (Pos('..', vAcao.Arquivos[vCampo]) > 0) or
                (Pos(':', vAcao.Arquivos[vCampo]) > 0) or
