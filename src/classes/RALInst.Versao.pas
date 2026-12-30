@@ -10,7 +10,7 @@ interface
 
 const
   /// Version of this installer
-  VersaoInstalador = '1.1';
+  VersaoInstalador = '1.1.1';
 
   /// Where the installer releases live: the RAL repository itself, with tags of
   /// their own (RAL uses v1.0, 1.1...; the installer, instalador-v1.1)
