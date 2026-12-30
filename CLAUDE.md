@@ -39,7 +39,8 @@ others are generated from by `.agents/tools/pkgversions`) and `pkg/Lazarus` (`.l
 - `PascalRAL.inc` is included by relative path (`{$I ..\core\PascalRAL.inc}`).
 - The files in `pkg/` are the source of truth, edited by hand or by the IDE (skill
   `ral-packages`); in Delphi only the master `pkg/Delphi/D130`, then `pkgversions`
-  regenerates the other version folders (`{$LIBSUFFIX}` with the Embarcadero suffix,
+  regenerates the other version folders (`{$LIBSUFFIX}` and the `.dproj`'s `<DllSuffix>`
+  with the Embarcadero suffix: the IDE reads only the second and erases the first without it,
   `ProjectVersion`, `compiled\D<version>`, packages the version lacks left out), and
   every runtime package a `.dpk` uses is in its `requires` (the DPM ignores
   `DCC_UsePackage`); `Assets/src/_gerardcr.bat` rebuilds the Delphi `.dcr` from one `.rc`

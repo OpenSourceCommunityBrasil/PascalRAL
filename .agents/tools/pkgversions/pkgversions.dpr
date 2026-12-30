@@ -1,8 +1,9 @@
 { Generates the Delphi package folders of every Delphi version (pkg/Delphi/D<version>)
   from the master folder pkg/Delphi/D130, or checks (-check) that they are what the
   master and the version table make of them. A copy differs from the master only in
-  the LIBSUFFIX directive of each .dpk, the ProjectVersion, output folder and platforms of each
-  .dproj, and the packages that do not exist in that version (left out, also from the
+  the LIBSUFFIX directive of each .dpk, the DllSuffix (the same suffix, the one the IDE reads:
+  it ignores and erases a LIBSUFFIX the project lacks), ProjectVersion, output folder and
+  platforms of each .dproj, and the packages that do not exist in that version (left out, also from the
   .groupproj). }
 program pkgversions;
 
@@ -360,6 +361,8 @@ begin
   begin
     Result := ReplaceOnce(Result, '<ProjectVersion>' + AMaster.ProjectVersion + '</ProjectVersion>',
       '<ProjectVersion>' + AVersion.ProjectVersion + '</ProjectVersion>', AFile);
+    Result := ReplaceOnce(Result, '<DllSuffix>' + AMaster.Suffix + '</DllSuffix>',
+      '<DllSuffix>' + AVersion.Suffix + '</DllSuffix>', AFile);
     Result := StringReplace(Result, 'compiled\' + AMaster.Folder + '\',
       'compiled\' + AVersion.Folder + '\', [rfReplaceAll]);
     Result := FixPlatforms(Result, AVersion);
@@ -461,9 +464,14 @@ begin
         if Pos('{$LIBSUFFIX ''' + AMaster.Suffix + '''}', vText) = 0 then
           Problem(AFiles[vIndex] + ': no {$LIBSUFFIX ''' + AMaster.Suffix + '''}');
       end
-      else if (vExt = '.dproj') and
-        (Pos('<ProjectVersion>' + AMaster.ProjectVersion + '</ProjectVersion>', vText) = 0) then
-        Problem(AFiles[vIndex] + ': ProjectVersion is not ' + AMaster.ProjectVersion);
+      else if vExt = '.dproj' then
+      begin
+        if Pos('<ProjectVersion>' + AMaster.ProjectVersion + '</ProjectVersion>', vText) = 0 then
+          Problem(AFiles[vIndex] + ': ProjectVersion is not ' + AMaster.ProjectVersion);
+        if Pos('<DllSuffix>' + AMaster.Suffix + '</DllSuffix>', vText) = 0 then
+          Problem(AFiles[vIndex] + ': no <DllSuffix>' + AMaster.Suffix +
+            '</DllSuffix>: the IDE would drop the LIBSUFFIX of the .dpk');
+      end;
     end;
     for vVersion := Low(cVersions) to High(cVersions) do
     begin

@@ -25,6 +25,10 @@ Pascal tool `.agents/tools/pkgversions` from the master and its version table:
 - each `.dpk` has `{$LIBSUFFIX '<n>'}` with the Embarcadero suffix written out (`370` in
   13, `290` in 12, `160` in XE2; never `AUTO`): the `.bpl` is `IndyRAL370.bpl`, while the
   package and its `.dcp` keep the plain name, so every `requires IndyRAL` stays valid;
+- each `.dproj` has `<DllSuffix><n></DllSuffix>` (base group, after `<GenPackage>`) with
+  the same suffix. The IDE reads only this one: without it, it looks for `IndyRAL.bpl`,
+  which nobody writes, erases the `{$LIBSUFFIX}` of the `.dpk` when it saves, and the
+  packages that require this one stop loading ("Can't load package");
 - each `.dproj` has the version's `ProjectVersion` (the master `20.4`: the DPM reads
   20.0-20.3 as Delphi 12), its platforms, and `DCC_DcuOutput` in
   `compiled\D<version>\$(Platform)\$(Config)\<Name>`, so two IDEs never share `.dcu`;
@@ -127,7 +131,7 @@ Copy the closest existing package (`RALPluginTLSPackage` for a small run+design 
 `RALModuleSOAPPackage` + `RALModuleSOAPDsgn` for a runtime/design pair) and change:
 
 - `.dpk`: `package` name, `{$DESCRIPTION 'PascalRAL | ...'}`, `{$R '<Name>.dcr'}` (only
-  with icons), `{$LIBSUFFIX '370'}`, `requires` (at least `PascalRAL`), `contains`.
+  with icons), `{$LIBSUFFIX '370'}` (and `<DllSuffix>370</DllSuffix>` in the `.dproj`), `requires` (at least `PascalRAL`), `contains`.
 - `.dproj`: every occurrence of the old name, a **new `ProjectGuid`**, `DCC_Description`,
   `DCC_UsePackage` (`rtl;PascalRAL;...`), `DCC_DcuOutput`
   (`..\..\..\..\compiled\D130\$(Platform)\$(Config)\<Name>`), the `DCCReference` items.
