@@ -28,13 +28,21 @@ uses
 type
   /// Outcome of one package.
   TResultadoPacote = record
+    /// The package is not made for this platform (its .dproj, design-time only,
+    /// or it needs one that is not): skipped, and nobody's failure
+    Ausente: boolean;
     Bpl: string;
     Dcp: string;
+    /// The unit or package of someone else the compiler did not find
+    Faltando: string;
     Motivo: string;
     Nome: string;
     Ok: boolean;
     Pulado: boolean;
     Segundos: double;
+    /// The third-party library it uses is not compiled for this platform
+    /// (PacotesSemDependencia): skipped, and tried again in the next run
+    SemDependencia: boolean;
     TamanhoBpl: int64;
   end;
 
@@ -48,6 +56,7 @@ type
     FIDE: TIDEInstance;
     FLog: TLogLinha;
     FPacotesExtras: TStringList;
+    FPacotesSemDependencia: TStringList;
     FPastaBpl: string;
     FPastaDcp: string;
     FPastaDcu: string;
@@ -113,6 +122,9 @@ type
     /// Already resolved dependency .dcp files (AnyDAC_Comp_D16) that enter the
     /// -LU of every package: only what the package really uses is linked
     property PacotesExtras: TStringList read FPacotesExtras;
+    /// name=reason of the packages whose third-party library is missing on this
+    /// platform only: they and who needs them are skipped
+    property PacotesSemDependencia: TStringList read FPacotesSemDependencia;
     /// Output: by default <BDSCOMMONDIR>\Bpl and \Dcp, where the IDE looks
     property PastaBpl: string read FPastaBpl write FPastaBpl;
     property PastaDcp: string read FPastaDcp write FPastaDcp;
@@ -248,6 +260,8 @@ begin
   FCaminhosExtras := TStringList.Create;
   FCaminhosPrimeiro := TStringList.Create;
   FPacotesExtras := TStringList.Create;
+  FPacotesSemDependencia := TStringList.Create;
+  FPacotesSemDependencia.CaseSensitive := False;
 
   if (FCatalogo <> nil) and (FCatalogo.Origem is TOrigemLocal) then
     FRaizFontes := TOrigemLocal(FCatalogo.Origem).Raiz;
@@ -256,6 +270,7 @@ end;
 
 destructor TBuildDelphi.Destroy;
 begin
+  FPacotesSemDependencia.Free;
   FPacotesExtras.Free;
   FCaminhosPrimeiro.Free;
   FCaminhosExtras.Free;
@@ -679,7 +694,19 @@ begin
   begin
     AResultado.Pulado := True;
     AResultado.Ok := False;
+    AResultado.Ausente := True;
     AResultado.Motivo := Format(cmBuildPlataformaDproj, [FPlataforma]);
+    Exit(True);
+  end;
+
+  // a biblioteca de terceiro existe na IDE, mas nao nesta plataforma: o
+  // compilador so diria E2202
+  if FPacotesSemDependencia.IndexOfName(APacote.Nome) >= 0 then
+  begin
+    AResultado.Pulado := True;
+    AResultado.Ok := False;
+    AResultado.SemDependencia := True;
+    AResultado.Motivo := FPacotesSemDependencia.Values[APacote.Nome];
     Exit(True);
   end;
 
@@ -703,6 +730,7 @@ begin
   begin
     AResultado.Pulado := True;
     AResultado.Ok := False;
+    AResultado.Ausente := True;
     AResultado.Motivo := Format(cmBuildSemDesignide, [FPlataforma]);
     Exit(True);
   end;
@@ -808,6 +836,7 @@ begin
         vFaltando := UnidadeFaltando(vExec.Saida);
         if vFaltando <> '' then
         begin
+          AResultado.Faltando := vFaltando;
           AResultado.Motivo := Format(cmBuildUnidadeAusente, [vFaltando]);
           Logar('  ' + AResultado.Motivo + wmBuildUnidadeAusente);
         end
@@ -859,7 +888,7 @@ var
   vInt, vDep: integer;
   vPacote: TPacote;
   vResultado: TResultadoPacote;
-  vFalhados, vAusentes: TStringList;
+  vFalhados, vAusentes, vSemDependencia: TStringList;
   vCulpado: string;
 begin
   Result := True;
@@ -913,7 +942,9 @@ begin
 
   vFalhados := TStringList.Create;
   vAusentes := TStringList.Create;
+  vSemDependencia := TStringList.Create;
   try
+    vSemDependencia.CaseSensitive := False;
     vFalhados.CaseSensitive := False;
     vAusentes.CaseSensitive := False;
     for vInt := 0 to Pred(APacotes.Count) do
@@ -943,8 +974,15 @@ begin
         // o que so faltou nesta plataforma nao e falha de ninguem
         if vAusentes.IndexOf(vCulpado) >= 0 then
         begin
+          vResultado.Ausente := True;
           vResultado.Motivo := Format(cmBuildDependeAusente, [vCulpado, FPlataforma]);
           vAusentes.Add(vPacote.Nome);
+        end
+        else if vSemDependencia.IndexOf(vCulpado) >= 0 then
+        begin
+          vResultado.SemDependencia := True;
+          vResultado.Motivo := Format(cmBuildDependeAusente, [vCulpado, FPlataforma]);
+          vSemDependencia.Add(vPacote.Nome);
         end
         else
           vResultado.Motivo := Format(cmBuildDependeFalhou, [vCulpado]);
@@ -965,7 +1003,10 @@ begin
         if not vResultado.Ok then
         begin
           vFalhados.Add(vPacote.Nome);
-          vAusentes.Add(vPacote.Nome);
+          if vResultado.SemDependencia then
+            vSemDependencia.Add(vPacote.Nome)
+          else
+            vAusentes.Add(vPacote.Nome);
         end;
       end
       else
@@ -977,6 +1018,7 @@ begin
       FResultados[High(FResultados)] := vResultado;
     end;
   finally
+    vSemDependencia.Free;
     vAusentes.Free;
     vFalhados.Free;
   end;

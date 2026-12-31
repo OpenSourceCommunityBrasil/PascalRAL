@@ -225,6 +225,12 @@ resourcestring
     'rode o instalador de novo';
   cmDependeDeFora = 'depende de %s, que ficou de fora';
   cmDependenciaPara = 'Dependência %s (para %s)';
+  cmDepCompletando = '  %s não está compilado para %s nesta IDE; compilando dos fontes dele, em %s';
+  cmDepSemPlataforma = '%s não está compilado para %s nesta IDE';
+  wmDepSemPlataforma = '%s está instalado nesta IDE, mas não compilado para %s; só nessa plataforma ficam de fora: %s. Para tê-los nela, compile os pacotes dele para essa plataforma na IDE e instale de novo';
+  cmPlanoDepCompletar = '      falta em %s: compilar dos fontes dela, em %s';
+  cmPlanoDepSemPlataforma = '      falta em %s, e os fontes dela não foram achados: %s fica de fora nessa plataforma';
+  cmFalhaAcaoDependente = 'resolva a falha daquele pacote e instale de novo';
   cmDepFalhou = 'a instalação de %s falhou (detalhes acima)';
   cmDepInstalandoDe = '  instalando de %s';
   cmDepNaoVerificavel = '  %s em %s: não deu para saber o commit (sem marca do ' +

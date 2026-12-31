@@ -50,6 +50,14 @@ type
     FCaminhosExtras: TStringList;
     /// F23: platform=folder searched before the IDE's own
     FCaminhosPrimeiro: TStringList;
+    /// 'win64=folder' of the .dcp files of what the user installed, when it is
+    /// not where the build already looks
+    FCaminhosPlataforma: TStringList;
+    /// 'win64|package=reason': what waits for a library of someone else that is
+    /// not compiled for the platform
+    FSemDependencia: TStringList;
+    /// The same, one warning per library: it is not an error of the run
+    FAvisosPlataforma: TStringList;
     /// The catalog of this IDE (F22: its folder in a 2.0 tree)
     FCatalogo: TCatalogo;
     /// The catalog the run was given (F22: the whole tree)
@@ -133,9 +141,25 @@ type
     procedure Analisar(ALista: TList; AFora: TStrings);
     /// Notes a written .bpl/.dcp (size and date) for the receipt
     procedure AnotarArquivo(const AArquivo: string);
+    /// A package that failed on a platform goes to the block of failures
+    procedure AnotarFalha(const AResultado: TResultadoPacote;
+      const APlataforma: string);
     /// F14: the staging copies of a result go to the IDE folders (ABpl, ADcp)
     procedure AnotarPromocao(const AResultado: TResultadoPacote;
       const ABpl, ADcp: string);
+    /// The .dcp of a recipe name (ANome may have a wildcard) in a folder, with
+    /// or without the IDE's package suffix; '' = not there
+    function AcharDcp(const APasta, ANome: string): string;
+    /// Is a dependency the IDE already has, found by its .dcp in Win32, there
+    /// for the platform too? APasta: the folder of that .dcp
+    function DcpNaPlataforma(AReceita: TReceita; const APlataforma: string;
+      out APasta: string): boolean;
+    /// The folder of the installed dependency that has the .dpk files of this
+    /// Delphi ('' = the sources are not on this machine)
+    function RaizInstalada(AReceita: TReceita; out APastaDpk: string): string;
+    /// The installed dependency lacks one of the run's platforms: compiles it
+    /// from its own sources; without them, who uses it is left out there
+    procedure CompletarPlataformas(AReceita: TReceita; ALista: TList);
     /// Runs the recipe actions for this IDE
     function AplicarDependencia(AReceita: TReceita; const ARaiz: string): boolean;
     /// The .bpl the build writes for the package on the platform
@@ -220,9 +244,10 @@ type
     /// F23: the recipe replaces packages of the IDE, and speaks of this one
     function Substitui(AReceita: TReceita): boolean;
     /// Compiles the packages of a folder of the dependency; ARaizDcp: where the
-    /// .dcp files go ('' = where the IDE keeps them)
+    /// .dcp files go ('' = where the IDE keeps them); ASoPlataforma: only that
+    /// one, all or nothing, leaving no file in the source folder
     function CompilarPasta(AReceita: TReceita; const ARaiz, APasta: string;
-      AInstalar, ASubstitui: boolean): boolean;
+      AInstalar, ASubstitui: boolean; const ASoPlataforma: string = ''): boolean;
     /// TDetectarDependencia for the compatibility check
     function DetectarNaIDE(AIDE: TIDEInstance; AReceita: TReceita): string;
     /// Library path of the run on every platform that gets it (F17): the
@@ -263,8 +288,9 @@ type
     procedure PlataformasDoPath(AResultado: TStrings);
     /// Output folder the IDE asks (Tools > Options > Library), else APadrao
     function PastaSaida(const APlataforma, AValor, APadrao: string): string;
-    /// Win32 library path folders holding the file; expanded
-    procedure PastasNoLibraryPath(const AArquivo: string; APastas: TStrings);
+    /// Library path folders holding the file; expanded
+    procedure PastasNoLibraryPath(const AArquivo: string; APastas: TStrings;
+      const APlataforma: string = 'win32');
     /// Installs or finds each required dependency; leaves out what lacks one
     /// (AFora: name=reason, when given)
     procedure PrepararDependencias(ALista: TList; AResultados: TStrings;
@@ -448,6 +474,20 @@ begin
     SysUtils.FindClose(vBusca);
 end;
 
+// como o recibo guarda: 'pulado' e definitivo, a rodada seguinte nem tenta; o
+// que so espera uma biblioteca de terceiro e tentado de novo
+function EstadoResultado(const AResultado: TResultadoPacote): string;
+begin
+  if AResultado.Ok then
+    Result := 'ok'
+  else if AResultado.SemDependencia then
+    Result := 'aguarda'
+  else if AResultado.Pulado then
+    Result := 'pulado'
+  else
+    Result := 'falhou';
+end;
+
 { TInstalacaoDelphi }
 
 procedure TInstalacaoDelphi.SetRaizFontes(const AValor: string);
@@ -477,6 +517,9 @@ begin
   FUsarIDE64 := True;
   FCaminhosExtras := TStringList.Create;
   FCaminhosPrimeiro := TStringList.Create;
+  FCaminhosPlataforma := TStringList.Create;
+  FSemDependencia := TStringList.Create;
+  FAvisosPlataforma := TStringList.Create;
   FAvisosTroca := TStringList.Create;
   FRegistrarTroca := TStringList.Create;
   FTirarDaIDE := TStringList.Create;
@@ -545,7 +588,7 @@ begin
 end;
 
 procedure TInstalacaoDelphi.PastasNoLibraryPath(const AArquivo: string;
-  APastas: TStrings);
+  APastas: TStrings; const APlataforma: string);
 var
   vItens: TStringList;
   vPasta, vValor: string;
@@ -555,11 +598,12 @@ begin
   try
     vItens.StrictDelimiter := True;
     vItens.Delimiter := ';';
-    vItens.DelimitedText := FRegistro.LerValor(FRegistro.ChaveLibrary('win32'),
+    vItens.DelimitedText := FRegistro.LerValor(FRegistro.ChaveLibrary(APlataforma),
                                                'Search Path');
     for vPasta in vItens do
     begin
-      vValor := ExcludeTrailingPathDelimiter(FRegistro.Expandir(Trim(vPasta)));
+      vValor := ExcludeTrailingPathDelimiter(FRegistro.Expandir(Trim(vPasta),
+                                                                APlataforma));
       if (vValor <> '') and (Pos('$(', vValor) = 0) and
          FileExists(IncludeTrailingPathDelimiter(vValor) + AArquivo) and
          (APastas.IndexOf(vValor) < 0) then
@@ -581,6 +625,28 @@ begin
       FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss', vBusca.TimeStamp);
     SysUtils.FindClose(vBusca);
   end;
+end;
+
+procedure TInstalacaoDelphi.AnotarFalha(const AResultado: TResultadoPacote;
+  const APlataforma: string);
+var
+  vCausa, vAcao: string;
+begin
+  vCausa := cmFalhaCompilador;
+  vAcao := cmFalhaAcaoCompilador;
+  if AResultado.Pulado then
+  begin
+    vCausa := AResultado.Motivo;
+    vAcao := cmFalhaAcaoDependente;
+  end
+  else if AResultado.Faltando <> '' then
+  begin
+    vCausa := Format(cmFalhaSemUnit, [AResultado.Faltando]);
+    vAcao := cmFalhaAcaoSemUnit;
+  end;
+  FFalhas.Adicionar(Format(cmFalhaPacoteFora, [AResultado.Nome + ' (' +
+                                               PlataformaRegistro(APlataforma) + ')']),
+                    vCausa, vAcao, IfThen(AResultado.Pulado, '', AResultado.Motivo));
 end;
 
 procedure TInstalacaoDelphi.AnotarPromocao(const AResultado: TResultadoPacote;
@@ -1299,12 +1365,197 @@ begin
   end;
 end;
 
+function TInstalacaoDelphi.AcharDcp(const APasta, ANome: string): string;
+var
+  vBusca: TSearchRec;
+  vPasta: string;
+begin
+  Result := '';
+  if (APasta = '') or not DirectoryExists(APasta) then
+    Exit;
+  vPasta := IncludeTrailingPathDelimiter(APasta);
+  if Pos('*', ANome) > 0 then
+  begin
+    if FindFirst(vPasta + ANome + '.dcp', faAnyFile, vBusca) = 0 then
+    begin
+      Result := vPasta + vBusca.Name;
+      SysUtils.FindClose(vBusca);
+    end;
+  end
+  else if FileExists(vPasta + ANome + '.dcp') then
+    Result := vPasta + ANome + '.dcp'
+  else if FileExists(vPasta + ANome + FIDE.SufixoPacote + '.dcp') then
+    Result := vPasta + ANome + FIDE.SufixoPacote + '.dcp';
+end;
+
+function TInstalacaoDelphi.DcpNaPlataforma(AReceita: TReceita;
+  const APlataforma: string; out APasta: string): boolean;
+var
+  vPastas, vItens: TStringList;
+  vInt: integer;
+  vPasta, vValor: string;
+  vPorDcp: boolean;
+begin
+  APasta := '';
+  Result := False;
+  vPorDcp := False;
+  GarantirRegistro;
+  vPastas := TStringList.Create;
+  vItens := TStringList.Create;
+  try
+    vPastas.Add(PastaSaida(APlataforma, 'Package DCP Output', ''));
+    if SameText(APlataforma, 'win32') then
+      vPastas.Add(FIDE.CommonDir + 'Dcp')
+    else
+      vPastas.Add(FIDE.CommonDir + 'Dcp' + PathDelim + APlataforma);
+    vPastas.Add(FIDE.RootDir + 'lib' + PathDelim + LowerCase(APlataforma) + PathDelim +
+                'release');
+    vItens.StrictDelimiter := True;
+    vItens.Delimiter := ';';
+    vItens.DelimitedText := FRegistro.LerValor(FRegistro.ChaveLibrary(APlataforma),
+                                               'Search Path');
+    for vPasta in vItens do
+    begin
+      vValor := FRegistro.Expandir(Trim(vPasta), APlataforma);
+      if (vValor <> '') and (Pos('$(', vValor) = 0) then
+        vPastas.Add(vValor);
+    end;
+    for vInt := 0 to Pred(AReceita.Delphi.Deteccao.Count) do
+    begin
+      if AReceita.Delphi.Deteccao.Names[vInt] <> 'dcp' then
+        Continue;
+      vPorDcp := True;
+      for vPasta in vPastas do
+      begin
+        // a pasta do Win32 no path de outra plataforma: o .dcp dela nao serve
+        if not SameText(APlataforma, 'win32') and
+           (MesmaPasta(vPasta, FIDE.CommonDir + 'Dcp') or
+            MesmaPasta(vPasta, PastaSaida('win32', 'Package DCP Output', ''))) then
+          Continue;
+        if AcharDcp(vPasta, AReceita.Delphi.Deteccao.ValueFromIndex[vInt]) <> '' then
+        begin
+          APasta := ExcludeTrailingPathDelimiter(vPasta);
+          Exit(True);
+        end;
+      end;
+    end;
+    // achada pelos fontes (variavel, unidade): serve a qualquer plataforma
+    Result := not vPorDcp;
+  finally
+    vItens.Free;
+    vPastas.Free;
+  end;
+end;
+
+function TInstalacaoDelphi.RaizInstalada(AReceita: TReceita;
+  out APastaDpk: string): string;
+var
+  vPastas: TStringList;
+  vArquivo, vPasta, vRaiz: string;
+  vInt, vNivel: integer;
+  vBusca: TSearchRec;
+begin
+  Result := '';
+  APastaDpk := '';
+  for vInt := 0 to Pred(AReceita.Delphi.Acoes.Count) do
+    if AReceita.Delphi.Acao(vInt).Tipo = taDpk then
+      APastaDpk := AReceita.Delphi.Acao(vInt).Pastas.Values[FIDE.BDSVersao];
+  if APastaDpk = '' then
+    Exit;
+  vPastas := TStringList.Create;
+  try
+    for vArquivo in AReceita.Delphi.Busca do
+      PastasNoLibraryPath(vArquivo, vPastas);
+    // <raiz>\src\component -> <raiz>
+    for vPasta in vPastas do
+    begin
+      vRaiz := vPasta;
+      for vNivel := 1 to 4 do
+      begin
+        vRaiz := ExcludeTrailingPathDelimiter(ExtractFilePath(vRaiz));
+        if (vRaiz = '') or (Pos(PathDelim, vRaiz) = 0) then
+          Break;
+        if FindFirst(IncludeTrailingPathDelimiter(vRaiz) + SetDirSeparators(APastaDpk) +
+                     PathDelim + '*.dpk', faAnyFile, vBusca) = 0 then
+        begin
+          SysUtils.FindClose(vBusca);
+          Exit(IncludeTrailingPathDelimiter(vRaiz));
+        end;
+      end;
+    end;
+  finally
+    vPastas.Free;
+  end;
+end;
+
+procedure TInstalacaoDelphi.CompletarPlataformas(AReceita: TReceita; ALista: TList);
+var
+  vPlat, vPasta, vPastaDpk, vRaiz, vMotivo, vNomes: string;
+  vCaminhos: TStringList;
+  vInt: integer;
+  vInstalar: boolean;
+begin
+  if FSomenteLibraryPath then
+    Exit;
+  for vPlat in FPlataformas do
+  begin
+    if FIDE.Plataformas.IndexOf(LowerCase(vPlat)) < 0 then
+      Continue;
+    if DcpNaPlataforma(AReceita, vPlat, vPasta) then
+    begin
+      if vPasta <> '' then
+        FCaminhosPlataforma.Add(vPlat + '=' + vPasta);
+      Continue;
+    end;
+
+    vRaiz := RaizInstalada(AReceita, vPastaDpk);
+    if vRaiz <> '' then
+    begin
+      Logar(Format(cmDepCompletando, [AReceita.Nome, PlataformaRegistro(vPlat), vRaiz]));
+      vInstalar := False;
+      for vInt := 0 to Pred(AReceita.Delphi.Acoes.Count) do
+        if AReceita.Delphi.Acao(vInt).Tipo = taDpk then
+          vInstalar := AReceita.Delphi.Acao(vInt).Instalar;
+      if CompilarPasta(AReceita, vRaiz, vPastaDpk, vInstalar, False, vPlat) then
+      begin
+        // os fontes dela entram no path da plataforma, como ja estao no Win32
+        vCaminhos := TStringList.Create;
+        try
+          for vPasta in AReceita.Delphi.Busca do
+            PastasNoLibraryPath(vPasta, vCaminhos, vPlat);
+          if vCaminhos.Count = 0 then
+          begin
+            CaminhosDaReceita(AReceita, vRaiz, vCaminhos);
+            if FRegistro.AdicionarCaminhos(vPlat, 'Search Path', vCaminhos) < 0 then
+              FAvisos.Add(Format(cmDepFalhou, [AReceita.Nome]));
+          end;
+        finally
+          vCaminhos.Free;
+        end;
+        Continue;
+      end;
+    end;
+
+    // so o que a usa fica de fora, e so nesta plataforma
+    vNomes := '';
+    vMotivo := Format(cmDepSemPlataforma, [AReceita.Nome, PlataformaRegistro(vPlat)]);
+    for vInt := 0 to Pred(ALista.Count) do
+      if AReceita.Atende(TPacote(ALista[vInt])) then
+      begin
+        FSemDependencia.Add(vPlat + '|' + TPacote(ALista[vInt]).Nome + '=' + vMotivo);
+        vNomes := vNomes + IfThen(vNomes <> '', ', ', '') + TPacote(ALista[vInt]).Nome;
+      end;
+    Logar('  ' + vMotivo);
+    FAvisosPlataforma.Add(Format(wmDepSemPlataforma,
+      [AReceita.Nome, PlataformaRegistro(vPlat), vNomes]));
+  end;
+end;
+
 function TInstalacaoDelphi.DependenciaNaIDE(AReceita: TReceita): string;
 var
   vInt: integer;
   vTipo, vNome, vValor, vPasta: string;
   vPastas, vItens: TStringList;
-  vBusca: TSearchRec;
 begin
   Result := '';
   if not AReceita.Delphi.Existe then
@@ -1350,24 +1601,9 @@ begin
         vPastas.Add(FIDE.RootDir + 'lib' + PathDelim + 'win32' + PathDelim + 'release');
         for vPasta in vPastas do
         begin
-          if (vPasta = '') or not DirectoryExists(vPasta) then
-            Continue;
-          if Pos('*', vNome) > 0 then
-          begin
-            if FindFirst(IncludeTrailingPathDelimiter(vPasta) + vNome + '.dcp',
-                         faAnyFile, vBusca) = 0 then
-            begin
-              vValor := vBusca.Name;
-              SysUtils.FindClose(vBusca);
-              Exit(IncludeTrailingPathDelimiter(vPasta) + vValor);
-            end;
-          end
-          else if FileExists(IncludeTrailingPathDelimiter(vPasta) + vNome + '.dcp') then
-            Exit(IncludeTrailingPathDelimiter(vPasta) + vNome + '.dcp')
-          else if FileExists(IncludeTrailingPathDelimiter(vPasta) + vNome +
-                             FIDE.SufixoPacote + '.dcp') then
-            Exit(IncludeTrailingPathDelimiter(vPasta) + vNome + FIDE.SufixoPacote +
-                 '.dcp');
+          vValor := AcharDcp(vPasta, vNome);
+          if vValor <> '' then
+            Exit(vValor);
         end;
       end;
     end;
@@ -1640,7 +1876,7 @@ begin
 end;
 
 function TInstalacaoDelphi.CompilarPasta(AReceita: TReceita; const ARaiz,
-  APasta: string; AInstalar, ASubstitui: boolean): boolean;
+  APasta: string; AInstalar, ASubstitui: boolean; const ASoPlataforma: string): boolean;
 var
   vPlat, vBpl, vPastaDcp: string;
   vCatalogo: TCatalogo;
@@ -1672,6 +1908,8 @@ begin
     begin
       if FIDE.Plataformas.IndexOf(LowerCase(vPlat)) < 0 then
         Continue;
+      if (ASoPlataforma <> '') and not SameText(vPlat, ASoPlataforma) then
+        Continue;
       vBuild := TBuildDelphi.Create(FIDE, vCatalogo);
       try
         vBuild.Plataforma := vPlat;
@@ -1690,10 +1928,27 @@ begin
           ListarPrimeiro(vPlat, vBuild.CaminhosPrimeiro);
           vPastaDcp := PastaDcpTroca(ARaiz, vPlat);
         end;
+        // a pasta de fontes e do usuario: nada compilado fica nela
+        if ASoPlataforma <> '' then
+          vBuild.PastaDcu := FPastaPreparo + vPlat + PathDelim + 'dcu-' +
+                             AReceita.Nome;
         if not vBuild.Compilar(vLista) then
           Result := False;
+        if (ASoPlataforma <> '') and Result and not FSimular then
+        begin
+          // o .dproj pode desligar a plataforma: compilou tudo o que havia, e
+          // o pacote que o RAL exige nao saiu
+          Result := False;
+          for vInt := 0 to Pred(AReceita.Delphi.Deteccao.Count) do
+            if (AReceita.Delphi.Deteccao.Names[vInt] = 'dcp') and
+               (AcharDcp(vBuild.PastaDcp,
+                         AReceita.Delphi.Deteccao.ValueFromIndex[vInt]) <> '') then
+              Result := True;
+        end;
         FRelatorio.Add('== ' + AReceita.Nome + ' ' + PlataformaRegistro(vPlat) + ' ==');
         FRelatorio.Add(vBuild.Relatorio);
+        if (ASoPlataforma <> '') and not Result then
+          Continue;
         for vInt := 0 to Pred(vBuild.Total) do
         begin
           vResultado := vBuild.Resultados[vInt];
@@ -1835,6 +2090,9 @@ var
   vInstalou: boolean;
 begin
   FCaminhosPrimeiro.Clear;
+  FCaminhosPlataforma.Clear;
+  FSemDependencia.Clear;
+  FAvisosPlataforma.Clear;
   FAvisosTroca.Clear;
   FTirarDaIDE.Clear;
   FRegistrarTroca.Clear;
@@ -1895,6 +2153,10 @@ begin
             Logar(Format(cmArquivoEm,
                          [vArquivo, FCaminhosExtras[Pred(FCaminhosExtras.Count)]]));
         end;
+        // a deteccao olha o Win32; quem a instalou na IDE quase nunca a compilou
+        // para as outras plataformas
+        if vReceita.Delphi.Minimo = nil then
+          CompletarPlataformas(vReceita, ALista);
         // encontrada: desinstalar nao a leva junto
         FDepsRecibo.Values[vReceita.Nome] := 'encontrada|' + vOnde;
         Continue;
@@ -2005,6 +2267,9 @@ begin
   FCaminhosExtras.Free;
   FModulosIDE.Free;
   FAvisosTroca.Free;
+  FAvisosPlataforma.Free;
+  FSemDependencia.Free;
+  FCaminhosPlataforma.Free;
   FGuarda.Free;
   FRegistrarTroca.Free;
   FTirarDaIDE.Free;
@@ -2800,7 +3065,7 @@ var
   vLista, vPedidos, vCabem: TList;
   vPlano, vCaminhos, vUnidades, vPlataformas, vNaoCabem: TStringList;
   vInt: integer;
-  vPlat, vAtual, vRaiz, vVersao, vMotivo: string;
+  vPlat, vAtual, vRaiz, vVersao, vMotivo, vPasta: string;
   vExigidas, vFora, vNomes, vTroca: TStringList;
   vReceita: TReceita;
 begin
@@ -2903,8 +3168,23 @@ begin
           if not (FIgnorarExistentes and (vRaiz <> '')) then
             vAtual := DependenciaInstalada(vReceita);
           if vAtual <> '' then
+          begin
             vPlano.Add(Format(cmPlanoDepJaInstalada,
-                              [vReceita.Nome, vExigidas[vInt], vAtual]))
+                              [vReceita.Nome, vExigidas[vInt], vAtual]));
+            if (vReceita.Delphi.Minimo = nil) and not FSomenteLibraryPath then
+              for vPlat in FPlataformas do
+                if (FIDE.Plataformas.IndexOf(LowerCase(vPlat)) >= 0) and
+                   not DcpNaPlataforma(vReceita, vPlat, vPasta) then
+                begin
+                  vRaiz := RaizInstalada(vReceita, vPasta);
+                  if vRaiz <> '' then
+                    vPlano.Add(Format(cmPlanoDepCompletar,
+                                      [PlataformaRegistro(vPlat), vRaiz]))
+                  else
+                    vPlano.Add(Format(cmPlanoDepSemPlataforma,
+                                      [PlataformaRegistro(vPlat), vExigidas[vInt]]));
+                end;
+          end
           else if vReceita.Pago then
             vPlano.Add(Format(cmPlanoDepComercial,
                               [vReceita.Nome, vExigidas[vInt], vReceita.Site,
@@ -3266,6 +3546,8 @@ begin
     end;
     if FAvisos.Count > 0 then
       Result := False;
+    // a dependencia do usuario que so existe em Win32 nao e erro da rodada
+    FAvisos.AddStrings(FAvisosPlataforma);
     // o aviso do DPM vai para o relatorio sem marcar a IDE como erro: a
     // instalacao segue certa, so a convivencia com o DPM pede atencao
     if AvisoDPM <> '' then
@@ -3307,6 +3589,14 @@ begin
           ListarPrimeiro(vPlat, vBuild.CaminhosPrimeiro);
           // o que nao e recompilado (mesmos fontes) e procurado onde a IDE o tem
           vBuild.CaminhosExtras.Add(PastaDcpDe(vPlat));
+          for vInt := 0 to Pred(FCaminhosPlataforma.Count) do
+            if SameText(FCaminhosPlataforma.Names[vInt], vPlat) then
+              vBuild.CaminhosExtras.Add(FCaminhosPlataforma.ValueFromIndex[vInt]);
+          for vInt := 0 to Pred(FSemDependencia.Count) do
+            if SameText(Copy(FSemDependencia[vInt], 1, Length(vPlat) + 1),
+                        vPlat + '|') then
+              vBuild.PacotesSemDependencia.Add(Copy(FSemDependencia[vInt],
+                                                    Length(vPlat) + 2, MaxInt));
           vBuild.PacotesExtras.AddStrings(FPacotesLigados);
           vBuild.PastaBpl := FPastaPreparo + vPlat + PathDelim + 'bpl';
           vBuild.PastaDcp := FPastaPreparo + vPlat + PathDelim + 'dcp';
@@ -3320,7 +3610,7 @@ begin
           begin
             vResultado := vBuild.Resultados[vRes];
             vResultados.Add(Format('%s %s: %s%s', [vPlat, vResultado.Nome,
-              IfThen(vResultado.Ok, 'ok', IfThen(vResultado.Pulado, 'pulado', 'falhou')),
+              EstadoResultado(vResultado),
               IfThen(vResultado.Motivo <> '', ' — ' + vResultado.Motivo, '')]));
             // o .bpl final e o da pasta da IDE: o do preparo vai para la
             vBpl := IncludeTrailingPathDelimiter(PastaBplDe(vPlat)) +
@@ -3332,10 +3622,9 @@ begin
             if vResultado.Ok and not vResultado.Pulado and SameText(vPlat, 'win64') then
               vOkWin64.Values[vResultado.Nome] := vBpl;
             if not vResultado.Ok and (vResultado.Motivo <> '') and
+               not vResultado.Ausente and not vResultado.SemDependencia and
                (vMotivos.IndexOfName(vResultado.Nome) < 0) then
-              FFalhas.Adicionar(Format(cmFalhaPacoteFora, [vResultado.Nome]),
-                                cmFalhaCompilador, cmFalhaAcaoCompilador,
-                                vResultado.Motivo);
+              AnotarFalha(vResultado, vPlat);
             if not vResultado.Ok and (vResultado.Motivo <> '') and
                (vMotivos.IndexOfName(vResultado.Nome) < 0) then
               vMotivos.Values[vResultado.Nome] := IfThen(SameText(vPlat, 'win32'),

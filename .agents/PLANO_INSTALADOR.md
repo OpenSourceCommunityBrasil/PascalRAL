@@ -2109,6 +2109,48 @@ o registro apontando para o antigo. C++Builder (`.hpp`, `.lib`) não é coberto.
 tirado sozinho, com o RAL ficando, deixa o Indy novo; o antigo volta quando o RAL é
 desinstalado.
 
+### F24 — Falhas falsas e dependência só de Win32 *(pedido de 30/12/2026)*
+
+**Pedido do dono:** um usuário instalou a 2.0-RC2 num Delphi 13 e recebeu erros; achar a
+causa, corrigir e provar numa "máquina limpa" (só o Delphi), com a RC2 e com a `dev`.
+
+**Causas** (três logs do usuário, só em Win64):
+1. `KwikRAL` e `OkHttpRAL` (Android) não habilitam win64 no `.dproj`. É esperado, mas o
+   resumo os listava em FALHA como "o compilador recusou o pacote".
+2. `RALDBZeosPackage`: `E2202 ZComponent`. O Zeos do usuário só tinha o `.dcp` de Win32, e a
+   receita o dava por instalado olhando só essa plataforma. O `RALDBZeosDsgn` caía junto.
+3. A mensagem final mandava ver "linhas ERRO" que não existiam.
+
+A IDE de 64 bits (Delphi 12+) põe win64 sozinha, mesmo com `--so-runtime`.
+
+**Desenho.**
+- `CompletarPlataformas`: dependência já instalada sem `.dcp` numa plataforma pedida é
+  compilada nela dos fontes que a IDE já usa (`RaizInstalada`), tudo ou nada. Sem fontes,
+  só os pacotes que a usam ficam fora daquela plataforma, com aviso e sem erro. O plano diz
+  qual dos dois casos;
+- `EstadoResultado`: `ok`, `aguarda` (faltou a dependência; a próxima rodada tenta de novo),
+  `pulado` (o `.dproj` não habilita) e `falhou`. Só o último é FALHA;
+- `AnotarFalha` diz a plataforma e a causa certa; dependente de quem falhou aponta para ele;
+- `ralcli` não extraía zip com nomes chineses (CnPack, Delphi-Cross-Socket): faltava a
+  página de código dos nomes de arquivo;
+- `tests/instalar/instalar_delphi --maquina-limpa=<pasta>`: cópia do registro sem nada além
+  da IDE, e pasta pública própria.
+
+**Estado (31/12/2026): feito, na 1.1.1.** Provado na VM com `--maquina-limpa` no Delphi 13, Win32
+e Win64. O instalador anterior repete as três falhas do usuário com o Zeos sem os arquivos de
+Win64; o corrigido compila esse Win64 e termina com saída 0, e sem os fontes do Zeos só avisa.
+Instalação completa sem falha: 2.0-RC2 (76 pacotes de runtime), `dev` `a365b5f` (93, com os de
+design) e 1.2.1 (runtime). `tests/` catalogo, compatibilidade, recibos, traducao, situacao,
+atualizacao e falhas passam no Linux.
+
+Junto, para o release: a tag passou a `installer-vX.Y.Z` (pedido do dono de 31/12), e
+`RALInst.Tela.Dicas` voltou a compilar no Lazarus 4, que o workflow usa (`stable` = 4.4). Janela
+e migrador compilados no Windows com o 4.4.
+
+**Não provado:** a IDE de verdade aberta, a instalação pela janela, a dica (hint) na janela
+compilada com o Lazarus 4, o registro que uma instalação anterior deixa na máquina do usuário,
+outros Delphi além do 13 e o workflow com uma tag real.
+
 ## Ajustes de usabilidade (08/12)
 
 Teste de usabilidade do dono no Linux; onze itens corrigidos (nada testado no Windows ainda).

@@ -149,7 +149,8 @@ resourcestring
     'pacotes; as dependências não são tocadas. Feche as IDEs antes.' + LineEnding +
     LineEnding + 'Desinstalar agora?';
   cmDesinstalarTitulo = 'Desinstalar o PascalRAL';
-  cmInstalacaoComErros = 'Instalação terminou com erros — veja as linhas ERRO acima.';
+  cmInstalacaoComErros = 'Instalação terminou com erros — veja o bloco Falhas e as ' +
+    'linhas ERRO acima.';
   cmInstalacaoConcluida = 'Instalação concluída.';
   cmInstalarPergunta = 'O que muda em cada IDE:' + LineEnding + LineEnding + '%s' +
     LineEnding + 'A configuração delas será alterada (pacotes, library path e, no ' +

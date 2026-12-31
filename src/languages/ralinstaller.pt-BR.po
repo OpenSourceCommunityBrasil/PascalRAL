@@ -1735,7 +1735,7 @@ msgid "Desinstalar o PascalRAL"
 msgstr ""
 
 #: ralinst.tela.mensagens.cminstalacaocomerros
-msgid "Instalação terminou com erros — veja as linhas ERRO acima."
+msgid "Instalação terminou com erros — veja o bloco Falhas e as linhas ERRO acima."
 msgstr ""
 
 #: ralinst.tela.mensagens.cminstalacaoconcluida
@@ -2728,4 +2728,28 @@ msgstr ""
 
 #: ralinst.mensagens.cmtrocadatasnaphttp
 msgid "no %s, deixam de compilar os projetos com DataSnap por HTTP (IndyPeerImpl), Web App Debugger (SockApp) e a API antiga do Azure (DSAzure): os fontes da IDE não servem para o %s novo. O DataSnap por TCP continua funcionando"
+msgstr ""
+
+#: ralinst.mensagens.cmdepcompletando
+msgid "  %s não está compilado para %s nesta IDE; compilando dos fontes dele, em %s"
+msgstr ""
+
+#: ralinst.mensagens.cmdepsemplataforma
+msgid "%s não está compilado para %s nesta IDE"
+msgstr ""
+
+#: ralinst.mensagens.wmdepsemplataforma
+msgid "%s está instalado nesta IDE, mas não compilado para %s; só nessa plataforma ficam de fora: %s. Para tê-los nela, compile os pacotes dele para essa plataforma na IDE e instale de novo"
+msgstr ""
+
+#: ralinst.mensagens.cmplanodepcompletar
+msgid "      falta em %s: compilar dos fontes dela, em %s"
+msgstr ""
+
+#: ralinst.mensagens.cmplanodepsemplataforma
+msgid "      falta em %s, e os fontes dela não foram achados: %s fica de fora nessa plataforma"
+msgstr ""
+
+#: ralinst.mensagens.cmfalhaacaodependente
+msgid "resolva a falha daquele pacote e instale de novo"
 msgstr ""

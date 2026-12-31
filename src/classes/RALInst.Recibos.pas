@@ -66,7 +66,8 @@ type
     property Dados: TJSONObject read FDados;
     property Pacotes: TStringList read FPacotes;
     /// Delphi: the result of each package per platform: 'win32 IndyRAL=ok',
-    /// 'win64 XSocketRAL=pulado', 'win32 SaguiRAL=falhou'
+    /// 'win64 XSocketRAL=pulado', 'win32 SaguiRAL=falhou',
+    /// 'win64 RALDBZeosPackage=aguarda' (a library of someone else)
     property Resultados: TStringList read FResultados;
   end;
 

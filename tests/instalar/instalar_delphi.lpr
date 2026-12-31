@@ -21,6 +21,11 @@ program instalar_delphi;
 //                     (HKCU\Software\RALInstaller-Teste\BDS\<ver>), sem tocar
 //                     na IDE de verdade; a copia e refeita a cada rodada
 //   --reusar-chave    como --chave-teste, mas usa a copia que ja esta la
+//   --maquina-limpa=<pasta> um Delphi recem-instalado: a copia do registro perde
+//                     os pacotes, as variaveis e os caminhos que nao sao da IDE,
+//                     e a pasta faz as vezes da pasta publica dela (Bpl e Dcp),
+//                     que comeca vazia. Com --reusar-chave, segue na mesma
+//                     maquina da rodada anterior
 //   --plano           so mostra o plano
 //   --simular         monta tudo e diz o que escreveria, sem escrever
 //   --reinstalar      compila e registra tudo, mesmo o que ja esta la
@@ -75,6 +80,61 @@ begin
     vReg.DeleteKey(AChave);
   finally
     vSub.Free;
+    vReg.Free;
+  end;
+end;
+
+/// The registry copy as a new Delphi has it: no package, variable or library
+/// path entry of anyone but the IDE
+procedure LimparChave(const AChave: string);
+var
+  vReg: TRegistry;
+  vNomes, vPlataformas, vPartes: TStringList;
+  vNome, vPlat, vValor, vNovo, vChave: string;
+begin
+  vReg := TRegistry.Create(KEY_ALL_ACCESS);
+  vNomes := TStringList.Create;
+  vPlataformas := TStringList.Create;
+  vPartes := TStringList.Create;
+  try
+    vReg.RootKey := HKEY_CURRENT_USER;
+    for vChave in TStringArray.Create('Known Packages', 'Known Packages x64',
+                                      'Disabled Packages', 'Environment Variables',
+                                      'Environment Variables x64') do
+      if vReg.OpenKey(AChave + '\' + vChave, False) then
+      begin
+        vReg.GetValueNames(vNomes);
+        for vNome in vNomes do
+          if (Pos('$(BDS', UpperCase(vNome)) = 0) and
+             not SameText(vNome, 'PATH') then
+            vReg.DeleteValue(vNome);
+        vReg.CloseKey;
+      end;
+    if not vReg.OpenKey(AChave + '\Library', False) then
+      Exit;
+    vReg.GetKeyNames(vPlataformas);
+    vReg.CloseKey;
+    vPartes.StrictDelimiter := True;
+    vPartes.Delimiter := ';';
+    for vPlat in vPlataformas do
+      if vReg.OpenKey(AChave + '\Library\' + vPlat, False) then
+      begin
+        for vNome in TStringArray.Create('Search Path', 'Browsing Path') do
+          if vReg.ValueExists(vNome) then
+          begin
+            vPartes.DelimitedText := vReg.ReadString(vNome);
+            vNovo := '';
+            for vValor in vPartes do
+              if Pos('$(BDS', UpperCase(vValor)) = 1 then
+                vNovo := vNovo + IfThen(vNovo <> '', ';', '') + vValor;
+            vReg.WriteString(vNome, vNovo);
+          end;
+        vReg.CloseKey;
+      end;
+  finally
+    vPartes.Free;
+    vPlataformas.Free;
+    vNomes.Free;
     vReg.Free;
   end;
 end;
@@ -165,12 +225,16 @@ var
   GBaixa: TBaixaDependencia;
   GManifesto: TManifesto;
   GArqManifesto, GRaizIDE, GVersaoDep, GMotivoDep, GRecibos: string;
-  GPastaReceitas, GPastaDeps: string;
+  GPastaReceitas, GPastaDeps, GLimpa: string;
   GIgnorar, GReinstalar, GManter, GFechada, GSoRuntime: boolean;
   vInt: integer;
 
 begin
   SetConsoleOutputCP(CP_UTF8);
+  // como o instalador (LCL) e o ralcli: sem isto, um zip com nomes chineses (CnPack)
+  // nao extrai
+  SetMultiByteConversionCodePage(CP_UTF8);
+  SetMultiByteRTLFileSystemCodePage(CP_UTF8);
   if Copy(ParamStr(1), 1, 11) = '--desfazer=' then
   begin
     GSaida := TSaida.Create;
@@ -229,6 +293,11 @@ begin
     begin
       GChave := True;
       GReusar := True;
+    end
+    else if Copy(GParam, 1, 16) = '--maquina-limpa=' then
+    begin
+      GChave := True;
+      GLimpa := IncludeTrailingPathDelimiter(Copy(GParam, 17, MaxInt));
     end
     else if GParam = '--plano' then
       GPlano := True
@@ -290,6 +359,13 @@ begin
       Halt(1);
     end;
 
+    if GLimpa <> '' then
+    begin
+      ForceDirectories(GLimpa + 'Bpl');
+      ForceDirectories(GLimpa + 'Dcp');
+      GIDE.CommonDir := GLimpa;
+    end;
+
     if SameText(Copy(GRaiz, 1, 7), 'github:') then
       GRaiz := BaixarVersao(Copy(GRaiz, 8, MaxInt), GPasta, GNomes, GSaida);
 
@@ -345,6 +421,8 @@ begin
           WriteLn('não foi possível copiar HKCU', GIDE.RegKey, ' para HKCU', GChaveTeste);
           Halt(1);
         end;
+        if (GLimpa <> '') and not GReusar then
+          LimparChave(GChaveTeste);
         WriteLn('registro: cópia em HKCU', GChaveTeste, ' (a IDE não é tocada)');
         GInst.ChaveRegistro := GChaveTeste;
         GInst.ExigirIDEFechada := GFechada;
@@ -405,6 +483,7 @@ begin
       GOk := GInst.Executar;
       WriteLn;
       WriteLn(GInst.Relatorio.Text);
+      WriteLn(GInst.Falhas.Bloco);
       WriteLn('mudança: ', Ord(GInst.Mudanca), ' ', GInst.TextoMudanca);
       WriteLn('recibo: ', GInst.Recibo);
       if not GOk then

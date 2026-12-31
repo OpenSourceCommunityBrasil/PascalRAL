@@ -763,6 +763,9 @@ begin
   // acentos quebrados tambem no Linux
   DefaultSystemCodePage := CP_UTF8;
   {$IFDEF MSWINDOWS}
+  // os nomes de arquivo tambem: sem isto, um zip com nomes chineses (CnPack,
+  // Delphi-Cross-Socket) nao extrai
+  SetMultiByteRTLFileSystemCodePage(CP_UTF8);
   SetConsoleOutputCP(CP_UTF8);
   SetTextCodePage(Output, CP_UTF8);
   SetTextCodePage(StdErr, CP_UTF8);
