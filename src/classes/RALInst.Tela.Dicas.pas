@@ -13,7 +13,7 @@ interface
 
 uses
   Classes, SysUtils, Types, Controls, Forms, ExtCtrls, StdCtrls, Graphics,
-  LCLType, LCLIntf, LMessages;
+  LCLType, LCLIntf, LCLVersion, LMessages;
 
 type
 
@@ -30,7 +30,14 @@ type
     FUltimoX: integer;
     FUltimoY: integer;
     procedure Esconder;
+    /// The input event of the LCL: the message from Lazarus 5 on, only its
+    /// number before (the release is built with Lazarus 4)
+    {$IF LCL_FULLVERSION >= 5000000}
     procedure EntradaDoUsuario(Sender: TObject; var Msg: TLMessage);
+    {$ELSE}
+    procedure EntradaDoUsuario(Sender: TObject; Msg: Cardinal);
+    {$ENDIF}
+    procedure TratarEntrada(Sender: TObject; AMsg: Cardinal; const APonto: TPoint);
     procedure Mostrar(var HintStr: string; var CanShow: boolean;
       var HintInfo: THintInfo);
     procedure TempoEsgotado(Sender: TObject);
@@ -79,19 +86,37 @@ begin
     FPainel.Visible := False;
 end;
 
+{$IF LCL_FULLVERSION >= 5000000}
 procedure TDicaPropria.EntradaDoUsuario(Sender: TObject; var Msg: TLMessage);
 begin
-  if (Msg.Msg = LM_MOUSEMOVE) and (Sender is TControl) then
+  TratarEntrada(Sender, Msg.Msg, Point(TLMMouse(Msg).XPos, TLMMouse(Msg).YPos));
+end;
+{$ELSE}
+procedure TDicaPropria.EntradaDoUsuario(Sender: TObject; Msg: Cardinal);
+var
+  vPonto: TPoint;
+begin
+  vPonto := Point(0, 0);
+  if (Msg = LM_MOUSEMOVE) and (Sender is TControl) then
+    vPonto := TControl(Sender).ScreenToClient(Mouse.CursorPos);
+  TratarEntrada(Sender, Msg, vPonto);
+end;
+{$ENDIF}
+
+procedure TDicaPropria.TratarEntrada(Sender: TObject; AMsg: Cardinal;
+  const APonto: TPoint);
+begin
+  if (AMsg = LM_MOUSEMOVE) and (Sender is TControl) then
   begin
     FUltimoControle := TControl(Sender);
-    FUltimoX := TLMMouse(Msg).XPos;
-    FUltimoY := TLMMouse(Msg).YPos;
+    FUltimoX := APonto.X;
+    FUltimoY := APonto.Y;
   end;
   if FControle = nil then
     Exit;
   // o mouse andando sobre o mesmo controle, com o mesmo texto, mantem a dica;
   // qualquer outra entrada (clique, tecla, outro controle, outro texto) a esconde
-  if (Msg.Msg = LM_MOUSEMOVE) and (Sender = FControle) and
+  if (AMsg = LM_MOUSEMOVE) and (Sender = FControle) and
     (FControle.Hint = FTexto) then
     Exit;
   Esconder;
