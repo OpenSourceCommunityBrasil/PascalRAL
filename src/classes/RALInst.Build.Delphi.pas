@@ -677,6 +677,7 @@ var
   vExec: TExecucao;
   vInicio: QWord;
   vArquivoDpk, vFaltando, vSufixo, vDcpIDE: string;
+  vSoPelaIDE64: boolean;
 begin
   AResultado := Default(TResultadoPacote);
   AResultado.Nome := APacote.Nome;
@@ -688,8 +689,17 @@ begin
     Exit(False);
   end;
 
-  // F6: o .dproj nao habilita esta plataforma (o XSocketRAL so tem Win32)
+  // F6: o .dproj nao habilita esta plataforma (o XSocketRAL so tem Win32).
+  // Na IDE de 64 bits, Win64 e a plataforma da propria IDE, nao so a do
+  // programa: o pacote que ela instala e compilado mesmo assim (KwikRAL e
+  // OkHttpRAL ate a 2.0-RC2, ZComponentDesign)
+  vSoPelaIDE64 := False;
   if (APacote.PlataformasDproj.Count > 0) and
+     (APacote.PlataformasDproj.IndexOf(LowerCase(FPlataforma)) < 0) then
+    vSoPelaIDE64 := SameText(FPlataforma, 'win64') and FIDE.IDE64 and
+                    APacote.Instalavel and
+                    (APacote.PlataformasDproj.IndexOf('win32') >= 0);
+  if (APacote.PlataformasDproj.Count > 0) and not vSoPelaIDE64 and
      (APacote.PlataformasDproj.IndexOf(LowerCase(FPlataforma)) < 0) then
   begin
     AResultado.Pulado := True;
@@ -848,6 +858,15 @@ begin
           if vFaltando <> '' then
             AResultado.Motivo := Format(cmBuildErroCompilacao, [vFaltando]);
         end;
+      end;
+      // o .dproj ja nao o prometia nesta plataforma: fica de fora sem ser falha
+      if vSoPelaIDE64 then
+      begin
+        AResultado.Pulado := True;
+        AResultado.Ausente := True;
+        AResultado.Motivo := Format(cmBuildPlataformaDproj, [FPlataforma]);
+        Logar('  ' + AResultado.Motivo);
+        Exit(True);
       end;
       Exit(False);
     end;
