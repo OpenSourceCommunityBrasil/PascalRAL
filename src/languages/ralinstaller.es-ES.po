@@ -2738,6 +2738,10 @@ msgstr "  %s no está compilado para %s en este IDE; compilando desde sus fuente
 msgid "%s não está compilado para %s nesta IDE"
 msgstr "%s no está compilado para %s en este IDE"
 
+#: ralinst.mensagens.wmsemmotornaide64
+msgid "A IDE de 64 bits fica sem motor do RAL: %s. A de 32 bits foi instalada normalmente"
+msgstr "El IDE de 64 bits queda sin motor de RAL: %s. El de 32 bits se instaló normalmente"
+
 #: ralinst.mensagens.wmdepsemplataforma
 msgid "%s está instalado nesta IDE, mas não compilado para %s; só nessa plataforma ficam de fora: %s. Para tê-los nela, compile os pacotes dele para essa plataforma na IDE e instale de novo"
 msgstr "%s está instalado en este IDE, pero no compilado para %s; quedan fuera solo en esa plataforma: %s. Para tenerlos en ella, compile sus paquetes para esa plataforma en el IDE e instale de nuevo"

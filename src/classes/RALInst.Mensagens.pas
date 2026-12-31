@@ -526,6 +526,8 @@ resourcestring
   cmConjuntoNenhumMotor = 'nenhum motor compilou (%s)';
   cmConjuntoPlataforma = '%s em %s';
   cmConjuntoSemMotivo = 'veja o log';
+  wmSemMotorNaIDE64 = 'A IDE de 64 bits fica sem motor do RAL: %s. A de 32 ' +
+    'bits foi instalada normalmente';
 
   // RALInst.Promocao (F14: nunca pior do que estava)
   cmPromocaoDesfeita = '  devolvido: %s';

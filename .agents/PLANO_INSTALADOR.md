@@ -2115,8 +2115,10 @@ desinstalado.
 causa, corrigir e provar numa "máquina limpa" (só o Delphi), com a RC2 e com a `dev`.
 
 **Causas** (três logs do usuário, só em Win64):
-1. `KwikRAL` e `OkHttpRAL` (Android) não habilitam win64 no `.dproj`. É esperado, mas o
-   resumo os listava em FALHA como "o compilador recusou o pacote".
+1. `KwikRAL` e `OkHttpRAL` (Android) não habilitavam win64 no `.dproj`. **É defeito, não o
+   esperado** (o dono corrigiu a primeira leitura em 31/12): Win32 e Win64 de um pacote são
+   também a IDE de 32 e a de 64 bits, e o que vai para a paleta precisa das duas. Sendo um
+   deles o único motor escolhido, a rodada inteira se desfazia ("nenhum motor compilou").
 2. `RALDBZeosPackage`: `E2202 ZComponent`. O Zeos do usuário só tinha o `.dcp` de Win32, e a
    receita o dava por instalado olhando só essa plataforma. O `RALDBZeosDsgn` caía junto.
 3. A mensagem final mandava ver "linhas ERRO" que não existiam.
@@ -2133,6 +2135,11 @@ A IDE de 64 bits (Delphi 12+) põe win64 sozinha, mesmo com `--so-runtime`.
 - `AnotarFalha` diz a plataforma e a causa certa; dependente de quem falhou aponta para ele;
 - `ralcli` não extraía zip com nomes chineses (CnPack, Delphi-Cross-Socket): faltava a
   página de código dos nomes de arquivo;
+- `.dproj` do `KwikRAL` e do `OkHttpRAL` com Win64 do XE5 ao 13 (`PascalRAL-dev`);
+- numa IDE de 64 bits, pacote instalável que o `.dproj` só habilita em Win32 é compilado em
+  Win64 mesmo assim (cobre a RC2 já publicada); se não compilar, fica como pulado;
+- Win32 completo e Win64 só sem motor: a IDE de 32 bits fica instalada, com aviso
+  (`wmSemMotorNaIDE64`, `NucleoCompleto`). Núcleo ou design que falhe no Win64 ainda desfaz;
 - `tests/instalar/instalar_delphi --maquina-limpa=<pasta>`: cópia do registro sem nada além
   da IDE, e pasta pública própria.
 
@@ -2142,6 +2149,11 @@ Win64; o corrigido compila esse Win64 e termina com saída 0, e sem os fontes do
 Instalação completa sem falha: 2.0-RC2 (76 pacotes de runtime), `dev` `a365b5f` (93, com os de
 design) e 1.2.1 (runtime). `tests/` catalogo, compatibilidade, recibos, traducao, situacao,
 atualizacao e falhas passam no Linux.
+
+IDE de 64 bits (Delphi 13, só o `KwikRAL` de motor): o instalador anterior desfazia tudo; o
+corrigido registra nas duas IDEs, com a RC2 e com a `dev`, e com um erro forçado no Win64
+mantém a de 32 bits. `KwikRAL` e `OkHttpRAL` compilam em Win64 também no XE5, 11 e 12.
+O `ZComponentDesign`, que o Zeos só habilita em Win32, também entra na IDE de 64 bits.
 
 Junto, para o release: a tag passou a `installer-vX.Y.Z` (pedido do dono de 31/12), e
 `RALInst.Tela.Dicas` voltou a compilar no Lazarus 4, que o workflow usa (`stable` = 4.4). Janela

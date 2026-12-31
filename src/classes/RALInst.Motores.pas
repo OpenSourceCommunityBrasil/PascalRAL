@@ -34,6 +34,8 @@ function FaltaConjunto(ALista: TList; AOk, AMotivos: TStrings;
   manifest blocks for the IDE (F15) says that reason. }
 function FaltaMotor(ACatalogo: TCatalogo; ACompat: TCompatibilidade;
   AIDE: TIDEInstance; AEscolhidos: TStrings): string;
+/// The mandatory packages of the run (core, design package) are all in AOk.
+function NucleoCompleto(ALista: TList; AOk: TStrings; ADesign: boolean): boolean;
 /// The engines of the catalog that fit AIDE, by name, in installation order.
 procedure MotoresDaIDE(ACatalogo: TCatalogo; ACompat: TCompatibilidade;
   AIDE: TIDEInstance; ALista: TStrings);
@@ -114,6 +116,17 @@ begin
   finally
     vMotores.Free;
   end;
+end;
+
+function NucleoCompleto(ALista: TList; AOk: TStrings; ADesign: boolean): boolean;
+var
+  vInt: integer;
+begin
+  Result := True;
+  for vInt := 0 to Pred(ALista.Count) do
+    if Obrigatorio(TPacote(ALista[vInt]), ADesign) and
+       (AOk.IndexOf(TPacote(ALista[vInt]).Nome) < 0) then
+      Exit(False);
 end;
 
 function DescreverConjunto(ALista: TList; ADesign: boolean): string;

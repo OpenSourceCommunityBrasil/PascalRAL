@@ -3673,6 +3673,14 @@ begin
           for vInt := 0 to Pred(vOkWin64.Count) do
             vNomesOk.Add(vOkWin64.Names[vInt]);
           vMotivo := FaltaConjunto(vPedidos, vNomesOk, vMotivos, True);
+          // o Win32 fechou: so falta motor na IDE de 64 bits, e isso nao
+          // desfaz a de 32
+          if (vMotivo <> '') and NucleoCompleto(vPedidos, vNomesOk, True) then
+          begin
+            FAvisos.Add(Format(wmSemMotorNaIDE64, [vMotivo]));
+            Logar(FAvisos[Pred(FAvisos.Count)]);
+            vMotivo := '';
+          end;
           if vMotivo <> '' then
             vMotivo := Format(cmConjuntoPlataforma, [vMotivo, 'Win64']);
         end;
