@@ -966,7 +966,7 @@ rodado (só roda no GitHub, com uma tag).
 - **Versão própria:** `RALInst.Versao` (`VersaoInstalador = '0.9.0'`) é a única
   fonte; a tela mostra na barra de título; o `.lpi` foi para 0.9.
 - **Workflow** `.github/workflows/instalador.yml`, na tag
-  `instalador-v<versão>`: confere que a tag bate com `RALInst.Versao`, grava a
+  `installer-v<versão>`: confere que a tag bate com `RALInst.Versao`, grava a
   versão no VersionInfo dos dois `.lpi`, compila Windows64, Linux64 (GTK2) e
   macOS x86_64 com o `gcarreno/setup-lazarus`, roda os testes sem IDE, e
   publica os binários + `SHA256SUMS` com o texto dizendo que Linux e macOS são
@@ -1011,7 +1011,7 @@ internet, abre normalmente dizendo que não conseguiu verificar.
 **Estado (2026-09-23):** feito e testado sem release publicado (não há nenhum
 ainda: a consulta real diz "atualizado").
 - `RALInst.AutoAtualizacao`: releases do próprio repositório com tag
-  `instalador-v*` (os do RAL são `v1.0`, `1.1`...), sem rascunho nem
+  `installer-v*` (os do RAL são `v1.0`, `1.1`...), sem rascunho nem
   pré-lançamento, o de versão mais alta; comparado com `VersaoInstalador`.
   **Falha de rede não é "atualizado"**: sem internet, sem cota, ou lista vinda
   de cache velho → `rvNaoVerificou`, e a tela diz na barra de título que não
@@ -2247,7 +2247,7 @@ Provado: `tests/cache_github` (24 casos novos na seção 10), `tests/compatibili
 
 ## Nome dos binários do release e versão 1.1 (21/12/2026)
 
-O dono definiu o nome de saída `ralinstaller_$(TargetOS)-$(TargetCPU)` (e `ralmigrator_...`, em `bin/`). `AssetDestaPlataforma` (`RALInst.Versao`) passou a devolver o mesmo padrão (`ralinstaller_win64-x86_64.exe`, `_linux-x86_64`, `_darwin-x86_64`/`-aarch64`, `_win32-i386.exe`, `_linux-aarch64`/`-i386`) em vez de `_w64`/`_l64`/`_m64`; o workflow copia de `bin/` e publica com esses nomes (a `ralcli` e a `ralmigra` seguem o mesmo sufixo). `VersaoInstalador` = `1.1` nos dois branches (o 1.0 já foi lançado); a tag do release passa a ser `instalador-v1.1`. Release 1.0 tem assets com os nomes antigos: a auto-atualização da 1.0 não acha o asset novo (procura `_w64`) e some da oferta; quem está na 1.0 baixa a 1.1 à mão.
+O dono definiu o nome de saída `ralinstaller_$(TargetOS)-$(TargetCPU)` (e `ralmigrator_...`, em `bin/`). `AssetDestaPlataforma` (`RALInst.Versao`) passou a devolver o mesmo padrão (`ralinstaller_win64-x86_64.exe`, `_linux-x86_64`, `_darwin-x86_64`/`-aarch64`, `_win32-i386.exe`, `_linux-aarch64`/`-i386`) em vez de `_w64`/`_l64`/`_m64`; o workflow copia de `bin/` e publica com esses nomes (a `ralcli` e a `ralmigra` seguem o mesmo sufixo). `VersaoInstalador` = `1.1` nos dois branches (o 1.0 já foi lançado); a tag do release passa a ser `installer-v1.1`. Release 1.0 tem assets com os nomes antigos: a auto-atualização da 1.0 não acha o asset novo (procura `_w64`) e some da oferta; quem está na 1.0 baixa a 1.1 à mão.
 Provado: `tests/atualizacao` (com 2 casos novos para o padrão do nome).
 
 ## Lista de IDEs no Windows, ramo `dev` lento e o Próximo sem motor (29/12/2026)

@@ -1,5 +1,5 @@
 /// The installer updates itself from its own repository releases. Installer
-/// releases are tagged instalador-v<version> (RAL's are v1.0, 1.1...). The
+/// releases are tagged installer-v<version> (RAL's are v1.0, 1.1...). The
 /// newest that is neither a draft nor a pre-release is compared with
 /// VersaoInstalador. When newer:
 ///   1. downloads this system's binary into <exe>.novo, BESIDE the current one

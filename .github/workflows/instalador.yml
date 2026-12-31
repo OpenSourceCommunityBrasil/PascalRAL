@@ -1,4 +1,4 @@
-# F11: os binarios do instalador, do mesmo fonte, a cada tag instalador-v<versao>.
+# F11: os binarios do instalador, do mesmo fonte, a cada tag installer-v<versao>.
 #
 # A versao do instalador e independente da do RAL: a unica fonte e
 # VersaoInstalador em src/classes/RALInst.Versao.pas. A tag tem de bater com
@@ -20,7 +20,7 @@ name: Instalador
 
 on:
   push:
-    tags: [ 'instalador-v*' ]
+    tags: [ 'installer-v*' ]
   workflow_dispatch:
 
 permissions:
@@ -70,7 +70,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         run: |
-          tag="${GITHUB_REF_NAME#instalador-v}"
+          tag="${GITHUB_REF_NAME#installer-v}"
           codigo=$(sed -n "s/.*VersaoInstalador = '\(.*\)';.*/\1/p" src/classes/RALInst.Versao.pas)
           echo "tag: $tag  codigo: $codigo"
           if [ "$tag" != "$codigo" ]; then

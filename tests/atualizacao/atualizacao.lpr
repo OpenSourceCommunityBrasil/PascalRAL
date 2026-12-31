@@ -177,14 +177,14 @@ begin
     'idem para o migrador');
   vLista := '[' +
     Release('1.1', False, False, Asset(AssetDestaPlataforma, 'http://x/ral', 10)) + ',' +
-    Release('instalador-v0.9.0', False, False, Asset(AssetDestaPlataforma, 'http://x/090', 10) +
+    Release('installer-v0.9.0', False, False, Asset(AssetDestaPlataforma, 'http://x/090', 10) +
             ',' + Asset(AssetDestaPlataforma(ProgramaMigrador), 'http://x/m090', 5)) + ',' +
-    Release('instalador-v0.9.5', False, False, Asset(AssetDestaPlataforma, 'http://x/095', 20) + ',' +
+    Release('installer-v0.9.5', False, False, Asset(AssetDestaPlataforma, 'http://x/095', 20) + ',' +
             Asset(AssetDestaPlataforma(ProgramaCLI), 'http://x/cli095', 15) + ',' +
             Asset(AssetDestaPlataforma(ProgramaMigrador), 'http://x/m095', 7) + ',' +
             Asset('SHA256SUMS', 'http://x/somas', 1)) + ',' +
-    Release('instalador-v0.10.0', False, True, Asset(AssetDestaPlataforma, 'http://x/0100pre', 30)) + ',' +
-    Release('instalador-v0.11.0', True, False, Asset(AssetDestaPlataforma, 'http://x/0110draft', 40)) + ']';
+    Release('installer-v0.10.0', False, True, Asset(AssetDestaPlataforma, 'http://x/0100pre', 30)) + ',' +
+    Release('installer-v0.11.0', True, False, Asset(AssetDestaPlataforma, 'http://x/0110draft', 40)) + ']';
   vJSON := GetJSON(vLista);
   vAtu := TAtualizacao.Create;
   try
@@ -215,7 +215,7 @@ begin
 
   // F21: o instalador e o migrador vem do mesmo release; sem o migrador deste
   // sistema a versao nova nao conta
-  vJSON := GetJSON('[' + Release('instalador-v1.0.0', False, False,
+  vJSON := GetJSON('[' + Release('installer-v1.0.0', False, False,
                                  Asset(AssetDestaPlataforma, 'http://x/s', 5)) + ']');
   vAtu := TAtualizacao.Create;
   try
@@ -226,7 +226,7 @@ begin
     vJSON.Free;
   end;
 
-  vJSON := GetJSON('[' + Release('instalador-v1.0.0', False, False, Asset('outro_sistema', 'http://x/o', 5)) + ']');
+  vJSON := GetJSON('[' + Release('installer-v1.0.0', False, False, Asset('outro_sistema', 'http://x/o', 5)) + ']');
   vAtu := TAtualizacao.Create;
   try
     vOk := vAtu.EscolherDe(vJSON, '0.9.0') = rvNaoVerificou;
@@ -265,7 +265,7 @@ var
                      vTamanhoMigrador);
     if ASomas <> '' then
       vAssets := vAssets + ',' + Asset('SHA256SUMS', URLArquivo(ASomas), 1);
-    Result := GetJSON('[' + Release('instalador-v9.9.9', False, False, vAssets) + ']');
+    Result := GetJSON('[' + Release('installer-v9.9.9', False, False, vAssets) + ']');
   end;
 
 begin
