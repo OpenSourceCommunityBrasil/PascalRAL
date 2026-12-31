@@ -55,6 +55,7 @@
       </Item2>
     </RequiredPkgs>
     <UsageOptions>
+      <LibraryPath Value="..\..\..\src\others\pascal_brotli\static_libs\lazarus\$(TargetCPU)_$(TargetOS)"/>
       <UnitPath Value="$(PkgOutDir)"/>
     </UsageOptions>
     <PublishOptions>

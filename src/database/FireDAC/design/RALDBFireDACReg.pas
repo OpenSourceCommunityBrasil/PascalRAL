@@ -30,11 +30,11 @@ type
   end;
 
 /// Registers the FireDAC DBWare components and editors.
-procedure register;
+procedure Register;
 
 implementation
 
-procedure register;
+procedure Register;
 begin
   RegisterComponents(cRALTabClientPlugins, [TRALDBFDMemTable]);
 
