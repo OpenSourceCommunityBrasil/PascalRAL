@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Fixed
+- **Fix TRALDBFDMemTable missing in the 64-bit Delphi IDE, and Win32 Lazarus projects not finding the Brotli library** (2026-12-31 – mobius1qwe)
+
+- **Fix KwikRAL and OkHttpRAL missing in the 64-bit Delphi IDE: Win64 is now enabled in their packages** (2026-12-31 – mobius1qwe)
+
 - **Fix the compiler warnings and hints of the sources, and three Delphi bugs behind them** (2026-12-30 – mobius1qwe)
   The packages build with no message of ours on Delphi 13 and on Lazarus; what is left
   comes from third-party sources. The bugs were on Delphi only:
