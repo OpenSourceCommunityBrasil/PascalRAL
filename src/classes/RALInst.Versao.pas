@@ -1,5 +1,5 @@
 /// The installer's own version, independent of the RAL version. It is the only
-/// source: the release workflow checks that the tag (instalador-v<version>) and
+/// source: the release workflow checks that the tag (installer-v<version>) and
 /// this constant match before compiling, and writes the numbers into the .lpi
 /// VersionInfo; the self-update compares the newest release against it.
 unit RALInst.Versao;
@@ -13,9 +13,9 @@ const
   VersaoInstalador = '1.1.1';
 
   /// Where the installer releases live: the RAL repository itself, with tags of
-  /// their own (RAL uses v1.0, 1.1...; the installer, instalador-v1.1)
+  /// their own (RAL uses v1.0, 1.1...; the installer, installer-v1.1)
   DonoInstalador = 'OpenSourceCommunityBrasil';
-  PrefixoTagInstalador = 'instalador-v';
+  PrefixoTagInstalador = 'installer-v';
   RepoInstalador = 'PascalRAL';
 
   /// The programs of a release: the screens, the command line and the project
