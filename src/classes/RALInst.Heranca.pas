@@ -31,6 +31,10 @@ function TrocadoPor(const ANome: string): string;
 /// Every package name a 1.x RAL had, so that one is still recognized as RAL's
 /// after its tree is gone.
 procedure NomesDa1x(ALista: TStrings);
+/// Every package name of a 2.0 RAL that 1.x did not have, for the same reason,
+/// and because the version chosen on the screen may be a 1.x one, whose catalog
+/// does not know them.
+procedure NomesDa2x(ALista: TStrings);
 
 implementation
 
@@ -74,6 +78,36 @@ const
     (Antigo: 'XSocketRAL'; Novos: ''),
     (Antigo: 'fphttpral'; Novos: ''),
     (Antigo: 'cgiral'; Novos: ''));
+
+  NOMES_2X: array [0 .. 85] of string = (
+    'advancedhttpral', 'FastCGIRAL', 'InProcRAL', 'NgHttp2RAL', 'RALClientLiveBindingsPackage',
+    'RALCompressBrotliPackage', 'RALCompressZStdPackage', 'RALCryptoCurvesPackage',
+    'RALCryptoPasswordPackage', 'RALCryptoPQCPackage', 'RALDBDsgn', 'RALDBFireDACDAOPackage',
+    'RALDBFireDACDsgn', 'RALDBFireDACPackage', 'raldbsqldbdsgn', 'raldbsqldbpackage',
+    'RALDBZeosDsgn', 'RALDBZeosPackage', 'RALHostingContainerPackage',
+    'RALHostingJobQueueDBPackage', 'RALHostingJobQueuePackage', 'RALHostingPackage',
+    'RALHostingTaskPackage', 'RALModuleACMEPackage', 'RALModuleChatDBPackage',
+    'RALModuleChatDiscordDsgn', 'RALModuleChatDiscordPackage', 'RALModuleChatDsgn',
+    'RALModuleChatMetaDsgn', 'RALModuleChatMetaPackage', 'RALModuleChatPackage',
+    'RALModuleChatSlackDsgn', 'RALModuleChatSlackPackage', 'RALModuleChatTeamsDsgn',
+    'RALModuleChatTeamsPackage', 'RALModuleChatTelegramDsgn', 'RALModuleChatTelegramPackage',
+    'RALModuleChatWhatsAppWebDsgn', 'RALModuleChatWhatsAppWebPackage',
+    'RALModuleControllersPackage', 'RALModuleEventBusMQTTPackage', 'RALModuleEventBusPackage',
+    'RALModuleGraphQLDBPackage', 'RALModuleGraphQLPackage', 'RALModuleGrpcPackage',
+    'RALModuleHypermediaPackage', 'RALModuleJSONRPCPackage', 'RALModuleMailDsgn',
+    'RALModuleMailPackage', 'RALModuleMCPDBPackage', 'RALModuleMCPPackage',
+    'RALModuleMQTTDBDsgn', 'RALModuleMQTTDBPackage', 'RALModuleMQTTDsgn',
+    'RALModuleMQTTPackage', 'RALModuleObjectsPackage', 'RALModuleProtobufPackage',
+    'RALModuleProxyDsgn', 'RALModuleProxyPackage', 'RALModuleSignalRPackage',
+    'RALModuleSOAPDsgn', 'RALModuleSOAPPackage', 'RALModuleStatefulPackage',
+    'RALModuleSwaggerPackage', 'RALModuleWebPackage', 'RALModuleWebSocketMQTTPackage',
+    'RALModuleWebSocketPackage', 'RALModuleWebSocketRedisPackage', 'RALModuleXMLPackage',
+    'RALNetPackage', 'RALPluginAuthPackage', 'RALPluginCachePackage',
+    'RALPluginFeatureFlagsPackage', 'RALPluginForwardedPackage',
+    'RALPluginObservabilityPackage', 'RALPluginSSLPackage', 'RALPluginTLSPackage',
+    'RALPluginTrafficPackage', 'RALStorageBSONPackage', 'RALStoragePackage',
+    'RALStoreRedisPackage', 'RALWizardDsgn', 'SCGIRAL', 'UniGUIRALDsgn', 'UwsgiRAL',
+    'WebBrokerRAL');
 
 function ArvoreDa1x(const ARaiz: string): boolean;
 begin
@@ -164,6 +198,15 @@ begin
   ALista.Clear;
   for vInt := Low(HERANCAS) to High(HERANCAS) do
     ALista.Add(HERANCAS[vInt].Antigo);
+end;
+
+procedure NomesDa2x(ALista: TStrings);
+var
+  vInt: integer;
+begin
+  ALista.Clear;
+  for vInt := Low(NOMES_2X) to High(NOMES_2X) do
+    ALista.Add(NOMES_2X[vInt]);
 end;
 
 end.

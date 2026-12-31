@@ -7,8 +7,8 @@
 ///   the IDE (StaticAutoInstallPackages).
 /// A package counts as RAL's by name: the names of the chosen version's
 /// catalog, the names in the pkg folder of the RAL tree the IDE points to,
-/// PascalRAL/PascalRALDsgn, which every version has, and every 1.x name
-/// (RALInst.Heranca), which a 2.0 no longer has. RALRESTDW and other
+/// PascalRAL/PascalRALDsgn, which every version has, and every 1.x and 2.0 name
+/// (RALInst.Heranca), which the chosen version may not have. RALRESTDW and other
 /// packages built on RAL are not RAL: they are never counted, nor removed.
 unit RALInst.Existente;
 
@@ -293,6 +293,8 @@ begin
   vLista := TStringList.Create;
   try
     NomesDa1x(vLista);
+    FNomes.AddStrings(vLista);
+    NomesDa2x(vLista);
     FNomes.AddStrings(vLista);
   finally
     vLista.Free;

@@ -2005,9 +2005,10 @@ var
   vLinks, vInstalados, vParams: TStringList;
   vInt, vPos: integer;
   vErro: string;
-  vMudouInstalados: boolean;
+  vMudouInstalados, vPendente: boolean;
 begin
   Result := True;
+  vPendente := False;
   FRelatorio.Clear;
   FAvisos.Clear;
   if FIDE.ConfigDir = '' then
@@ -2019,15 +2020,17 @@ begin
     Exit(False);
   end;
 
-  // 1. o que o instalador fez: os recibos (reconstroem a IDE se preciso)
+  // 1. o que o instalador fez: os recibos. A IDE e reconstruida uma vez so, no
+  // fim: desfeito o recibo, volta o RAL que havia antes, e um link quebrado dele
+  // (que sai no passo 2) faria a reconstrucao falhar a toa
   vRecibos := TRecibos.Create(True);
   vLista := TList.Create;
   try
     vRecibos.Carregar(FPastaRecibos);
     vRecibos.DaIDE(FIDE.RootDir, vLista);
     if (vLista.Count > 0) and not FSimular then
-      if not DesinstalarIDE(FPastaRecibos, FIDE.RootDir, FLog, FConstruirIDE,
-                            FExigirIDEFechada) then
+      if not DesinstalarIDE(FPastaRecibos, FIDE.RootDir, FLog, False,
+                            FExigirIDEFechada, @vPendente) then
         Result := False;
   finally
     vLista.Free;
@@ -2042,6 +2045,20 @@ begin
   try
     if not vExistente.Existe then
     begin
+      if vPendente and not FConstruirIDE then
+        FAvisos.Add(wmIDENaoReconstruida)
+      else if vPendente then
+      begin
+        ParametrosBase(vParams);
+        vParams.Add('--build-ide=');
+        if not Lazbuild(vParams) then
+        begin
+          Logar(emReconstrucaoFalhou);
+          Result := False;
+        end;
+      end;
+      for vInt := 0 to Pred(FAvisos.Count) do
+        FRelatorio.Add(cmPrefixoAvisoRelatorio + FAvisos[vInt]);
       Logar(cmDesinstaladoSemResto);
       Exit;
     end;
@@ -2058,7 +2075,7 @@ begin
         vLinks.Delete(vPos);
       end;
     end;
-    vMudouInstalados := False;
+    vMudouInstalados := vPendente;
     for vInt := 0 to Pred(vExistente.Pacotes.Count) do
     begin
       vPos := vInstalados.IndexOf(vExistente.Pacotes.Names[vInt]);

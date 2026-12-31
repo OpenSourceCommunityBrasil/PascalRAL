@@ -1367,8 +1367,8 @@ msgid "Recompilar o RAL %s: os fontes mudaram desde a instalação"
 msgstr "Recompile RAL %s: the sources changed since the installation"
 
 #: ralinst.mensagens.cmmudancareinstalar
-msgid "Reinstalar o RAL %s (a pedido)"
-msgstr "Reinstall RAL %s (on request)"
+msgid "Reinstalar o RAL %s"
+msgstr "Reinstall RAL %s"
 
 #: ralinst.mensagens.cmmudancatrocar
 msgid "Trocar o RAL %s pelo %s"
@@ -2191,8 +2191,8 @@ msgid "%s instalada e sem library path na IDE: abra a IDE uma vez e rode o insta
 msgstr "%s installed and without library path in the IDE: open the IDE once and run the installer again"
 
 #: ralinst.mensagens.cmfontesdapastaversao
-msgid "RAL %s da pasta %s"
-msgstr "RAL %s from folder %s"
+msgid "%s da pasta %s"
+msgstr "%s from folder %s"
 
 #: ralinst.mensagens.cmexistentesoruntime
 msgid "só runtime (nada na IDE)"
@@ -2486,6 +2486,14 @@ msgstr "the downloaded version of %s seems incompatible with this RAL (the code 
 msgid "instale a versão de %s que este RAL pede (seção dependencias do manifesto/ral.json) ou mande este bloco ao mantenedor do RAL; o resto da instalação não depende dele"
 msgstr "install the version of %s that this RAL asks for (the dependencias section of manifesto/ral.json) or send this block to the RAL maintainer; the rest of the installation does not depend on it"
 
+#: ralinst.mensagens.cmfalhasemcompilador
+msgid "o Free Pascal configurado neste Lazarus não existe no disco"
+msgstr "the Free Pascal this Lazarus is set to use does not exist on disk"
+
+#: ralinst.mensagens.cmfalhaacaosemcompilador
+msgid "abra este Lazarus, aponte o compilador em Ferramentas > Opções > Arquivos e instale de novo"
+msgstr "open this Lazarus, set the compiler in Tools > Options > Files and install again"
+
 #: ralinst.mensagens.cmfalhacompilador
 msgid "o compilador recusou o pacote"
 msgstr "the compiler refused the package"
@@ -2513,6 +2521,14 @@ msgstr "the compiler could not link the IDE executable"
 #: ralinst.mensagens.cmfalhalinksemunit
 msgid "units sem pacote do RAL"
 msgstr "units with no RAL package"
+
+#: ralinst.mensagens.cmfalhalinkcausabiblioteca
+msgid "o Free Pascal desta IDE não conseguiu ligar a biblioteca %s"
+msgstr "this IDE's Free Pascal could not link the library %s"
+
+#: ralinst.mensagens.cmfalhalinkacaobiblioteca
+msgid "nada a fazer para a IDE: ela foi refeita sem %s (só registrado); evite esse pacote nos projetos desta IDE, porque eles também podem não ligar"
+msgstr "nothing to do for the IDE: it was rebuilt without %s (only registered); avoid this package in the projects of this IDE, as they may fail to link too"
 
 #: ralinst.mensagens.cmfalhalinkacaorefeito
 msgid "nada a fazer para a IDE: ela foi refeita sem %s (ficam só registrados, sem entrar na IDE); os projetos que os usam compilam normalmente"

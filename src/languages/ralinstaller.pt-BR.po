@@ -1367,7 +1367,7 @@ msgid "Recompilar o RAL %s: os fontes mudaram desde a instalação"
 msgstr ""
 
 #: ralinst.mensagens.cmmudancareinstalar
-msgid "Reinstalar o RAL %s (a pedido)"
+msgid "Reinstalar o RAL %s"
 msgstr ""
 
 #: ralinst.mensagens.cmmudancatrocar
@@ -2191,7 +2191,7 @@ msgid "%s instalada e sem library path na IDE: abra a IDE uma vez e rode o insta
 msgstr ""
 
 #: ralinst.mensagens.cmfontesdapastaversao
-msgid "RAL %s da pasta %s"
+msgid "%s da pasta %s"
 msgstr ""
 
 #: ralinst.mensagens.cmexistentesoruntime
@@ -2486,6 +2486,14 @@ msgstr ""
 msgid "instale a versão de %s que este RAL pede (seção dependencias do manifesto/ral.json) ou mande este bloco ao mantenedor do RAL; o resto da instalação não depende dele"
 msgstr ""
 
+#: ralinst.mensagens.cmfalhasemcompilador
+msgid "o Free Pascal configurado neste Lazarus não existe no disco"
+msgstr ""
+
+#: ralinst.mensagens.cmfalhaacaosemcompilador
+msgid "abra este Lazarus, aponte o compilador em Ferramentas > Opções > Arquivos e instale de novo"
+msgstr ""
+
 #: ralinst.mensagens.cmfalhacompilador
 msgid "o compilador recusou o pacote"
 msgstr ""
@@ -2512,6 +2520,14 @@ msgstr ""
 
 #: ralinst.mensagens.cmfalhalinksemunit
 msgid "units sem pacote do RAL"
+msgstr ""
+
+#: ralinst.mensagens.cmfalhalinkcausabiblioteca
+msgid "o Free Pascal desta IDE não conseguiu ligar a biblioteca %s"
+msgstr ""
+
+#: ralinst.mensagens.cmfalhalinkacaobiblioteca
+msgid "nada a fazer para a IDE: ela foi refeita sem %s (só registrado); evite esse pacote nos projetos desta IDE, porque eles também podem não ligar"
 msgstr ""
 
 #: ralinst.mensagens.cmfalhalinkacaorefeito

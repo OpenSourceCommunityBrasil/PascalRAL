@@ -2159,9 +2159,53 @@ Junto, para o release: a tag passou a `installer-vX.Y.Z` (pedido do dono de 31/1
 `RALInst.Tela.Dicas` voltou a compilar no Lazarus 4, que o workflow usa (`stable` = 4.4). Janela
 e migrador compilados no Windows com o 4.4.
 
-**Não provado:** a IDE de verdade aberta, a instalação pela janela, a dica (hint) na janela
-compilada com o Lazarus 4, o registro que uma instalação anterior deixa na máquina do usuário,
-outros Delphi além do 13 e o workflow com uma tag real.
+**Prova pela janela, com a IDE de verdade (31/12/2026, VM).** O dono perguntou se a instalação
+estava mesmo garantida; a rodada pela janela, abrindo a IDE e compilando um projeto, achou o que
+as cópias do registro não mostravam:
+
+1. componentes cinza em projeto Win64: a paleta lê o RCDATA `PLATFORMTARGETS` da `.bpl`, que a
+   IDE grava ao compilar e o `.res` gerado aqui não trazia. `GarantirRes` agora o escreve, das
+   plataformas do `.dproj` (`MascaraPlataformas`), e refaz o `.res` vazio das versões ≤ 1.1.0;
+2. `TRALDBFDMemTable` fora da IDE de 64 bits: `procedure register` minúsculo na unit (no Win64 o
+   nome exportado diferencia maiúsculas). Corrigido no `PascalRAL-dev`; a RC2 publicada continua
+   com o defeito;
+3. desinstalar com a lista na 1.2.1 deixava registrados, sem arquivo, 73 pacotes da 2.0 postos à
+   mão: `NOMES_2X` em `RALInst.Heranca`, e os nomes são colhidos antes de desfazer os recibos;
+4. projeto com RAL não compilava na IDE de 64 bits: ela lê `Environment Variables x64`;
+5. trocar a versão na lista desmarcava o que já estava instalado (`ReaproveitarEscolha`);
+6. sem cota na API do GitHub (3 pedidos por dependência; esgota em duas ou três tentativas), a
+   instalação perdia Indy e Zeos: `ListarRefs` (git `info/refs`) responde primeiro onde basta e
+   serve de reserva, com `ReleaseDaPagina` e `SubmoduloDaPagina`;
+7. no Lazarus, desinstalar reconstruía a IDE duas vezes, a primeira com o RAL manual antigo de
+   volta; um link quebrado dele dava "terminou com erros". Agora é uma reconstrução, no fim
+   (`APendente` em `DesinstalarIDE`);
+8. no FPC 3.3.1, o `--build-ide` não achava a `libbrotli.a` e a instalação inteira era desfeita
+   (o mesmo vale para o Lazarus de 32 bits, que também liga a biblioteca estática).
+   `CulpadosDoLink` agora chega ao pacote pelo `$LINKLIB` da unit dele, e só o Brotli fica fora
+   da IDE. No `PascalRAL-dev` o `.lpk` passou a dizer aos projetos onde está a biblioteca, o que
+   resolve o Win32. No Win64 com FPC 3.3.1 a própria `libbrotli.a` foi compilada para DLL
+   (`__imp_*`) e não liga em projeto nenhum: depende do submódulo `pascal_brotli`.
+
+Junto: instalação no Delphi feita pela 1.1.0 ou anterior (recibo sem `versao-instalador`) é
+refeita em vez de "nada a fazer"; FPC configurado que não existe no disco tem causa própria; o
+convite para migrar projetos só aparece quando a instalação deu certo.
+
+| IDE | instalado pela janela | IDE aberta, projeto compilado | desinstalado |
+| --- | --- | --- | --- |
+| Delphi 13, 32 e 64 bits | 2.0-RC2, `dev`, 1.2.1 | as três, nas duas IDEs | sim |
+| Lazarus 4.4 limpo | 2.0-RC2 | sim | sim |
+| Lazarus 5.0, com RAL manual | `dev` | sim | sim (achou o defeito 7) |
+| Lazarus 4.8, com RAL manual | 2.0-RC2 | sim | sim |
+| Lazarus 3.0 limpo (FPC 3.2.2) | `dev` | sim | sim |
+| Lazarus 4.99 limpo (FPC 3.3.1) | `dev` | sim | sim (achou o defeito 8) |
+| Lazarus 4.4 limpo | 1.2.1 | sim | sim |
+
+No 4.99, o `AdvancedHTTPRAL` ficou de fora porque aquele FPC 3.3.1 é anterior ao
+`AdvancedHTTPServer`.
+
+**Não provado:** outros Delphi além do 13 pela janela (as demais IDEs da máquina são cópias de
+pasta), o Lazarus de 32 bits (só o projeto Win32
+com Brotli foi compilado), o Lazarus 2.2.6 e o workflow com uma tag real.
 
 ## Ajustes de usabilidade (08/12)
 

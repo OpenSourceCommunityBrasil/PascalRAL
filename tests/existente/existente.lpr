@@ -225,6 +225,55 @@ begin
   end;
 end;
 
+// a 2.0 instalada a mao, sem $(PascalRAL), com a tela numa versao 1.x: o
+// catalogo nao conhece os nomes. A IDE grava os nomes em maiusculas
+procedure TestarNomes2x(AIDE: TIDEInstance);
+const
+  Pacotes: array[0..4] of string = ('PascalRALDsgn', 'FastCGIRAL', 'RALWizardDsgn',
+    'RALModuleMQTTDsgn', 'RALPluginAuthPackage');
+var
+  vReg: TRegistry;
+  vInst: TInstalacaoDelphi;
+  vExistente: TInstalacaoExistente;
+  vNome, vPasta: string;
+begin
+  WriteLn('== RAL 2.0 a mao, em ', AIDE.Nome);
+  vPasta := PastaTeste('delphi2x');
+  LimparPasta(vPasta);
+  ApagarChave(ChaveTeste);
+  vReg := TRegistry.Create;
+  vInst := nil;
+  vExistente := nil;
+  try
+    vReg.RootKey := HKEY_CURRENT_USER;
+    vReg.OpenKey(ChaveTeste + '\Known Packages', True);
+    for vNome in Pacotes do
+      vReg.WriteString('C:\ral2x\' + UpperCase(vNome) + AIDE.SufixoPacote + '.bpl', vNome);
+    vReg.WriteString('C:\outros\RALRESTDW.bpl', 'RALRESTDW');
+    vReg.CloseKey;
+    vInst := TInstalacaoDelphi.Create(AIDE, nil);
+    vInst.ChaveRegistro := ChaveTeste;
+    vInst.PastaRecibos := vPasta;
+    vInst.ExigirIDEFechada := False;
+    vInst.Log := @GSaida.Linha;
+    vExistente := DetectarDelphi(AIDE, ChaveTeste, nil);
+    for vNome in Pacotes do
+      Conferir(vExistente.Pacotes.IndexOfName(vNome) >= 0, 'acha o ' + vNome);
+    Conferir(vInst.Desinstalar, 'desinstalar a 2.0 feita a mao');
+    FreeAndNil(vExistente);
+    vExistente := DetectarDelphi(AIDE, ChaveTeste, nil);
+    Conferir(vExistente.Pacotes.Count = 0, 'nada do RAL sobra registrado');
+    vReg.OpenKey(ChaveTeste + '\Known Packages', True);
+    Conferir(vReg.ValueExists('C:\outros\RALRESTDW.bpl'), 'o RALRESTDW continua');
+  finally
+    vExistente.Free;
+    vInst.Free;
+    vReg.Free;
+    ApagarChave(ChaveTeste);
+    LimparPasta(vPasta);
+  end;
+end;
+
 procedure TestarDelphi(AIDE: TIDEInstance);
 var
   vInst: TInstalacaoDelphi;
@@ -494,6 +543,7 @@ begin
       else if GIDE.Tipo = tiDelphi then
       begin
         TestarAMao1x(GIDE);
+        TestarNomes2x(GIDE);
         TestarDelphi(GIDE);
       end
       {$ENDIF}

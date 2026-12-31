@@ -79,7 +79,8 @@ type
     function EsperaPacoteDeTerceiro(APacote: TPacote): boolean;
     /// A tool in the IDE bin folder
     function Ferramenta(const ANome: string): string;
-    /// Creates the .res the repository does not version
+    /// Creates the .res the repository does not version, with the platforms the
+    /// palette offers the components in
     function GarantirRes(APacote: TPacote): boolean;
     function GetResultado(AIndex: integer): TResultadoPacote;
     function GetTotal: integer;
@@ -87,6 +88,8 @@ type
     function LibRelease: string;
     /// Passes the line to Log when assigned
     procedure Logar(const ALinha: string);
+    /// The platforms of the package as the pidXXX bits of System.Classes
+    function MascaraPlataformas(APacote: TPacote): cardinal;
     /// Compiler output, indented
     procedure LogarProcesso(const ALinha: string);
     /// Unit, include and resource search path
@@ -377,30 +380,73 @@ begin
   end;
 end;
 
+function TBuildDelphi.MascaraPlataformas(APacote: TPacote): cardinal;
+const
+  // bits pidXXX de System.Classes
+  cPlataformas: array[0..12] of record
+    Nome: string;
+    Bit: cardinal;
+  end = (
+    (Nome: 'win32'; Bit: $1), (Nome: 'win64'; Bit: $2), (Nome: 'osx32'; Bit: $4),
+    (Nome: 'iossimulator'; Bit: $8), (Nome: 'android'; Bit: $10),
+    (Nome: 'iosdevice32'; Bit: $40), (Nome: 'linux64'; Bit: $80),
+    (Nome: 'iosdevice64'; Bit: $400), (Nome: 'osx64'; Bit: $1000),
+    (Nome: 'android64'; Bit: $8000), (Nome: 'osxarm64'; Bit: $20000),
+    (Nome: 'iossimarm64'; Bit: $80000), (Nome: 'win64x'; Bit: $100000));
+var
+  vInt: integer;
+begin
+  // a lista <Platform>, nao o <TargetedPlatforms>: este e o mesmo numero em
+  // quase todo .dproj do RAL, ate nos que so tem Win32 e Android
+  Result := 0;
+  for vInt := Low(cPlataformas) to High(cPlataformas) do
+    if APacote.PlataformasDproj.IndexOf(cPlataformas[vInt].Nome) >= 0 then
+      Result := Result or cPlataformas[vInt].Bit;
+  if Result = 0 then
+    Result := $1 or $2;
+end;
+
 function TBuildDelphi.GarantirRes(APacote: TPacote): boolean;
+const
+  cMarca = 'gerado pelo RAL Installer';
 var
   vRes, vRc: string;
   vLista: TStringList;
   vParams: TStringList;
+  vNosso: boolean;
 begin
   // o repositorio do RAL nao versiona os .res; sobre um zip recem-baixado o
-  // dcc32 morre em E1026. Um .rc vazio vira um .res valido de 32 bytes.
+  // dcc32 morre em E1026. O PLATFORMTARGETS e o que a IDE grava ao compilar o
+  // pacote: sem ele, a paleta so aceita os componentes em projetos Win32.
   Result := True;
   vRes := ChangeFileExt(APacote.Arquivo, '.res');
-  if FileExists(vRes) then
-    Exit;
-
   vRc := ChangeFileExt(APacote.Arquivo, '.rc');
-  Logar(Format(cmGerandoRes, [ExtractFileName(vRes)]));
-  if FSimular then
-    Exit;
 
   vLista := TStringList.Create;
   vParams := TStringList.Create;
   try
-    if not FileExists(vRc) then
+    vNosso := not FileExists(vRc);
+    if not vNosso then
     begin
-      vLista.Add('// gerado pelo RAL Installer: o repositório não versiona os .res');
+      vLista.LoadFromFile(vRc);
+      vNosso := Pos(cMarca, vLista.Text) > 0;
+    end
+    else if FileExists(vRes) then
+      Exit;
+    // um .res nosso e sempre refeito: o dos instaladores ate o 1.1.0 e vazio
+    if FileExists(vRes) and not vNosso then
+      Exit;
+
+    Logar(Format(cmGerandoRes, [ExtractFileName(vRes)]));
+    if FSimular then
+      Exit;
+
+    if vNosso then
+    begin
+      vLista.Clear;
+      vLista.Add('// ' + cMarca + ': o repositório não versiona os .res');
+      vLista.Add(Format('PLATFORMTARGETS RCDATA { 0x%.8xL }',
+                        [MascaraPlataformas(APacote)]));
       vLista.SaveToFile(vRc);
     end;
     vParams.Add('-fo' + vRes);

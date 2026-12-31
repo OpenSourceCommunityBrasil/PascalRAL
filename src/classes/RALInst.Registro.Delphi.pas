@@ -17,6 +17,10 @@ uses
   Classes, SysUtils, fpjson,
   RALInst.IDE, RALInst.Processo;
 
+const
+  /// The variables of the 64-bit IDE (Delphi 12 on), a key of its own
+  cVariaveisIDE64 = 'Environment Variables x64';
+
 type
   /// One registry write, with the value before.
   TAlteracaoRegistro = record
@@ -75,7 +79,8 @@ type
     function ChaveExiste: boolean;
     /// 'Library\Win32' from XE2 on; 'Library' before (a single platform)
     function ChaveLibrary(const APlataforma: string): string;
-    /// The IDE's own Environment Variables (not Windows')
+    /// The IDE's own Environment Variables (not Windows'), of the 32-bit and of
+    /// the 64-bit IDE
     function DefinirVariavel(const ANome, AValor: string): boolean;
     /// Writes a value (noting the one before); False on error
     function Escrever(const ASubchave, AValor, AConteudo: string): boolean;
@@ -581,6 +586,10 @@ var
 begin
   vAntes := LerValor('Environment Variables', ANome);
   Result := Escrever('Environment Variables', ANome, AValor);
+  // a IDE de 64 bits (Delphi 12 em diante) le as variaveis de outra chave: sem
+  // isto, o library path dela tem $(PascalRAL) que nao se resolve
+  if Result and (FIDE.IDE64 or ExisteSubchave(cVariaveisIDE64)) then
+    Result := Escrever(cVariaveisIDE64, ANome, AValor);
   if Result and (vAntes <> AValor) then
   begin
     if vAntes = '' then

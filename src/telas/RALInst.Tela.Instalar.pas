@@ -460,7 +460,7 @@ begin
     else
       mLogInstall.Lines.Add(cmInstalacaoComErros);
     // F21: os projetos do usuario seguem a versao nova pelo migrador
-    if FMigrarPara <> '' then
+    if FOkRodada and (FMigrarPara <> '') then
     begin
       lbMigrador.Caption := Format(cmMigrarProjetos, [FMigrarPara]);
       mLogInstall.Lines.Add(Format(cmMigrarDica, [FMigrarDe, FMigrarPara]));
@@ -479,7 +479,7 @@ begin
     FInstalling := False;
     Liberar;
     lbReinstalar.Visible := False;
-    lbMigrador.Visible := FMigrarPara <> '';
+    lbMigrador.Visible := FOkRodada and (FMigrarPara <> '');
   end;
   // uma atualizacao que deu certo: oferece migrar os projetos
   if FOkRodada and (FMigrarPara <> '') then

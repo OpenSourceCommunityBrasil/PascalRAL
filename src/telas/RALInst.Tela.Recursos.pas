@@ -113,6 +113,8 @@ type
     FInstalados: TStringList;
     /// The packages the checked IDEs have installed, by name
     FInstaladosDiretos: TStringList;
+    /// The package names of the version shown before this one
+    FNomesAnteriores: TStringList;
     /// The chosen version manifest; reloaded with the version
     FManifesto: TManifesto;
     FModoLocal: boolean;
@@ -173,6 +175,9 @@ type
     /// Rebuilds the combo when the catalog or the IDEs changed
     procedure AtualizarPredefinicoes;
     procedure EscolherPadrao;
+    /// The version changed: keeps what was checked and exists in this one, and
+    /// checks what the IDEs have and the version before did not know
+    procedure ReaproveitarEscolha;
     /// The sources the run installs: the chosen version (with the zip's
     /// commit) in its folder, or the local folder
     function FontesEscolhidas: TFontesRAL;
@@ -375,6 +380,8 @@ begin
   FDeteccoes := TStringList.Create;
   FInstalados := TStringList.Create;
   FInstalados.CaseSensitive := False;
+  FNomesAnteriores := TStringList.Create;
+  FNomesAnteriores.CaseSensitive := False;
   FInstaladosDiretos := TStringList.Create;
   FInstaladosDiretos.CaseSensitive := False;
   FSeparador := TVersaoRAL.Create;
@@ -391,6 +398,7 @@ begin
   FreeAndNil(FSeparador);
   FreeAndNil(FDeteccoes);
   FreeAndNil(FInstaladosDiretos);
+  FreeAndNil(FNomesAnteriores);
   FreeAndNil(FInstalados);
   FreeAndNil(FManifesto);
   FreeAndNil(FReceitas);
@@ -925,6 +933,7 @@ end;
 procedure TTelaRecursos.CarregarCatalogo;
 var
   vChave, vPasta: string;
+  vInt: integer;
   vVersao: TVersaoRAL;
 begin
   vVersao := Versao;
@@ -942,6 +951,13 @@ begin
   FreeAndNil(FCatalogoInstalar);
   FreeAndNil(FCompat);
   FManifesto.Limpar;
+  // uma carga que falhou deixa o catalogo vazio: vale o ultimo lido
+  if FCatalogo.Count > 0 then
+  begin
+    FNomesAnteriores.Clear;
+    for vInt := 0 to Pred(FCatalogo.Count) do
+      FNomesAnteriores.Add(FCatalogo[vInt].Nome);
+  end;
   FCatalogo.Limpar;
   tvRecursos.Items.Clear;
   cbVersao.Hint := '';
@@ -964,8 +980,7 @@ begin
       Exit;
     end;
     FManifesto.CarregarPadrao(FCatalogo.Origem);
-    if FEscolhidos.Count = 0 then
-      EscolherPadrao;
+    ReaproveitarEscolha;
     MontarArvore;
     AtualizarSituacao;
     Exit;
@@ -989,7 +1004,6 @@ end;
 procedure TTelaRecursos.CargaTerminou(Sender: TObject);
 var
   vInt: integer;
-  vAntes: TStringList;
 begin
   Cursor := crDefault;
   cbVersao.Enabled := True;
@@ -1051,21 +1065,7 @@ begin
   FDeteccoes.Clear;
   FreeAndNil(FCompat);
 
-  // o que o usuario tinha marcado sobrevive a troca de versao, no que existir
-  vAntes := TStringList.Create;
-  try
-    vAntes.Assign(FEscolhidos);
-    FEscolhidos.Clear;
-    for vInt := 0 to Pred(vAntes.Count) do
-      if ((tpDelphi in Tipos) and (FCatalogo.Buscar(tpDelphi, vAntes[vInt]) <> nil)) or
-         ((tpLazarus in Tipos) and
-          (FCatalogo.Buscar(tpLazarus, vAntes[vInt]) <> nil)) then
-        FEscolhidos.Add(vAntes[vInt]);
-  finally
-    vAntes.Free;
-  end;
-  if FEscolhidos.Count = 0 then
-    EscolherPadrao;
+  ReaproveitarEscolha;
   MontarArvore;
   AtualizarSituacao;
 end;
@@ -1203,6 +1203,35 @@ begin
     end;
   finally
     vLista.Free;
+  end;
+end;
+
+procedure TTelaRecursos.ReaproveitarEscolha;
+var
+  vInt: integer;
+  vPacote: TPacote;
+begin
+  for vInt := Pred(FEscolhidos.Count) downto 0 do
+    if not (((tpDelphi in Tipos) and
+             (FCatalogo.Buscar(tpDelphi, FEscolhidos[vInt]) <> nil)) or
+            ((tpLazarus in Tipos) and
+             (FCatalogo.Buscar(tpLazarus, FEscolhidos[vInt]) <> nil))) then
+      FEscolhidos.Delete(vInt);
+  if FEscolhidos.Count = 0 then
+  begin
+    EscolherPadrao;
+    Exit;
+  end;
+  // a lista abre numa 1.x: sem isto, trocar para a 2.0 que ja esta na IDE
+  // tirava dela tudo que so existe na 2.0
+  DetectarRAL;
+  for vInt := 0 to Pred(FInstaladosDiretos.Count) do
+  begin
+    vPacote := TPacote(FInstaladosDiretos.Objects[vInt]);
+    if (FNomesAnteriores.IndexOf(vPacote.Nome) < 0) and
+       (IndisponivelEmTodos(vPacote) = '') and
+       (FEscolhidos.IndexOf(vPacote.Nome) < 0) then
+      FEscolhidos.Add(vPacote.Nome);
   end;
 end;
 

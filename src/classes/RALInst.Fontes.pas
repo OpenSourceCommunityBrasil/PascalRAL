@@ -498,7 +498,15 @@ begin
     if not FRepo.Submodulos(FRef, FRamo, vCommits) then
     begin
       FErro := Format(emSubmodulosCommit, [FRepo.Erro]);
-      Exit(False);
+      // sem cota na API, a pagina da pasta tambem diz o commit
+      for vInt := 0 to Pred(AFaltando.Count) do
+      begin
+        vSha := FRepo.SubmoduloDaPagina(FRef, AFaltando[vInt]);
+        if vSha = '' then
+          Exit(False);
+        vCommits.Values[AFaltando[vInt]] := vSha;
+      end;
+      FErro := '';
     end;
     if FRepo.Aviso <> '' then
       Logar(cmPrefixoAviso + FRepo.Aviso);

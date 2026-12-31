@@ -6,7 +6,10 @@
 /// that the request carries the ETag (If-None-Match) and a 304 saves bandwidth,
 /// but without a token it still counts against the limit (checked on
 /// 2026-09-22). Without network or quota the cache serves, and the warning says
-/// so. The code comes from codeload.github.com (where the API zipball
+/// so. Tags, branches and their commits also come from the git protocol
+/// (info/refs), which does not count against the limit: it is asked first where
+/// it is enough, and stands in for the API when the quota is gone.
+/// The code comes from codeload.github.com (where the API zipball
 /// redirects), which does not count against the limit. The zip is cached: the
 /// catalog of the choice screens is read from it, and it is what goes into the
 /// chosen folder, so nothing is downloaded twice.
@@ -77,6 +80,11 @@ type
     function NovoCliente(AAPI: boolean): TClienteHTTP;
     /// The cached zip of a ref
     function ArquivoZip(const ARef: string): string;
+    /// Fills the list without the API: tags and branches from ListarRefs, the
+    /// stable release from the releases/latest page
+    function ListarSemAPI(AVersoes: TVersoesRAL): boolean;
+    /// The newest stable release, from the page GitHub redirects to; '' if none
+    function ReleaseDaPagina: string;
     /// Commit of the branch's head ('' when it could not be asked; Aviso says why)
     function ShaDoRamo(const ARef: string): string;
   public
@@ -90,6 +98,9 @@ type
     /// changes: nothing to check). The caller owns AVersao. False when the
     /// zip, the cached lists or the ref do not allow it
     function VersaoEmCache(const ARef: string; out AVersao: TVersaoRAL): boolean;
+    /// Every branch and tag with its commit, 'heads/dev=sha' and
+    /// 'tags/v1.2.1=sha', by the git protocol: no API request
+    function ListarRefs(ALista: TStrings): boolean;
     /// Releases, tags and branches with code, in display order
     function ListarVersoes(AVersoes: TVersoesRAL): boolean;
     /// One GitHub API query (path after /repos/<owner>/<repo>/), with the disk
@@ -98,6 +109,9 @@ type
     /// from when)
     function ObterAPI(const ACaminho: string; AValidade: integer;
       out AJSON: TJSONData): boolean;
+    /// Commit of one submodule at the ref, from the page of the folder it is
+    /// in: for when the API has no quota left. '' when the page does not say
+    function SubmoduloDaPagina(const ARef, ACaminho: string): string;
     /// Commit of every submodule at the ref, 'path=sha'
     function Submodulos(const ARef: string; ARamo: boolean; ALista: TStrings): boolean;
 
@@ -141,7 +155,7 @@ function ZipValido(const AArquivo: string): boolean;
 implementation
 
 uses
-  jsonparser, md5, DateUtils, Math, StrUtils,
+  jsonparser, md5, DateUtils, Math, RegExpr, StrUtils,
   RALInst.Mensagens;
 
 function PastaCacheInstalador: string;
@@ -445,9 +459,20 @@ end;
 function TRepoGitHub.ShaDoRamo(const ARef: string): string;
 var
   vJSON: TJSONData;
+  vRefs: TStringList;
 begin
   Result := '';
   FAviso := '';
+  // o git diz o commit do ramo sem gastar a cota da API
+  vRefs := TStringList.Create;
+  try
+    if ListarRefs(vRefs) then
+      Result := vRefs.Values['heads/' + ARef];
+  finally
+    vRefs.Free;
+  end;
+  if Result <> '' then
+    Exit;
   if not ObterAPI('commits/' + ARef, ValidadeCache, vJSON) then
     Exit;
   try
@@ -583,6 +608,140 @@ begin
   end;
 end;
 
+function TRepoGitHub.ListarRefs(ALista: TStrings): boolean;
+var
+  vCli: TClienteHTTP;
+  vCache, vTexto, vRef: string;
+  vLinhas: TStringList;
+  vInt, vPos: integer;
+begin
+  ALista.Clear;
+  vCache := ArquivoCache('api', MD5Print(MD5String(FDono + '/' + FRepo)), '.refs');
+  if FileExists(vCache) and (FSomenteCache or
+     (MinutesBetween(Now, FileDateToDateTime(FileAge(vCache))) < ValidadeCache)) then
+    ALista.LoadFromFile(vCache);
+  Result := ALista.Count > 0;
+  if Result or FSomenteCache then
+    Exit;
+
+  vCli := NovoCliente(False);
+  vLinhas := TStringList.Create;
+  try
+    Inc(FRequisicoes);
+    if not vCli.ObterTexto(Format('https://github.com/%s/%s/info/refs?service=git-upload-pack',
+                                  [FDono, FRepo]), vTexto) then
+      Exit;
+    // cada linha: 4 digitos de tamanho, o commit, um espaco e o nome da ref
+    vLinhas.Text := vTexto;
+    for vInt := 0 to Pred(vLinhas.Count) do
+    begin
+      vPos := Pos(' refs/', vLinhas[vInt]);
+      if vPos <= 40 then
+        Continue;
+      vRef := Trim(Copy(vLinhas[vInt], vPos + 6, MaxInt));
+      // refs/pull e a linha '^{}' (o commit de uma tag anotada) nao interessam
+      if (Pos('^', vRef) = 0) and
+         ((Pos('heads/', vRef) = 1) or (Pos('tags/', vRef) = 1)) then
+        ALista.Add(vRef + '=' + Copy(vLinhas[vInt], vPos - 40, 40));
+    end;
+    Result := ALista.Count > 0;
+    if Result then
+    begin
+      ForceDirectories(ExtractFilePath(vCache));
+      ALista.SaveToFile(vCache);
+    end;
+  finally
+    vLinhas.Free;
+    vCli.Free;
+  end;
+end;
+
+function TRepoGitHub.ReleaseDaPagina: string;
+var
+  vCli: TClienteHTTP;
+  vTexto: string;
+  vTag: TRegExpr;
+begin
+  Result := '';
+  vCli := NovoCliente(False);
+  vTag := TRegExpr.Create('property="og:url" content="[^"]*/releases/tag/([^"]+)"');
+  try
+    Inc(FRequisicoes);
+    // sem nenhum release o GitHub responde com a lista vazia, sem a tag
+    if vCli.ObterTexto(Format('https://github.com/%s/%s/releases/latest',
+                              [FDono, FRepo]), vTexto) and vTag.Exec(vTexto) then
+      Result := vTag.Match[1];
+  finally
+    vTag.Free;
+    vCli.Free;
+  end;
+end;
+
+function TRepoGitHub.SubmoduloDaPagina(const ARef, ACaminho: string): string;
+var
+  vCli: TClienteHTTP;
+  vTexto: string;
+  vCommit: TRegExpr;
+begin
+  Result := '';
+  if FSomenteCache then
+    Exit;
+  vCli := NovoCliente(False);
+  vCommit := TRegExpr.Create('"path":"' + QuoteRegExprMetaChars(ACaminho) +
+    '","contentType":"submodule","submoduleUrl":"[^"]*/tree/([0-9a-f]{40})"');
+  try
+    Inc(FRequisicoes);
+    if vCli.ObterTexto(Format('https://github.com/%s/%s/tree/%s/%s', [FDono, FRepo, ARef,
+         Copy(ACaminho, 1, LastDelimiter('/', ACaminho) - 1)]), vTexto) and
+       vCommit.Exec(vTexto) then
+      Result := vCommit.Match[1];
+  finally
+    vCommit.Free;
+    vCli.Free;
+  end;
+end;
+
+function TRepoGitHub.ListarSemAPI(AVersoes: TVersoesRAL): boolean;
+var
+  vRefs: TStringList;
+  vInt, vRamo: integer;
+  vRef, vEstavel: string;
+  vVersao: TVersaoRAL;
+  vRamoDoGit, vSemCodigo: boolean;
+begin
+  vRefs := TStringList.Create;
+  try
+    Result := not FSomenteCache and ListarRefs(vRefs);
+    if not Result then
+      Exit;
+    vEstavel := ReleaseDaPagina;
+    for vInt := 0 to Pred(vRefs.Count) do
+    begin
+      vRef := vRefs.Names[vInt];
+      vRamoDoGit := Pos('heads/', vRef) = 1;
+      vRef := Copy(vRef, Pos('/', vRef) + 1, MaxInt);
+      vSemCodigo := False;
+      if vRamoDoGit then
+        for vRamo := Low(RamosSemCodigo) to High(RamosSemCodigo) do
+          if SameText(vRef, RamosSemCodigo[vRamo]) then
+            vSemCodigo := True;
+      if vSemCodigo or (AVersoes.Buscar(vRef) <> nil) then
+        Continue;
+      vVersao := TVersaoRAL.Create;
+      vVersao.Ref := vRef;
+      if vRamoDoGit then
+        vVersao.Tipo := tvRamo
+      else if (vEstavel <> '') and SameText(vRef, vEstavel) then
+        vVersao.Tipo := tvEstavel
+      else
+        vVersao.Tipo := tvTag;
+      AVersoes.Add(vVersao);
+    end;
+  finally
+    vRefs.Free;
+  end;
+end;
+
 function TRepoGitHub.ListarVersoes(AVersoes: TVersoesRAL): boolean;
 var
   vJSON: TJSONData;
@@ -590,7 +749,7 @@ var
   vItem: TJSONObject;
   vVersao, vMelhor: TVersaoRAL;
   vRef: string;
-  vSemCodigo: boolean;
+  vPelaAPI, vSemCodigo: boolean;
 begin
   Result := False;
   FErro := '';
@@ -598,8 +757,15 @@ begin
   AVersoes.Clear;
 
   // releases: o que foi publicado de proposito, estavel ou pre-lancamento
-  if not ObterAPI('releases?per_page=100', ValidadeLista, vJSON) then
-    Exit;
+  vPelaAPI := ObterAPI('releases?per_page=100', ValidadeLista, vJSON);
+  if not vPelaAPI then
+  begin
+    // sem cota e sem nada guardado: o git diz as tags e os ramos
+    if not ListarSemAPI(AVersoes) then
+      Exit;
+    FErro := '';
+  end
+  else
   try
     if vJSON is TJSONArray then
       for vInt := 0 to Pred(TJSONArray(vJSON).Count) do
@@ -622,7 +788,7 @@ begin
   end;
 
   // tags sem release
-  if ObterAPI('tags?per_page=100', ValidadeLista, vJSON) then
+  if vPelaAPI and ObterAPI('tags?per_page=100', ValidadeLista, vJSON) then
   try
     if vJSON is TJSONArray then
       for vInt := 0 to Pred(TJSONArray(vJSON).Count) do
@@ -640,7 +806,7 @@ begin
   end;
 
   // ramos, para quem acompanha o desenvolvimento
-  if ObterAPI('branches?per_page=100', ValidadeCache, vJSON) then
+  if vPelaAPI and ObterAPI('branches?per_page=100', ValidadeCache, vJSON) then
   try
     if vJSON is TJSONArray then
       for vInt := 0 to Pred(TJSONArray(vJSON).Count) do

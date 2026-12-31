@@ -57,6 +57,10 @@ type
     Existe: boolean;
     /// Root of the sources, with the trailing delimiter ('' when unknown)
     Pasta: string;
+    /// Delphi: installed by an installer up to 1.1.0, whose packages carry no
+    /// platforms and whose variables the 64-bit IDE does not see: the same
+    /// sources are installed again
+    Refazer: boolean;
     /// As GitHub writes it ('1.1', 'dev'); '' for a local folder
     Versao: string;
     /// F21: what the tree itself declares (RALVERSION: '1.2.0', '2.0.0'), for
@@ -196,6 +200,7 @@ begin
         Result.Versao := vRecibo.VersaoRAL;
         Result.Commit := vRecibo.CommitRAL;
         Result.Data := DataDoRecibo(vRecibo.Data);
+        Result.Refazer := (vRecibo.Tipo = 'delphi') and (vRecibo.Instalador = '');
         Exit;
       end;
     end;
@@ -271,7 +276,11 @@ begin
     if ANova.Commit <> '' then
     begin
       if SameText(AAtual.Commit, ANova.Commit) then
+      begin
+        if AAtual.Refazer then
+          Exit(mrReinstalar);
         Exit(mrNada);
+      end;
       if AAtual.Commit = '' then
         Exit(mrTrocar);
       // a mesma pasta com outro commit: o ramo andou
@@ -279,7 +288,11 @@ begin
     end;
     // pasta local: os mesmos enquanto nenhum fonte mudou depois da instalacao
     if (AAtual.Data > 0) and (DataDosFontes(ANova.Pasta) <= AAtual.Data) then
+    begin
+      if AAtual.Refazer then
+        Exit(mrReinstalar);
       Exit(mrNada);
+    end;
     Exit(mrRecompilar);
   end;
 

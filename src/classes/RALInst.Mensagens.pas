@@ -323,12 +323,16 @@ resourcestring
   cmFalhaAcaoSemUnit = 'confira se o pacote que traz essa unit está instalado e registrado na IDE';
   cmFalhaApiDependencia = 'a versão baixada de %s parece incompatível com este RAL (o código usa algo que ela não tem)';
   cmFalhaAcaoApiDependencia = 'instale a versão de %s que este RAL pede (seção dependencias do manifesto/ral.json) ou mande este bloco ao mantenedor do RAL; o resto da instalação não depende dele';
+  cmFalhaSemCompilador = 'o Free Pascal configurado neste Lazarus não existe no disco';
+  cmFalhaAcaoSemCompilador = 'abra este Lazarus, aponte o compilador em Ferramentas > Opções > Arquivos e instale de novo';
   cmFalhaCompilador = 'o compilador recusou o pacote';
   cmFalhaAcaoCompilador = 'veja a linha do erro: se for de uma unit do RAL, a versão do RAL ou do compilador não combina; mande este bloco ao mantenedor';
   cmFalhaReconstruirIDE = 'a reconstrução da IDE (lazbuild --build-ide)';
   cmFalhaRefSimbolo = 'referência não definida para "%s" (units: %s)';
   cmFalhaLinkCausa = 'o link da IDE não achou os símbolos %s, vindos de %s: biblioteca nativa que a IDE não tem';
   cmFalhaLinkCausaGenerica = 'o compilador não conseguiu ligar o executável da IDE';
+  cmFalhaLinkCausaBiblioteca = 'o Free Pascal desta IDE não conseguiu ligar a biblioteca %s';
+  cmFalhaLinkAcaoBiblioteca = 'nada a fazer para a IDE: ela foi refeita sem %s (só registrado); evite esse pacote nos projetos desta IDE, porque eles também podem não ligar';
   cmFalhaLinkSemUnit = 'units sem pacote do RAL';
   cmFalhaLinkAcaoRefeito = 'nada a fazer para a IDE: ela foi refeita sem %s (ficam só registrados, sem entrar na IDE); os projetos que os usam compilam normalmente';
   cmFalhaLinkAcaoPacotes = 'o pacote ligado à IDE que puxa a biblioteca é %s: deixe-o só registrado (manifesto/ral.json, "sem-ide") ou instale a biblioteca no sistema';
@@ -459,7 +463,7 @@ resourcestring
   cmMudancaModificar = 'Só mudar os recursos (continua o RAL %s)';
   cmMudancaNada = 'Nada a fazer: já tem o RAL %s com estes recursos';
   cmMudancaRecompilar = 'Recompilar o RAL %s: os fontes mudaram desde a instalação';
-  cmMudancaReinstalar = 'Reinstalar o RAL %s (a pedido)';
+  cmMudancaReinstalar = 'Reinstalar o RAL %s';
   cmMudancaTrocar = 'Trocar o RAL %s pelo %s';
   cmMudancaVoltar = 'Voltar o RAL %s → %s (versão anterior)';
 
@@ -564,7 +568,7 @@ resourcestring
     'rode o instalador de novo';
 
   // F21: a versão que a árvore declara
-  cmFontesDaPastaVersao = 'RAL %s da pasta %s';
+  cmFontesDaPastaVersao = '%s da pasta %s';
 
   // F18: só runtime
   cmExistenteSoRuntime = 'só runtime (nada na IDE)';

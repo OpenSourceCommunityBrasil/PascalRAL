@@ -68,9 +68,14 @@ function ReferenciasIndefinidas(ASaida, ALinhas: TStrings): integer;
 /// Of those lines: the packages of the catalog the objects/sources belong to
 /// (APacotes, names; by compiled/lazarus/<cpu-os>/<package>/ in the object
 /// path, or by the unit file name), the units found that no package owns
-/// (AUnidades, 'custapache24') and the missing symbols (ASimbolos)
+/// (AUnidades, 'custapache24') and the missing symbols (ASimbolos). A static
+/// library that cannot be linked belongs to the package whose unit asks for
+/// it ($LINKLIB)
 procedure CulpadosDoLink(ASaida: TStrings; ACatalogo: TCatalogo;
   APacotes, AUnidades, ASimbolos: TStrings);
+/// The static libraries (libx.a) the linker could not find or resolve, in the
+/// order they show up
+procedure BibliotecasDoLink(ASaida, ABibliotecas: TStrings);
 /// A line the screen does not need (FPC Hint/Note/Info and its numbered
 /// progress lines, lazbuild's Registering package link...): it only goes to
 /// the log file. Error, Fatal and the Warnings of the RAL packages never are
@@ -197,6 +202,73 @@ begin
   end;
 end;
 
+/// The static library a link error speaks of, '' when it is about none:
+///   Can't open object file: libbrotli.a
+///   Undefined symbol: __imp_BrotliX (first seen in libbrotli.a(memory.o))
+function BibliotecaDe(const ALinha: string): string;
+const
+  cMarcas: array[0..1] of string = ('open object file: ', 'first seen in ');
+var
+  vInt, vPos, vFim: integer;
+begin
+  Result := '';
+  for vInt := 0 to High(cMarcas) do
+  begin
+    vPos := Pos(cMarcas[vInt], ALinha);
+    if vPos = 0 then
+      Continue;
+    Result := Copy(ALinha, vPos + Length(cMarcas[vInt]), MaxInt);
+    vFim := Pos('.a', Result);
+    if vFim = 0 then
+      Exit('');
+    Result := Copy(Result, 1, vFim + 1);
+    Exit(ExtractFileName(StringReplace(Result, '\', '/', [rfReplaceAll])));
+  end;
+end;
+
+procedure BibliotecasDoLink(ASaida, ABibliotecas: TStrings);
+var
+  vInt: integer;
+  vNome: string;
+begin
+  ABibliotecas.Clear;
+  for vInt := 0 to Pred(ASaida.Count) do
+  begin
+    vNome := BibliotecaDe(ASaida[vInt]);
+    if (vNome <> '') and (ABibliotecas.IndexOf(vNome) < 0) then
+      ABibliotecas.Add(vNome);
+  end;
+end;
+
+/// A unit of the package asks for one of the libraries ($LINKLIB)
+function PedeBiblioteca(const ARaiz: string; APacote: TPacote;
+  ABibliotecas: TStrings): boolean;
+var
+  vFonte: TStringList;
+  vUni, vLin, vBib: integer;
+  vArq: string;
+begin
+  Result := False;
+  vFonte := TStringList.Create;
+  try
+    for vUni := 0 to Pred(APacote.Unidades.Count) do
+    begin
+      vArq := IncludeTrailingPathDelimiter(ARaiz) +
+              SetDirSeparators(APacote.Unidades[vUni]);
+      if not FileExists(vArq) then
+        Continue;
+      vFonte.LoadFromFile(vArq);
+      for vLin := 0 to Pred(vFonte.Count) do
+        if ContainsText(vFonte[vLin], '{$LINKLIB') then
+          for vBib := 0 to Pred(ABibliotecas.Count) do
+            if ContainsText(vFonte[vLin], ABibliotecas[vBib]) then
+              Exit(True);
+    end;
+  finally
+    vFonte.Free;
+  end;
+end;
+
 function FalhaDeLink(ASaida: TStrings): boolean;
 var
   vInt, vPos, vTam: integer;
@@ -204,6 +276,7 @@ begin
   Result := False;
   for vInt := 0 to Pred(ASaida.Count) do
     if (Pos('Error while linking', ASaida[vInt]) > 0) or
+       (BibliotecaDe(ASaida[vInt]) <> '') or
        (Pos('Linking failed', ASaida[vInt]) > 0) or
        MarcaIndefinida(ASaida[vInt], vPos, vTam) then
       Exit(True);
@@ -345,6 +418,16 @@ begin
       else
         Soma(AUnidades, LowerCase(vBase));
     end;
+    // a biblioteca estatica que nao ligou: o pacote cuja unit a pede
+    BibliotecasDoLink(ASaida, vLinhas);
+    if (vLinhas.Count > 0) and (ACatalogo <> nil) then
+      for vPac := 0 to Pred(ACatalogo.Count) do
+      begin
+        vPacote := ACatalogo.Pacotes[vPac];
+        if (vPacote.Tipo = tpLazarus) and
+           PedeBiblioteca(ACatalogo.Raiz, vPacote, vLinhas) then
+          Soma(APacotes, vPacote.Nome);
+      end;
   finally
     vLinhas.Free;
   end;
@@ -416,7 +499,13 @@ begin
   vUnit := '';
   if Pos('Can''t find unit', vErro) > 0 then
     vUnit := Trim(ParteEntre(vErro, 'Can''t find unit ', ' '));
-  if vUnit <> '' then
+  if (Pos('missing executable', vErro) > 0) and (Pos('fpc', LowerCase(vErro)) > 0) then
+  begin
+    // o lazbuild nao achou o proprio compilador: nada a ver com o pacote
+    vCausa := cmFalhaSemCompilador;
+    vAcao := cmFalhaAcaoSemCompilador;
+  end
+  else if vUnit <> '' then
   begin
     vCausa := Format(cmFalhaSemUnit, [vUnit]);
     if ADependencias <> '' then
@@ -464,14 +553,16 @@ end;
 procedure TFalhas.AdicionarLink(ASaida: TStrings; APacotes, AUnidades: TStrings;
   ARefeito: boolean);
 var
-  vSimbolos, vLinhas: TStringList;
+  vSimbolos, vLinhas, vBibliotecas: TStringList;
   vCausa, vAcao, vErro, vSimb: string;
   vInt: integer;
 begin
   vSimbolos := TStringList.Create;
   vLinhas := TStringList.Create;
+  vBibliotecas := TStringList.Create;
   try
     ReferenciasIndefinidas(ASaida, vLinhas);
+    BibliotecasDoLink(ASaida, vBibliotecas);
     for vInt := 0 to Pred(vLinhas.Count) do
     begin
       vSimb := SimboloDe(vLinhas[vInt]);
@@ -486,9 +577,14 @@ begin
     if vSimbolos.Count > 0 then
       vCausa := Format(cmFalhaLinkCausa, [Resumir(vSimbolos, 4),
                 IfThen(AUnidades.Count > 0, Resumir(AUnidades, 4), cmFalhaLinkSemUnit)])
+    else if vBibliotecas.Count > 0 then
+      vCausa := Format(cmFalhaLinkCausaBiblioteca, [vBibliotecas[0]])
     else
       vCausa := cmFalhaLinkCausaGenerica;
-    if ARefeito then
+    // sem a biblioteca, o projeto que usa o pacote tambem nao liga
+    if ARefeito and (vBibliotecas.Count > 0) then
+      vAcao := Format(cmFalhaLinkAcaoBiblioteca, [Resumir(APacotes, 6)])
+    else if ARefeito then
       vAcao := Format(cmFalhaLinkAcaoRefeito, [Resumir(APacotes, 6)])
     else if APacotes.Count > 0 then
       vAcao := Format(cmFalhaLinkAcaoPacotes, [Resumir(APacotes, 6)])
@@ -496,6 +592,7 @@ begin
       vAcao := cmFalhaLinkAcao;
     Adicionar(cmFalhaReconstruirIDE, vCausa, vAcao, vErro);
   finally
+    vBibliotecas.Free;
     vLinhas.Free;
     vSimbolos.Free;
   end;

@@ -42,6 +42,8 @@ type
     Guardado: string;
     IDENome: string;
     IDERaiz: string;
+    /// Delphi: the installer's version; '' up to 1.1.0
+    Instalador: string;
     /// F18: 'design' (in the IDE), 'runtime' (only the packages) or
     /// 'library-path'; older receipts have no mode: 'design', or 'library-path'
     /// when they say so
@@ -108,9 +110,11 @@ function DesfazerInstalacao(ARecibo: TRecibo; ARecibos: TRecibos; ALog: TLogLinh
 /// it opens
 function DesfazerDesinstalacao(const AArquivo: string; ALog: TLogLinha): boolean;
 /// Undoes every receipt of the IDE, newest to oldest; stops at the first one
-/// that fails
+/// that fails. With APendente the IDE is never rebuilt here: it tells the
+/// caller, which still has something else to take out, that it must be
 function DesinstalarIDE(const APastaRecibos, ARaiz: string; ALog: TLogLinha;
-  AReconstruirIDE: boolean; AExigirIDEFechada: boolean = True): boolean;
+  AReconstruirIDE: boolean; AExigirIDEFechada: boolean = True;
+  APendente: PBoolean = nil): boolean;
 
 implementation
 
@@ -238,6 +242,7 @@ begin
   Data := FDados.Get('data', '');
   Fontes := FDados.Get('fontes', '');
   Guardado := FDados.Get('guardado', '');
+  Instalador := FDados.Get('versao-instalador', '');
   vIDE := FDados.Get('ide', TJSONObject(nil));
   if vIDE <> nil then
   begin
@@ -637,7 +642,7 @@ begin
 end;
 
 function DesinstalarIDE(const APastaRecibos, ARaiz: string; ALog: TLogLinha;
-  AReconstruirIDE: boolean; AExigirIDEFechada: boolean): boolean;
+  AReconstruirIDE: boolean; AExigirIDEFechada: boolean; APendente: PBoolean): boolean;
 var
   vRecibos: TRecibos;
   vLista: TList;
@@ -645,6 +650,8 @@ var
   vReconstruir, vPrecisa: boolean;
 begin
   Result := True;
+  if APendente <> nil then
+    APendente^ := False;
   vRecibos := TRecibos.Create(True);
   vLista := TList.Create;
   try
@@ -668,8 +675,10 @@ begin
                       vPrecisa) then
         Exit(False);
       vReconstruir := vReconstruir or vPrecisa;
+      if APendente <> nil then
+        APendente^ := vReconstruir;
     end;
-    if vReconstruir then
+    if vReconstruir and (APendente = nil) then
       if AReconstruirIDE then
         Result := ReconstruirLazarus(TRecibo(vLista[0]).Dados.Get('ide',
                                        TJSONObject(nil)), ALog)

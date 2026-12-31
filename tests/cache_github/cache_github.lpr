@@ -65,6 +65,12 @@ begin
     MD5Print(MD5String('https://api.github.com/repos/d-teste/r-teste/' + ACaminho)) + '.json';
 end;
 
+// o que o git disse dos ramos e das tags (info/refs)
+function ArqRefs: string;
+begin
+  Result := GPasta + 'api' + PathDelim + MD5Print(MD5String('d-teste/r-teste')) + '.refs';
+end;
+
 function ArqZip(const ARef: string): string;
 begin
   Result := GPasta + 'zip' + PathDelim + 'd-teste-r-teste-' + ARef + '.zip';
@@ -80,6 +86,7 @@ var
   vRepo: TRepoGitHub;
   vZip, vCommit, vOutro, vMotivo, vRaiz: string;
   vVersao: TVersaoRAL;
+  vVersoes: TVersoesRAL;
 begin
   // dentro de RALINSTALADOR_DADOS (tests/rodar.sh apaga a pasta no fim)
   GPasta := IncludeTrailingPathDelimiter(GetEnvironmentVariable('RALINSTALADOR_DADOS')) +
@@ -103,7 +110,7 @@ begin
     // 3. ramo com o mesmo commit na consulta (recente): serve, 0 pedidos
     GravaZip(ArqZip('dev'));
     Grava(ArqZip('dev') + '.sha', 'aaaa1111');
-    Grava(ArqApi('commits/dev'), '{"sha":"aaaa1111"}');
+    Grava(ArqRefs, 'heads/dev=aaaa1111');
     vRepo := NovoRepo;
     Confere('ramo sem mudanca serve', vRepo.BaixarZip('dev', True, vZip));
     Confere('ramo sem mudanca: 0 pedidos', vRepo.Requisicoes = 0);
@@ -111,11 +118,31 @@ begin
 
     // 4. ramo que mudou: baixa de novo (o repositorio de teste nao existe: falha,
     // mas o pedido saiu)
-    Grava(ArqApi('commits/dev'), '{"sha":"bbbb2222"}');
+    Grava(ArqRefs, 'heads/dev=bbbb2222');
     vRepo := NovoRepo;
     Confere('ramo mudado baixa de novo', not vRepo.BaixarZip('dev', True, vZip));
     Confere('ramo mudado: pediu o zip', vRepo.Requisicoes = 1);
     Confere('o zip anterior nao e apagado por falha', FileExists(ArqZip('dev')));
+    vRepo.Free;
+
+    // F24: sem resposta da API (aqui, 404), as tags e os ramos vem do git
+    Grava(ArqRefs, 'heads/dev=bbbb2222' + LineEnding + 'heads/installer=cc' +
+                   LineEnding + 'tags/1.0=dd');
+    vRepo := NovoRepo;
+    vVersoes := TVersoesRAL.Create(True);
+    Confere('sem a API a lista sai do git', vRepo.ListarVersoes(vVersoes));
+    Confere('do git: a tag e o ramo', (vVersoes.Count = 2) and
+            (vVersoes.Buscar('1.0').Tipo = tvTag) and
+            (vVersoes.Buscar('dev').Tipo = tvRamo));
+    vVersoes.Free;
+    vRepo.Free;
+    DeleteFile(ArqRefs);
+
+    // sem o git, o commit do ramo ainda vem da API
+    Grava(ArqApi('commits/dev'), '{"sha":"aaaa1111"}');
+    vRepo := NovoRepo;
+    Confere('sem o git, a API diz que o ramo nao mudou',
+            vRepo.BaixarZip('dev', True, vZip) and (vRepo.Aviso = ''));
     vRepo.Free;
 
     // 5. ramo, consulta velha e sem resposta (404): o zip guardado serve, com aviso

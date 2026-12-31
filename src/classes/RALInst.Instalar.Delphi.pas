@@ -58,6 +58,8 @@ type
     FSemDependencia: TStringList;
     /// The same, one warning per library: it is not an error of the run
     FAvisosPlataforma: TStringList;
+    /// RAL package names known before an uninstall undid the receipts
+    FNomesAntes: TStringList;
     /// The catalog of this IDE (F22: its folder in a 2.0 tree)
     FCatalogo: TCatalogo;
     /// The catalog the run was given (F22: the whole tree)
@@ -439,7 +441,7 @@ uses
   StrUtils, RegExpr, fpjson,
   RALInst.Dependencias, RALInst.Fontes, RALInst.Heranca, RALInst.ImportsPE,
   RALInst.Mensagens,
-  RALInst.Motores, RALInst.Recibos;
+  RALInst.Motores, RALInst.Recibos, RALInst.Versao;
 
 const
   // os .dpk gerados e os .dcp da copia mais nova de um pacote da IDE, na pasta
@@ -520,6 +522,7 @@ begin
   FCaminhosPlataforma := TStringList.Create;
   FSemDependencia := TStringList.Create;
   FAvisosPlataforma := TStringList.Create;
+  FNomesAntes := TStringList.Create;
   FAvisosTroca := TStringList.Create;
   FRegistrarTroca := TStringList.Create;
   FTirarDaIDE := TStringList.Create;
@@ -2267,6 +2270,7 @@ begin
   FCaminhosExtras.Free;
   FModulosIDE.Free;
   FAvisosTroca.Free;
+  FNomesAntes.Free;
   FAvisosPlataforma.Free;
   FSemDependencia.Free;
   FCaminhosPlataforma.Free;
@@ -3292,6 +3296,7 @@ begin
   vRaiz := TJSONObject.Create;
   try
     vRaiz.Add('instalador', 'RALInstaller');
+    vRaiz.Add('versao-instalador', VersaoInstalador);
     vRaiz.Add('data', FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss', Now));
     vIDE := TJSONObject.Create;
     vIDE.Add('tipo', 'delphi');
@@ -3949,6 +3954,7 @@ var
 begin
   vNomes := NomesDoCatalogo;
   try
+    vNomes.AddStrings(FNomesAntes);
     Result := DetectarDelphi(FIDE, FChaveRegistro, vNomes);
   finally
     vNomes.Free;
@@ -3972,7 +3978,8 @@ begin
       for vValor in vValores do
       begin
         vNome := ChangeFileExt(ExtractFileName(vValor), '');
-        if (Pos('RAL', UpperCase(vNome)) > 0) and not AExistente.DoRAL(vNome) and
+        if (Pos('RAL', UpperCase(vNome)) > 0) and
+           not AExistente.DoRAL(NomeDoBpl(vValor, AExistente.Nomes)) and
            (ALista.IndexOf(vNome) < 0) then
           ALista.Add(vNome);
       end;
@@ -4106,6 +4113,15 @@ begin
   if not FSimular and not RecuperarGuardas(FIDE.RootDir, FLog) then
     Exit(False);
 
+  // desfazer os recibos tira $(PascalRAL), e com ela a arvore que diz quais
+  // pacotes sao do RAL: os nomes sao colhidos antes
+  vExistente := Existente;
+  try
+    FNomesAntes.Assign(vExistente.Nomes);
+  finally
+    vExistente.Free;
+  end;
+
   // 1. o que o instalador fez: os recibos, do mais novo ao mais velho
   vRecibos := TRecibos.Create(True);
   vLista := TList.Create;
@@ -4208,6 +4224,9 @@ begin
       if not FRegistro.Remover('Environment Variables', 'PascalRAL') then
         Result := False;
     end;
+    if (FRegistro.LerValor(cVariaveisIDE64, 'PascalRAL') <> '') and
+       not FRegistro.Remover(cVariaveisIDE64, 'PascalRAL') then
+      Result := False;
 
     OutrosComRAL(FRegistro, vExistente, vItens);
     if vItens.Count > 0 then

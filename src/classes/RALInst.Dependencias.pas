@@ -256,6 +256,7 @@ var
   vVersao, vMelhor: TVersaoRAL;
   vInt: integer;
   vNumerica: TRegExpr;
+  vRefs: TStringList;
 begin
   Result := FRef <> '';
   if Result then
@@ -288,6 +289,26 @@ begin
     Exit(True);
   finally
     vVersao.Free;
+  end;
+
+  // versao com nome e sem asset de release para baixar: so falta saber se e tag
+  // ou ramo, e o git responde sem gastar a cota da API (3 pedidos por receita)
+  if not SameText(FVersaoPedida, 'estavel') and (FReceita.Extras.Count = 0) then
+  begin
+    vRefs := TStringList.Create;
+    try
+      if FRepo.ListarRefs(vRefs) and
+         ((vRefs.IndexOfName('tags/' + FVersaoPedida) >= 0) or
+          (vRefs.IndexOfName('heads/' + FVersaoPedida) >= 0)) then
+      begin
+        FRef := FVersaoPedida;
+        FRamo := vRefs.IndexOfName('tags/' + FVersaoPedida) < 0;
+        FRelease := False;
+        Exit(True);
+      end;
+    finally
+      vRefs.Free;
+    end;
   end;
 
   vVersoes := TVersoesRAL.Create(True);

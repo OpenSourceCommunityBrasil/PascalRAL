@@ -120,6 +120,7 @@ end;
 
 procedure TestarComparacao;
 var
+  vAntiga: TFontesRAL;
   vA, vB, vC, vLocal: string;
   vAgora: TDateTime;
 begin
@@ -137,6 +138,11 @@ begin
   Conferir(MudancaDeFontes(Fontes(vA, '1.1', 'aaaaaaa1111', vAgora),
                            FontesDaPasta(vA, '', '')) = mrNada,
            'mesma pasta e commit (lido da marca): nada');
+  // o recibo dos instaladores ate o 1.1.0 nao diz a versao: refaz
+  vAntiga := Fontes(vA, '1.1', 'aaaaaaa1111', vAgora);
+  vAntiga.Refazer := True;
+  Conferir(MudancaDeFontes(vAntiga, FontesDaPasta(vA, '', '')) = mrReinstalar,
+           'a mesma versão posta por um instalador antigo: reinstalar');
   Conferir(MudancaDeFontes(Fontes(vA, '1.1', 'aaaaaaa1111', vAgora),
                            FontesDaPasta(vA, '1.1', 'aaaaaaa1111')) = mrNada,
            'mesma pasta e commit (dados antes do download): nada');

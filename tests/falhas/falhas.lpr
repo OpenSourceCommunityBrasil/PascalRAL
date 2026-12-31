@@ -38,7 +38,7 @@ var
   GPasta, GRaiz, GBloco: string;
   GTudo, GCompila, GLink, GLinhas, GPacotes, GUnidades, GSimbolos: TStringList;
   GCat: TCatalogo;
-  GInt: integer;
+  GInt, GVez: integer;
   GFa: TFalhas;
 begin
   GPasta := ExtractFilePath(ParamStr(0));
@@ -123,6 +123,36 @@ begin
     Conferir(Tem(GBloco, 'ap_'), 'cita os simbolos');
     Conferir(Tem(GBloco, 'WebBrokerRAL'), 'cita o pacote que ficou so registrado');
     Conferir(Tem(GBloco, 'custapache24'), 'cita a unit');
+
+    WriteLn('Biblioteca estatica que nao liga (Brotli no FPC 3.3.1)');
+    for GVez := 0 to 1 do
+    begin
+      GLink.Clear;
+      if GVez = 0 then
+        GLink.Add('C:\laz\ide\lazarus.pp(182,1) Error: Can''t open object file: libbrotli.a')
+      else
+        GLink.Add('C:\laz\ide\lazarus.pp(182,1) Error: (9221) Undefined symbol: ' +
+          '__imp_BrotliDefaultAllocFunc (first seen in libbrotli.a(memory.o))');
+      Conferir(FalhaDeLink(GLink), 'e uma falha de link');
+      BibliotecasDoLink(GLink, GLinhas);
+      Conferir(GLinhas.CommaText = 'libbrotli.a', 'a biblioteca: ' + GLinhas.CommaText);
+      GPacotes.Clear;
+      if GCat <> nil then
+      begin
+        CulpadosDoLink(GLink, GCat, GPacotes, GUnidades, GSimbolos);
+        Conferir(GPacotes.CommaText = 'RALCompressBrotliPackage',
+          'o pacote que a pede: ' + GPacotes.CommaText);
+      end
+      else
+        GPacotes.Add('RALCompressBrotliPackage');
+      GUnidades.Clear;
+      GFa.Limpar;
+      GFa.AdicionarLink(GLink, GPacotes, GUnidades, True);
+      GBloco := GFa.Bloco;
+      WriteLn(GBloco);
+      Conferir(Tem(GBloco, 'biblioteca libbrotli.a') and
+        Tem(GBloco, 'RALCompressBrotliPackage'), 'o bloco diz a biblioteca e o pacote');
+    end;
 
     WriteLn('Ruido do log');
     Conferir(LinhaRuido('/x/a.pas(13,3) Hint: (5023) Unit "A" not used in b'), 'Hint do compilador');
